@@ -48,9 +48,9 @@ graph TB
         MonitoringJob["ItinerarySourceMonitoringJob<br/>(Quét thay đổi ca & cảnh báo thời tiết mỗi 60s<br/>-> Tự động sinh Re-plan Proposal & In-app Alert)"]
     end
 
-    subgraph ToolRegistryLayer["🧰 BỘ CÔNG CỤ TRỢ LÝ (AI TOOL REGISTRY - 15 TOOLS)"]
-        LegacyTools["6 Công cụ cơ bản<br/>search_services, get_service_detail,<br/>get_policy, get_weather_forecast,<br/>get_safety_alert, request_booking_confirmation"]
-        CustomerTools["9 Công cụ mở rộng (CustomerFeatureTool)<br/>ai_smart_search, ai_recommend_services,<br/>ai_nearby_services, ai_compare_services,<br/>ai_plan_itinerary, ai_replan_itinerary,<br/>ai_review_summary, ai_weather_slot,<br/>ai_customer_support"]
+    subgraph ToolRegistryLayer["🧰 BỘ CÔNG CỤ TRỢ LÝ (AI TOOL REGISTRY - 20 CUSTOMER TOOLS)"]
+        CoreTools["6 Công cụ cơ bản<br/>get_service_detail, get_policy,<br/>get_weather_forecast, get_safety_alert,<br/>request_booking_confirmation, get_payment_providers"]
+        CustomerTools["14 Công cụ mở rộng (CustomerFeatureTool)<br/>ai_smart_search, ai_recommend_services, ai_nearby_services,<br/>ai_compare_services, ai_plan_itinerary, ai_replan_itinerary,<br/>ai_list_itineraries, ai_get_itinerary, ai_itinerary_history,<br/>ai_review_summary, ai_weather_slot, ai_list_orders,<br/>ai_customer_support, ai_marine_briefing"]
     end
 
     subgraph AiInferenceLayer["🧠 TẦNG TRÍ TUỆ NHÂN TẠO LAI (HYBRID AI ENGINE)"]

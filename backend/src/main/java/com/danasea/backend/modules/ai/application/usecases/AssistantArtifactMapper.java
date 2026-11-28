@@ -128,7 +128,7 @@ final class AssistantArtifactMapper {
 
     private String type(String tool) {
         return switch (tool) {
-            case "search_services", "search_service", "ai_smart_search", "ai_recommend_services", "ai_nearby_services" -> "SERVICE_LIST";
+            case "search_service", "ai_smart_search", "ai_recommend_services", "ai_nearby_services" -> "SERVICE_LIST";
             case "get_service_detail" -> "SERVICE_DETAIL";
             case "ai_compare_services" -> "COMPARISON";
             case "ai_plan_itinerary", "ai_replan_itinerary", "ai_get_itinerary" -> "ITINERARY";
