@@ -26,9 +26,6 @@ import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyPr
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import com.fasterxml.jackson.databind.JsonNode;
-import java.io.IOException;
-import java.util.Map;
 
 class ProxyModerationRoutingTest {
     @ParameterizedTest
@@ -55,7 +52,7 @@ class ProxyModerationRoutingTest {
             assertThat(requests).hasSize(2);
             assertThat(requests.get(0).path("model").asText()).isEqualTo("primary");
             assertThat(requests.get(1).path("model").asText()).isEqualTo("fallback");
-            assertThat(requests.get(1).path("reasoning_effort").asText()).isEqualTo("high");
+            assertThat(requests.get(1).path("reasoning_effort").asText()).isEqualTo("low");
             assertThat(requests.get(1).path("messages")).isEqualTo(requests.get(0).path("messages"));
         } finally {
             server.stop(0);
@@ -107,7 +104,7 @@ class ProxyModerationRoutingTest {
                         assertThat(body.get()).contains("gateway-model", "system", "BENIGN", "Xin chào",
                                 "#ORD-", "#SUB-", "36-character UUIDs");
                         try {
-                            assertThat(mapper.readTree(body.get()).path("reasoning_effort").asText()).isEqualTo("high");
+                            assertThat(mapper.readTree(body.get()).path("reasoning_effort").asText()).isEqualTo("low");
                             assertThat(mapper.readTree(body.get()).path("messages").path(1).path("content").asText()).hasSize(2000);
                         } catch (IOException exception) {
                             throw new AssertionError(exception);

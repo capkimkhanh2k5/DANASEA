@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V63",
+  "reviewedMigrations": "V1-V65",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -858,6 +858,12 @@
           [
             "request_fingerprint",
             "text",
+            false,
+            ""
+          ],
+          [
+            "itinerary_code",
+            "character varying(24)",
             false,
             ""
           ]
@@ -2366,6 +2372,12 @@
             "timestamp with time zone",
             false,
             ""
+          ],
+          [
+            "dispute_code",
+            "character varying(24)",
+            false,
+            ""
           ]
         ]
       },
@@ -3476,6 +3488,12 @@
             "bigint",
             false,
             ""
+          ],
+          [
+            "payment_code",
+            "character varying(24)",
+            false,
+            ""
           ]
         ]
       },
@@ -3558,6 +3576,12 @@
           [
             "vendor_note",
             "character varying(1000)",
+            false,
+            ""
+          ],
+          [
+            "payout_code",
+            "character varying(24)",
             false,
             ""
           ]
@@ -3812,6 +3836,12 @@
             "integer",
             true,
             ""
+          ],
+          [
+            "refund_code",
+            "character varying(24)",
+            false,
+            ""
           ]
         ]
       },
@@ -3912,6 +3942,12 @@
           [
             "moderation_note",
             "character varying(255)",
+            false,
+            ""
+          ],
+          [
+            "review_code",
+            "character varying(24)",
             false,
             ""
           ]
@@ -4460,6 +4496,12 @@
             "uuid",
             false,
             ""
+          ],
+          [
+            "slot_code",
+            "character varying(24)",
+            false,
+            ""
           ]
         ]
       },
@@ -4651,6 +4693,12 @@
             "operation_type",
             "character varying(50)",
             true,
+            ""
+          ],
+          [
+            "service_code",
+            "character varying(24)",
+            false,
             ""
           ]
         ]
@@ -4872,6 +4920,12 @@
           [
             "safety_rebate_note",
             "character varying(255)",
+            false,
+            ""
+          ],
+          [
+            "settlement_code",
+            "character varying(24)",
             false,
             ""
           ]
@@ -5894,6 +5948,12 @@
             "timestamp with time zone",
             true,
             ""
+          ],
+          [
+            "equipment_code",
+            "character varying(24)",
+            false,
+            ""
           ]
         ]
       },
@@ -6186,6 +6246,12 @@
           [
             "rejection_reason",
             "character varying(1000)",
+            false,
+            ""
+          ],
+          [
+            "vendor_code",
+            "character varying(24)",
             false,
             ""
           ]
@@ -7611,11 +7677,25 @@
     ],
     "triggers": [
       {
+        "table_name": "public.ai_itineraries",
+        "name": "trg_ai_itineraries_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_ai_itineraries_display_code BEFORE INSERT ON public.ai_itineraries FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
         "table_name": "public.bookings",
         "name": "flash_sale_booking_lifecycle",
         "enabled": "O",
         "definition": "CREATE TRIGGER flash_sale_booking_lifecycle AFTER UPDATE OF status ON public.bookings FOR EACH ROW WHEN (((old.status)::text IS DISTINCT FROM (new.status)::text)) EXECUTE FUNCTION transition_flash_sale_allocations()",
         "function_md5": "76d580961799dc73de6efa8c1a437c69"
+      },
+      {
+        "table_name": "public.disputes",
+        "name": "trg_disputes_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_disputes_display_code BEFORE INSERT ON public.disputes FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
       },
       {
         "table_name": "public.flash_sale_allocations",
@@ -7632,6 +7712,20 @@
         "function_md5": "063f1fce36888ea993803d966aa7d642"
       },
       {
+        "table_name": "public.master_orders",
+        "name": "trg_master_orders_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_master_orders_display_code BEFORE INSERT ON public.master_orders FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.payments",
+        "name": "trg_payments_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_payments_display_code BEFORE INSERT ON public.payments FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
         "table_name": "public.payments",
         "name": "trg_payments_sync_attempt_state",
         "enabled": "O",
@@ -7639,11 +7733,74 @@
         "function_md5": "beb5b1a32fa01e0407fb1bfd0ddb3e73"
       },
       {
+        "table_name": "public.payout_requests",
+        "name": "trg_payout_requests_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_payout_requests_display_code BEFORE INSERT ON public.payout_requests FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.refunds",
+        "name": "trg_refunds_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_refunds_display_code BEFORE INSERT ON public.refunds FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.reviews",
+        "name": "trg_reviews_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_reviews_display_code BEFORE INSERT ON public.reviews FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.service_slots",
+        "name": "trg_service_slots_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_service_slots_display_code BEFORE INSERT ON public.service_slots FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.services",
+        "name": "trg_services_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_services_display_code BEFORE INSERT ON public.services FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.settlements",
+        "name": "trg_settlements_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_settlements_display_code BEFORE INSERT ON public.settlements FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.sub_orders",
+        "name": "trg_sub_orders_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_sub_orders_display_code BEFORE INSERT ON public.sub_orders FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
         "table_name": "public.vendor_commission_policies",
         "name": "commission_policy_immutable",
         "enabled": "O",
         "definition": "CREATE TRIGGER commission_policy_immutable BEFORE DELETE OR UPDATE ON public.vendor_commission_policies FOR EACH ROW EXECUTE FUNCTION protect_commission_policy()",
         "function_md5": "55d2bc15181d37ab323f4bc01b7b351f"
+      },
+      {
+        "table_name": "public.vendor_equipment",
+        "name": "trg_vendor_equipment_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_vendor_equipment_display_code BEFORE INSERT ON public.vendor_equipment FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
+      },
+      {
+        "table_name": "public.vendors",
+        "name": "trg_vendors_display_code",
+        "enabled": "O",
+        "definition": "CREATE TRIGGER trg_vendors_display_code BEFORE INSERT ON public.vendors FOR EACH ROW EXECUTE FUNCTION danasea_ensure_display_code_trigger()",
+        "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
       }
     ]
   }

@@ -1,17 +1,21 @@
 package com.danasea.backend.modules.vendor.infrastructure.persistence.entities;
 
-import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
-import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+
+import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
+import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
+import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
+
 import lombok.Getter;
 import lombok.Setter;
 
@@ -51,5 +55,19 @@ public class VendorJpaEntity extends BaseJpaEntity {
 
     @Column(name = "rejection_reason", length = 1000)
     private String rejectionReason;
+
+    @Column(name = "vendor_code", length = 24)
+    private String vendorCode;
+
+    @PrePersist
+    private void ensureVendorCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((vendorCode == null || vendorCode.isBlank()) && getId() != null) {
+            vendorCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_VENDOR);
+        }
+    }
 
 }

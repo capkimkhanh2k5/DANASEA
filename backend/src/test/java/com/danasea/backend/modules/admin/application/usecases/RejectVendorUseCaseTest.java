@@ -12,6 +12,7 @@ import com.danasea.backend.modules.vendor.domain.exceptions.VendorNotFoundExcept
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -63,7 +64,9 @@ class RejectVendorUseCaseTest {
         AdminVendorResponse response = useCase.execute(vendor.getId(), adminId, reason);
 
         assertThat(vendor.getVerifiedAt()).isBeforeOrEqualTo(OffsetDateTime.now());
-        assertThat(response).usingRecursiveComparison().ignoringFields("documents", "verifiedByName").isEqualTo(persisted);
+        assertThat(response).usingRecursiveComparison().ignoringFields("documents", "verifiedByName", "vendorCode").isEqualTo(persisted);
+        assertThat(response.getVendorCode())
+                .isEqualTo(DisplayCodeFormatter.format(persisted.getId(), DisplayCodeFormatter.PREFIX_VENDOR));
         InOrder order = inOrder(vendorInternalApi, auditLogInternalApi);
         order.verify(vendorInternalApi).findById(vendor.getId());
         order.verify(vendorInternalApi).saveVendor(vendor);

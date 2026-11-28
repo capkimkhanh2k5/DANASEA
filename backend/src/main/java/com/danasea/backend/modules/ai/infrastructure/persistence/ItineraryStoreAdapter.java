@@ -343,13 +343,31 @@ public class ItineraryStoreAdapter implements ItineraryStorePort {
     }
 
     private ItineraryPlan readPlan(String json) {
-        try { return mapper.readValue(json, ItineraryPlan.class); }
-        catch (JsonProcessingException exception) { throw new IllegalStateException("Cannot read itinerary", exception); }
+        try {
+            var root = mapper.readTree(json);
+            if (root != null && root.isObject() && root.path("context").isObject()) {
+                var ctx = (com.fasterxml.jackson.databind.node.ObjectNode) root.get("context");
+                if (!ctx.hasNonNull("limit") || ctx.path("limit").asInt(0) < 1) {
+                    ctx.put("limit", 15);
+                }
+                if (!ctx.hasNonNull("maxActivities") || ctx.path("maxActivities").asInt(0) < 1) {
+                    ctx.put("maxActivities", 3);
+                }
+                if (!ctx.hasNonNull("partySize") || ctx.path("partySize").asInt(0) < 1) {
+                    ctx.put("partySize", 1);
+                }
+                return mapper.treeToValue(root, ItineraryPlan.class);
+            }
+            return mapper.readValue(json, ItineraryPlan.class);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot read itinerary", exception);
+        }
     }
 
     private Saved toSaved(AiItineraryJpaEntity entity) {
         return new Saved(entity.getId(), entity.getOwnerId(), entity.getVersion(), readPlan(entity.getPlanJson()),
-                entity.getCreatedAt(), entity.getUpdatedAt(), entity.getLifecycle(), false, entity.getLocale());
+                entity.getCreatedAt(), entity.getUpdatedAt(), entity.getLifecycle(), false, entity.getLocale(),
+                entity.getItineraryCode());
     }
 
     private void validateKey(String key) {

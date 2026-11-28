@@ -58,4 +58,41 @@ class DisplayCodeFormatterTest {
         assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#ORD-7A2F1C4D")).isEmpty();
         assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#SUB-EC938B9F")).isEmpty();
     }
+
+    @Test
+    void formatsAndCanonicalizesAllNewPrefixesAndLegacyAliases() {
+        UUID random = UUID.fromString("7a2f1c4d-9876-4abc-8def-0123456789ab");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_PAYOUT)).isEqualTo("PAYV-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_PAYMENT)).isEqualTo("PAYU-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_EQUIPMENT)).isEqualTo("EQP-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_ITINERARY)).isEqualTo("ITIN-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_USER)).isEqualTo("USR-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, DisplayCodeFormatter.PREFIX_VENDOR)).isEqualTo("VEN-7A2F1C4D");
+
+        // Legacy prefix aliases canonicalize automatically
+        assertThat(DisplayCodeFormatter.format(random, "CUST")).isEqualTo("USR-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, "USER")).isEqualTo("USR-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, "EQ")).isEqualTo("EQP-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, "SVC")).isEqualTo("SRV-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format(random, "VND")).isEqualTo("VEN-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format("#VND-7A2F1C4D", "VEN")).isEqualTo("VEN-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format("#EQ-7A2F1C4D", "EQP")).isEqualTo("EQP-7A2F1C4D");
+        assertThat(DisplayCodeFormatter.format("#CUST-7A2F1C4D", "USR")).isEqualTo("USR-7A2F1C4D");
+
+        // formatOrExisting preserves DB collision-suffixed codes
+        assertThat(DisplayCodeFormatter.formatOrExisting("PAYV-7A2F1C4D-2", random, "PAYV")).isEqualTo("PAYV-7A2F1C4D-2");
+        assertThat(DisplayCodeFormatter.formatOrExisting(null, random, "PAYU")).isEqualTo("PAYU-7A2F1C4D");
+
+        // Extended seed hex reconstruction (eeee, 1111, etc.)
+        assertThat(DisplayCodeFormatter.format("eeeeeeee-eeee-eeee-eeee-eeeeeeee0401", "SLOT"))
+                .isEqualTo("SLOT-EEEE0401");
+        assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#SLOT-EEEE0401"))
+                .contains(UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeee0401"));
+        assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#ITIN-EEEE0001"))
+                .contains(UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeee0001"));
+        assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#PAYV-00080002"))
+                .contains(UUID.fromString("00080000-0000-0000-0000-000000000002"));
+        assertThat(DisplayCodeFormatter.tryReconstructSeedUuid("#PAYU-00090003"))
+                .contains(UUID.fromString("00090000-0000-0000-0000-000000000003"));
+    }
 }

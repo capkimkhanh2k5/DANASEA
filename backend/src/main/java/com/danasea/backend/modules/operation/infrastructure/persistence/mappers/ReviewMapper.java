@@ -10,6 +10,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.stereotype.Component;
+
 import com.danasea.backend.modules.account.infrastructure.persistence.entities.UserJpaEntity;
 import com.danasea.backend.modules.account.infrastructure.persistence.repositories.JpaUserRepository;
 import com.danasea.backend.modules.operation.domain.models.Review;
@@ -18,12 +22,11 @@ import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse;
 import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse.ReviewResponseBuilder;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
@@ -147,6 +150,8 @@ public class ReviewMapper {
 
         return ReviewResponse.builder()
                 .id(entity.getId())
+                .reviewCode(DisplayCodeFormatter.formatOrExisting(
+                        entity.getReviewCode(), entity.getId(), DisplayCodeFormatter.PREFIX_REVIEW))
                 .customerName(customerName)
                 .customerAvatar(customerAvatar)
                 .vendorId(entity.getVendorId())

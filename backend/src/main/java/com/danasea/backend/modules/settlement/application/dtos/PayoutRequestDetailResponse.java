@@ -2,6 +2,7 @@ package com.danasea.backend.modules.settlement.application.dtos;
 
 import com.danasea.backend.modules.operation.domain.models.PayoutRequestStatus;
 import com.danasea.backend.modules.settlement.domain.models.SettlementStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -32,5 +33,12 @@ public record PayoutRequestDetailResponse(
     String note,
     String vendorNote,
     OffsetDateTime createdAt,
-    OffsetDateTime updatedAt
-) {}
+    OffsetDateTime updatedAt,
+    String payoutCode
+) {
+    public PayoutRequestDetailResponse {
+        if ((payoutCode == null || payoutCode.isBlank()) && id != null) {
+            payoutCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_PAYOUT);
+        }
+    }
+}

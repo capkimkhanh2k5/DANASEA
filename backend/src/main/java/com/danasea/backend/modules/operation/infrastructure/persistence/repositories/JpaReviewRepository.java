@@ -3,19 +3,23 @@ package com.danasea.backend.modules.operation.infrastructure.persistence.reposit
 import java.util.Optional;
 import java.util.UUID;
 
-import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
+
 @Repository
 public interface JpaReviewRepository extends JpaRepository<ReviewJpaEntity, UUID>, JpaSpecificationExecutor<ReviewJpaEntity> {
+
+    Optional<ReviewJpaEntity> findByReviewCodeIgnoreCase(String reviewCode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ReviewJpaEntity r where r.id = :id")

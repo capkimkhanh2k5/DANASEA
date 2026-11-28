@@ -34,8 +34,32 @@ describe('displayCode — formatDisplayCode standardizer', () => {
       'SUB-00020042'
     );
     assert.equal(
-      formatDisplayCode('00060000-0000-0000-0000-000000000001', 'PAY'),
-      'PAY-00060001'
+      formatDisplayCode('00060000-0000-0000-0000-000000000001', 'PAYV'),
+      'PAYV-00060001'
+    );
+    assert.equal(
+      formatDisplayCode('00080000-0000-0000-0000-000000000005', 'PAYU'),
+      'PAYU-00080005'
+    );
+    assert.equal(
+      formatDisplayCode('eeeeeeee-eeee-eeee-eeee-eeeeeeee0401', 'SLOT'),
+      'SLOT-EEEE0401'
+    );
+    assert.equal(
+      formatDisplayCode('eeeeeeee-eeee-eeee-eeee-eeeeeeee0001', 'ITIN'),
+      'ITIN-EEEE0001'
+    );
+    assert.equal(
+      formatDisplayCode('12345678-abcd-ef01-2345-6789abcdef01', 'EQP'),
+      'EQP-12345678'
+    );
+    assert.equal(
+      formatDisplayCode('12345678-abcd-ef01-2345-6789abcdef01', 'CUST'),
+      'USR-12345678'
+    );
+    assert.equal(
+      formatDisplayCode('12345678-abcd-ef01-2345-6789abcdef01', 'EQ'),
+      'EQP-12345678'
     );
     assert.equal(
       formatDisplayCode('99999999-9999-9999-9999-999999999992', 'SUB'),
@@ -86,7 +110,7 @@ describe('displayCode — formatDisplayCode standardizer', () => {
     );
   });
 
-  test('formats custom prefixes like SLOT, DOC, VND', () => {
+  test('formats custom prefixes like SLOT, DOC, VEN (and canonicalizes legacy VND)', () => {
     assert.equal(
       formatDisplayCode('12345678-abcd-ef01-2345-6789abcdef01', 'SLOT'),
       'SLOT-12345678'
@@ -96,8 +120,12 @@ describe('displayCode — formatDisplayCode standardizer', () => {
       'DOC-87654321'
     );
     assert.equal(
+      formatDisplayCode('11111111-1111-1111-1111-111111111111', 'VEN'),
+      'VEN-11111111'
+    );
+    assert.equal(
       formatDisplayCode('11111111-1111-1111-1111-111111111111', 'VND'),
-      'VND-11111111'
+      'VEN-11111111'
     );
   });
 
@@ -105,8 +133,23 @@ describe('displayCode — formatDisplayCode standardizer', () => {
     assert.equal(formatDisplayCode('DISP-77777704', 'DISP'), 'DISP-77777704');
     assert.equal(formatDisplayCode('ORD-00010036', 'ORD'), 'ORD-00010036');
     assert.equal(formatDisplayCode('SUB-99999992', 'SUB'), 'SUB-99999992');
-    assert.equal(formatDisplayCode('PAY-00060001', 'PAY'), 'PAY-00060001');
+    assert.equal(formatDisplayCode('PAYV-00060001', 'PAYV'), 'PAYV-00060001');
+    assert.equal(formatDisplayCode('PAYU-00080005', 'PAYU'), 'PAYU-00080005');
+    assert.equal(formatDisplayCode('ITIN-EEEE0001', 'ITIN'), 'ITIN-EEEE0001');
+    assert.equal(formatDisplayCode('EQP-12345678', 'EQP'), 'EQP-12345678');
+    assert.equal(formatDisplayCode('USR-12345678', 'USR'), 'USR-12345678');
     assert.equal(formatDisplayCode('SLOT-12345678', 'SLOT'), 'SLOT-12345678');
+  });
+
+  test('reconstructs EEEE seed UUIDs for SLOT and ITIN', () => {
+    assert.equal(
+      resolveDisplayCodeToUuid('#SLOT-EEEE0401'),
+      'eeeeeeee-eeee-eeee-eeee-eeeeeeee0401'
+    );
+    assert.equal(
+      resolveDisplayCodeToUuid('#ITIN-EEEE0001'),
+      'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001'
+    );
   });
 
   test('handles empty or falsy inputs', () => {

@@ -282,7 +282,7 @@ export function RoleApplications() {
                       <tr key={app.id} data-selected={app.id === selectedApp?.id}>
                         <td>
                           <div className="font-semibold text-slate-900">{app.businessName}</div>
-                          <span className="text-[11px] text-slate-500 font-mono" title={app.userId}>User: #{formatDisplayCode(app.userId, 'USER')}</span>
+                          <span className="text-[11px] text-slate-500 font-mono" title={app.userId}>User: #{formatDisplayCode(app.userId, 'USR')}</span>
                         </td>
                         <td>
                           <span className="font-mono text-slate-800 text-xs">{app.taxCode || 'Chưa cung cấp'}</span>

@@ -4,6 +4,7 @@ import com.danasea.backend.modules.dispute.domain.models.DisputeReason;
 import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.converters.StringListJsonConverter;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
@@ -11,6 +12,7 @@ import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
@@ -34,6 +36,9 @@ import java.util.UUID;
 @AllArgsConstructor
 @Builder
 public class DisputeJpaEntity extends BaseJpaEntity {
+
+    @Column(name = "dispute_code", length = 24)
+    private String disputeCode;
 
     @Column(name = "order_id")
     private UUID orderId;
@@ -109,6 +114,17 @@ public class DisputeJpaEntity extends BaseJpaEntity {
 
     public void setResolutionNote(String resolutionNote) {
         this.adminNote = resolutionNote;
+    }
+
+    @PrePersist
+    private void ensureDisputeCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((disputeCode == null || disputeCode.isBlank()) && getId() != null) {
+            disputeCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_DISPUTE);
+        }
     }
 }
 

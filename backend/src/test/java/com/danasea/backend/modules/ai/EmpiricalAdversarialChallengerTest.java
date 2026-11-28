@@ -572,7 +572,8 @@ public class EmpiricalAdversarialChallengerTest {
             assertTrue(names.contains("get_policy"), "AIToolRegistry must declare get_policy");
             assertTrue(names.contains("get_weather_forecast"), "AIToolRegistry must declare get_weather_forecast");
             assertTrue(names.contains("get_safety_alert"), "AIToolRegistry must declare get_safety_alert");
-            assertTrue(names.contains("search_services"), "AIToolRegistry must declare search_services");
+            assertTrue(names.contains("ai_smart_search"), "AIToolRegistry must declare ai_smart_search");
+            assertFalse(names.contains("search_services"), "AIToolRegistry must not expose legacy search_services alongside ai_smart_search");
             assertTrue(names.contains("get_service_detail"), "AIToolRegistry must declare get_service_detail");
             assertTrue(names.contains("request_booking_confirmation"), "AIToolRegistry must declare request_booking_confirmation");
         }

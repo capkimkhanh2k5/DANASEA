@@ -1,27 +1,29 @@
 package com.danasea.backend.modules.ai.application.tools;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
-import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
-import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
-import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Component;
 
+import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
+import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.ai.domain.services.SanitizationService;
+import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
 import com.danasea.backend.modules.service.application.usecases.GetPublicServiceDetailUseCase;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import lombok.RequiredArgsConstructor;
-import java.math.BigDecimal;
-import java.time.Instant;
 
 @Component
 @RequiredArgsConstructor
@@ -31,9 +33,13 @@ public class GetServiceDetailTool implements ToolExecutor {
     private final SanitizationService sanitizationService;
     private final ObjectMapper objectMapper;
     private AiCatalogReadApi catalog;
+    private AiEntityReferenceResolver entityResolver;
 
     @Autowired
     public void setCatalog(AiCatalogReadApi catalog) { this.catalog = catalog; }
+
+    @Autowired(required = false)
+    public void setEntityResolver(AiEntityReferenceResolver entityResolver) { this.entityResolver = entityResolver; }
 
     @Override
     public String getName() {
@@ -56,7 +62,9 @@ public class GetServiceDetailTool implements ToolExecutor {
                 var service = catalog.find(serviceId, new AiCatalogReadApi.Query(null, null, context.from(), context.to(),
                         context.partySize(), null, null, null, 1, language));
                 Map<String, Object> result = new LinkedHashMap<>();
-                result.put("serviceId", service.id()); result.put("name", sanitize(service.name()));
+                result.put("serviceId", service.id());
+                result.put("serviceCode", DisplayCodeFormatter.format(service.id(), DisplayCodeFormatter.PREFIX_SERVICE));
+                result.put("name", sanitize(service.name()));
                 result.put("description", sanitize(service.description())); result.put("address", sanitize(service.address()));
                 result.put("categoryId", service.categoryId()); result.put("categoryName", sanitize(service.categoryName()));
                 result.put("latitude", service.latitude()); result.put("longitude", service.longitude());
@@ -73,6 +81,7 @@ public class GetServiceDetailTool implements ToolExecutor {
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("serviceId", detail.getId());
+            result.put("serviceCode", DisplayCodeFormatter.format(detail.getId(), DisplayCodeFormatter.PREFIX_SERVICE));
             result.put("name", sanitize(detail.getName()));
             result.put("description", sanitize(detail.getDescription()));
             result.put("price", detail.getPrice());
@@ -119,10 +128,17 @@ public class GetServiceDetailTool implements ToolExecutor {
             throw new IllegalArgumentException("serviceId is required");
         }
 
+        String raw = serviceIdNode.asText().trim();
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveServiceId(raw);
+            if (resolved.isPresent()) {
+                return resolved.get();
+            }
+        }
         try {
-            return UUID.fromString(serviceIdNode.asText());
+            return UUID.fromString(raw);
         } catch (RuntimeException exception) {
-            throw new IllegalArgumentException("serviceId must be a valid UUID");
+            throw new IllegalArgumentException("serviceId must be a valid UUID or #SRV-XXXXXXXX code");
         }
     }
 

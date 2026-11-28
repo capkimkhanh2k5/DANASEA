@@ -30,6 +30,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -37,6 +42,10 @@ public class CliProxyLlmClient implements LlmClientPort {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final Pattern HARMONY_MARKER = Pattern.compile("<\\|(?:start|channel|constrain|message|call|end)\\|>");
+    private static final Pattern HARMONY_TOOL_CALL = Pattern.compile(
+            "to=([a-zA-Z0-9_]+)\\s*(?:<\\|constrain\\|>[^<]*)?<\\|message\\|>\\s*(\\{.*?\\})\\s*<\\|call\\|>",
+            Pattern.DOTALL);
 
     private final RestClient restClient;
     private final AIToolRegistry aiToolRegistry;
@@ -116,7 +125,7 @@ public class CliProxyLlmClient implements LlmClientPort {
 
     @Override
     public LlmResponse generateResponse(List<AiMessage> messages, SupportedLanguage language) {
-        return generate(messages, language, null);
+        return generate(messages, language, null, null);
     }
 
     @Override
@@ -124,26 +133,49 @@ public class CliProxyLlmClient implements LlmClientPort {
         if (systemPrompt == null || systemPrompt.isBlank()) {
             throw new IllegalArgumentException("A system prompt is required for text generation");
         }
-        return generate(messages, language, systemPrompt);
+        return generate(messages, language, systemPrompt, List.of());
     }
 
-    private LlmResponse generate(List<AiMessage> messages, SupportedLanguage language, String systemPrompt) {
+    @Override
+    public LlmResponse generateWithTools(
+            List<AiMessage> messages,
+            SupportedLanguage language,
+            String systemPrompt,
+            List<Map<String, Object>> toolDefinitions
+    ) {
+        if (systemPrompt == null || systemPrompt.isBlank()) {
+            throw new IllegalArgumentException("A system prompt is required for role-scoped tool generation");
+        }
+        return generate(messages, language, systemPrompt, toolDefinitions == null ? List.of() : toolDefinitions);
+    }
+
+    private LlmResponse generate(
+            List<AiMessage> messages,
+            SupportedLanguage language,
+            String systemPrompt,
+            List<Map<String, Object>> explicitTools
+    ) {
         SupportedLanguage promptLanguage = language == null ? SupportedLanguage.VI : language;
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
-            return generateWithinBudget(messages, promptLanguage, systemPrompt);
+            return generateWithinBudget(messages, promptLanguage, systemPrompt, explicitTools);
         }
     }
 
-    private LlmResponse generateWithinBudget(List<AiMessage> messages, SupportedLanguage promptLanguage, String systemPrompt) {
+    private LlmResponse generateWithinBudget(
+            List<AiMessage> messages,
+            SupportedLanguage promptLanguage,
+            String systemPrompt,
+            List<Map<String, Object>> explicitTools
+    ) {
         try {
             log.info("Attempting primary CLI Proxy model: {}", defaultModel);
-            return callModel(messages, defaultModel, promptLanguage, systemPrompt);
+            return callModel(messages, defaultModel, promptLanguage, systemPrompt, explicitTools);
         } catch (Exception ex) {
             if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
             log.warn("CLI Proxy primary model {} failed ({}). Attempting secondary model {}",
                     defaultModel, ex.getClass().getSimpleName(), fallbackModel);
             try {
-                return callModel(messages, fallbackModel, promptLanguage, systemPrompt);
+                return callModel(messages, fallbackModel, promptLanguage, systemPrompt, explicitTools);
             } catch (Exception fallbackEx) {
                 if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
                 log.error("CLI Proxy secondary model {} also failed: {}", fallbackModel, fallbackEx.getClass().getSimpleName());
@@ -155,7 +187,13 @@ public class CliProxyLlmClient implements LlmClientPort {
         }
     }
 
-    private LlmResponse callModel(List<AiMessage> messages, String model, SupportedLanguage language, String systemPrompt) {
+    private LlmResponse callModel(
+            List<AiMessage> messages,
+            String model,
+            SupportedLanguage language,
+            String systemPrompt,
+            List<Map<String, Object>> explicitTools
+    ) {
         if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(language);
         if (model == null || model.isBlank()) {
             throw new CliProxyException("CLI Proxy model is not configured");
@@ -191,16 +229,19 @@ public class CliProxyLlmClient implements LlmClientPort {
             }
         }
 
-        List<Map<String, Object>> tools = (systemPrompt == null && aiToolRegistry != null && aiToolRegistry.getToolDefinitions() != null)
-                ? aiToolRegistry.getToolDefinitions().stream()
-                        .map(t -> {
-                            Map<String, Object> toolMap = new LinkedHashMap<>();
-                            toolMap.put("type", "function");
-                            toolMap.put("function", t);
-                            return Collections.unmodifiableMap(toolMap);
-                        })
-                        .toList()
-                : List.of();
+        List<Map<String, Object>> sourceDefs = explicitTools != null
+                ? explicitTools
+                : (systemPrompt == null && aiToolRegistry != null && aiToolRegistry.getToolDefinitions() != null
+                        ? aiToolRegistry.getToolDefinitions()
+                        : List.of());
+        List<Map<String, Object>> tools = sourceDefs.stream()
+                .map(t -> {
+                    Map<String, Object> toolMap = new LinkedHashMap<>();
+                    toolMap.put("type", "function");
+                    toolMap.put("function", t);
+                    return Collections.unmodifiableMap(toolMap);
+                })
+                .toList();
 
         CliProxyDto.ChatRequest request = new CliProxyDto.ChatRequest(
                 model,
@@ -254,6 +295,18 @@ public class CliProxyLlmClient implements LlmClientPort {
                         .map(tc -> new ToolCall(tc.id(), tc.function().name(), tc.function().arguments()))
                         .toList();
                 llmResponse.setToolCalls(toolCalls);
+            } else if (msg.content() != null && HARMONY_MARKER.matcher(msg.content()).find()) {
+                Set<String> allowedTools = extractAllowedToolNames(prepared.request().tools());
+                List<ToolCall> recovered = parseHarmonyToolCalls(msg.content(), allowedTools);
+                if (!recovered.isEmpty()) {
+                    log.info("Recovered {} Harmony-formatted tool call(s) from model {}", recovered.size(), model);
+                    llmResponse.setToolCalls(recovered);
+                    llmResponse.setContent(null);
+                } else {
+                    log.warn("Stripped leaked Harmony markup from model {} response", model);
+                    String clean = stripHarmonyMarkup(msg.content());
+                    llmResponse.setContent(clean.isBlank() ? null : clean);
+                }
             }
 
             return llmResponse;
@@ -264,6 +317,37 @@ public class CliProxyLlmClient implements LlmClientPort {
             log.warn("CLI Proxy API returned HTTP {} for model {}", ex.getStatusCode().value(), model);
             throw new CliProxyException("CLI Proxy HTTP " + ex.getStatusCode().value() + " for model " + model);
         }
+    }
+
+    private static Set<String> extractAllowedToolNames(List<Map<String, Object>> tools) {
+        if (tools == null || tools.isEmpty()) return Set.of();
+        return tools.stream()
+                .map(t -> t.get("function"))
+                .filter(Map.class::isInstance)
+                .map(fn -> ((Map<?, ?>) fn).get("name"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
+    }
+
+    private static List<ToolCall> parseHarmonyToolCalls(String content, Set<String> allowedTools) {
+        if (content == null || allowedTools.isEmpty()) return List.of();
+        List<ToolCall> calls = new ArrayList<>();
+        Matcher matcher = HARMONY_TOOL_CALL.matcher(content);
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            String args = matcher.group(2);
+            if (allowedTools.contains(name)) {
+                calls.add(new ToolCall("harmony-" + UUID.randomUUID().toString().substring(0, 8), name, args));
+            }
+        }
+        return calls;
+    }
+
+    private static String stripHarmonyMarkup(String content) {
+        if (content == null) return "";
+        int idx = content.indexOf("<|");
+        return idx >= 0 ? content.substring(0, idx).trim() : content.trim();
     }
 
     private LlmResponse partial(SupportedLanguage language) {

@@ -14,23 +14,42 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiItineraryJpaEntity;
+import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiItineraryRepository;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.entities.DisputeJpaEntity;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.repositories.JpaDisputeRepository;
+import com.danasea.backend.modules.operation.infrastructure.persistence.entities.PayoutRequestJpaEntity;
+import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
+import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaPayoutRequestRepository;
+import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaReviewRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaPaymentRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.EquipmentStore;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementJpaEntity;
+import com.danasea.backend.modules.settlement.infrastructure.persistence.repositories.JpaSettlementRepository;
+import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.VendorJpaEntity;
+import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorRepository;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 /**
- * Resolves free-text entity references (raw 36-char UUIDs and standardized display codes such as
- * {@code #ORD-XXXXXXXX}, {@code #SUB-XXXXXXXX}, legacy {@code DNS-XXXXXXXX}, and {@code #DISP-XXXXXXXX})
- * with strict actor-scoping to prevent IDOR across customers and vendors.
+ * Resolves free-text entity references (raw 36-char UUIDs and standardized display codes across all
+ * 13 DB-indexed entities) with strict actor-scoping to prevent IDOR across customers and vendors.
  */
 @Service
 public class AiEntityReferenceResolver {
@@ -39,7 +58,7 @@ public class AiEntityReferenceResolver {
             "(?i)(?<![0-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f])");
 
     public static final Pattern DISPLAY_CODE_PATTERN = Pattern.compile(
-            "(?i)(?<![a-z0-9])#?(ORD|SUB|DNS|DISP|SRV|SLOT|REV|REF|PAY|STL|VND)-([0-9a-f]{6,12}(?:-\\d+)?)(?![a-z0-9-])");
+            "(?i)(?<![a-z0-9])#?(ORD|SUB|DNS|DISP|REF|PAYV|PAYU|PAY|STL|SRV|SVC|SLOT|ITIN|EQP|EQ|REV|VEN|VND|USR|CUST|USER|CASE|APP|DOC|LOG)-([0-9a-f]{6,12}(?:-\\d+)?)(?![a-z0-9-])");
 
     private static final Set<String> ORDER_PREFIXES = Set.of("ORD", "SUB", "DNS");
     private static final Set<String> DISPUTE_PREFIXES = Set.of("DISP");
@@ -62,6 +81,27 @@ public class AiEntityReferenceResolver {
     private final JpaSubOrderRepository subOrderRepo;
     private final JpaDisputeRepository disputeRepo;
 
+    @Autowired(required = false)
+    private JpaServiceRepository serviceRepo;
+    @Autowired(required = false)
+    private JpaServiceSlotRepository slotRepo;
+    @Autowired(required = false)
+    private JpaAiItineraryRepository itineraryRepo;
+    @Autowired(required = false)
+    private JpaReviewRepository reviewRepo;
+    @Autowired(required = false)
+    private JpaVendorRepository vendorRepo;
+    @Autowired(required = false)
+    private JpaRefundRepository refundRepo;
+    @Autowired(required = false)
+    private JpaPayoutRequestRepository payoutRepo;
+    @Autowired(required = false)
+    private JpaPaymentRepository paymentRepo;
+    @Autowired(required = false)
+    private JpaSettlementRepository settlementRepo;
+    @Autowired(required = false)
+    private EquipmentStore equipmentStore;
+
     @Autowired
     public AiEntityReferenceResolver(
             @Autowired(required = false) JpaMasterOrderRepository masterOrderRepo,
@@ -71,6 +111,30 @@ public class AiEntityReferenceResolver {
         this.masterOrderRepo = masterOrderRepo;
         this.subOrderRepo = subOrderRepo;
         this.disputeRepo = disputeRepo;
+    }
+
+    void setExtendedRepositories(
+            JpaServiceRepository serviceRepo,
+            JpaServiceSlotRepository slotRepo,
+            JpaAiItineraryRepository itineraryRepo,
+            JpaReviewRepository reviewRepo,
+            JpaVendorRepository vendorRepo,
+            JpaRefundRepository refundRepo,
+            JpaPayoutRequestRepository payoutRepo,
+            JpaPaymentRepository paymentRepo,
+            JpaSettlementRepository settlementRepo,
+            EquipmentStore equipmentStore
+    ) {
+        this.serviceRepo = serviceRepo;
+        this.slotRepo = slotRepo;
+        this.itineraryRepo = itineraryRepo;
+        this.reviewRepo = reviewRepo;
+        this.vendorRepo = vendorRepo;
+        this.refundRepo = refundRepo;
+        this.payoutRepo = payoutRepo;
+        this.paymentRepo = paymentRepo;
+        this.settlementRepo = settlementRepo;
+        this.equipmentStore = equipmentStore;
     }
 
     public List<UUID> extractUuids(String text) {
@@ -116,6 +180,338 @@ public class AiEntityReferenceResolver {
     public boolean containsOrderOrDisputeCode(String text) {
         return !extractUuids(text).isEmpty()
                 || !extractCodes(text, Set.of("ORD", "SUB", "DNS", "DISP")).isEmpty();
+    }
+
+    public boolean containsExplicitOrderOrDisputeCode(String text) {
+        return !extractCodes(text, Set.of("ORD", "SUB", "DNS", "DISP")).isEmpty();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isKnownNonOrderUuid(UUID uuid) {
+        if (uuid == null) {
+            return false;
+        }
+        if (slotRepo != null && slotRepo.existsById(uuid)) {
+            return true;
+        }
+        if (serviceRepo != null && serviceRepo.existsById(uuid)) {
+            return true;
+        }
+        if (itineraryRepo != null && itineraryRepo.existsById(uuid)) {
+            return true;
+        }
+        if (reviewRepo != null && reviewRepo.existsById(uuid)) {
+            return true;
+        }
+        return vendorRepo != null && vendorRepo.existsById(uuid);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isKnownServiceUuid(UUID uuid) {
+        return uuid != null && serviceRepo != null && serviceRepo.existsById(uuid);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isKnownSlotUuid(UUID uuid) {
+        return uuid != null && slotRepo != null && slotRepo.existsById(uuid);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveSlotId(String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank()) {
+            return Optional.empty();
+        }
+        List<UUID> uuids = extractUuids(rawRefOrText);
+        if (!uuids.isEmpty()) {
+            if (slotRepo == null) {
+                return Optional.of(uuids.getFirst());
+            }
+            for (UUID uuid : uuids) {
+                if (slotRepo.existsById(uuid)) {
+                    return Optional.of(uuid);
+                }
+            }
+            return Optional.of(uuids.getFirst());
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("SLOT"))) {
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(code.normalizedCode());
+            if (seedUuid.isPresent() && (slotRepo == null || slotRepo.existsById(seedUuid.get()))) {
+                return seedUuid;
+            }
+            if (slotRepo != null) {
+                Optional<ServiceSlotJpaEntity> exact = slotRepo.findBySlotCodeIgnoreCase(code.normalizedCode());
+                if (exact.isPresent()) {
+                    return Optional.of(exact.get().getId());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveServiceId(String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank()) {
+            return Optional.empty();
+        }
+        List<UUID> uuids = extractUuids(rawRefOrText);
+        if (!uuids.isEmpty()) {
+            if (serviceRepo == null) {
+                return Optional.of(uuids.getFirst());
+            }
+            for (UUID uuid : uuids) {
+                if (serviceRepo.existsById(uuid)) {
+                    return Optional.of(uuid);
+                }
+            }
+            return Optional.of(uuids.getFirst());
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("SRV", "SVC"))) {
+            String srvCode = "SRV-" + code.hexPart();
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(srvCode);
+            if (seedUuid.isPresent() && (serviceRepo == null || serviceRepo.existsById(seedUuid.get()))) {
+                return seedUuid;
+            }
+            if (serviceRepo != null) {
+                Optional<ServiceJpaEntity> exact = serviceRepo.findByServiceCodeIgnoreCase(srvCode);
+                if (exact.isPresent()) {
+                    return Optional.of(exact.get().getId());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveItineraryForCustomer(UUID customerId, String rawRefOrText) {
+        if (customerId == null || rawRefOrText == null || rawRefOrText.isBlank()) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            if (itineraryRepo == null) {
+                return Optional.of(uuid);
+            }
+            if (itineraryRepo.findByIdAndOwnerId(uuid, customerId).isPresent()) {
+                return Optional.of(uuid);
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("ITIN"))) {
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(code.normalizedCode());
+            if (seedUuid.isPresent()) {
+                if (itineraryRepo == null || itineraryRepo.findByIdAndOwnerId(seedUuid.get(), customerId).isPresent()) {
+                    return seedUuid;
+                }
+            }
+            if (itineraryRepo != null) {
+                Optional<AiItineraryJpaEntity> exact = itineraryRepo.findByOwnerIdAndItineraryCodeIgnoreCase(
+                        customerId, code.normalizedCode());
+                if (exact.isPresent()) {
+                    return Optional.of(exact.get().getId());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveReviewForVendor(UUID vendorId, String rawRefOrText) {
+        if (vendorId == null || rawRefOrText == null || rawRefOrText.isBlank() || reviewRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            Optional<ReviewJpaEntity> rev = reviewRepo.findById(uuid)
+                    .filter(r -> vendorId.equals(r.getVendorId()));
+            if (rev.isPresent()) {
+                return Optional.of(rev.get().getId());
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("REV"))) {
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(code.normalizedCode());
+            if (seedUuid.isPresent()) {
+                Optional<ReviewJpaEntity> seeded = reviewRepo.findById(seedUuid.get())
+                        .filter(r -> vendorId.equals(r.getVendorId()));
+                if (seeded.isPresent()) {
+                    return Optional.of(seeded.get().getId());
+                }
+            }
+            Optional<ReviewJpaEntity> exact = reviewRepo.findByReviewCodeIgnoreCase(code.normalizedCode())
+                    .filter(r -> vendorId.equals(r.getVendorId()));
+            if (exact.isPresent()) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveVendorId(String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank() || vendorRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            if (vendorRepo.existsById(uuid)) {
+                return Optional.of(uuid);
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("VEN", "VND"))) {
+            String canonicalCode = "VEN-" + code.hexPart();
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(canonicalCode);
+            if (seedUuid.isPresent() && vendorRepo.existsById(seedUuid.get())) {
+                return seedUuid;
+            }
+            Optional<VendorJpaEntity> exact = vendorRepo.findByVendorCodeIgnoreCase(canonicalCode);
+            if (exact.isPresent()) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveRefundId(UUID vendorIdOrNull, String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank() || refundRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            Optional<RefundJpaEntity> ref = refundRepo.findById(uuid);
+            if (ref.isPresent() && isRefundInScope(ref.get(), vendorIdOrNull)) {
+                return Optional.of(ref.get().getId());
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("REF"))) {
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(code.normalizedCode());
+            if (seedUuid.isPresent()) {
+                Optional<RefundJpaEntity> seeded = refundRepo.findById(seedUuid.get());
+                if (seeded.isPresent() && isRefundInScope(seeded.get(), vendorIdOrNull)) {
+                    return Optional.of(seeded.get().getId());
+                }
+            }
+            Optional<RefundJpaEntity> exact = refundRepo.findByRefundCodeIgnoreCase(code.normalizedCode());
+            if (exact.isPresent() && isRefundInScope(exact.get(), vendorIdOrNull)) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolvePayoutId(UUID vendorIdOrNull, String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank() || payoutRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            Optional<PayoutRequestJpaEntity> payout = payoutRepo.findById(uuid)
+                    .filter(p -> vendorIdOrNull == null || vendorIdOrNull.equals(p.getVendorId()));
+            if (payout.isPresent()) {
+                return Optional.of(payout.get().getId());
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("PAYV", "PAY"))) {
+            String canonicalCode = "PAYV-" + code.hexPart();
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(canonicalCode);
+            if (seedUuid.isPresent()) {
+                Optional<PayoutRequestJpaEntity> seeded = payoutRepo.findById(seedUuid.get())
+                        .filter(p -> vendorIdOrNull == null || vendorIdOrNull.equals(p.getVendorId()));
+                if (seeded.isPresent()) {
+                    return Optional.of(seeded.get().getId());
+                }
+            }
+            Optional<PayoutRequestJpaEntity> exact = payoutRepo.findByPayoutCodeIgnoreCase(canonicalCode)
+                    .filter(p -> vendorIdOrNull == null || vendorIdOrNull.equals(p.getVendorId()));
+            if (exact.isPresent()) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolvePaymentId(String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank() || paymentRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            if (paymentRepo.existsById(uuid)) {
+                return Optional.of(uuid);
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("PAYU", "PAY"))) {
+            String canonicalCode = "PAYU-" + code.hexPart();
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(canonicalCode);
+            if (seedUuid.isPresent() && paymentRepo.existsById(seedUuid.get())) {
+                return seedUuid;
+            }
+            Optional<PaymentJpaEntity> exact = paymentRepo.findByPaymentCodeIgnoreCase(canonicalCode);
+            if (exact.isPresent()) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveSettlementId(UUID vendorIdOrNull, String rawRefOrText) {
+        if (rawRefOrText == null || rawRefOrText.isBlank() || settlementRepo == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            Optional<SettlementJpaEntity> stl = settlementRepo.findById(uuid)
+                    .filter(s -> vendorIdOrNull == null || vendorIdOrNull.equals(s.getVendorId()));
+            if (stl.isPresent()) {
+                return Optional.of(stl.get().getId());
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("STL"))) {
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(code.normalizedCode());
+            if (seedUuid.isPresent()) {
+                Optional<SettlementJpaEntity> seeded = settlementRepo.findById(seedUuid.get())
+                        .filter(s -> vendorIdOrNull == null || vendorIdOrNull.equals(s.getVendorId()));
+                if (seeded.isPresent()) {
+                    return Optional.of(seeded.get().getId());
+                }
+            }
+            Optional<SettlementJpaEntity> exact = settlementRepo.findBySettlementCodeIgnoreCase(code.normalizedCode())
+                    .filter(s -> vendorIdOrNull == null || vendorIdOrNull.equals(s.getVendorId()));
+            if (exact.isPresent()) {
+                return Optional.of(exact.get().getId());
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveEquipmentForVendor(UUID vendorId, String rawRefOrText) {
+        if (vendorId == null || rawRefOrText == null || rawRefOrText.isBlank() || equipmentStore == null) {
+            return Optional.empty();
+        }
+        for (UUID uuid : extractUuids(rawRefOrText)) {
+            if (equipmentStore.equipment(vendorId, uuid, false).isPresent()) {
+                return Optional.of(uuid);
+            }
+        }
+        for (ExtractedCode code : extractCodes(rawRefOrText, Set.of("EQP", "EQ"))) {
+            String canonicalCode = "EQP-" + code.hexPart();
+            Optional<UUID> seedUuid = DisplayCodeFormatter.tryReconstructSeedUuid(canonicalCode);
+            if (seedUuid.isPresent() && equipmentStore.equipment(vendorId, seedUuid.get(), false).isPresent()) {
+                return seedUuid;
+            }
+            Optional<UUID> exact = equipmentStore.findIdByEquipmentCode(vendorId, canonicalCode);
+            if (exact.isPresent()) {
+                return exact;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean isRefundInScope(RefundJpaEntity refund, UUID vendorIdOrNull) {
+        if (vendorIdOrNull == null) {
+            return true;
+        }
+        if (refund.getSubOrderId() == null || subOrderRepo == null) {
+            return false;
+        }
+        return subOrderRepo.findById(refund.getSubOrderId())
+                .map(so -> vendorIdOrNull.equals(so.getVendorId()))
+                .orElse(false);
     }
 
     public static String stripUuids(String text) {
@@ -272,10 +668,13 @@ public class AiEntityReferenceResolver {
                     return Optional.of(new ResolvedOrder(exact.get().getMasterOrderId(), exact.get().getId(),
                             effectiveSubCode(exact.get()), true));
                 }
-                for (SubOrderJpaEntity so : subOrderRepo.findAll(
-                        PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))) {
-                    if (matchesSubCode(so, code)) {
-                        return Optional.of(new ResolvedOrder(so.getMasterOrderId(), so.getId(), effectiveSubCode(so), true));
+                Page<SubOrderJpaEntity> fallback = subOrderRepo.findAll(
+                        PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")));
+                if (fallback != null) {
+                    for (SubOrderJpaEntity so : fallback) {
+                        if (matchesSubCode(so, code)) {
+                            return Optional.of(new ResolvedOrder(so.getMasterOrderId(), so.getId(), effectiveSubCode(so), true));
+                        }
                     }
                 }
             } else if (masterOrderRepo != null) {
@@ -291,10 +690,13 @@ public class AiEntityReferenceResolver {
                 if (exact.isPresent()) {
                     return Optional.of(new ResolvedOrder(exact.get().getId(), null, effectiveOrderCode(exact.get()), false));
                 }
-                for (MasterOrderJpaEntity mo : masterOrderRepo.findAll(
-                        PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))) {
-                    if (matchesMasterCode(mo, code)) {
-                        return Optional.of(new ResolvedOrder(mo.getId(), null, effectiveOrderCode(mo), false));
+                Page<MasterOrderJpaEntity> fallback = masterOrderRepo.findAll(
+                        PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")));
+                if (fallback != null) {
+                    for (MasterOrderJpaEntity mo : fallback) {
+                        if (matchesMasterCode(mo, code)) {
+                            return Optional.of(new ResolvedOrder(mo.getId(), null, effectiveOrderCode(mo), false));
+                        }
                     }
                 }
             }
@@ -333,11 +735,19 @@ public class AiEntityReferenceResolver {
                     return Optional.of(seeded.get().getId());
                 }
             }
-            for (DisputeJpaEntity d : disputeRepo.findAll(
-                    PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")))) {
-                if (DisplayCodeFormatter.format(d.getId(), "DISP").equalsIgnoreCase(code.normalizedCode())
-                        && isDisputeInScope(d, vendorIdOrNull)) {
-                    return Optional.of(d.getId());
+            Optional<DisputeJpaEntity> exact = disputeRepo.findByDisputeCodeIgnoreCase(code.normalizedCode());
+            if (exact.isPresent() && isDisputeInScope(exact.get(), vendorIdOrNull)) {
+                return Optional.of(exact.get().getId());
+            }
+            Page<DisputeJpaEntity> fallback = disputeRepo.findAll(
+                    PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")));
+            if (fallback != null) {
+                for (DisputeJpaEntity d : fallback) {
+                    if (DisplayCodeFormatter.formatOrExisting(d.getDisputeCode(), d.getId(), DisplayCodeFormatter.PREFIX_DISPUTE)
+                            .equalsIgnoreCase(code.normalizedCode())
+                            && isDisputeInScope(d, vendorIdOrNull)) {
+                        return Optional.of(d.getId());
+                    }
                 }
             }
         }
@@ -472,14 +882,10 @@ public class AiEntityReferenceResolver {
     }
 
     private static String effectiveOrderCode(MasterOrderJpaEntity mo) {
-        return (mo.getOrderCode() != null && !mo.getOrderCode().isBlank())
-                ? mo.getOrderCode()
-                : DisplayCodeFormatter.format(mo.getId(), "ORD");
+        return DisplayCodeFormatter.formatOrExisting(mo.getOrderCode(), mo.getId(), DisplayCodeFormatter.PREFIX_ORDER);
     }
 
     private static String effectiveSubCode(SubOrderJpaEntity so) {
-        return (so.getSubOrderCode() != null && !so.getSubOrderCode().isBlank())
-                ? so.getSubOrderCode()
-                : DisplayCodeFormatter.format(so.getId(), "SUB");
+        return DisplayCodeFormatter.formatOrExisting(so.getSubOrderCode(), so.getId(), DisplayCodeFormatter.PREFIX_SUB_ORDER);
     }
 }

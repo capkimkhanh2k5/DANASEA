@@ -34,29 +34,33 @@ Spring Boot Core Backend (Clean Architecture)
 
 ---
 
-## 2. BỘ CÔNG CỤ TOÀN DIỆN CỦA TRỢ LÝ ẢO (AI TOOL REGISTRY — 15 TOOLS)
+## 2. BỘ CÔNG CỤ TOÀN DIỆN CỦA TRỢ LÝ ẢO (AI TOOL REGISTRY — 20 CUSTOMER TOOLS)
 
-Trợ lý ảo (`POST /api/assistant/chat`) được trang bị **15 công cụ kỹ thuật** (6 công cụ cơ bản + 9 công cụ khách hàng mở rộng):
+Trợ lý ảo khách hàng (`POST /api/assistant/chat`) được trang bị **20 công cụ kỹ thuật** (6 công cụ cơ bản + 14 công cụ khách hàng mở rộng):
 
-### A. 6 Công cụ cơ bản (Legacy Core Tools)
-1. **`search_services`** *(READ - PostgreSQL)*: Tìm kiếm dịch vụ theo từ khóa, tầm giá và danh mục bằng Full-Text Search.
-2. **`get_service_detail`** *(READ - PostgreSQL)*: Lấy thông tin chi tiết dịch vụ, biểu giá các tùy chọn đặt và các khung giờ khả dụng.
-3. **`get_policy`** *(READ - PostgreSQL/Redis)*: Đọc chính xác văn bản chính sách hệ thống (Hủy vé, hoàn tiền, hủy do thời tiết, quy chuẩn an toàn).
-4. **`get_weather_forecast`** *(READ - Weather API)*: Dự báo thời tiết và tình trạng sóng biển tại các vùng biển Đà Nẵng (Sơn Trà, Mỹ Khê, Mân Thái).
-5. **`get_safety_alert`** *(READ - Maritime Safety)*: Cảnh báo an toàn hàng hải, ngưỡng rủi ro sóng to gió lớn cho từng loại hình hoạt động biển.
-6. **`request_booking_confirmation`** *(WRITE - Redis)*: Tạo phiếu xác nhận đặt chỗ nháp (`ConfirmationCard`) dạng Native Option với `option_id`, `slot_id`, `unitPrice`, `participants` lưu vào Redis với TTL 15 phút.
+### A. 6 Công cụ cơ bản (Core Tools)
+1. **`get_service_detail`** *(READ - PostgreSQL)*: Lấy thông tin chi tiết dịch vụ theo UUID hoặc mã `#SRV-XXXXXXXX`, biểu giá các tùy chọn đặt và khung giờ khả dụng.
+2. **`get_policy`** *(READ - PostgreSQL/Redis)*: Đọc chính xác văn bản chính sách hệ thống (Hủy vé, hoàn tiền, hủy do thời tiết, quy chuẩn an toàn).
+3. **`get_weather_forecast`** *(READ - Weather API)*: Dự báo thời tiết và tình trạng sóng biển tại các vùng biển Đà Nẵng (Sơn Trà, Mỹ Khê, Mân Thái).
+4. **`get_safety_alert`** *(READ - Maritime Safety)*: Cảnh báo an toàn hàng hải, ngưỡng rủi ro sóng to gió lớn cho từng loại hình hoạt động biển.
+5. **`request_booking_confirmation`** *(WRITE - Redis)*: Tạo phiếu xác nhận đặt chỗ nháp (`ConfirmationCard`) dạng Native Option với `option_id`, `slot_id`, `unitPrice`, `participants` lưu vào Redis với TTL 15 phút.
+6. **`get_payment_providers`** *(READ - System Config)*: Đọc danh sách các cổng thanh toán đang bật/tắt trên DANASEA (`VNPAY`, `MOMO`, `SEPAY`, `PAYPAL`, `PAYOS`, `ZALOPAY`).
 
-### B. 9 Công cụ mở rộng khách hàng (CustomerFeatureTool)
-7. **`ai_smart_search`** *(READ)*: Tìm kiếm dịch vụ bằng ngôn ngữ tự nhiên, tự động trích xuất ngân sách nhóm, số người, ngày đi và ràng buộc giờ.
+### B. 14 Công cụ mở rộng khách hàng (CustomerFeatureTool)
+7. **`ai_smart_search`** *(READ)*: Công cụ tìm kiếm dịch vụ chính bằng ngôn ngữ tự nhiên, tự động trích xuất ngân sách nhóm, số người, ngày đi và ràng buộc giờ.
 8. **`ai_recommend_services`** *(READ)*: Đề xuất dịch vụ dựa trên sở thích, điểm đánh giá và điểm tương quan `RELEVANCE` từ Quyet Worker.
 9. **`ai_nearby_services`** *(READ)*: Tìm kiếm trải nghiệm biển xung quanh tọa độ GPS người dùng bằng công thức bán kính Haversine.
 10. **`ai_compare_services`** *(READ)*: So sánh từ 2 đến 4 dịch vụ về tổng chi phí cho cả đoàn, quyền lợi gói, thời lượng và chính sách hoàn tiền chung.
 11. **`ai_plan_itinerary`** *(WRITE - PostgreSQL V21/V23)*: Tự động lập lịch trình du lịch biển tối ưu ngân sách, kiểm tra thời gian di chuyển giữa các điểm và tính an toàn thời tiết.
 12. **`ai_replan_itinerary`** *(WRITE - PostgreSQL V23)*: Tái lập lịch trình khi có slot bị hủy hoặc thời tiết thay đổi, sinh Proposal diff và kiểm soát đồng thời bằng Optimistic Locking (`@Version`).
-13. **`ai_review_summary`** *(READ)*: Đọc tóm tắt đánh giá trích xuất từ tối đa 50 bình luận thực tế; Quyet phân tích khía cạnh và CLI Proxy trích dẫn câu có ID nguồn kiểm chứng.
-14. **`ai_weather_slot`** *(READ)*: Kiểm tra an toàn thời tiết cho một ca dịch vụ cụ thể; nếu thiếu dữ liệu sẽ trả về `UNKNOWN` chứ không tự ý cho phép đặt chỗ.
-15. **`ai_customer_support`** *(READ)*: Tra cứu trạng thái đơn hàng của chính khách hàng đăng nhập và xem trước chính sách hủy (`CancellationPreviewResult`).
-16. **`ai_marine_briefing`** *(READ - PostgreSQL/Weather)*: Cẩm nang an toàn biển và checklist đồ cần mang cá nhân hóa theo từng hoạt động đặt chỗ của khách.
+13. **`ai_list_itineraries`** *(READ)*: Liệt kê các lịch trình đã lưu của khách hàng kèm mã `#ITIN-XXXXXXXX`, phiên bản và danh sách hoạt động.
+14. **`ai_get_itinerary`** *(READ)*: Đọc chi tiết một lịch trình đã lưu của khách hàng cùng các đề xuất `PENDING`.
+15. **`ai_itinerary_history`** *(READ / WRITE)*: Xem lịch sử phiên bản lịch trình và tạo đề xuất khôi phục phiên bản cũ sau khi tái thẩm định.
+16. **`ai_review_summary`** *(READ)*: Đọc tóm tắt đánh giá trích xuất từ tối đa 50 bình luận thực tế; Quyet phân tích khía cạnh và CLI Proxy trích dẫn câu có ID nguồn kiểm chứng.
+17. **`ai_weather_slot`** *(READ)*: Kiểm tra an toàn thời tiết cho một ca dịch vụ cụ thể (UUID hoặc `#SLOT-XXXXXXXX`); nếu thiếu dữ liệu sẽ trả về `UNKNOWN` chứ không tự ý cho phép đặt chỗ.
+18. **`ai_list_orders`** *(READ)*: Liệt kê các đơn hàng gần nhất của khách hàng đăng nhập kèm mã `#ORD-XXXXXXXX` và trạng thái.
+19. **`ai_customer_support`** *(READ)*: Tra cứu trạng thái đơn hàng của chính khách hàng đăng nhập và xem trước chính sách hủy (`CancellationPreviewResult`).
+20. **`ai_marine_briefing`** *(READ - PostgreSQL/Weather)*: Cẩm nang an toàn biển và checklist đồ cần mang cá nhân hóa theo từng hoạt động đặt chỗ của khách.
 
 ### C. Bộ công cụ dành cho Đối tác (VendorFeatureTool — 5 Tools)
 17. **`vendor_dashboard_summary`**: Báo cáo tổng hợp số liệu kinh doanh, tỷ lệ lấp đầy slot và đánh giá chất lượng.

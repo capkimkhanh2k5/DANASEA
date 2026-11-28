@@ -25,6 +25,7 @@ import jakarta.persistence.LockModeType;
 
 @Repository
 public interface JpaRefundRepository extends JpaRepository<RefundJpaEntity, UUID>, JpaSpecificationExecutor<RefundJpaEntity> {
+    Optional<RefundJpaEntity> findByRefundCodeIgnoreCase(String refundCode);
     Optional<RefundJpaEntity> findByProviderAndProviderRefundId(PaymentProvider provider, String providerRefundId);
     Optional<RefundJpaEntity> findByProviderRefundId(String providerRefundId);
     Optional<RefundJpaEntity> findByGatewayRequestId(String gatewayRequestId);

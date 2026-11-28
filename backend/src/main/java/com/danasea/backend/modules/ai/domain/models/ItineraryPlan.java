@@ -6,6 +6,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
+
 public record ItineraryPlan(String status, TravelContext context, BigDecimal totalPrice, List<Item> items,
                             List<String> unresolvedConstraints, String planningMethod, boolean inventoryReserved) {
     public record Item(UUID serviceId, UUID optionId, UUID slotId, String serviceName,
@@ -14,14 +16,24 @@ public record ItineraryPlan(String status, TravelContext context, BigDecimal tot
                        String weatherStatus, boolean provisionalWeather, String weatherWarning) {}
     public record Saved(UUID id, UUID ownerId, long version, ItineraryPlan plan,
                         OffsetDateTime createdAt, OffsetDateTime updatedAt, String lifecycle,
-                        boolean bookingChanged, String locale) {
+                        boolean bookingChanged, String locale, String itineraryCode) {
+        public Saved {
+            if ((itineraryCode == null || itineraryCode.isBlank()) && id != null) {
+                itineraryCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_ITINERARY);
+            }
+        }
         public Saved(UUID id, UUID ownerId, long version, ItineraryPlan plan,
                      OffsetDateTime createdAt, OffsetDateTime updatedAt) {
-            this(id, ownerId, version, plan, createdAt, updatedAt, "DRAFT", false, "vi");
+            this(id, ownerId, version, plan, createdAt, updatedAt, "DRAFT", false, "vi", null);
         }
         public Saved(UUID id, UUID ownerId, long version, ItineraryPlan plan,
                      OffsetDateTime createdAt, OffsetDateTime updatedAt, String lifecycle, boolean bookingChanged) {
-            this(id, ownerId, version, plan, createdAt, updatedAt, lifecycle, bookingChanged, "vi");
+            this(id, ownerId, version, plan, createdAt, updatedAt, lifecycle, bookingChanged, "vi", null);
+        }
+        public Saved(UUID id, UUID ownerId, long version, ItineraryPlan plan,
+                     OffsetDateTime createdAt, OffsetDateTime updatedAt, String lifecycle,
+                     boolean bookingChanged, String locale) {
+            this(id, ownerId, version, plan, createdAt, updatedAt, lifecycle, bookingChanged, locale, null);
         }
     }
     public record Alternative(String id, ItineraryPlan plan, List<String> tradeOffs) {}

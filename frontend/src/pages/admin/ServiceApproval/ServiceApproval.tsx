@@ -29,7 +29,7 @@ function mapResultToRecord(
   const vendorName =
     vendorMap?.get(s.vendorId) ||
     MOCK_ADMIN_VENDORS.find(v => v.id === s.vendorId)?.businessName ||
-    (s.vendorId ? `Đối tác #${formatDisplayCode(s.vendorId, 'VND')}` : 'Chưa liên kết đối tác');
+    (s.vendorId ? `Đối tác #${formatDisplayCode(s.vendorId, 'VEN')}` : 'Chưa liên kết đối tác');
 
   const categoryName =
     categoryMap?.get(s.categoryId) ||

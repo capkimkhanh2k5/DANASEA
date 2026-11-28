@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockMakers;
+import org.mockito.Mockito;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -83,15 +84,14 @@ import com.danasea.backend.modules.ai.application.usecases.VendorSlotAdvisorUseC
 import com.danasea.backend.modules.ai.application.usecases.VendorSlotAdvisorUseCase.SlotAdvisorResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
+import com.danasea.backend.modules.ai.domain.models.LlmResponse;
+import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.infrastructure.persistence.AssessmentCaseStoreAdapter;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiAssessmentCaseJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiAssessmentCaseRepository;
 import com.danasea.backend.modules.order.application.api.AiPolicyReader;
 import com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase;
 import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
-import com.danasea.backend.shared.i18n.LocalizedMessageService;
-import com.danasea.backend.modules.ai.domain.models.LlmResponse;
-import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
@@ -101,18 +101,12 @@ import com.danasea.backend.modules.service.infrastructure.persistence.entities.S
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.danasea.backend.modules.ai.application.usecases.PolicyChatAnswer;
-import com.danasea.backend.modules.order.application.api.AiPolicyReader;
-import com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase;
-import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
-import com.danasea.backend.shared.i18n.LocalizedMessageService;
-import java.time.temporal.ChronoUnit;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mockito;
 
 class VendorAdminAiFeaturesTest {
 
@@ -1287,7 +1281,7 @@ class VendorAdminAiFeaturesTest {
         assertThat(v18.message())
                 .contains("Bằng chứng từ đánh giá đã xác minh")
                 .contains("Giả thuyết vận hành cần kiểm chứng thêm")
-                .contains(revWaitId.toString())
+                .contains(DisplayCodeFormatter.formatWithHash(revWaitId, DisplayCodeFormatter.PREFIX_REVIEW))
                 .contains("2/5")
                 .contains("chờ cano tại bến hơn 30 phút")
                 .contains("cỡ mẫu còn nhỏ");

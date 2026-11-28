@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.ai.application.tools;
 
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 
@@ -36,11 +39,14 @@ import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Revision;
 import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Saved;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+@Slf4j
 public class CustomerFeatureTool implements ToolExecutor {
+    private static final Pattern ISO_DATE_PATTERN = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Set<String> AUTHENTICATED_TOOLS = Set.of(
             "ai_plan_itinerary", "ai_replan_itinerary", "ai_list_itineraries",
             "ai_get_itinerary", "ai_itinerary_history", "ai_list_orders",
@@ -99,14 +105,19 @@ public class CustomerFeatureTool implements ToolExecutor {
                 case "ai_smart_search" -> discovery.execute(criteria(args), "SEARCH", language);
                 case "ai_recommend_services" -> discovery.execute(criteria(args), "RECOMMENDATION", language, userId);
                 case "ai_nearby_services" -> discovery.execute(criteria(args), "NEARBY", language);
-                case "ai_compare_services" -> comparisons.execute(ids(args, "serviceIds"), criteria(args), language);
+                case "ai_compare_services" -> comparisons.execute(serviceIds(args, "serviceIds"), criteria(args), language);
                 case "ai_plan_itinerary" -> planItinerary(userId, args, language);
                 case "ai_replan_itinerary" -> replanItinerary(userId, args, language);
                 case "ai_list_itineraries" -> listItineraries(userId, args);
                 case "ai_get_itinerary" -> getItinerary(userId, args);
                 case "ai_itinerary_history" -> itineraryHistory(userId, args, language);
-                case "ai_review_summary" -> reviews.execute(id(args, "serviceId"), language);
-                case "ai_weather_slot" -> weather.execute(id(args, "serviceId"), id(args, "optionId"), id(args, "slotId"), criteria(args), language);
+                case "ai_review_summary" -> reviews.execute(resolveServiceId(args, "serviceId"), language);
+                case "ai_weather_slot" -> weather.execute(
+                        optionalServiceId(args, "serviceId"),
+                        optionalUuid(args, "optionId"),
+                        resolveSlotId(args, "slotId"),
+                        args.hasNonNull("criteria") && args.get("criteria").isObject() ? criteria(args) : null,
+                        language);
                 case "ai_list_orders" -> listOrders(userId, args);
                 case "ai_customer_support" -> support.execute(userId,
                         args.hasNonNull("orderId") ? resolveCustomerOrderId(userId, args, "orderId") : null,
@@ -128,6 +139,7 @@ public class CustomerFeatureTool implements ToolExecutor {
             return error("VERSION_CONFLICT_RELOAD_REQUIRED",
                     "Itinerary version has changed. Read the latest itinerary and proposals before replanning.");
         } catch (Exception exception) {
+            log.error("Customer tool {} failed unexpectedly: {}", name, exception.getMessage(), exception);
             return error("FEATURE_UNAVAILABLE", "The requested feature is unavailable or access was denied");
         }
     }
@@ -165,11 +177,11 @@ public class CustomerFeatureTool implements ToolExecutor {
     }
 
     private ObjectNode replanItinerary(UUID userId, JsonNode args, SupportedLanguage language) throws Exception {
-        UUID itineraryId = id(args, "itineraryId");
+        UUID itineraryId = resolveItineraryId(userId, args, "itineraryId");
         long expectedVersion = version(args);
         TravelContext replacement = args.hasNonNull("criteria") ? criteria(args) : null;
-        Set<UUID> excludedServices = Set.copyOf(optionalIds(args, "excludedServiceIds"));
-        Set<UUID> excludedSlots = Set.copyOf(optionalIds(args, "excludedSlotIds"));
+        Set<UUID> excludedServices = Set.copyOf(optionalServiceIds(args, "excludedServiceIds"));
+        Set<UUID> excludedSlots = Set.copyOf(optionalSlotIds(args, "excludedSlotIds"));
         Integer targetItemIndex = args.hasNonNull("targetItemIndex") ? boundedInt(args, "targetItemIndex", 1, 20) : null;
         LocalTime targetDayStart = optionalTime(args, "targetDayStart");
         LocalTime targetDayEnd = optionalTime(args, "targetDayEnd");
@@ -195,6 +207,7 @@ public class CustomerFeatureTool implements ToolExecutor {
         }
         ObjectNode out = mapper.valueToTree(replanned);
         out.put("itineraryId", replanned.itinerary().id().toString());
+        out.put("itineraryCode", replanned.itinerary().itineraryCode());
         String status = replanned.proposal() != null && replanned.proposal().plan() != null
                 ? replanned.proposal().plan().status() : "PROPOSED";
         out.put("status", status);
@@ -214,6 +227,7 @@ public class CustomerFeatureTool implements ToolExecutor {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("index", index + 1);
             entry.put("id", saved.id());
+            entry.put("itineraryCode", saved.itineraryCode());
             entry.put("version", saved.version());
             entry.put("lifecycle", saved.lifecycle());
             entry.put("totalPrice", saved.plan() == null ? null : saved.plan().totalPrice());
@@ -236,7 +250,7 @@ public class CustomerFeatureTool implements ToolExecutor {
     }
 
     private Map<String, Object> getItinerary(UUID userId, JsonNode args) {
-        UUID itineraryId = id(args, "itineraryId");
+        UUID itineraryId = resolveItineraryId(userId, args, "itineraryId");
         Saved saved = plans.get(itineraryId, userId);
         List<Proposal> pendingProposals = plans.proposals(itineraryId, userId).stream()
                 .filter(proposal -> "PENDING".equals(proposal.state()))
@@ -245,6 +259,7 @@ public class CustomerFeatureTool implements ToolExecutor {
         out.put("status", "AVAILABLE");
         out.put("id", saved.id());
         out.put("itineraryId", saved.id());
+        out.put("itineraryCode", saved.itineraryCode());
         out.put("version", saved.version());
         out.put("lifecycle", saved.lifecycle());
         out.put("bookingChanged", saved.bookingChanged());
@@ -257,7 +272,7 @@ public class CustomerFeatureTool implements ToolExecutor {
     }
 
     private Map<String, Object> itineraryHistory(UUID userId, JsonNode args, SupportedLanguage language) {
-        UUID itineraryId = id(args, "itineraryId");
+        UUID itineraryId = resolveItineraryId(userId, args, "itineraryId");
         Long restoreRevisionVersion = args.hasNonNull("restoreRevisionVersion")
                 ? nonNegativeLong(args, "restoreRevisionVersion") : null;
         Long expectedVersion = args.hasNonNull("expectedVersion") ? nonNegativeLong(args, "expectedVersion") : null;
@@ -278,6 +293,7 @@ public class CustomerFeatureTool implements ToolExecutor {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "AVAILABLE");
         out.put("itineraryId", saved.id());
+        out.put("itineraryCode", saved.itineraryCode());
         out.put("currentVersion", saved.version());
         out.put("lifecycle", saved.lifecycle());
         out.put("revisions", revisions);
@@ -298,9 +314,11 @@ public class CustomerFeatureTool implements ToolExecutor {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("index", index + 1);
             row.put("serviceId", item.serviceId());
+            row.put("serviceCode", DisplayCodeFormatter.format(item.serviceId(), DisplayCodeFormatter.PREFIX_SERVICE));
             row.put("serviceName", item.serviceName());
             row.put("optionId", item.optionId());
             row.put("slotId", item.slotId());
+            row.put("slotCode", DisplayCodeFormatter.format(item.slotId(), DisplayCodeFormatter.PREFIX_SLOT));
             row.put("start", item.start());
             row.put("end", item.end());
             row.put("partyTotal", item.partyTotal());
@@ -312,7 +330,66 @@ public class CustomerFeatureTool implements ToolExecutor {
 
     private TravelContext criteria(JsonNode args) throws Exception {
         if (!args.hasNonNull("criteria") || !args.get("criteria").isObject()) throw new IllegalArgumentException("criteria is required");
-        return mapper.treeToValue(args.get("criteria"), TravelRequest.class).context();
+        ObjectNode normalized = ((ObjectNode) args.get("criteria")).deepCopy();
+        coerceQueryArrayToString(normalized);
+        promoteMisplacedIsoDate(normalized, "dayStart", "from");
+        promoteMisplacedIsoDate(normalized, "dayEnd", "to");
+        return mapper.treeToValue(normalized, TravelRequest.class).context();
+    }
+
+    private static void coerceQueryArrayToString(ObjectNode criteria) {
+        if (!criteria.hasNonNull("query") || !criteria.get("query").isArray()) return;
+        List<String> parts = new ArrayList<>();
+        for (JsonNode item : criteria.get("query")) {
+            if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                parts.add(item.asText().trim());
+            }
+        }
+        criteria.put("query", String.join(" ", parts));
+    }
+
+    private static void promoteMisplacedIsoDate(ObjectNode criteria, String timeField, String dateField) {
+        if (!criteria.hasNonNull(timeField) || !criteria.get(timeField).isTextual()) return;
+        String value = criteria.get(timeField).asText().trim();
+        if (ISO_DATE_PATTERN.matcher(value).matches()) {
+            try {
+                LocalDate.parse(value);
+                if (!criteria.hasNonNull(dateField) || criteria.get(dateField).asText("").isBlank()) {
+                    criteria.put(dateField, value);
+                }
+                criteria.remove(timeField);
+            } catch (DateTimeException ignored) { }
+        }
+    }
+
+    private UUID resolveSlotId(JsonNode args, String key) {
+        if (!args.path(key).isTextual()) throw new IllegalArgumentException(key + " must be a UUID or #SLOT-XXXXXXXX code");
+        String raw = args.get(key).asText().trim();
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveSlotId(raw);
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw);
+    }
+
+    private UUID resolveServiceId(JsonNode args, String key) {
+        if (!args.path(key).isTextual()) throw new IllegalArgumentException(key + " must be a UUID or #SRV-XXXXXXXX code");
+        String raw = args.get(key).asText().trim();
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveServiceId(raw);
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw);
+    }
+
+    private UUID optionalServiceId(JsonNode args, String key) {
+        if (!args.hasNonNull(key) || !args.get(key).isTextual() || args.get(key).asText().isBlank()) return null;
+        return resolveServiceId(args, key);
+    }
+
+    private UUID optionalUuid(JsonNode args, String key) {
+        if (!args.hasNonNull(key) || !args.get(key).isTextual() || args.get(key).asText().isBlank()) return null;
+        return UUID.fromString(args.get(key).asText().trim());
     }
 
     private Map<String, Object> listOrders(UUID userId, JsonNode args) {
@@ -396,6 +473,47 @@ public class CustomerFeatureTool implements ToolExecutor {
         } catch (DateTimeException exception) {
             throw new IllegalArgumentException("Invalid " + key + " time format", exception);
         }
+    }
+
+    private UUID resolveItineraryId(UUID userId, JsonNode args, String key) {
+        if (!args.path(key).isTextual()) {
+            throw new IllegalArgumentException(key + " must be a UUID or #ITIN-XXXXXXXX code");
+        }
+        String raw = args.get(key).asText().trim();
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveItineraryForCustomer(userId, raw);
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw);
+    }
+
+    private List<UUID> optionalServiceIds(JsonNode args, String key) {
+        return args.hasNonNull(key) ? serviceIds(args, key) : List.of();
+    }
+
+    private List<UUID> serviceIds(JsonNode args, String key) {
+        if (!args.path(key).isArray() || args.path(key).size() > 50) throw new IllegalArgumentException(key + " must be a bounded UUID/code array");
+        return StreamSupport.stream(args.get(key).spliterator(), false).map(value -> {
+            String raw = value.asText().trim();
+            if (entityResolver != null) {
+                var resolved = entityResolver.resolveServiceId(raw);
+                if (resolved.isPresent()) return resolved.get();
+            }
+            return UUID.fromString(raw);
+        }).toList();
+    }
+
+    private List<UUID> optionalSlotIds(JsonNode args, String key) {
+        if (!args.hasNonNull(key)) return List.of();
+        if (!args.path(key).isArray() || args.path(key).size() > 50) throw new IllegalArgumentException(key + " must be a bounded UUID/code array");
+        return StreamSupport.stream(args.get(key).spliterator(), false).map(value -> {
+            String raw = value.asText().trim();
+            if (entityResolver != null) {
+                var resolved = entityResolver.resolveSlotId(raw);
+                if (resolved.isPresent()) return resolved.get();
+            }
+            return UUID.fromString(raw);
+        }).toList();
     }
 
     private List<UUID> optionalIds(JsonNode args, String key) { return args.hasNonNull(key) ? ids(args, key) : List.of(); }

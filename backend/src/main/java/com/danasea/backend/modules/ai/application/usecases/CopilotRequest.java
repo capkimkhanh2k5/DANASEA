@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -10,7 +11,6 @@ import java.util.regex.Pattern;
 
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
-import java.time.DayOfWeek;
 
 final class CopilotRequest {
     private static final Pattern REVENUE = words("doanh thu|gmv|revenue|turnover");
@@ -27,8 +27,13 @@ final class CopilotRequest {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern SERVICE_PRICE_QUERY = Pattern.compile(
-            "(?i)\\b(?:gia bao nhieu|bao nhieu tien|gia ve|gia tour|gia dich vu|bang gia|muc gia|don gia|"
+            "(?i)(?:\\b(?:bao nhieu tien|gia ve|gia tour|bang gia|muc gia|don gia|"
                     + "co gia|gia hien tai|gia niem yet|how much|what(?:\\s+is|'s)?\\s+the\\s+price|pricing|price\\s+of)\\b"
+                    + "|(?<!\\bdanh )\\bgia(?:\\s+bao nhieu|\\s+dich vu)\\b)"
+    );
+    private static final Pattern AMBIGUOUS_PERIOD_REF = Pattern.compile(
+            "(?i)\\b(?:thang do|thang ay|hai thang do|2 thang do|ky do|ky ay|giai doan do|khoang thoi gian do|"
+                    + "that month|those (?:two )?months|that period|that timeframe|that range)\\b"
     );
     private static final Pattern SERVICE_COUNT_PHRASE = Pattern.compile(
             "(?i)\\b(?:may|bao nhieu|tong(?: so)?|so luong|dem|how many|number of|count|total)\\s+"
@@ -47,7 +52,7 @@ final class CopilotRequest {
             + "goi y tour|tu van tour|len lich trinh|book a tour|book a service|find a tour|find services|"
             + "recommend a tour|plan an itinerary");
     private static final Pattern BOOKING_REPORT = words("luot dat|don dat|tinh hinh dat|thong ke|bao cao|booking metrics|"
-            + "booking volume|booking count|how many|top|nhieu nhat|bao nhieu|ti le");
+            + "booking volume|booking count|how many|top|nhieu nhat|bao nhieu|ti le|ty le|most|highest|rate|report|statistics");
     private static final Pattern MODERATION_OR_OPERATIONAL = words(
             "bai dang|bai viet|mo ta|kiem duyet|duong link|link|so dien thoai|sdt|hotline|"
                     + "chuyen khoan|chuyen tien|ngoai san|ngoai danasea|ngoai nen tang|quang cao|"
@@ -87,23 +92,28 @@ final class CopilotRequest {
                     + "today|yesterday|this month|last month)(?: thi sao)?[?!.]*$");
 
     private static final Pattern VENDOR_RANKING = Pattern.compile(
-            "(?i)\\b(?:top\\s*\\d*|xep hang|ranking|rank|dung dau|cao nhat|thap nhat|lon nhat|bac nhat)\\b"
+            "(?i)\\b(?:top\\s*\\d*|xep hang|ranking|rank|dung dau|cao nhat|thap nhat|lon nhat|bac nhat|"
+                    + "highest|lowest|best|worst|leading|top performing)\\b"
     );
     private static final Pattern VENDOR_COMPARE = words("so sanh|compare|doi chieu");
     private static final Pattern VENDOR_STATS = words(
             "theo doi tac|tung doi tac|cac doi tac|tat ca doi tac|moi doi tac|toan bo doi tac|"
             + "theo vendor|tung vendor|cac vendor|tat ca vendor|moi vendor|toan bo vendor|"
-            + "theo gian hang|tung gian hang|cac gian hang|tat ca gian hang|moi gian hang|toan bo gian hang"
+            + "theo gian hang|tung gian hang|cac gian hang|tat ca gian hang|moi gian hang|toan bo gian hang|"
+            + "by vendor|per vendor|each vendor|every vendor|all vendors|across vendors|vendor breakdown|"
+            + "by partner|per partner|each partner|all partners"
     );
     private static final Pattern TOP_N = Pattern.compile(
-            "(?i)\\b(?:top\\s*(\\d+)|(\\d+)\\s*(?:doi tac|vendor|gian hang|shop))\\b"
+            "(?i)\\b(?:top\\s*(\\d+)|(\\d+)\\s*(?:doi tac|vendors?|partners?|gian hang|shops?))\\b"
     );
     private static final Pattern TOP_1 = Pattern.compile(
-            "(?i)\\b(?:ai|doi tac|gian hang|vendor|don vi)\\b.*\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1)\\b|"
-            + "\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1)\\b.*\\b(?:ai|doi tac|gian hang|vendor|don vi)\\b"
+            "(?i)\\b(?:ai|doi tac|gian hang|vendor|partner|don vi|who|which vendor|which partner|which shop)\\b.*"
+            + "\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1|highest|lowest|best|worst|leading|number 1)\\b|"
+            + "\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1|highest|lowest|best|worst|leading|number 1)\\b.*"
+            + "\\b(?:ai|doi tac|gian hang|vendor|partner|don vi|who|which vendor|which partner|which shop)\\b"
     );
     private static final Pattern ALL_VENDORS = words(
-            "toan bo|tat ca|all|moi doi tac|moi vendor|moi gian hang"
+            "toan bo|tat ca|all|moi doi tac|moi vendor|moi gian hang|every vendor|all vendors|every partner|all partners|all shops"
     );
 
     private CopilotRequest() {}
@@ -162,6 +172,26 @@ final class CopilotRequest {
 
     static boolean isServicePrice(String text) {
         return matches(SERVICE_PRICE_QUERY, text);
+    }
+
+    static boolean hasAmbiguousPeriodReference(String original, String normalized) {
+        if (normalized == null || !AMBIGUOUS_PERIOD_REF.matcher(normalized).find()) {
+            return false;
+        }
+        return !hasExplicitPeriod(original, normalized);
+    }
+
+    static boolean hasExplicitPeriod(String original, String normalized) {
+        if (original != null && DATE.matcher(original).find()) return true;
+        if (normalized == null) return false;
+        return TRAILING_DAYS.matcher(normalized).find()
+                || QUARTER.matcher(normalized).find()
+                || SPECIFIC_MONTH.matcher(normalized).find()
+                || SPECIFIC_YEAR.matcher(normalized).find()
+                || matches(THIS_YEAR, normalized) || matches(LAST_YEAR, normalized)
+                || matches(THIS_WEEK, normalized) || matches(LAST_WEEK, normalized)
+                || matches(THIS_MONTH, normalized) || matches(LAST_MONTH, normalized)
+                || matches(TODAY_PERIOD, normalized) || matches(YESTERDAY, normalized);
     }
 
     static boolean isServiceCount(String text) {

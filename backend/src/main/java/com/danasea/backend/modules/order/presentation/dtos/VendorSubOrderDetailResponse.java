@@ -10,6 +10,7 @@ import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -71,4 +72,16 @@ public class VendorSubOrderDetailResponse {
 
     // F. Payment
     private PaymentOrderStatus paymentStatus;
+
+    // G. Standardized display codes
+    private String subOrderCode;
+    private String masterOrderCode;
+
+    public String getSubOrderCode() {
+        return DisplayCodeFormatter.formatOrExisting(subOrderCode, id, DisplayCodeFormatter.PREFIX_SUB_ORDER);
+    }
+
+    public String getMasterOrderCode() {
+        return DisplayCodeFormatter.formatOrExisting(masterOrderCode, masterOrderId, DisplayCodeFormatter.PREFIX_ORDER);
+    }
 }

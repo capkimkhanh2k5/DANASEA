@@ -34,7 +34,7 @@ const DEMO_SERVICE_NAMES: Record<string, string> = {
 
 function getVendorName(vendorId: string): string {
   const found = MOCK_ADMIN_VENDORS.find(v => v.id === vendorId);
-  return found?.businessName || `Đối tác #${formatDisplayCode(vendorId, 'VND')}`;
+  return found?.businessName || `Đối tác #${formatDisplayCode(vendorId, 'VEN')}`;
 }
 
 function getServiceName(serviceId: string): string {

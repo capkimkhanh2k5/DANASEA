@@ -28,7 +28,6 @@ import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.operation.application.api.AiReviewReadApi.ReviewEvidence;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.*;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import java.util.Arrays;
 
 class CustomerAiFeaturesTest {
     private final TravelDataPort data = mock(TravelDataPort.class);
@@ -98,7 +97,21 @@ class CustomerAiFeaturesTest {
         assertThat(TravelQueryParser.budget("ngân sách 1.000.000 VND")).isEqualByComparingTo("1000000");
         assertThat(TravelQueryParser.budget("dưới 1,5 triệu")).isEqualByComparingTo("1500000");
         assertThat(TravelQueryParser.partySize("3 người ngày mai")).isEqualTo(3);
+        assertThat(TravelQueryParser.partySize("Lập lịch cho hai vợ chồng ngày mai")).isEqualTo(2);
+        assertThat(TravelQueryParser.partySize("Plan for four travelers")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("Lập lịch cho gia đình tôi")).isNull();
+        assertThat(TravelQueryParser.mentionsCollectiveGroup("Lập lịch cho gia đình tôi")).isTrue();
         assertThat(TravelQueryParser.date("ngày mai")).isEqualTo(date);
+    }
+
+    @Test void plannerShortCircuitsOnNeedsInputWithoutCatalogSearchOrTomorrowFallback() {
+        var req = new TravelRequest("Lập lịch cho gia đình tôi.", null, null, null,
+                null, null, null, null, null, null, null, List.of(), null, null, false);
+        var alternatives = planner.alternatives(req.context(), Set.of(), Set.of(), List.of(), SupportedLanguage.VI);
+        assertThat(alternatives).hasSize(1);
+        assertThat(alternatives.getFirst().plan().status()).isEqualTo("NEEDS_INPUT");
+        assertThat(alternatives.getFirst().plan().unresolvedConstraints()).contains("REQUIRED_INPUT:PARTY_SIZE_REQUIRED");
+        verifyNoInteractions(data, weather);
     }
     @Test void nonFiniteCoordinatesAndNullInterestsAreRejected() {
         assertThatThrownBy(() -> new TravelContext("", null, null, 1, date, date, null, null,

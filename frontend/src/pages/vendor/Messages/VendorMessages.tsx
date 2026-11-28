@@ -210,7 +210,7 @@ export function VendorMessages() {
     if (authCust) {
       return authCust.name;
     }
-    return `Khách hàng #${formatDisplayCode(conv.customerId, 'CUST')}`;
+    return `Khách hàng #${formatDisplayCode(conv.customerId, 'USR')}`;
   };
 
   const filteredConversations = conversations.filter((c) => {

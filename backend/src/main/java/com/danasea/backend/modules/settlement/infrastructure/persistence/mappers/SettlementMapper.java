@@ -1,5 +1,10 @@
 package com.danasea.backend.modules.settlement.infrastructure.persistence.mappers;
 
+import java.util.Collections;
+import java.util.List;
+
+import org.springframework.stereotype.Component;
+
 import com.danasea.backend.modules.settlement.application.dtos.SettlementDetailResponse;
 import com.danasea.backend.modules.settlement.application.dtos.SettlementLineItemResponse;
 import com.danasea.backend.modules.settlement.application.dtos.SettlementResponse;
@@ -7,10 +12,7 @@ import com.danasea.backend.modules.settlement.domain.models.Settlement;
 import com.danasea.backend.modules.settlement.domain.models.SettlementLineItem;
 import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementJpaEntity;
 import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementLineItemJpaEntity;
-import org.springframework.stereotype.Component;
-
-import java.util.Collections;
-import java.util.List;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 @Component
 public class SettlementMapper {
@@ -105,6 +107,8 @@ public class SettlementMapper {
         if (entity == null) return null;
         return SettlementResponse.builder()
                 .id(entity.getId())
+                .settlementCode(DisplayCodeFormatter.formatOrExisting(
+                        entity.getSettlementCode(), entity.getId(), DisplayCodeFormatter.PREFIX_SETTLEMENT))
                 .vendorId(entity.getVendorId())
                 .periodStart(entity.getPeriodStart())
                 .periodEnd(entity.getPeriodEnd())

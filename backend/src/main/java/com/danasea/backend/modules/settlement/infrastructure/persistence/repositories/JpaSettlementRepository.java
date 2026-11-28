@@ -19,6 +19,8 @@ import java.util.UUID;
 @Repository("settlementJpaSettlementRepository")
 public interface JpaSettlementRepository extends JpaRepository<SettlementJpaEntity, UUID>, JpaSpecificationExecutor<SettlementJpaEntity> {
 
+    Optional<SettlementJpaEntity> findBySettlementCodeIgnoreCase(String settlementCode);
+
     Optional<SettlementJpaEntity> findByVendorIdAndPeriodStartAndPeriodEnd(
             UUID vendorId,
             LocalDate periodStart,

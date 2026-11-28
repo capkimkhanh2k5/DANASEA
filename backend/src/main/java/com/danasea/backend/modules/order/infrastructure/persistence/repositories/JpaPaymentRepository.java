@@ -26,6 +26,8 @@ import jakarta.persistence.LockModeType;
 @Repository
 public interface JpaPaymentRepository extends JpaRepository<PaymentJpaEntity, UUID>, JpaSpecificationExecutor<PaymentJpaEntity> {
 
+    Optional<PaymentJpaEntity> findByPaymentCodeIgnoreCase(String paymentCode);
+
     List<PaymentJpaEntity> findTop50ByProviderAndStatusAndCaptureRequestedAtIsNotNullOrderByCaptureRequestedAtAsc(
             PaymentProvider provider, PaymentStatus status);
 

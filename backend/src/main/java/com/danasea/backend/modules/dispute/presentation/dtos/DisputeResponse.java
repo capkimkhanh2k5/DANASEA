@@ -3,6 +3,7 @@ package com.danasea.backend.modules.dispute.presentation.dtos;
 import com.danasea.backend.modules.dispute.domain.models.DisputeReason;
 import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.entities.DisputeJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -27,8 +28,39 @@ public record DisputeResponse(
         String vendorResponse,
         List<String> vendorEvidenceUrls,
         OffsetDateTime vendorRespondedAt,
-        String resolvedByName
+        String resolvedByName,
+        String disputeCode
 ) {
+    public DisputeResponse {
+        if ((disputeCode == null || disputeCode.isBlank()) && id != null) {
+            disputeCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_DISPUTE);
+        }
+    }
+
+    public DisputeResponse(
+            UUID id,
+            UUID orderId,
+            UUID subOrderId,
+            UUID customerId,
+            DisputeReason reason,
+            String description,
+            List<String> evidenceUrls,
+            DisputeStatus status,
+            BigDecimal refundPercentage,
+            String adminNote,
+            UUID resolvedBy,
+            OffsetDateTime resolvedAt,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            String vendorResponse,
+            List<String> vendorEvidenceUrls,
+            OffsetDateTime vendorRespondedAt,
+            String resolvedByName
+    ) {
+        this(id, orderId, subOrderId, customerId, reason, description, evidenceUrls, status, refundPercentage, adminNote,
+                resolvedBy, resolvedAt, createdAt, updatedAt, vendorResponse, vendorEvidenceUrls, vendorRespondedAt,
+                resolvedByName, null);
+    }
     public DisputeResponse(
             UUID id,
             UUID orderId,
@@ -114,7 +146,8 @@ public record DisputeResponse(
                 entity.getVendorResponse(),
                 entity.getVendorEvidenceUrls(),
                 entity.getVendorRespondedAt(),
-                resolvedByName
+                resolvedByName,
+                DisplayCodeFormatter.formatOrExisting(entity.getDisputeCode(), entity.getId(), DisplayCodeFormatter.PREFIX_DISPUTE)
         );
     }
 

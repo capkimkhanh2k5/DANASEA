@@ -174,7 +174,7 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
         for (ServiceJpaEntity service : services) {
             var slots = slotRepo.findByServiceIdAndDateBetweenOrderByDateAscStartTimeAsc(service.getId(), today, toDate);
             for (var slot : slots) {
-                if (slot.getStatus() != SlotStatus.CANCELLED) {
+                if (slot.getStatus() == SlotStatus.OPEN) {
                     result.add(new VendorSlotItem(
                             slot.getId(), service.getId(), service.getName(), slot.getDate(), slot.getStartTime(), slot.getEndTime(),
                             slot.getCapacity(), slot.getBookedCount(), slot.getStatus().name()
