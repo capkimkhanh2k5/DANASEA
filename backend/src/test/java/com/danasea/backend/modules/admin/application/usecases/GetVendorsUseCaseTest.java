@@ -10,6 +10,7 @@ import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -59,7 +60,9 @@ class GetVendorsUseCaseTest {
 
         assertThat(response.getContent()).hasSize(1);
         assertThat(response.getContent().getFirst()).usingRecursiveComparison()
-                .ignoringFields("documents", "verifiedByName").isEqualTo(vendor);
+                .ignoringFields("documents", "verifiedByName", "vendorCode").isEqualTo(vendor);
+        assertThat(response.getContent().getFirst().getVendorCode())
+                .isEqualTo(DisplayCodeFormatter.format(vendor.getId(), DisplayCodeFormatter.PREFIX_VENDOR));
         assertThat(response.getNumber()).isEqualTo(2);
         assertThat(response.getSize()).isEqualTo(3);
         assertThat(response.getTotalElements()).isEqualTo(10);
