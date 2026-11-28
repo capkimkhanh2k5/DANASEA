@@ -28,7 +28,7 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
 }) {
   return <div className="admin-vendors-profile">
     <section className="admin-detail-section admin-vendors-profile-summary" aria-label="Thông tin chính">
-      <div className="admin-vendors-profile-heading"><img src={vendor.avatarUrl} alt="" width="56" height="56" /><div><span className="admin-vendors-mono" title={vendor.id}>#{formatDisplayCode(vendor.id, 'VND')}</span>
+      <div className="admin-vendors-profile-heading"><img src={vendor.avatarUrl} alt="" width="56" height="56" /><div><span className="admin-vendors-mono" title={vendor.id}>#{formatDisplayCode((vendor as { vendorCode?: string }).vendorCode || vendor.id, 'VEN')}</span>
         <div className="admin-vendors-profile-badges"><VendorStatus status={vendor.verificationStatus} /><AdminBadge tone={getBadgeTierTone(vendor.badgeTier)}>{getBadgeTierLabel(vendor.badgeTier)}</AdminBadge></div></div></div>
       <p>{vendor.address}</p>
       {vendor.verificationStatus === 'REJECTED' && vendor.rejectionReason && (

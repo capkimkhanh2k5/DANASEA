@@ -477,19 +477,22 @@ export const VendorContextPinModal: React.FC<Props> = ({
           case 'PAYOUT': {
             const res = await vendorPayoutService.getPayoutRequests('ALL', 0, 50).catch(() => null);
             if (res && res.content && res.content.length > 0) {
-              loaded = res.content.map((p) => ({
-                id: p.id,
-                type: 'PAYOUT',
-                title: `Rút tiền ${(p.amount || 0).toLocaleString()} đ`,
-                subtitle: `Ngày: ${new Date(p.createdAt).toLocaleDateString('vi-VN')} • Mã: #${formatDisplayCode(p.id, 'PAY')}`,
-                badge: p.status,
-                badgeVariant: p.status === 'PAID' ? 'success' : 'warning',
-                detailSpecs: [
-                  { label: 'Mã rút tiền', value: `#${formatDisplayCode(p.id, 'PAY')}` },
-                  { label: 'Số tiền', value: `${(p.amount || 0).toLocaleString()} đ` },
-                  { label: 'Trạng thái', value: p.status },
-                ],
-              }));
+              loaded = res.content.map((p) => {
+                const payoutCode = formatDisplayCode((p as { payoutCode?: string }).payoutCode || p.id, 'PAYV');
+                return {
+                  id: p.id,
+                  type: 'PAYOUT',
+                  title: `Rút tiền ${(p.amount || 0).toLocaleString()} đ`,
+                  subtitle: `Ngày: ${new Date(p.createdAt).toLocaleDateString('vi-VN')} • Mã: #${payoutCode}`,
+                  badge: p.status,
+                  badgeVariant: p.status === 'PAID' ? 'success' : 'warning',
+                  detailSpecs: [
+                    { label: 'Mã rút tiền', value: `#${payoutCode}` },
+                    { label: 'Số tiền', value: `${(p.amount || 0).toLocaleString()} đ` },
+                    { label: 'Trạng thái', value: p.status },
+                  ],
+                };
+              });
             }
             break;
           }
@@ -560,17 +563,32 @@ export const VendorContextPinModal: React.FC<Props> = ({
     onClose();
   };
 
+  const prefixForType = (type: string): string => {
+    const map: Record<string, string> = {
+      SERVICE: 'SRV',
+      ORDER: 'SUB',
+      REVIEW: 'REV',
+      DISPUTE: 'DISP',
+      SLOT: 'SLOT',
+      EQUIPMENT: 'EQP',
+      REFUND: 'REF',
+      PAYOUT: 'PAYV',
+    };
+    return map[type] || 'SRV';
+  };
+
   const handleManualPin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualIdInput.trim()) return;
     const cleanId = manualIdInput.trim();
+    const formattedCode = formatDisplayCode(cleanId, prefixForType(selectedType));
     onSelectContext({
       type: selectedType,
       id: cleanId,
-      label: `#${formatDisplayCode(cleanId, selectedType === 'ORDER' ? 'ORD' : selectedType === 'DISPUTE' ? 'DISP' : 'CTX')}`,
+      label: `#${formattedCode}`,
       meta: {
         categoryLabel: currentCategory.label,
-        title: `#${formatDisplayCode(cleanId, selectedType === 'ORDER' ? 'ORD' : selectedType === 'DISPUTE' ? 'DISP' : 'CTX')}`,
+        title: `#${formattedCode}`,
       },
     });
     onClose();
@@ -748,7 +766,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
                   title="Sao chép mã UUID"
                 >
                   {copiedId ? <CheckCheck className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  <span className="font-mono text-[10px]">#{formatDisplayCode(selectedItem.id, selectedType === 'ORDER' ? 'ORD' : 'CTX')}</span>
+                  <span className="font-mono text-[10px]">#{formatDisplayCode(selectedItem.id, prefixForType(selectedType))}</span>
                 </button>
               </div>
             </div>

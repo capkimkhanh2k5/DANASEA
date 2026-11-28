@@ -71,7 +71,11 @@ const CONTEXT_CODE_PREFIX: Record<string, string> = {
   SLOT: 'SLOT',
   EQUIPMENT: 'EQP',
   REFUND: 'REF',
-  PAYOUT: 'PAY',
+  PAYOUT: 'PAYV',
+  PAYMENT: 'PAYU',
+  SETTLEMENT: 'STL',
+  ITINERARY: 'ITIN',
+  VENDOR: 'VEN',
 };
 
 export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context, className = '' }) => {
@@ -81,7 +85,7 @@ export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context,
   const subtitle = (context.meta?.subtitle as string) || undefined;
   const badge = (context.meta?.badge as string) || cachedDbInfo?.status || undefined;
   const typeLabel = CONTEXT_TYPE_LABELS[context.type] || context.type;
-  const codePrefix = CONTEXT_CODE_PREFIX[context.type] || 'CTX';
+  const codePrefix = CONTEXT_CODE_PREFIX[context.type] || 'SRV';
 
   // Build full, honest technical specs list without truncation
   let specs: Array<{ label: string; value: string }> = [];

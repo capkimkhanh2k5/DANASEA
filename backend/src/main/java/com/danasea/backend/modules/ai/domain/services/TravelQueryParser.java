@@ -150,7 +150,11 @@ public final class TravelQueryParser {
 
     public static Integer partySize(String text) {
         var matcher = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*(nguoi|khach|people|pax|guests?|travelers?|persons?)\\b").matcher(normalize(text));
-        return matcher.find() ? Integer.parseInt(matcher.group(1)) : null;
+        Integer last = null;
+        while (matcher.find()) {
+            last = Integer.parseInt(matcher.group(1));
+        }
+        return last;
     }
 
     public static LocalDate date(String text) { return dates(text)[0]; }

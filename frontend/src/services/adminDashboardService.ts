@@ -219,7 +219,7 @@ export const adminDashboardService = {
         id: d.id,
         type: 'disputes' as const,
         title: `Khiếu nại #${formatDisplayCode(d.id, 'DISP')}`,
-        subtitle: `Lý do: ${d.reason || 'Tranh chấp dịch vụ'} • Khách: ${d.customerId ? formatDisplayCode(d.customerId, 'CUST') : 'N/A'}`,
+        subtitle: `Lý do: ${d.reason || 'Tranh chấp dịch vụ'} • Khách: ${d.customerId ? formatDisplayCode(d.customerId, 'USR') : 'N/A'}`,
         tag: d.status || 'OPEN',
         tagVariant: 'danger' as const,
         link: '/admin/disputes',
@@ -257,7 +257,7 @@ export const adminDashboardService = {
     const recentOrders: DashboardRecentOrder[] = rawOrders.slice(0, 5).map(o => ({
       id: o.id,
       orderNumber: formatDisplayCode(o.id, 'ORD'),
-      customerId: o.customerId ? formatDisplayCode(o.customerId, 'CUST') : 'Khách vãng lai',
+      customerId: o.customerId ? formatDisplayCode(o.customerId, 'USR') : 'Khách vãng lai',
       status: o.status,
       paymentStatus: o.paymentStatus,
       totalAmount: o.totalAmount || 0,

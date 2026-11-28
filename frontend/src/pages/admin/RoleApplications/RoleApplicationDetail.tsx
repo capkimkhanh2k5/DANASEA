@@ -66,7 +66,7 @@ export function RoleApplicationDetail({
             <p className="text-xs text-slate-600 flex items-center gap-1.5">
               <User size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
               <span>Mã người dùng: </span>
-              <span className="font-mono text-slate-800" title={application.userId}>#{formatDisplayCode(application.userId, 'USER')}</span>
+              <span className="font-mono text-slate-800" title={application.userId}>#{formatDisplayCode(application.userId, 'USR')}</span>
             </p>
           </div>
           <AdminBadge tone={getStatusTone(application.status)}>

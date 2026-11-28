@@ -6,6 +6,7 @@ import com.danasea.backend.modules.settlement.application.dtos.PayoutRequestResp
 import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementJpaEntity;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -19,6 +20,7 @@ public class PayoutRequestMapper {
         if (entity == null) return null;
         return PayoutRequestResponse.builder()
                 .id(entity.getId())
+                .payoutCode(DisplayCodeFormatter.formatOrExisting(entity.getPayoutCode(), entity.getId(), DisplayCodeFormatter.PREFIX_PAYOUT))
                 .vendorId(entity.getVendorId())
                 .settlementId(entity.getSettlementId())
                 .amount(entity.getAmount())
@@ -50,6 +52,7 @@ public class PayoutRequestMapper {
 
         return PayoutRequestDetailResponse.builder()
                 .id(entity.getId())
+                .payoutCode(DisplayCodeFormatter.formatOrExisting(entity.getPayoutCode(), entity.getId(), DisplayCodeFormatter.PREFIX_PAYOUT))
                 .vendorId(entity.getVendorId())
                 .vendorName(vendorName)
                 .bankName(bankName)

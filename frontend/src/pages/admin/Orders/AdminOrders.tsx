@@ -130,7 +130,7 @@ export function OrderDetailContent({
           <div>
             <dt>Mã tài khoản khách</dt>
             <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <code title={master.customerId}>{formatDisplayCode(master.customerId, 'CUST')}</code>
+              <code title={master.customerId}>{formatDisplayCode(master.customerId, 'USR')}</code>
               <button
                 type="button"
                 className="admin-copy-mini-btn"
@@ -193,7 +193,7 @@ export function OrderDetailContent({
               const service = MOCK_ADMIN_SERVICES.find(s => s.id === sub.serviceId);
               const vendor = MOCK_ADMIN_VENDORS.find(v => v.id === sub.vendorId);
               const serviceTitle = service?.name || `Trải nghiệm #${formatDisplayCode(sub.serviceId, 'SRV')}`;
-              const vendorTitle = vendor?.businessName || `Đối tác #${formatDisplayCode(sub.vendorId, 'VND')}`;
+              const vendorTitle = vendor?.businessName || `Đối tác #${formatDisplayCode(sub.vendorId, 'VEN')}`;
 
               return (
                 <article key={sub.id} className="admin-orders-sub">
@@ -276,7 +276,7 @@ export function OrderDetailContent({
             <dl className="admin-detail-grid">
               <div>
                 <dt>Mã giao dịch cổng</dt>
-                <dd><code>{payment.providerTransactionId || payment.id}</code></dd>
+                <dd><code>{payment.providerTransactionId || `#${formatDisplayCode((payment as { paymentCode?: string }).paymentCode || payment.id, 'PAYU')}`}</code></dd>
               </div>
               <div>
                 <dt>Cổng thanh toán</dt>
@@ -300,7 +300,7 @@ export function OrderDetailContent({
               </div>
               <div>
                 <dt>Mã lệnh hệ thống</dt>
-                <dd><code>{payment.id}</code></dd>
+                <dd><code title={payment.id}>#{formatDisplayCode((payment as { paymentCode?: string }).paymentCode || payment.id, 'PAYU')}</code></dd>
               </div>
             </dl>
 
@@ -312,7 +312,7 @@ export function OrderDetailContent({
                   <AdminBadge tone="rose">{money(refund.amount)}</AdminBadge>
                 </div>
                 <dl className="admin-detail-grid" style={{ margin: 0 }}>
-                  <div><dt>Mã lệnh hoàn</dt><dd><code>{refund.id}</code></dd></div>
+                  <div><dt>Mã lệnh hoàn</dt><dd><code title={refund.id}>#{formatDisplayCode((refund as { refundCode?: string }).refundCode || refund.id, 'REF')}</code></dd></div>
                   <div><dt>Lý do hoàn tiền</dt><dd>{refund.reason}</dd></div>
                   <div><dt>Thời điểm hoàn tất</dt><dd>{dateTime(refund.processedAt)}</dd></div>
                   <div><dt>Tỷ lệ hoàn</dt><dd>{refund.refundPercentage ? `${refund.refundPercentage}%` : '100%'}</dd></div>
@@ -718,7 +718,7 @@ export function AdminOrders() {
                   const customerName = ext.customerName || customer?.fullName || order.customerId;
                   const customerSub = customer?.phone
                     ? customer.phone
-                    : `Mã: #${formatDisplayCode(order.customerId, 'CUST')}`;
+                    : `Mã: #${formatDisplayCode(order.customerId, 'USR')}`;
                   const orderPayment = paymentMap.get(order.id);
 
                   return (
@@ -747,7 +747,7 @@ export function AdminOrders() {
                       </td>
                       <td>
                         <strong style={{ display: 'block', color: 'var(--admin-ink, #171717)', fontSize: '13.5px' }}>
-                          {customerName || `Khách #${formatDisplayCode(order.customerId, 'CUST')}`}
+                          {customerName || `Khách #${formatDisplayCode(order.customerId, 'USR')}`}
                         </strong>
                         <small style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           {customerSub}

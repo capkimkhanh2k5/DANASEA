@@ -14,6 +14,8 @@ import jakarta.persistence.LockModeType;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiItineraryJpaEntity;
 
 public interface JpaAiItineraryRepository extends JpaRepository<AiItineraryJpaEntity, UUID> {
+    Optional<AiItineraryJpaEntity> findByItineraryCodeIgnoreCase(String itineraryCode);
+    Optional<AiItineraryJpaEntity> findByOwnerIdAndItineraryCodeIgnoreCase(UUID ownerId, String itineraryCode);
     Optional<AiItineraryJpaEntity> findByIdAndOwnerId(UUID id, UUID ownerId);
     List<AiItineraryJpaEntity> findByOwnerIdOrderByCreatedAtDesc(UUID ownerId, Pageable page);
     Optional<AiItineraryJpaEntity> findByOwnerIdAndIdempotencyKey(UUID ownerId, String idempotencyKey);

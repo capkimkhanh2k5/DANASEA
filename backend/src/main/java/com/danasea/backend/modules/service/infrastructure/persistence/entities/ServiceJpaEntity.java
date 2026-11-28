@@ -3,10 +3,12 @@ package com.danasea.backend.modules.service.infrastructure.persistence.entities;
 import com.danasea.backend.modules.service.domain.models.OperationType;
 import com.danasea.backend.modules.service.domain.models.ServiceStatus;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -82,5 +84,19 @@ public class ServiceJpaEntity extends BaseJpaEntity {
     private Integer ratingCount;
 
     private Integer viewCount;
+
+    @Column(name = "service_code", length = 24)
+    private String serviceCode;
+
+    @PrePersist
+    private void ensureServiceCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((serviceCode == null || serviceCode.isBlank()) && getId() != null) {
+            serviceCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_SERVICE);
+        }
+    }
 
 }

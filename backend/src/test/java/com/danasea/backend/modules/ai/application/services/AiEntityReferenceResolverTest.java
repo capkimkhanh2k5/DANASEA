@@ -15,12 +15,31 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
+import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiItineraryJpaEntity;
+import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiItineraryRepository;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.entities.DisputeJpaEntity;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.repositories.JpaDisputeRepository;
+import com.danasea.backend.modules.operation.infrastructure.persistence.entities.PayoutRequestJpaEntity;
+import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
+import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaPayoutRequestRepository;
+import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaReviewRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaPaymentRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.EquipmentStore;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementJpaEntity;
+import com.danasea.backend.modules.settlement.infrastructure.persistence.repositories.JpaSettlementRepository;
+import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.VendorJpaEntity;
+import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorRepository;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 class AiEntityReferenceResolverTest {
@@ -312,6 +331,105 @@ class AiEntityReferenceResolverTest {
         assertThat(resolver.resolveDisputeForVendor(vendorA, "Unlinked " + unlinkedDispute.getId())).isEmpty();
         assertThat(resolver.resolveDisputeForAdmin("Random #DISP-A1B2C3D4")).contains(randomDisputeId);
         assertThat(resolver.resolveDisputeForVendor(vendorA, "Random #DISP-A1B2C3D4")).contains(randomDisputeId);
+    }
+
+    @Test
+    void resolvesAllExtendedStandardizedCodesViaIndexedQueriesAndRespectsScope() {
+        JpaServiceRepository serviceRepo = mock(JpaServiceRepository.class);
+        JpaServiceSlotRepository slotRepo = mock(JpaServiceSlotRepository.class);
+        JpaAiItineraryRepository itineraryRepo = mock(JpaAiItineraryRepository.class);
+        JpaReviewRepository reviewRepo = mock(JpaReviewRepository.class);
+        JpaVendorRepository vendorRepo = mock(JpaVendorRepository.class);
+        JpaRefundRepository refundRepo = mock(JpaRefundRepository.class);
+        JpaPayoutRequestRepository payoutRepo = mock(JpaPayoutRequestRepository.class);
+        JpaPaymentRepository paymentRepo = mock(JpaPaymentRepository.class);
+        JpaSettlementRepository settlementRepo = mock(JpaSettlementRepository.class);
+        EquipmentStore equipmentStore = mock(EquipmentStore.class);
+
+        resolver.setExtendedRepositories(serviceRepo, slotRepo, itineraryRepo, reviewRepo, vendorRepo,
+                refundRepo, payoutRepo, paymentRepo, settlementRepo, equipmentStore);
+
+        UUID customerA = UUID.randomUUID();
+        UUID vendorA = UUID.randomUUID();
+        UUID vendorB = UUID.randomUUID();
+
+        UUID srvId = UUID.fromString("4190046d-1234-4abc-9def-0123456789ab");
+        ServiceJpaEntity srv = new ServiceJpaEntity();
+        srv.setId(srvId);
+        srv.setServiceCode("SRV-4190046D");
+        when(serviceRepo.findByServiceCodeIgnoreCase("SRV-4190046D")).thenReturn(Optional.of(srv));
+        assertThat(resolver.resolveServiceId("Chi tiết #SRV-4190046D")).contains(srvId);
+        assertThat(resolver.resolveServiceId("Legacy #SVC-4190046D")).contains(srvId);
+
+        UUID slotId = UUID.fromString("85e6bffc-1234-4abc-9def-0123456789ab");
+        ServiceSlotJpaEntity slot = new ServiceSlotJpaEntity();
+        slot.setId(slotId);
+        slot.setSlotCode("SLOT-85E6BFFC");
+        when(slotRepo.findBySlotCodeIgnoreCase("SLOT-85E6BFFC")).thenReturn(Optional.of(slot));
+        assertThat(resolver.resolveSlotId("Thời tiết ca #SLOT-85E6BFFC")).contains(slotId);
+
+        UUID itinId = UUID.fromString("3b2c4d5e-1234-4abc-9def-0123456789ab");
+        AiItineraryJpaEntity itin = new AiItineraryJpaEntity();
+        itin.setId(itinId);
+        itin.setOwnerId(customerA);
+        itin.setItineraryCode("ITIN-3B2C4D5E");
+        when(itineraryRepo.findByOwnerIdAndItineraryCodeIgnoreCase(customerA, "ITIN-3B2C4D5E")).thenReturn(Optional.of(itin));
+        assertThat(resolver.resolveItineraryForCustomer(customerA, "Xem lịch trình #ITIN-3B2C4D5E")).contains(itinId);
+        assertThat(resolver.resolveItineraryForCustomer(UUID.randomUUID(), "Xem lịch trình #ITIN-3B2C4D5E")).isEmpty();
+
+        UUID revId = UUID.fromString("5a6b7c8d-1234-4abc-9def-0123456789ab");
+        ReviewJpaEntity rev = new ReviewJpaEntity();
+        rev.setId(revId);
+        rev.setVendorId(vendorA);
+        rev.setReviewCode("REV-5A6B7C8D");
+        when(reviewRepo.findByReviewCodeIgnoreCase("REV-5A6B7C8D")).thenReturn(Optional.of(rev));
+        assertThat(resolver.resolveReviewForVendor(vendorA, "Trả lời #REV-5A6B7C8D")).contains(revId);
+        assertThat(resolver.resolveReviewForVendor(vendorB, "Trả lời #REV-5A6B7C8D")).isEmpty();
+
+        UUID vndId = UUID.fromString("9a8b7c6d-1234-4abc-9def-0123456789ab");
+        VendorJpaEntity vnd = new VendorJpaEntity();
+        vnd.setId(vndId);
+        vnd.setVendorCode("VEN-9A8B7C6D");
+        when(vendorRepo.findByVendorCodeIgnoreCase("VEN-9A8B7C6D")).thenReturn(Optional.of(vnd));
+        assertThat(resolver.resolveVendorId("Kiểm tra #VEN-9A8B7C6D")).contains(vndId);
+        assertThat(resolver.resolveVendorId("Legacy #VND-9A8B7C6D")).contains(vndId);
+
+        UUID payoutId = UUID.fromString("18b958c2-28cb-4f1a-b67c-96beec944919");
+        PayoutRequestJpaEntity payout = new PayoutRequestJpaEntity();
+        payout.setId(payoutId);
+        payout.setVendorId(vendorA);
+        payout.setPayoutCode("PAYV-18B958C2");
+        when(payoutRepo.findByPayoutCodeIgnoreCase("PAYV-18B958C2")).thenReturn(Optional.of(payout));
+        assertThat(resolver.resolvePayoutId(vendorA, "Lệnh rút #PAYV-18B958C2")).contains(payoutId);
+        assertThat(resolver.resolvePayoutId(vendorA, "Legacy #PAY-18B958C2")).contains(payoutId);
+        assertThat(resolver.resolvePayoutId(vendorB, "Lệnh rút #PAYV-18B958C2")).isEmpty();
+
+        UUID paymentId = UUID.fromString("28c958c2-28cb-4f1a-b67c-96beec944919");
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setPaymentCode("PAYU-28C958C2");
+        when(paymentRepo.findByPaymentCodeIgnoreCase("PAYU-28C958C2")).thenReturn(Optional.of(payment));
+        assertThat(resolver.resolvePaymentId("Giao dịch #PAYU-28C958C2")).contains(paymentId);
+
+        UUID stlId = UUID.fromString("38d958c2-28cb-4f1a-b67c-96beec944919");
+        SettlementJpaEntity stl = new SettlementJpaEntity();
+        stl.setId(stlId);
+        stl.setVendorId(vendorA);
+        stl.setSettlementCode("STL-38D958C2");
+        when(settlementRepo.findBySettlementCodeIgnoreCase("STL-38D958C2")).thenReturn(Optional.of(stl));
+        assertThat(resolver.resolveSettlementId(vendorA, "Kỳ đối soát #STL-38D958C2")).contains(stlId);
+
+        UUID eqpId = UUID.fromString("48e958c2-28cb-4f1a-b67c-96beec944919");
+        when(equipmentStore.findIdByEquipmentCode(vendorA, "EQP-48E958C2")).thenReturn(Optional.of(eqpId));
+        assertThat(resolver.resolveEquipmentForVendor(vendorA, "Thiết bị #EQP-48E958C2")).contains(eqpId);
+        assertThat(resolver.resolveEquipmentForVendor(vendorA, "Legacy #EQ-48E958C2")).contains(eqpId);
+
+        UUID refId = UUID.fromString("58f958c2-28cb-4f1a-b67c-96beec944919");
+        RefundJpaEntity ref = new RefundJpaEntity();
+        ref.setId(refId);
+        ref.setRefundCode("REF-58F958C2");
+        when(refundRepo.findByRefundCodeIgnoreCase("REF-58F958C2")).thenReturn(Optional.of(ref));
+        assertThat(resolver.resolveRefundId(null, "Hoàn tiền #REF-58F958C2")).contains(refId);
     }
 
     private static MasterOrderJpaEntity master(UUID id, UUID customerId, String orderCode) {

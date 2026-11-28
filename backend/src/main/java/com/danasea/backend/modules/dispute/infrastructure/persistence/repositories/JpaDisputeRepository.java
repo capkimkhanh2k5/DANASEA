@@ -21,6 +21,8 @@ import jakarta.persistence.LockModeType;
 @Repository("disputeJpaDisputeRepository")
 public interface JpaDisputeRepository extends JpaRepository<DisputeJpaEntity, UUID>, JpaSpecificationExecutor<DisputeJpaEntity> {
 
+    Optional<DisputeJpaEntity> findByDisputeCodeIgnoreCase(String disputeCode);
+
     boolean existsBySubOrderIdAndStatusIn(UUID subOrderId, Collection<DisputeStatus> statuses);
 
     Optional<DisputeJpaEntity> findBySubOrderIdAndStatusIn(UUID subOrderId, Collection<DisputeStatus> statuses);

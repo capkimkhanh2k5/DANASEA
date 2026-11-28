@@ -53,13 +53,17 @@ function generateLocalId(prefix: string): string {
 const ADMIN_CONTEXT_META: Record<string, { label: string; prefix: string }> = {
   DISPUTE: { label: 'Hồ sơ khiếu nại', prefix: 'DISP' },
   ORDER: { label: 'Đơn hàng', prefix: 'ORD' },
-  VENDOR: { label: 'Đối tác', prefix: 'VND' },
+  VENDOR: { label: 'Đối tác', prefix: 'VEN' },
   SERVICE: { label: 'Dịch vụ', prefix: 'SRV' },
+  PAYOUT: { label: 'Lệnh chi trả', prefix: 'PAYV' },
+  PAYMENT: { label: 'Giao dịch thanh toán', prefix: 'PAYU' },
+  REFUND: { label: 'Hoàn tiền', prefix: 'REF' },
+  SETTLEMENT: { label: 'Kỳ đối soát', prefix: 'STL' },
 };
 
 function formatAdminContextLabel(type: string, id: string, customLabel?: string | null): string {
   if (customLabel && customLabel.trim()) return customLabel.trim();
-  const meta = ADMIN_CONTEXT_META[type.toUpperCase()] || { label: type, prefix: 'CTX' };
+  const meta = ADMIN_CONTEXT_META[type.toUpperCase()] || { label: type, prefix: 'ORD' };
   return `${meta.label} #${formatDisplayCode(id, meta.prefix)}`;
 }
 

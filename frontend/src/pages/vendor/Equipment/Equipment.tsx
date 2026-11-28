@@ -143,12 +143,13 @@ export function Equipment() {
               else if (charCode % 5 === 0) status = "INSPECTION_DUE";
             }
 
+            const eqCode = formatDisplayCode((eq as { equipmentCode?: string }).equipmentCode || eq.id, 'EQP');
             return {
               id: eq.id,
-              code: `#${formatDisplayCode(eq.id, 'EQ')}`,
+              code: `#${eqCode}`,
               name: eq.name,
               category,
-              serialNumber: `SN-${formatDisplayCode(eq.id, 'EQ').replace('EQ-', '')}`,
+              serialNumber: `SN-${eqCode.replace('EQP-', '')}`,
               totalQuantity: eq.capacity || 1,
               inUseQuantity: status === "OPERATIONAL" ? Math.max(1, Math.floor((eq.capacity || 1) * 0.5)) : 0,
               assignedService: resolveAssignedService(eq.compatibilityGroup, eq.name),
@@ -185,12 +186,13 @@ export function Equipment() {
             else if (group.includes("SUP") || group.includes("KAYAK") || group.includes("SURF")) category = "SPORTS";
             else if (group.includes("NAV")) category = "NAVIGATION";
 
+            const eqCode = formatDisplayCode(d.id, 'EQP');
             return {
               id: d.id,
-              code: `#${formatDisplayCode(d.id, 'EQ')}`,
+              code: `#${eqCode}`,
               name: d.name,
               category,
-              serialNumber: `SN-${formatDisplayCode(d.id, 'EQ').replace('EQ-', '')}`,
+              serialNumber: `SN-${eqCode.replace('EQP-', '')}`,
               totalQuantity: d.capacity,
               inUseQuantity: d.status === "OPERATIONAL" ? Math.max(1, Math.floor(d.capacity * 0.5)) : 0,
               assignedService: resolveAssignedService(d.compatibilityGroup, d.name),

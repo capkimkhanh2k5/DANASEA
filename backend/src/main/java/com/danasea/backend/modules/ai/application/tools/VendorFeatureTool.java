@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort;
+import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.ai.application.usecases.AssessTextUseCase;
 import com.danasea.backend.modules.ai.application.usecases.VendorListingOptimizerUseCase;
 import com.danasea.backend.modules.ai.application.usecases.VendorReviewCoachingUseCase;
@@ -17,6 +18,7 @@ import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -46,6 +48,11 @@ public class VendorFeatureTool implements ToolExecutor {
     private final VendorListingOptimizerUseCase listingOptimizer;
     private final ObjectMapper mapper;
     private final AssessTextUseCase assessTextUseCase;
+    private AiEntityReferenceResolver entityResolver;
+
+    public void setEntityResolver(AiEntityReferenceResolver entityResolver) {
+        this.entityResolver = entityResolver;
+    }
 
     public VendorFeatureTool(
             String name,
@@ -55,7 +62,7 @@ public class VendorFeatureTool implements ToolExecutor {
             VendorListingOptimizerUseCase listingOptimizer,
             ObjectMapper mapper
     ) {
-        this(name, vendorAiData, reviewCoaching, slotAdvisor, listingOptimizer, mapper, null);
+        this(name, vendorAiData, reviewCoaching, slotAdvisor, listingOptimizer, mapper, null, null);
     }
 
     public VendorFeatureTool(
@@ -67,6 +74,19 @@ public class VendorFeatureTool implements ToolExecutor {
             ObjectMapper mapper,
             AssessTextUseCase assessTextUseCase
     ) {
+        this(name, vendorAiData, reviewCoaching, slotAdvisor, listingOptimizer, mapper, assessTextUseCase, null);
+    }
+
+    public VendorFeatureTool(
+            String name,
+            VendorAiDataPort vendorAiData,
+            VendorReviewCoachingUseCase reviewCoaching,
+            VendorSlotAdvisorUseCase slotAdvisor,
+            VendorListingOptimizerUseCase listingOptimizer,
+            ObjectMapper mapper,
+            AssessTextUseCase assessTextUseCase,
+            AiEntityReferenceResolver entityResolver
+    ) {
         this.name = name;
         this.vendorAiData = vendorAiData;
         this.reviewCoaching = reviewCoaching;
@@ -74,6 +94,7 @@ public class VendorFeatureTool implements ToolExecutor {
         this.listingOptimizer = listingOptimizer;
         this.mapper = mapper;
         this.assessTextUseCase = assessTextUseCase;
+        this.entityResolver = entityResolver;
     }
 
     @Override
@@ -102,7 +123,7 @@ public class VendorFeatureTool implements ToolExecutor {
             JsonNode args = argumentsJson != null && !argumentsJson.isBlank()
                     ? mapper.readTree(argumentsJson) : mapper.createObjectNode();
 
-            UUID serviceId = args.hasNonNull("serviceId") ? UUID.fromString(args.get("serviceId").asText()) : null;
+            UUID serviceId = args.hasNonNull("serviceId") ? resolveServiceUuid(args.get("serviceId").asText()) : null;
             SupportedLanguage language = context != null && context.language() != null ? context.language() : SupportedLanguage.VI;
 
             Object result = switch (name) {
@@ -125,7 +146,7 @@ public class VendorFeatureTool implements ToolExecutor {
                 }
                 case "vendor_review_coaching" -> reviewCoaching.execute(userId, serviceId, null, null, language);
                 case "vendor_review_reply_draft" -> reviewCoaching.draftReply(userId,
-                        UUID.fromString(args.path("reviewId").asText()), "EMPATHETIC", null, language);
+                        resolveReviewUuid(vendorId, args.path("reviewId").asText()), "EMPATHETIC", null, language);
                 case "vendor_slot_advisor" -> {
                     LocalDate targetDate = args.hasNonNull("targetDate")
                             ? LocalDate.parse(args.get("targetDate").asText()) : null;
@@ -235,9 +256,11 @@ public class VendorFeatureTool implements ToolExecutor {
         payload.put("persisted", persist && res.caseRecord() != null);
         if (serviceId != null) {
             payload.put("serviceId", serviceId);
+            payload.put("serviceCode", DisplayCodeFormatter.format(serviceId, DisplayCodeFormatter.PREFIX_SERVICE));
         }
         if (res.caseRecord() != null) {
             payload.put("caseId", res.caseRecord().id());
+            payload.put("caseCode", DisplayCodeFormatter.format(res.caseRecord().id(), DisplayCodeFormatter.PREFIX_CASE));
         }
         if (res.category() != null && res.category().available()) {
             payload.put("suggestedCategory", res.category().choice("category", null));
@@ -246,6 +269,24 @@ public class VendorFeatureTool implements ToolExecutor {
         payload.put("assessedTextPreview", effectiveText.length() > 240
                 ? effectiveText.substring(0, 240) + "..." : effectiveText);
         return payload;
+    }
+
+    private UUID resolveServiceUuid(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveServiceId(raw.trim());
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw.trim());
+    }
+
+    private UUID resolveReviewUuid(UUID vendorId, String raw) {
+        if (raw == null || raw.isBlank()) throw new IllegalArgumentException("reviewId is required");
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveReviewForVendor(vendorId, raw.trim());
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw.trim());
     }
 
     private String error(String code, String message) {

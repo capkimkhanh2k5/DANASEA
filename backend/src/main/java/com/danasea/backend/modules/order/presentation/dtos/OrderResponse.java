@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 public record OrderResponse(
         UUID id,
@@ -17,6 +18,27 @@ public record OrderResponse(
         List<SubOrderResponse> items,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
-        OffsetDateTime paymentDeadline
+        OffsetDateTime paymentDeadline,
+        String orderCode
 ) {
+    public OrderResponse {
+        if ((orderCode == null || orderCode.isBlank()) && id != null) {
+            orderCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_ORDER);
+        }
+    }
+
+    public OrderResponse(
+            UUID id,
+            UUID bookingId,
+            UUID customerId,
+            MasterOrderStatus status,
+            BigDecimal totalAmount,
+            BigDecimal discountAmount,
+            List<SubOrderResponse> items,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            OffsetDateTime paymentDeadline
+    ) {
+        this(id, bookingId, customerId, status, totalAmount, discountAmount, items, createdAt, updatedAt, paymentDeadline, null);
+    }
 }

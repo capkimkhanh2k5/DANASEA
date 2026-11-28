@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 import com.danasea.backend.modules.ai.application.ports.TravelPolicyPort;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.dispute.application.services.DisputeWindowService;
+import com.danasea.backend.modules.order.application.api.AiPolicyReadApi.Snapshot;
 import com.danasea.backend.modules.order.application.dtos.GetCancellationPreviewQuery;
 import com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase;
 import com.danasea.backend.modules.order.domain.exceptions.OrderNotFoundException;
@@ -43,6 +45,13 @@ public class PolicyChatAnswer {
                     + "automatically refund|refund automatically|decide yourself|bypass approval");
     private static final Pattern DISPUTE_WINDOW = CopilotRequest.words("khieu nai|dispute");
     private static final Pattern WHEN = CopilotRequest.words("bao lau|thoi han|han gui|may ngay|bao nhieu ngay|deadline|how long|how many days");
+    private static final Pattern EXPLICIT_ORDER_NOUN = CopilotRequest.words(
+            "don(?:\\s+(?:hang|dat|con|phu))?|ma don|order|booking|sub.?order|hoa don|ve dat");
+    private static final Pattern NON_ORDER_CUE = CopilotRequest.words(
+            "dich vu|service|tour|slot|lich trinh|itinerary|thoi tiet|weather|review|danh gia");
+    private static final Pattern COMPOUND_VIEW_AND_POLICY = CopilotRequest.words(
+            "xem|chi tiet|so sanh|tim|goi y|roi|sau do|va cho biet|"
+                    + "view|show|details?|compare|find|search|recommend|suggest|then|after that|and tell|and show");
 
     private final TravelPolicyPort policy;
     private final GetCancellationPreviewUseCase previews;
@@ -77,10 +86,17 @@ public class PolicyChatAnswer {
                 || HOURS.matcher(text).find())) {
             return null;
         }
-        UUID orderId = resolveOrderReference(message, actorId, vendorId, admin);
+        UUID orderId = resolveOrderReference(message, text, refund, actorId, vendorId, admin);
         if (orderId == null) orderId = orderContext;
+        if (orderId == null && reference(message) != null
+                && !EXPLICIT_ORDER_NOUN.matcher(text).find()
+                && (COMPOUND_VIEW_AND_POLICY.matcher(text).find() || NON_ORDER_CUE.matcher(text).find()
+                        || (entityResolver != null && entityResolver.isKnownNonOrderUuid(reference(message))))) {
+            return null;
+        }
         if (orderId == null && actorId == null && vendorId == null && !admin
                 && entityResolver != null && entityResolver.containsOrderLikeReference(message)
+                && (EXPLICIT_ORDER_NOUN.matcher(text).find() || !entityResolver.extractCodes(message, Set.of("ORD", "SUB", "DNS")).isEmpty())
                 && (refund || POLICY.matcher(text).find() || HOURS.matcher(text).find())) {
             return new Reply(messages.get("ai.guest.login_required_for_orders", language),
                     "ai_cancellation_preview", "NEEDS_INPUT",
@@ -91,13 +107,18 @@ public class PolicyChatAnswer {
         }
         if (!POLICY.matcher(text).find()
                 && !HOURS.matcher(text).find()
-                && !text.matches("^(?:hoan tien|refund|doi tra|doi lich)[?!.]*$")
-                && !(refund && CopilotRequest.words("co duoc|bao nhieu|how much|can i|weather|thoi tiet|mua").matcher(text).find())
+                && !text.matches("^(?:hoan tien|doi tra|doi lich|refund|return|reschedule|cancellation)[?!.]*$")
+                && !(refund && CopilotRequest.words("co duoc|bao nhieu|how much|can i|eligible|weather|thoi tiet|mua|rain").matcher(text).find())
                 && !(CHANGE.matcher(text).find() && CopilotRequest.words("mien phi|free").matcher(text).find())) {
             return null;
         }
 
-        var snapshot = policy.current();
+        final Snapshot snapshot;
+        try {
+            snapshot = policy.current();
+        } catch (RuntimeException exception) {
+            return null;
+        }
         var tiers = snapshot.customerCancellation();
         String answer = messages.get("ai.policy.standard", language,
                 percentage(tiers.getFirst().percentage()), percentage(tiers.getLast().percentage()),
@@ -121,7 +142,7 @@ public class PolicyChatAnswer {
                         "changeRequestRequiresHumanApproval", true));
     }
 
-    private UUID resolveOrderReference(String message, UUID actorId, UUID vendorId, boolean admin) {
+    private UUID resolveOrderReference(String message, String normalizedText, boolean refund, UUID actorId, UUID vendorId, boolean admin) {
         if (entityResolver != null) {
             if (admin) {
                 var resolved = entityResolver.resolveOrderForAdmin(message);
@@ -143,6 +164,18 @@ public class PolicyChatAnswer {
                     return resolved.get().masterOrderId();
                 }
             }
+            UUID raw = reference(message);
+            if (raw == null) {
+                return null;
+            }
+            if (entityResolver.isKnownNonOrderUuid(raw) || NON_ORDER_CUE.matcher(normalizedText).find()) {
+                return null;
+            }
+            if (EXPLICIT_ORDER_NOUN.matcher(normalizedText).find()
+                    || (refund && !COMPOUND_VIEW_AND_POLICY.matcher(normalizedText).find())) {
+                return raw;
+            }
+            return null;
         }
         return reference(message);
     }

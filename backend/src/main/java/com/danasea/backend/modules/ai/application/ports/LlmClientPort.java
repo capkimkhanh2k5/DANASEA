@@ -1,9 +1,10 @@
 package com.danasea.backend.modules.ai.application.ports;
 
+import java.util.List;
+import java.util.Map;
+
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
-
-import java.util.List;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 public interface LlmClientPort {
@@ -20,4 +21,13 @@ public interface LlmClientPort {
     }
 
     LlmResponse generateText(List<AiMessage> messages, SupportedLanguage language, String systemPrompt);
+
+    default LlmResponse generateWithTools(
+            List<AiMessage> messages,
+            SupportedLanguage language,
+            String systemPrompt,
+            List<Map<String, Object>> toolDefinitions
+    ) {
+        return generateText(messages, language, systemPrompt);
+    }
 }

@@ -9,14 +9,14 @@ import {
 
 describe('payoutsModel — formatDisplayCode short code generation', () => {
   test('formats standard UUID to clean short code', () => {
-    assert.equal(formatDisplayCode('18b958c2-28cb-4f1a-b67c-96beec944919', 'PAY'), 'PAY-18B958C2');
+    assert.equal(formatDisplayCode('18b958c2-28cb-4f1a-b67c-96beec944919', 'PAYV'), 'PAYV-18B958C2');
     assert.equal(formatDisplayCode('18b958c2-28cb-4f1a-b67c-96beec944919', 'STL'), 'STL-18B958C2');
   });
 
   test('formats sequential seed UUIDs without collision using tail entropy', () => {
-    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000001', 'PAY'), 'PAY-00060001');
-    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000010', 'PAY'), 'PAY-00060010');
-    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000011', 'PAY'), 'PAY-00060011');
+    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000001', 'PAYV'), 'PAYV-00060001');
+    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000010', 'PAYV'), 'PAYV-00060010');
+    assert.equal(formatDisplayCode('00060000-0000-0000-0000-000000000011', 'PAYV'), 'PAYV-00060011');
     assert.notEqual(
       formatDisplayCode('00060000-0000-0000-0000-000000000010'),
       formatDisplayCode('00060000-0000-0000-0000-000000000011')
@@ -31,7 +31,7 @@ describe('payoutsModel — formatDisplayCode short code generation', () => {
   });
 
   test('preserves already formatted codes', () => {
-    assert.equal(formatDisplayCode('PAY-18B958C2'), 'PAY-18B958C2');
+    assert.equal(formatDisplayCode('PAYV-18B958C2'), 'PAYV-18B958C2');
     assert.equal(formatDisplayCode('STL-00060010'), 'STL-00060010');
     assert.equal(formatDisplayCode(''), '');
   });

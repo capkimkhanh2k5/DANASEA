@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.danasea.backend.modules.service.domain.models.InventoryType;
 import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.Builder;
 
 @Builder
@@ -28,8 +29,36 @@ public record ServiceSlotResponse(
         Integer capacity,
         Integer bookedCount,
         Integer availableCapacity,
-        List<ServiceSlotUnitResponse> units
+        List<ServiceSlotUnitResponse> units,
+        String slotCode
 ) {
+    public ServiceSlotResponse {
+        if ((slotCode == null || slotCode.isBlank()) && id != null) {
+            slotCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_SLOT);
+        }
+    }
+
+    public ServiceSlotResponse(
+            UUID id,
+            UUID serviceId,
+            UUID optionId,
+            OptionType optionType,
+            String optionName,
+            List<ServiceSlotOptionSummaryResponse> options,
+            String optionBindingMode,
+            List<ServiceSlotOptionSummaryResponse> legacyCompatibleOptions,
+            LocalDate date,
+            LocalTime startTime,
+            LocalTime endTime,
+            SlotStatus status,
+            InventoryType inventoryType,
+            Integer capacity,
+            Integer bookedCount,
+            Integer availableCapacity,
+            List<ServiceSlotUnitResponse> units) {
+        this(id, serviceId, optionId, optionType, optionName, options, optionBindingMode, legacyCompatibleOptions,
+                date, startTime, endTime, status, inventoryType, capacity, bookedCount, availableCapacity, units, null);
+    }
     public ServiceSlotResponse(
             UUID id,
             UUID serviceId,

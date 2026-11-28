@@ -136,7 +136,7 @@ export function Payouts() {
         note: payoutNote.trim() || undefined,
       });
 
-      showToast(`Tạo lệnh rút ${numericAmount.toLocaleString("vi-VN")} đ thành công (Mã #${formatDisplayCode(created.id, 'PAY')}).`);
+      showToast(`Tạo lệnh rút ${numericAmount.toLocaleString("vi-VN")} đ thành công (Mã #${formatDisplayCode((created as { payoutCode?: string }).payoutCode || created.id, 'PAYV')}).`);
       setPayoutNote("");
       await loadData();
     } catch (err: unknown) {
@@ -390,7 +390,7 @@ export function Payouts() {
                   </tr>
                 ) : (
                   history.map((item) => {
-                    const displayCode = formatDisplayCode(item.id, 'PAY');
+                    const displayCode = formatDisplayCode((item as { payoutCode?: string }).payoutCode || item.id, 'PAYV');
                     const createdDate = item.createdAt ? item.createdAt.slice(0, 10) : "—";
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">

@@ -1,7 +1,11 @@
 import type { MOCK_ADMIN_PAYOUTS } from '../../../data/adminMockData';
 import type { BadgeTier, PayoutRequestStatus } from '../../../types';
+import { formatDisplayCode } from '../../../utils/displayCode';
+
+export { formatDisplayCode };
 
 export type PayoutExtended = (typeof MOCK_ADMIN_PAYOUTS)[0] & {
+  payoutCode?: string | null;
   bankReference?: string | null;
   rejectionReason?: string | null;
   adminNote?: string | null;
@@ -9,9 +13,6 @@ export type PayoutExtended = (typeof MOCK_ADMIN_PAYOUTS)[0] & {
   vendorBadgeTier?: BadgeTier;
 };
 export type PayoutStatusFilter = 'all' | 'REQUESTED' | 'APPROVED' | 'PAID' | 'REJECTED';
-
-import { formatDisplayCode } from '../../../utils/displayCode';
-export { formatDisplayCode };
 
 export function filterPayouts(
   payouts: PayoutExtended[],
@@ -24,6 +25,7 @@ export function filterPayouts(
     const matchesQuery =
       !q ||
       p.id.toLowerCase().includes(q) ||
+      formatDisplayCode(p.payoutCode || p.id, 'PAYV').toLowerCase().includes(q) ||
       formatDisplayCode(p.id, 'PAY').toLowerCase().includes(q) ||
       (p.vendorName?.toLowerCase().includes(q) ?? false) ||
       (p.bankAccountNumber?.toLowerCase().includes(q) ?? false) ||

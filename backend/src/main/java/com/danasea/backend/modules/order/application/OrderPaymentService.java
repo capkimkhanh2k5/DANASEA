@@ -1314,7 +1314,7 @@ public class OrderPaymentService {
         return new OrderResponse(order.getId(), order.getBookingId(), order.getCustomerId(), order.getStatus(),
                 order.getTotalAmount(), order.getDiscountAmount(),
                 subOrders.stream().map(this::toSubOrderResponse).toList(),
-                order.getCreatedAt(), order.getUpdatedAt(), order.getPaymentDeadline());
+                order.getCreatedAt(), order.getUpdatedAt(), order.getPaymentDeadline(), order.getOrderCode());
     }
 
     private SubOrderResponse toSubOrderResponse(SubOrderJpaEntity subOrder) {
@@ -1355,7 +1355,8 @@ public class OrderPaymentService {
                 subOrder.getWaiverAcceptedAt(),
                 subOrder.getWaiverAcceptedBy(),
                 subOrder.getWaiverAcceptedLanguage(),
-                subOrder.getCancellationPolicyVersion()
+                subOrder.getCancellationPolicyVersion(),
+                subOrder.getSubOrderCode()
         );
     }
 
@@ -1434,7 +1435,8 @@ public class OrderPaymentService {
                     vendorIds,
                     order.getPaymentDeadline(),
                     order.getCreatedAt(),
-                    order.getUpdatedAt()
+                    order.getUpdatedAt(),
+                    order.getOrderCode()
             );
         });
     }
@@ -1501,13 +1503,15 @@ public class OrderPaymentService {
                 payment.getLastError(),
                 payment.getReconciliationAttempts(),
                 payment.getReconciliationNextAttemptAt(),
-                payment.getLastReconciledAt()
+                payment.getLastReconciledAt(),
+                payment.getPaymentCode()
         );
     }
 
     private RefundResponse toRefundResponse(RefundJpaEntity refund) {
         return new RefundResponse(refund.getId(), refund.getSubOrderId(), refund.getAmount(),
-                refund.getRefundPercentage(), refund.getReason(), refund.getStatus(), refund.getCreatedAt());
+                refund.getRefundPercentage(), refund.getReason(), refund.getStatus(), refund.getCreatedAt(),
+                refund.getRefundCode());
     }
 
     @Transactional(readOnly = true)

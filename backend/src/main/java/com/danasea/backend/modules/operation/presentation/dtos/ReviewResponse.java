@@ -3,6 +3,7 @@ package com.danasea.backend.modules.operation.presentation.dtos;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.Builder;
 
 @Builder
@@ -25,5 +26,12 @@ public record ReviewResponse(
         String flagReason,
         String moderationNote,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt
-) {}
+        OffsetDateTime updatedAt,
+        String reviewCode
+) {
+    public ReviewResponse {
+        if ((reviewCode == null || reviewCode.isBlank()) && id != null) {
+            reviewCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_REVIEW);
+        }
+    }
+}

@@ -4,8 +4,10 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
@@ -63,5 +65,19 @@ public class ReviewJpaEntity extends BaseJpaEntity {
 
     @Column(name = "moderation_note", length = 255)
     private String moderationNote;
+
+    @Column(name = "review_code", length = 24)
+    private String reviewCode;
+
+    @PrePersist
+    private void ensureReviewCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((reviewCode == null || reviewCode.isBlank()) && getId() != null) {
+            reviewCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_REVIEW);
+        }
+    }
 
 }

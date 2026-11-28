@@ -22,6 +22,8 @@ public interface JpaServiceRepository extends JpaRepository<ServiceJpaEntity, UU
         long getTotal();
     }
 
+    Optional<ServiceJpaEntity> findByServiceCodeIgnoreCase(String serviceCode);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ServiceJpaEntity s WHERE s.id = :id")
     Optional<ServiceJpaEntity> findByIdForUpdate(@Param("id") UUID id);

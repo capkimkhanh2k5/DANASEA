@@ -21,6 +21,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface JpaPayoutRequestRepository extends JpaRepository<PayoutRequestJpaEntity, UUID>, JpaSpecificationExecutor<PayoutRequestJpaEntity> {
 
+    Optional<PayoutRequestJpaEntity> findByPayoutCodeIgnoreCase(String payoutCode);
+
     Page<PayoutRequestJpaEntity> findByVendorId(UUID vendorId, Pageable pageable);
 
     Page<PayoutRequestJpaEntity> findByVendorIdAndStatus(UUID vendorId, PayoutRequestStatus status, Pageable pageable);
