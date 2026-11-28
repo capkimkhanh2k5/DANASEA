@@ -160,6 +160,11 @@ class AiToolContractHardeningTest {
                 .thenThrow(new IllegalStateException("jdbc:postgresql://secret-host/private"));
         String unavailable = tool.execute("{\"criteria\":{\"query\":\"kayak\"}}");
         assertThat(unavailable).contains("FEATURE_UNAVAILABLE").doesNotContain("secret-host");
+
+        // Fallback models may emit query as a JSON array; tool must coerce to a string rather than failing.
+        when(discovery.execute(any(), eq("SEARCH"), any())).thenReturn(null);
+        String coerced = tool.execute("{\"criteria\":{\"query\":[\"kayak\",\"son tra\"],\"partySize\":2}}");
+        assertThat(coerced).doesNotContain("FEATURE_UNAVAILABLE").doesNotContain("INVALID_ARGUMENTS");
     }
 
     @Test

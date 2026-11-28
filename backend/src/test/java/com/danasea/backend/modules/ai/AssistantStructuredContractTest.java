@@ -526,4 +526,35 @@ class AssistantStructuredContractTest {
         verify(history, atLeastOnce()).saveStructuredContext(eq(conversation), stateCaptor.capture());
         assertThat(stateCaptor.getAllValues()).noneMatch(saved -> saved.contains("\"partySize\""));
     }
+
+    @Test void nearbyNoMatchesOverridesStaleHallucinatedServiceAndCoercesArrayQuery() throws Exception {
+        ToolExecutor nearbyTool = mock(ToolExecutor.class);
+        when(nearbyTool.getName()).thenReturn("ai_nearby_services");
+        ToolExecutor searchTool = mock(ToolExecutor.class);
+        when(searchTool.getName()).thenReturn("ai_smart_search");
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(conversation)).thenReturn(Optional.of(
+                "{\"criteria\":{\"latitude\":16.1,\"longitude\":108.2,\"radiusKm\":10},\"serviceId\":\"cd0c7a8d-b0b8-579a-968c-a1783174a0fc\"}"));
+        var chat = new ChatUseCase(llm, moderation, history, List.of(nearbyTool, searchTool), mapper);
+
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_nearby_services", "{\"criteria\":{\"latitude\":16.1,\"longitude\":108.2,\"radiusKm\":3}}"),
+                answer("Tái kiểm tra #SRV-CD0C7A8D Chèo SUP Mân Thái trong bán kính 3 km."));
+        when(nearbyTool.execute(any(), any(ToolExecutionContext.class))).thenReturn(
+                "{\"status\":\"NO_MATCHES\",\"candidates\":[],\"context\":{\"latitude\":16.1,\"longitude\":108.2,\"radiusKm\":3.0}}");
+
+        var nearbyRes = chat.processMessage(conversation, "Thu hẹp còn 3 km.", SupportedLanguage.VI, actor);
+        assertThat(nearbyRes.getContent()).contains("Không tìm thấy dịch vụ nào").contains("3 km").doesNotContain("#SRV-CD0C7A8D");
+
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":[\"kayak\"],\"partySize\":2}}"),
+                answer("Đã tìm thấy dịch vụ kayak phù hợp."));
+        when(searchTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"candidates\":[]}");
+
+        chat.processMessage(conversation, "Tìm kayak ngày 2026-12-01 cho 2 người.", SupportedLanguage.VI, actor);
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(searchTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        assertThat(mapper.readTree(argsCaptor.getValue()).path("criteria").path("query").asText()).isEqualTo("kayak");
+    }
 }

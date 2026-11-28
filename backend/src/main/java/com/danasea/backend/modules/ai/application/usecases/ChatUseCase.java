@@ -621,6 +621,7 @@ public class ChatUseCase {
                     protectPolicyClaims(response, message, language, cards, artifactMapper);
                 }
                 if (language != null) {
+                    protectNearbyNoMatches(response, cards, language);
                     enrichGroundedCitations(response, cards, language, message);
                 }
                 return finish(conversationId, response, cards, state, "llm");
@@ -637,6 +638,49 @@ public class ChatUseCase {
         timeout.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         timeout.setResponseStatus("PARTIAL");
         return finish(conversationId, timeout, cards, state, "fallback");
+    }
+
+    private void protectNearbyNoMatches(LlmResponse response, List<AssistantArtifact> cards, SupportedLanguage language) {
+        AssistantArtifact noMatchNearby = cards.stream()
+                .filter(c -> "ai_nearby_services".equals(c.tool()) && "NO_MATCHES".equals(c.status()))
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (noMatchNearby == null || cards.stream().anyMatch(this::hasServiceResults)) return;
+        String normalized = CopilotRequest.normalize(response.getContent());
+        boolean acknowledgesNoMatch = normalized.contains("khong tim thay")
+                || normalized.contains("khong co dich vu")
+                || normalized.contains("khong co ket qua")
+                || normalized.contains("chua tim thay")
+                || normalized.contains("chua co dich vu")
+                || normalized.contains("no matching")
+                || normalized.contains("no services found")
+                || normalized.contains("no bookable services")
+                || normalized.contains("did not find any")
+                || normalized.contains("couldn't find any")
+                || normalized.contains("no results");
+        if (acknowledgesNoMatch) return;
+        Object ctxObj = noMatchNearby.facts().get("context");
+        String radius = null;
+        String coords = null;
+        if (ctxObj instanceof Map<?, ?> ctx) {
+            if (ctx.get("radiusKm") != null) radius = fmtMetric(ctx.get("radiusKm"));
+            if (ctx.get("latitude") != null && ctx.get("longitude") != null) {
+                coords = ctx.get("latitude") + ", " + ctx.get("longitude");
+            }
+        }
+        if (language == SupportedLanguage.EN) {
+            String scope = radius != null && coords != null
+                    ? "within " + radius + " km of (" + coords + ")"
+                    : "within the requested radius";
+            response.setContent("No currently bookable services were found " + scope
+                    + ". You can expand the search radius or try another area or date in Da Nang.");
+        } else {
+            String scope = radius != null && coords != null
+                    ? "trong bán kính " + radius + " km quanh tọa độ (" + coords + ")"
+                    : "trong bán kính bạn yêu cầu";
+            response.setContent("Không tìm thấy dịch vụ nào còn chỗ " + scope
+                    + ". Bạn có thể mở rộng bán kính tìm kiếm hoặc chọn khu vực, ngày khác tại Đà Nẵng để thử lại.");
+        }
     }
 
     private void protectPolicyClaims(LlmResponse response, String message, SupportedLanguage language,
@@ -809,8 +853,21 @@ public class ChatUseCase {
 
             if (supplied != null) {
                 supplied.fields().forEachRemaining(field -> {
-                    if (!field.getValue().isNull()) criteria.set(field.getKey(), field.getValue());
-                    else criteria.remove(field.getKey());
+                    if (!field.getValue().isNull()) {
+                        if ("query".equals(field.getKey()) && field.getValue().isArray()) {
+                            List<String> parts = new ArrayList<>();
+                            field.getValue().forEach(item -> {
+                                if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                                    parts.add(item.asText().trim());
+                                }
+                            });
+                            criteria.put("query", String.join(" ", parts));
+                        } else {
+                            criteria.set(field.getKey(), field.getValue());
+                        }
+                    } else {
+                        criteria.remove(field.getKey());
+                    }
                 });
             }
 
@@ -872,6 +929,10 @@ public class ChatUseCase {
 
     private void rememberSuccessfulCriteria(ObjectNode state, String arguments, AssistantArtifact card) {
         if (card.sources().isEmpty() || "NEEDS_INPUT".equals(card.status())) return;
+        if ("ai_nearby_services".equals(card.tool()) && "NO_MATCHES".equals(card.status())) {
+            state.remove("selectedBookingCandidate");
+            state.remove("serviceId");
+        }
         try {
             JsonNode criteria = objectMapper.readTree(arguments).get("criteria");
             if (criteria != null && criteria.isObject()) {

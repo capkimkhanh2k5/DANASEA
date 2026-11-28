@@ -331,9 +331,21 @@ public class CustomerFeatureTool implements ToolExecutor {
     private TravelContext criteria(JsonNode args) throws Exception {
         if (!args.hasNonNull("criteria") || !args.get("criteria").isObject()) throw new IllegalArgumentException("criteria is required");
         ObjectNode normalized = ((ObjectNode) args.get("criteria")).deepCopy();
+        coerceQueryArrayToString(normalized);
         promoteMisplacedIsoDate(normalized, "dayStart", "from");
         promoteMisplacedIsoDate(normalized, "dayEnd", "to");
         return mapper.treeToValue(normalized, TravelRequest.class).context();
+    }
+
+    private static void coerceQueryArrayToString(ObjectNode criteria) {
+        if (!criteria.hasNonNull("query") || !criteria.get("query").isArray()) return;
+        List<String> parts = new ArrayList<>();
+        for (JsonNode item : criteria.get("query")) {
+            if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                parts.add(item.asText().trim());
+            }
+        }
+        criteria.put("query", String.join(" ", parts));
     }
 
     private static void promoteMisplacedIsoDate(ObjectNode criteria, String timeField, String dateField) {
