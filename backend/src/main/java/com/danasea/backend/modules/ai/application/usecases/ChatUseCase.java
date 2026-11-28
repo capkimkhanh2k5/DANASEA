@@ -540,6 +540,7 @@ public class ChatUseCase {
         boolean nearbyIntent = language != null && NEARBY_INTENT.matcher(CopilotRequest.normalize(message)).find()
                 && toolExecutors.containsKey("ai_nearby_services");
         boolean hasAreaWeather = false;
+        boolean clarificationRequired = false;
         boolean permitsBooking = language == null || BookingIntent.permitsConfirmation(message);
 
         for (int i = 0; i < MAX_CHAT_ITERATIONS && System.nanoTime() < deadline; i++) {
@@ -556,6 +557,9 @@ public class ChatUseCase {
             if (response == null) break;
             lastResponse = response;
             if (response.getToolCalls() != null && !response.getToolCalls().isEmpty()) {
+                if (clarificationRequired && language != null && !cards.isEmpty()) {
+                    return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm");
+                }
                 try {
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.ASSISTANT, response.getContent(),
                             objectMapper.writeValueAsString(response.getToolCalls()));
@@ -593,6 +597,9 @@ public class ChatUseCase {
                     if (needsBookingIntent) continue;
                     AssistantArtifact card = artifactMapper.map(effectiveCall, result, conversationId);
                     cards.add(card);
+                    if ("NEEDS_INPUT".equals(card.status()) || !card.requiredInputs().isEmpty()) {
+                        clarificationRequired = true;
+                    }
                     rememberSuccessfulCriteria(state, arguments, card);
                 }
                 if (!executedNewTool) {
@@ -767,7 +774,7 @@ public class ChatUseCase {
             return mergeItineraryArguments(call, state, message);
         }
         if (!Set.of("ai_smart_search", "ai_recommend_services", "ai_nearby_services", "ai_compare_services",
-                "ai_plan_itinerary", "ai_weather_slot", "search_services", "get_service_detail").contains(call.getName())) return call.getArguments();
+                "ai_plan_itinerary", "ai_weather_slot", "get_service_detail").contains(call.getName())) return call.getArguments();
         try {
             if (call.getArguments() == null || call.getArguments().length() > 8000) return call.getArguments();
             if (!(objectMapper.readTree(call.getArguments()) instanceof ObjectNode arguments)) return call.getArguments();
@@ -828,9 +835,11 @@ public class ChatUseCase {
 
             BigDecimal budget = TravelQueryParser.budget(message);
             Integer partySize = TravelQueryParser.partySize(message);
+            boolean savedHadPartySize = saved != null && saved.hasNonNull("partySize");
             if (partySize != null) {
                 criteria.put("partySize", partySize);
-                if ("search_services".equals(call.getName())) arguments.remove("partySize");
+            } else if (!savedHadPartySize && TravelQueryParser.mentionsCollectiveGroup(message)) {
+                criteria.remove("partySize");
             }
             if ("ai_nearby_services".equals(call.getName()) && !criteria.hasNonNull("radiusKm") && message != null) {
                 Matcher radiusMatch = RADIUS_KM_PATTERN.matcher(TravelQueryParser.normalize(message));
@@ -847,17 +856,13 @@ public class ChatUseCase {
                     budget = budget.multiply(BigDecimal.valueOf(travelers));
                 }
                 criteria.put("totalBudget", budget).put("budgetBasis", perPerson ? "PER_PERSON" : "TOTAL");
-                if ("search_services".equals(call.getName())) arguments.remove("max_price");
             } else if (needsBudgetClarification(message)) {
                 criteria.remove("totalBudget");
                 criteria.put("query", message);
-                if ("search_services".equals(call.getName())) arguments.remove(List.of("query", "category", "max_price"));
             } else if (saved != null && saved.hasNonNull("totalBudget") && !explicitReset) {
                 criteria.set("totalBudget", saved.get("totalBudget"));
-                if ("search_services".equals(call.getName())) arguments.remove("max_price");
             }
 
-            if ("search_services".equals(call.getName()) && arguments.hasNonNull("query")) criteria.set("query", arguments.get("query"));
             if (!criteria.hasNonNull("query")) criteria.put("query", message);
             if (criteria.path("limit").asInt(15) > 15 || !criteria.hasNonNull("limit")) criteria.put("limit", 15);
             arguments.set("criteria", criteria);
@@ -866,7 +871,7 @@ public class ChatUseCase {
     }
 
     private void rememberSuccessfulCriteria(ObjectNode state, String arguments, AssistantArtifact card) {
-        if (card.sources().isEmpty()) return;
+        if (card.sources().isEmpty() || "NEEDS_INPUT".equals(card.status())) return;
         try {
             JsonNode criteria = objectMapper.readTree(arguments).get("criteria");
             if (criteria != null && criteria.isObject()) {
@@ -1030,8 +1035,7 @@ public class ChatUseCase {
     }
 
     private ToolCall maybeRouteNearbyCall(ToolCall call, boolean nearbyIntent) {
-        if (!nearbyIntent) return call;
-        if (!"search_services".equals(call.getName()) && !"ai_smart_search".equals(call.getName())) return call;
+        if (!nearbyIntent || !"ai_smart_search".equals(call.getName())) return call;
         return new ToolCall(call.getId(), "ai_nearby_services", call.getArguments());
     }
 

@@ -96,7 +96,7 @@ public class AiEvalFaultInjector {
             case "detail_invalid_json" -> matches(normalizedTool, Set.of("get_service_detail"))
                     ? injected(profile, normalizedTool, conversationId, INVALID_SERVICE_DETAIL_JSON)
                     : Optional.empty();
-            case "search_unavailable" -> matches(normalizedTool, Set.of("ai_smart_search", "search_services"))
+            case "search_unavailable" -> matches(normalizedTool, Set.of("ai_smart_search"))
                     ? injected(profile, normalizedTool, conversationId,
                     errorJson("SEARCH_UNAVAILABLE", "Service search backend is temporarily unavailable"))
                     : Optional.empty();

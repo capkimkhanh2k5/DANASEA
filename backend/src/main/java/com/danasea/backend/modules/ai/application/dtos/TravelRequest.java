@@ -37,7 +37,7 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         String normalized = TravelQueryParser.normalize(query);
         if (partySize == null && parsedParty == null) {
             defaults.add("partySize");
-            if (normalized.matches(".*(gia dinh|nhom|family|group).*")) questions.add("PARTY_SIZE_REQUIRED");
+            if (TravelQueryParser.mentionsCollectiveGroup(query)) questions.add("PARTY_SIZE_REQUIRED");
         }
         if (from == null && dates[0] == null) defaults.add("dateRange");
         if (dayStart == null && times[0] == null) defaults.add("dayStart");

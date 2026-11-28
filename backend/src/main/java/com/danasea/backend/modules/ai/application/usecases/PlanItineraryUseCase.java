@@ -305,8 +305,10 @@ public class PlanItineraryUseCase {
     public List<Alternative> alternatives(TravelContext context, Set<UUID> excludedServices, Set<UUID> excludedSlots,
                                          List<Item> preserved, SupportedLanguage language) {
         List<Alternative> result = alternativesWithPreferences(context, excludedServices, excludedSlots, preserved, language, Set.of(), Set.of(), Set.of());
+        boolean needsInput = !result.isEmpty() && "NEEDS_INPUT".equals(result.getFirst().plan().status());
         LocalDate today = LocalDate.now(TravelContext.ZONE);
-        if (preserved.isEmpty()
+        if (!needsInput
+                && preserved.isEmpty()
                 && context.from().equals(today)
                 && context.to().equals(today)
                 && !TravelQueryParser.mentionsToday(context.query())
@@ -337,6 +339,18 @@ public class PlanItineraryUseCase {
         unresolved.add("MEALS_AND_TRANSFER_COSTS_NOT_INCLUDED");
         found.requiredInputs().forEach(input -> unresolved.add("REQUIRED_INPUT:" + input));
         unresolved.addAll(found.limitations());
+        if ("NEEDS_INPUT".equals(found.status()) || !found.requiredInputs().isEmpty()) {
+            long planningDurationMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+            lastDiagnostics.set(new PlanningDiagnostics(planningDurationMs, 0, 0, 0, Map.of()));
+            ItineraryPlan plan = new ItineraryPlan("NEEDS_INPUT", context, BigDecimal.ZERO, List.of(),
+                    List.copyOf(unresolved), "CLARIFICATION_REQUIRED_BEFORE_PLANNING", false);
+            return List.of(new Alternative("alternative-1", plan, List.of(
+                    "ACTIVITIES:0",
+                    "SERVICE_COST_VND:0",
+                    "ESTIMATED_TRANSFER_MINUTES:0",
+                    "PLANNING_DURATION_MS:" + planningDurationMs,
+                    "CHOICES_EVALUATED:0")));
+        }
         List<Choice> choices = choices(found.candidates(), excludedServices, excludedSlots, restrictToServices);
         if (choices.size() >= MAX_CHOICES) unresolved.add("BOUNDED_SLOT_COVERAGE");
         List<String> requestedAreas = TravelQueryParser.coastalAreas(context.query());

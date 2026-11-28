@@ -148,13 +148,40 @@ public final class TravelQueryParser {
                 && normalized.matches(".*\\b(va|cung|ket hop|roi|and|with|then)\\b.*\\b(trai nghiem bien|hoat dong bien|tour bien|du lich bien|kham pha bien|marine experience|sea experience)\\b.*");
     }
 
+    private static final Pattern NUMERIC_PARTY_SIZE = Pattern.compile(
+            "(?<!\\d)(\\d{1,2})\\s*(?:nguoi|khach|vo chong|people|pax|guests?|travelers?|persons?)\\b");
+    private static final Pattern WORD_PARTY_SIZE = Pattern.compile(
+            "\\b(hai|ba|bon|nam|sau|bay|tam|chin|muoi|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:nguoi|khach|vo chong|people|pax|guests?|travelers?|persons?)\\b");
+    private static final Pattern COUPLE_PARTY_SIZE = Pattern.compile("\\b(?:cap doi|couple)\\b");
+    private static final Pattern COLLECTIVE_GROUP = Pattern.compile(".*(gia dinh|nhom|family|group).*");
+    private static final Map<String, Integer> WORD_NUMBERS = Map.ofEntries(
+            Map.entry("hai", 2), Map.entry("ba", 3), Map.entry("bon", 4), Map.entry("nam", 5),
+            Map.entry("sau", 6), Map.entry("bay", 7), Map.entry("tam", 8), Map.entry("chin", 9), Map.entry("muoi", 10),
+            Map.entry("two", 2), Map.entry("three", 3), Map.entry("four", 4), Map.entry("five", 5),
+            Map.entry("six", 6), Map.entry("seven", 7), Map.entry("eight", 8), Map.entry("nine", 9), Map.entry("ten", 10));
+
     public static Integer partySize(String text) {
-        var matcher = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*(nguoi|khach|people|pax|guests?|travelers?|persons?)\\b").matcher(normalize(text));
+        String normalized = normalize(text);
+        var matcher = NUMERIC_PARTY_SIZE.matcher(normalized);
         Integer last = null;
         while (matcher.find()) {
             last = Integer.parseInt(matcher.group(1));
         }
-        return last;
+        if (last != null) {
+            return last;
+        }
+        var wordMatcher = WORD_PARTY_SIZE.matcher(normalized);
+        while (wordMatcher.find()) {
+            last = WORD_NUMBERS.get(wordMatcher.group(1));
+        }
+        if (last != null) {
+            return last;
+        }
+        return COUPLE_PARTY_SIZE.matcher(normalized).find() ? 2 : null;
+    }
+
+    public static boolean mentionsCollectiveGroup(String text) {
+        return COLLECTIVE_GROUP.matcher(normalize(text)).matches();
     }
 
     public static LocalDate date(String text) { return dates(text)[0]; }

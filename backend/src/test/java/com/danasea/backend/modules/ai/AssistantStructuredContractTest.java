@@ -36,9 +36,6 @@ import com.danasea.backend.modules.order.application.api.AiPolicyReadApi;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
-import com.danasea.backend.modules.ai.domain.services.SanitizationService;
-import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import org.mockito.Mockito;
 
 class AssistantStructuredContractTest {
@@ -353,8 +350,8 @@ class AssistantStructuredContractTest {
         var chat = new ChatUseCase(llm, moderation, history, List.of(nearbyTool, reviewTool), mapper);
 
         when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
-                toolResponse("search_services", "{\"query\":\"gần tôi\"}"),
-                toolResponse("search_services", "{\"query\":\"gần tôi\"}"));
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":\"gần tôi\"}}"),
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":\"gần tôi\"}}"));
         when(nearbyTool.execute(any(), any(ToolExecutionContext.class)))
                 .thenReturn("{\"error\":\"INVALID_ARGUMENTS\",\"message\":\"latitude and longitude are required\"}");
         var nearbyRes = chat.processMessage(conversation, "Có dịch vụ nào gần vị trí hiện tại bán kính 5 km?", SupportedLanguage.VI, actor);
@@ -500,5 +497,33 @@ class AssistantStructuredContractTest {
         assertThat(briefingRes.getResponseStatus()).isEqualTo("ANSWERED");
         assertThat(briefingRes.getCards()).singleElement().satisfies(card ->
                 assertThat(card.type()).isEqualTo("MARINE_BRIEFING_CARD"));
+    }
+
+    @Test void unspecifiedFamilyStripsFabricatedPartySizeAndStopsRedundantToolsAfterNeedsInput() throws Exception {
+        ToolExecutor planTool = mock(ToolExecutor.class);
+        when(planTool.getName()).thenReturn("ai_plan_itinerary");
+        ToolExecutor searchTool = mock(ToolExecutor.class);
+        when(searchTool.getName()).thenReturn("ai_smart_search");
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
+        var chat = new ChatUseCase(llm, moderation, history, List.of(planTool, searchTool), mapper);
+
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"partySize\":4,\"from\":\"2026-12-01\"}}"),
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":\"da nang\"}}"));
+        when(planTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"NEEDS_INPUT\",\"requiredInputs\":[\"PARTY_SIZE_REQUIRED\"]}");
+
+        var res = chat.processMessage(conversation, "Lập lịch cho gia đình tôi.", SupportedLanguage.VI, actor);
+
+        assertThat(res.getResponseStatus()).isEqualTo("NEEDS_INPUT");
+        assertThat(res.getRequiredInputs()).contains("PARTY_SIZE_REQUIRED");
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(planTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        assertThat(mapper.readTree(argsCaptor.getValue()).path("criteria").has("partySize")).isFalse();
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+        var stateCaptor = ArgumentCaptor.forClass(String.class);
+        verify(history, atLeastOnce()).saveStructuredContext(eq(conversation), stateCaptor.capture());
+        assertThat(stateCaptor.getAllValues()).noneMatch(saved -> saved.contains("\"partySize\""));
     }
 }
