@@ -20,6 +20,7 @@ import {
   User,
   Zap,
   Tag,
+  Calendar,
 } from 'lucide-react';
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
@@ -27,6 +28,7 @@ import { useLanguageStore } from '../../../store/useLanguageStore';
 import { serviceCatalogService } from '../../../services/serviceCatalogService';
 import { reviewService, type ReviewResponse } from '../../../services/reviewService';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../../../utils/badgeTier';
 import { getSiteOrigin } from '../../../utils/seo';
 import { resolveBestFlashSale, resolveServicePromotion } from '../../../utils/servicePromotion';
@@ -51,6 +53,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   // Booking selections
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [qty, setQty] = useState<number>(1);
   const [isWaiverChecked, setIsWaiverChecked] = useState<boolean>(false);
@@ -911,66 +914,46 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 </div>
               </section>
 
-              {/* Service Options (Gói dịch vụ) */}
-              {service.options && service.options.length > 0 && (
-                <section data-ui="experience-options" className="animate-hero-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-3 transition-transform duration-300">
-                  <h2 className="text-xl font-bold text-slate-900">Lựa chọn gói dịch vụ</h2>
+              {/* Service Options (Gói dịch vụ) - Shown in overview only when multiple options exist */}
+              {service.options && service.options.length > 1 && (
+                <section data-ui="experience-options" className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-slate-900">Chi tiết các gói dịch vụ</h2>
+                    <span className="text-xs text-slate-500 font-medium">{service.options.length} lựa chọn</span>
+                  </div>
                   <div className="grid grid-cols-1 gap-2.5">
                     {service.options.map((opt) => {
                       const isSelected = selectedOptionId === opt.id;
                       const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
                       const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
-                      const optDiscountPct = optFlashSale
-                        ? Math.max(
-                            1,
-                            Math.round(
-                              optFlashSale.actualDiscountPercent > 0
-                                ? optFlashSale.actualDiscountPercent
-                                : ((optFlashSale.originalPrice - optFlashSale.salePrice) / optFlashSale.originalPrice) * 100
-                            )
-                          )
-                        : 0;
                       return (
                         <div
                           key={opt.id}
                           onClick={() => setSelectedOptionId(opt.id)}
-                          className={`animate-hero-4 p-3.5 rounded-xl border-2 transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             isSelected
-                              ? 'bg-sky-50/60 border-sky-500'
-                              : 'bg-slate-50 border-slate-200/70 hover:border-slate-300'
+                              ? 'bg-sky-50/60 border-sky-600 ring-1 ring-sky-600'
+                              : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
                           }`}
                         >
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-bold text-slate-900 text-sm sm:text-base">{opt.name}</span>
-                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[13px] font-semibold text-slate-700">
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700">
                                 {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
                               </span>
-                              {optFlashSale && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold">
-                                  <Zap className="w-3 h-3 fill-amber-300 text-amber-300" />
-                                  Flash Sale -{optDiscountPct}%
-                                </span>
-                              )}
                             </div>
                             {opt.benefits && (
-                              <p className="text-base text-slate-700 leading-relaxed max-w-[60ch]">{opt.benefits}</p>
+                              <p className="text-sm text-slate-600 leading-relaxed max-w-[60ch]">{opt.benefits}</p>
                             )}
                           </div>
-                          <div className="flex flex-col sm:items-end shrink-0 whitespace-nowrap">
-                            {optFlashSale && (
-                              <span className="text-xs text-slate-400 line-through tabular-nums">
-                                {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                            )}
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="font-black text-lg text-[#991b1b] tabular-nums">
-                                {optDisplayPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                              <span className="text-[13px] text-slate-500 font-medium">
-                                {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
-                              </span>
-                            </div>
+                          <div className="flex items-baseline gap-1.5 shrink-0 whitespace-nowrap">
+                            <span className="font-bold text-base text-[#991b1b] tabular-nums">
+                              {optDisplayPrice.toLocaleString('vi-VN')}₫
+                            </span>
+                            <span className="text-xs text-slate-500 font-medium">
+                              {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
+                            </span>
                           </div>
                         </div>
                       );
@@ -982,7 +965,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
             {/* RIGHT COLUMN: Sticky Interactive Booking Box */}
             <aside className="lg:col-span-4 w-full lg:sticky lg:top-24">
-              <div data-ui="booking-deck" className="animate-hero-3 w-full p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col justify-between min-h-[528px]">
+              <div data-ui="booking-deck" className="w-full p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col gap-4">
                 
                 {/* Upper Booking Configuration */}
                 <div className="flex flex-col gap-4">
@@ -1048,27 +1031,90 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     )}
                   </div>
 
-                  {/* Date Selection */}
-                  <div className="flex flex-col gap-1.5">
+                  {/* Option Selector inside Booking Deck (when multiple options exist) */}
+                  {service.options && service.options.length > 1 && (
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-bold text-slate-700">Lựa chọn gói dịch vụ</label>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {service.options.map((opt) => {
+                          const isSelected = selectedOptionId === opt.id;
+                          const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
+                          const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setSelectedOptionId(opt.id)}
+                              className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                isSelected
+                                  ? 'bg-sky-50/60 border-sky-600 ring-1 ring-sky-600 text-slate-900'
+                                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold truncate">{opt.name}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
+                                </p>
+                              </div>
+                              <span className="text-xs font-bold text-[#991b1b] shrink-0 tabular-nums">
+                                {optDisplayPrice.toLocaleString('vi-VN')}₫
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Date Selection (Collapsible Trigger Bar with Popover Modal) */}
+                  <div className="flex flex-col gap-1.5 relative">
                     <label className="text-[13px] font-bold text-slate-700">Ngày khởi hành</label>
                     {availableDates.length > 0 ? (
-                      <select
-                        value={selectedDate}
-                        onChange={(e) => {
-                          const newDate = e.target.value;
-                          setSelectedDate(newDate);
-                          const slotsOnDate = service?.slots?.filter((s) => s.date === newDate) || [];
-                          const firstBookable = slotsOnDate.find((s) => s.bookable && s.availableCapacity > 0) || slotsOnDate[0];
-                          setSelectedSlotId(firstBookable ? firstBookable.slotId : null);
-                        }}
-                        className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold cursor-pointer hover:bg-slate-100 transition-colors outline-none focus:ring-2 focus:ring-sky-500"
-                      >
-                        {availableDates.map((d) => (
-                          <option key={d} value={d}>
-                            {d === new Date().toISOString().split('T')[0] ? `Hôm nay (${d})` : d}
-                          </option>
-                        ))}
-                      </select>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
+                          className={`w-full p-3 rounded-xl border flex items-center justify-between text-left transition-colors cursor-pointer ${
+                            isDatePickerOpen
+                              ? 'border-sky-600 bg-sky-50/40 ring-1 ring-sky-600'
+                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Calendar className="w-4 h-4 text-sky-700 shrink-0" />
+                            <span className="text-sm font-semibold text-slate-900 truncate">
+                              {selectedDate
+                                ? selectedDate === new Date().toISOString().split('T')[0]
+                                  ? `Hôm nay, ${selectedDate}`
+                                  : selectedDate
+                                : 'Chọn ngày khởi hành'}
+                            </span>
+                          </div>
+                          <span className="text-xs font-semibold text-sky-700 hover:text-sky-800 shrink-0 ml-2">
+                            {isDatePickerOpen ? 'Đóng lịch' : 'Đổi ngày'}
+                          </span>
+                        </button>
+
+                        {isDatePickerOpen && (
+                          <div className="absolute top-full left-0 right-0 mt-2 z-30 animate-in fade-in zoom-in-95 duration-150">
+                            <CalendarDatePicker
+                              value={selectedDate}
+                              availableDates={availableDates}
+                              language={language === 'en' ? 'en' : 'vi'}
+                              onChange={(newDate) => {
+                                setSelectedDate(newDate);
+                                setIsDatePickerOpen(false);
+                                const slotsOnDate = service?.slots?.filter((s) => s.date === newDate) || [];
+                                const firstBookable = slotsOnDate.find((s) => s.bookable && s.availableCapacity > 0) || slotsOnDate[0];
+                                setSelectedSlotId(firstBookable ? firstBookable.slotId : null);
+                              }}
+                              onClose={() => setIsDatePickerOpen(false)}
+                              className="w-full shadow-2xl border-slate-200"
+                            />
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="p-3 rounded-xl bg-slate-50 text-[13px] text-slate-500">
                         Chưa có lịch mở bán cho dịch vụ này

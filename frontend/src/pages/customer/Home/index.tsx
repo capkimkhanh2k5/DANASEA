@@ -327,74 +327,10 @@ export function Home() {
   ];
 
   const TIME_OPTIONS = [
-    {
-      val: '05:30',
-      title: '05:30 • Bình Minh',
-      titleEn: '05:30 • Dawn',
-      desc: 'Mặt biển phẳng lặng, nắng mai êm',
-      descEn: 'Mirror sea, golden dawn',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 2v6" />
-          <path d="m4.93 10.93 4.24-4.24" />
-          <path d="m19.07 10.93-4.24-4.24" />
-          <path d="M2 18h20" />
-          <path d="M20 22H4" />
-          <path d="M16 18a4 4 0 0 0-8 0" />
-        </svg>
-      ),
-    },
-    {
-      val: '08:30',
-      title: '08:30 • San Hô',
-      titleEn: '08:30 • Coral',
-      desc: 'Nắng chiếu sâu, nước trong vắt',
-      descEn: 'High clarity, radiant sun',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2" />
-          <path d="M12 20v2" />
-          <path d="m4.93 4.93 1.41 1.41" />
-          <path d="m17.66 17.66 1.41 1.41" />
-          <path d="M2 12h2" />
-          <path d="M20 12h2" />
-          <path d="m6.34 17.66-1.41 1.41" />
-          <path d="m19.07 4.93-1.41 1.41" />
-        </svg>
-      ),
-    },
-    {
-      val: '14:30',
-      title: '14:30 • Gió Biển',
-      titleEn: '14:30 • Breeze',
-      desc: 'Gió lộng, lướt ván cano sôi động',
-      descEn: 'Strong winds, thrill sports',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
-          <path d="M9.6 4.6A2 2 0 1 1 11 8H2" />
-          <path d="M12.6 19.4A2 2 0 1 0 14 16H2" />
-        </svg>
-      ),
-    },
-    {
-      val: '16:30',
-      title: '16:30 • Hoàng Hôn',
-      titleEn: '16:30 • Sunset',
-      desc: 'Ráng chiều đỏ, chèo SUP chill',
-      descEn: 'Crimson skies, dusk chill',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 10V2" />
-          <path d="m4.93 6.93 4.24 4.24" />
-          <path d="m19.07 6.93-4.24 4.24" />
-          <path d="M2 18h20" />
-          <path d="M20 22H4" />
-          <path d="M16 18a4 4 0 0 0-8 0" />
-        </svg>
-      ),
-    },
+    { val: '05:30', label: '05:30' },
+    { val: '08:30', label: '08:30' },
+    { val: '14:30', label: '14:30' },
+    { val: '16:30', label: '16:30' },
   ];
 
   const calendarYear = calendarViewDate.getFullYear();
@@ -437,7 +373,6 @@ export function Home() {
     return today.getFullYear() === calendarYear && today.getMonth() === calendarMonth && today.getDate() === day;
   };
 
-  const selectedTimeObj = TIME_OPTIONS.find((t) => t.val === selectedTime);
 
   return (
     <main className="w-full text-slate-900 min-h-screen relative overflow-x-clip bg-transparent">
@@ -694,59 +629,38 @@ export function Home() {
                   }`}
                 >
                   <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
-                    {language === 'en' ? 'Time Slot' : 'Khung giờ'}
+                    {language === 'en' ? 'Time' : 'Khung giờ'}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
-                    {selectedTimeObj
-                      ? (language === 'en' ? selectedTimeObj.titleEn : selectedTimeObj.title)
-                      : '05:30 • Bình Minh'}
+                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                    {selectedTime}
                   </span>
                 </button>
 
-                {/* Popover: 4 Maritime Time Slots */}
+                {/* Popover: Functional Time Slots */}
                 {activeDropdown === 'time' && (
-                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                    <div className="pb-2 mb-2 border-b border-slate-100">
-                      <span className="text-xs font-bold text-slate-800 block">
-                        {language === 'en' ? 'Select Marine Time Window' : 'Khung giờ vàng lướt sóng'}
-                      </span>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {language === 'en' ? 'Optimized for tides & wind safety' : 'Dựa trên dự báo hải văn & thủy triều'}
-                      </p>
-                    </div>
-                    <div className="space-y-1.5">
+                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-52 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                    <p className="text-xs font-bold text-slate-800 mb-2 pb-1.5 border-b border-slate-100">
+                      {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
                       {TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
-                          <div
+                          <button
                             key={slot.val}
+                            type="button"
                             onClick={() => {
                               setSelectedTime(slot.val);
                               setActiveDropdown(null);
                             }}
-                            className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer transition-all border ${
+                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-sky-50/80 border-sky-300 ring-1 ring-sky-500/20'
-                                : 'bg-white border-slate-100 hover:bg-slate-50'
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
                             }`}
                           >
-                            <div className={`p-1.5 rounded-lg shrink-0 ${
-                              isSelected ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {slot.iconSvg}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <span className="text-xs font-bold text-slate-900 block truncate">
-                                {language === 'en' ? slot.titleEn : slot.title}
-                              </span>
-                              <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                                {language === 'en' ? slot.descEn : slot.desc}
-                              </p>
-                            </div>
-                            {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
-                            )}
-                          </div>
+                            <span className="tabular-nums font-semibold">{slot.label}</span>
+                          </button>
                         );
                       })}
                     </div>
@@ -1101,39 +1015,28 @@ export function Home() {
                   )}
 
                   {mobileSearchTab === 'time' && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-500 px-1">
-                        {language === 'en' ? 'Select Preferred Time Slot' : 'Khung giờ trải nghiệm biển:'}
+                    <div className="space-y-1.5 p-1">
+                      <div className="text-xs font-semibold text-slate-500 mb-2">
+                        {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
                       </div>
                       {TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
-                          <div
+                          <button
                             key={slot.val}
+                            type="button"
                             onClick={() => setSelectedTime(slot.val)}
-                            className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-sky-50/90 border-sky-300 ring-1 ring-sky-500/20'
-                                : 'bg-white border-slate-100 hover:bg-slate-50'
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
                             }`}
                           >
-                            <div className={`p-2 rounded-lg shrink-0 ${
-                              isSelected ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {slot.iconSvg}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <span className="text-xs font-bold text-slate-900 block truncate">
-                                {language === 'en' ? slot.titleEn : slot.title}
-                              </span>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                {language === 'en' ? slot.descEn : slot.desc}
-                              </p>
-                            </div>
+                            <span className="tabular-nums font-semibold">{slot.label}</span>
                             {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 text-sky-700 shrink-0" />
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>

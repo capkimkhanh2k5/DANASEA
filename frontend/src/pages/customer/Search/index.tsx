@@ -43,6 +43,7 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
   getServiceDurationMinutes,
@@ -689,19 +690,22 @@ export function Search() {
   );
 
   return (
-    <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pt-20 pb-10">
+    <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pb-10">
       
       {/* =========================================================================
-          TOP UNIFIED SEARCH & CONTROL STRIP WITH SCENIC OCEAN BACKDROP
+          TOP UNIFIED SEARCH & CONTROL STRIP WITH SCENIC OCEAN BACKDROP (Full Bleed Under Header)
          ========================================================================= */}
-      <section className="relative py-6 sm:py-8 px-4 sm:px-6 lg:px-8 z-20">
+      <section className="relative pt-24 sm:pt-28 pb-8 sm:pb-10 px-4 sm:px-6 lg:px-8 z-20 overflow-visible">
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           <img
             src="/images/scenes/mykhe-danang-1.jpg"
             alt=""
             className="w-full h-full object-cover object-center"
           />
-          <div className="absolute inset-0 bg-slate-900/45" />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(to bottom, rgba(2, 6, 23, 0.75) 0%, rgba(2, 6, 23, 0.45) 50%, rgba(2, 6, 23, 0.75) 100%)' }} /* taste-skill-ignore */
+          />
         </div>
         <div className="relative z-10 max-w-[1440px] mx-auto">
           <h1 className="sr-only">
@@ -755,7 +759,7 @@ export function Search() {
               </div>
 
               {activeDropdown === 'date' && (
-                <div data-ui="date-popover" className="absolute top-full left-0 right-0 mt-2 w-full p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                <div data-ui="date-popover" className="absolute top-full left-0 mt-2 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                   <p className="text-[13px] font-bold text-slate-800 mb-2.5">
                     {language === 'en' ? 'Select Departure Date' : 'Chọn ngày khởi hành'}
                   </p>
@@ -781,21 +785,16 @@ export function Search() {
                       </button>
                     ))}
                   </div>
-                  <div className="pt-2.5 border-t border-slate-100">
-                    <label className="text-[13px] text-slate-500 font-medium block mb-1.5">
-                      {language === 'en' ? 'Or pick specific date:' : 'Hoặc chọn ngày cụ thể:'}
-                    </label>
-                    <input
-                      type="date"
-                      value={selectedDate}
-                      min={todayStr}
-                      onChange={(e) => {
-                        setSelectedDate(e.target.value);
-                        setActiveDropdown(null);
-                      }}
-                      className="w-full text-[13px] font-semibold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 outline-none focus:border-sky-500 focus:bg-white transition-colors"
-                    />
-                  </div>
+                  <CalendarDatePicker
+                    value={selectedDate}
+                    minDate={todayStr}
+                    language={language === 'en' ? 'en' : 'vi'}
+                    onChange={(dateStr) => {
+                      setSelectedDate(dateStr);
+                      setActiveDropdown(null);
+                    }}
+                    className="border-0 p-0 shadow-none"
+                  />
                 </div>
               )}
             </div>
@@ -1336,45 +1335,39 @@ export function Search() {
               </div>
             </div>
 
-            {/* Compact Active Flash Sale Merchandising Strip (shown when browsing broadly) */}
+            {/* Active Flash Sale Merchandising Strip (Flat Architectural Row, Zero Nested Cards) */}
             {!keyword.trim() && activeFlashSales.length > 0 && (
-              <section className="space-y-3 py-1">
-                <div className="flex items-center justify-between gap-3 mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-600 text-white">
-                      <Zap className="w-4 h-4 fill-amber-300 text-amber-300" />
+              <section className="mb-6 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
+                    <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+                      {isEn ? 'Promotions & Flash Sale' : 'Ưu đãi & Flash Sale'}
+                    </h2>
+                    <span className="text-xs text-slate-500 font-medium hidden sm:inline">
+                      • {isEn ? 'Platform-subsidized rates' : 'Giá trợ giá nền tảng, áp dụng cùng voucher'}
                     </span>
-                    <div>
-                      <h2 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
-                        {isEn ? 'Live Flash Sales & Deals' : 'Ưu đãi & Flash Sale đang diễn ra'}
-                      </h2>
-                      <p className="text-xs text-slate-600">
-                        {isEn
-                          ? 'Direct platform-subsidized prices — stackable with shop vouchers at checkout'
-                          : 'Giảm trực tiếp vào giá vé — có thể cộng dồn thêm mã giảm giá của đối tác khi thanh toán'}
-                      </p>
-                    </div>
                   </div>
                   {!onlyOnSale && (
                     <button
                       type="button"
                       onClick={() => setOnlyOnSale(true)}
-                      className="text-xs font-bold text-rose-700 hover:text-rose-800 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
+                      className="text-xs font-semibold text-sky-700 hover:text-sky-800 transition-colors inline-flex items-center gap-1 cursor-pointer self-start sm:self-auto min-h-[32px] py-1"
                     >
-                      <span>{isEn ? 'View all deals' : 'Lọc ưu đãi'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Filter on-sale items' : 'Xem toàn bộ ưu đãi'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {activeFlashSales.slice(0, 4).map((fs) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-3">
+                  {activeFlashSales.slice(0, 3).map((fs) => (
                     <div
                       key={fs.flashSaleId}
                       onClick={() => navigate(`/tour/${fs.serviceId}`)}
-                      className="group bg-white rounded-xl border border-rose-200/70 hover:border-rose-400 p-2.5 flex items-center gap-3 cursor-pointer transition-all hover:shadow-sm"
+                      className="group p-2 rounded-xl hover:bg-slate-50 flex items-center gap-3 cursor-pointer transition-colors duration-150"
                     >
-                      <div className="relative w-20 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                      <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-200/80">
                         <img
                           src={getCardThumbnailUrl(fs.imageUrl || FALLBACK_CARD_IMAGE)}
                           alt={fs.serviceName}
@@ -1384,30 +1377,34 @@ export function Search() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         {fs.discountPercentage > 0 && (
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-rose-700 text-white text-[11px] font-bold tabular-nums">
                             -{fs.discountPercentage}%
                           </span>
                         )}
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[13px] font-bold text-slate-900 group-hover:text-sky-700 truncate">
+
+                      <div className="flex-1 min-w-0 py-0.5">
+                        <h3 className="text-xs font-semibold text-slate-900 group-hover:text-sky-700 truncate">
                           {fs.serviceName}
-                        </p>
+                        </h3>
                         <div className="flex items-baseline gap-1.5 mt-0.5">
-                          <span className="text-sm font-black text-[#991b1b] tabular-nums">
+                          <span className="text-sm font-bold text-rose-700 tabular-nums">
                             {fs.salePrice.toLocaleString('vi-VN')} ₫
                           </span>
                           <span className="text-xs text-slate-500 line-through tabular-nums">
                             {fs.originalPrice.toLocaleString('vi-VN')} ₫
                           </span>
                         </div>
-                        <p className="text-[11px] text-rose-700 font-semibold mt-0.5">
-                          {isEn
-                            ? `${Math.max(0, fs.stockAllocated - fs.stockSold)} deals left`
-                            : `Còn ${Math.max(0, fs.stockAllocated - fs.stockSold)} suất ưu đãi`}
-                        </p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-slate-500 font-medium">
+                            {isEn
+                              ? `${Math.max(0, fs.stockAllocated - fs.stockSold)} left`
+                              : `Còn ${Math.max(0, fs.stockAllocated - fs.stockSold)} suất`}
+                          </span>
+                        </div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-rose-600 group-hover:translate-x-0.5 transition-all shrink-0 mr-1" />
+
+                      <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-slate-600 transition-colors shrink-0" />
                     </div>
                   ))}
                 </div>

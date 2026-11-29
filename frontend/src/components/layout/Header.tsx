@@ -332,8 +332,9 @@ export function Header() {
 
   const isHomePage = location.pathname === "/";
   const isExplorePage = location.pathname === "/explore";
+  const isSearchPage = location.pathname === "/search";
   const isAuthPage = location.pathname === "/auth" || location.pathname.startsWith("/auth/");
-  const hasHeroMedia = isHomePage || isExplorePage || isAuthPage;
+  const hasHeroMedia = isHomePage || isExplorePage || isSearchPage || isAuthPage;
   const [isScrolled, setIsScrolled] = useState(() => window.scrollY > 40);
 
   useEffect(() => {
