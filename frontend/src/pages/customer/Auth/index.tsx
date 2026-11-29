@@ -1,6 +1,6 @@
 import type { HttpRequestError } from "../../../types/http";
 import { useState, useEffect } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams, Navigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
@@ -107,15 +107,23 @@ export function Auth() {
   }, [searchParams]);
   const isAuthenticated = useAuthStore(state => state.isAuthenticated);
   const user = useAuthStore(state => state.user);
+  const accessToken = useAuthStore(state => state.accessToken);
   const setAuth = useAuthStore(state => state.setAuth);
   const setPendingToken = useAuthStore(state => state.setPendingToken);
 
+  // Auto-cleanup inconsistent session if marked authenticated but without accessToken
   useEffect(() => {
-    if (isAuthenticated && user?.role) {
+    if (isAuthenticated && !accessToken) {
+      useAuthStore.getState().logout();
+    }
+  }, [isAuthenticated, accessToken]);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.role && accessToken) {
       const destination = getLoginDestination(user.role, paymentReturnTo, returnTo);
       navigate(destination, { replace: true });
     }
-  }, [isAuthenticated, user?.role, paymentReturnTo, returnTo, navigate]);
+  }, [isAuthenticated, user?.role, accessToken, paymentReturnTo, returnTo, navigate]);
 
   // 60-second Registration OTP cooldown ticker
   useEffect(() => {
@@ -684,8 +692,9 @@ export function Auth() {
     }
   };
 
-  if (isAuthenticated && user?.role) {
-    return null;
+  if (isAuthenticated && user?.role && accessToken) {
+    const destination = getLoginDestination(user.role, paymentReturnTo, returnTo);
+    return <Navigate to={destination} replace />;
   }
 
   return (

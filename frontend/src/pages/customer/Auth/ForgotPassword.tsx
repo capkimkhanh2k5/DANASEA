@@ -1,7 +1,9 @@
 import type { HttpRequestError } from "../../../types/http";
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Navigate } from "react-router-dom";
 import { authService } from "../../../services/authService";
+import { useAuthStore } from "../../../store/useAuthStore";
+import { useLanguageStore } from "../../../store/useLanguageStore";
 import {
   KeyRound,
   ShieldCheck,
@@ -25,6 +27,13 @@ import {
 } from "lucide-react";
 
 export function ForgotPassword() {
+  const { language } = useLanguageStore();
+  const isEn = language === 'en';
+
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
+
   // Step 1: Nhập email -> Step 2: Nhập OTP & Mật khẩu mới -> Step 3: Thành công (hoặc Step 4: OTP bị khóa / hết hạn)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [email, setEmail] = useState("");
@@ -59,7 +68,7 @@ export function ForgotPassword() {
     e.preventDefault();
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setErrorMsg("Vui lòng nhập địa chỉ email tài khoản.");
+      setErrorMsg(isEn ? "Please enter your account email address." : "Vui lòng nhập địa chỉ email tài khoản.");
       return;
     }
 
@@ -77,9 +86,9 @@ export function ForgotPassword() {
       console.error("[ForgotPassword] Gửi yêu cầu thất bại:", err);
       const status = err.response?.status;
       if (status === 429) {
-        setErrorMsg("Bạn đã gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.");
+        setErrorMsg(isEn ? "Too many requests. Please wait 1 minute before trying again." : "Bạn đã gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.");
       } else {
-        setErrorMsg(err.response?.data?.message || "Không thể gửi yêu cầu đặt lại mật khẩu lúc này. Vui lòng thử lại sau.");
+        setErrorMsg(err.response?.data?.message || (isEn ? "Unable to send password reset request right now. Please try again later." : "Không thể gửi yêu cầu đặt lại mật khẩu lúc này. Vui lòng thử lại sau."));
       }
     } finally {
       setIsSubmitting(false);
@@ -102,9 +111,9 @@ export function ForgotPassword() {
       console.error("[ForgotPassword] Gửi lại mã thất bại:", err);
       const status = err.response?.status;
       if (status === 429) {
-        setErrorMsg("Vui lòng đợi kết thúc thời gian chờ trước khi gửi lại mã.");
+        setErrorMsg(isEn ? "Please wait until the countdown ends before requesting a new code." : "Vui lòng đợi kết thúc thời gian chờ trước khi gửi lại mã.");
       } else {
-        setErrorMsg(err.response?.data?.message || "Không thể gửi lại mã OTP. Vui lòng thử lại sau.");
+        setErrorMsg(err.response?.data?.message || (isEn ? "Unable to resend OTP code. Please try again later." : "Không thể gửi lại mã OTP. Vui lòng thử lại sau."));
       }
     } finally {
       setIsSubmitting(false);
@@ -121,11 +130,11 @@ export function ForgotPassword() {
   const passedCriteria = [hasMinLength, hasUppercase, hasNumber, hasSpecial].filter(Boolean).length;
 
   const getStrengthLabel = () => {
-    if (newPass.length === 0) return "Chưa nhập";
-    if (passedCriteria <= 1) return "Rất yếu";
-    if (passedCriteria === 2) return "Trung bình";
-    if (passedCriteria === 3) return "Khá an toàn";
-    return "Rất mạnh";
+    if (newPass.length === 0) return isEn ? "Not entered" : "Chưa nhập";
+    if (passedCriteria <= 1) return isEn ? "Very weak" : "Rất yếu";
+    if (passedCriteria === 2) return isEn ? "Medium" : "Trung bình";
+    if (passedCriteria === 3) return isEn ? "Fairly safe" : "Khá an toàn";
+    return isEn ? "Very strong" : "Rất mạnh";
   };
 
   // Handle Step 2: Reset Password Submit
@@ -135,17 +144,17 @@ export function ForgotPassword() {
 
     const cleanOtp = otp.trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
-      setErrorMsg("Mã OTP phải bao gồm chính xác 6 chữ số.");
+      setErrorMsg(isEn ? "OTP code must be exactly 6 digits." : "Mã OTP phải bao gồm chính xác 6 chữ số.");
       return;
     }
 
     if (passedCriteria < 4) {
-      setErrorMsg("Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.");
+      setErrorMsg(isEn ? "New password does not satisfy all 4 required security criteria." : "Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.");
       return;
     }
 
     if (newPass !== confirmPass) {
-      setErrorMsg("Mật khẩu xác nhận không khớp!");
+      setErrorMsg(isEn ? "Password confirmation does not match!" : "Mật khẩu xác nhận không khớp!");
       return;
     }
 
@@ -168,19 +177,24 @@ export function ForgotPassword() {
       const code = err.response?.data?.code;
 
       if (status === 429) {
-        setErrorMsg("Bạn đã thử quá số lần quy định. Vui lòng chờ ít phút.");
+        setErrorMsg(isEn ? "Too many attempts. Please wait a few minutes." : "Bạn đã thử quá số lần quy định. Vui lòng chờ ít phút.");
       } else if (code === "AUTH_008" || err.response?.data?.message?.includes("AUTH_008")) {
         // Quá 5 lần thử sai -> Mã OTP bị hủy
         setStep(4);
       } else if (code === "AUTH_007" || err.response?.data?.message?.includes("AUTH_007")) {
-        setErrorMsg("Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử). Vui lòng kiểm tra lại.");
+        setErrorMsg(isEn ? "OTP code is incorrect or expired (max 5 attempts). Please check again." : "Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử). Vui lòng kiểm tra lại.");
       } else {
-        setErrorMsg(err.response?.data?.message || "Xác thực thất bại. Vui lòng kiểm tra lại mã OTP và mật khẩu.");
+        setErrorMsg(err.response?.data?.message || (isEn ? "Authentication failed. Please check your OTP code and password." : "Xác thực thất bại. Vui lòng kiểm tra lại mã OTP và mật khẩu."));
       }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  // If already logged in, redirect to in-app change password or home
+  if (isAuthenticated && user?.role && accessToken) {
+    return <Navigate to={user.role === 'VENDOR' ? '/vendor' : user.role === 'ADMIN' ? '/admin' : '/profile/change-password'} replace />;
+  }
 
   return (
     <main className="w-full min-h-screen pt-24 pb-16 bg-slate-50 flex flex-col justify-center items-center">
@@ -194,22 +208,24 @@ export function ForgotPassword() {
             </div>
             <div>
               <span className="font-bold text-slate-900 text-sm sm:text-base block">DANASEA Security Portal</span>
-              <span className="text-[13px] text-slate-500">Khôi phục quyền truy cập &amp; bảo mật tài khoản hàng hải</span>
+              <span className="text-[13px] text-slate-500">
+                {isEn ? "Maritime account recovery & credential protection" : "Khôi phục quyền truy cập & bảo mật tài khoản hàng hải"}
+              </span>
             </div>
           </div>
 
           {/* Progress Indicator */}
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
             <span className={`px-2.5 py-1 rounded-lg transition-colors ${step === 1 ? "bg-slate-900 text-white font-bold" : "bg-slate-100 text-slate-600"}`}>
-              1. Gửi mã OTP
+              {isEn ? "1. Send OTP" : "1. Gửi mã OTP"}
             </span>
             <span className="text-slate-300">/</span>
             <span className={`px-2.5 py-1 rounded-lg transition-colors ${step === 2 ? "bg-slate-900 text-white font-bold" : "bg-slate-100 text-slate-600"}`}>
-              2. Đổi mật khẩu
+              {isEn ? "2. Reset Password" : "2. Đổi mật khẩu"}
             </span>
             <span className="text-slate-300">/</span>
             <span className={`px-2.5 py-1 rounded-lg transition-colors ${step === 3 ? "bg-emerald-600 text-white font-bold" : "bg-slate-100 text-slate-600"}`}>
-              3. Hoàn tất
+              {isEn ? "3. Completed" : "3. Hoàn tất"}
             </span>
           </div>
         </div>
@@ -222,15 +238,17 @@ export function ForgotPassword() {
             <div className="flex flex-col gap-4">
               <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-xs">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Hệ thống bảo mật tài khoản</span>
+                <span>{isEn ? "Account Security Shield" : "Hệ thống bảo mật tài khoản"}</span>
               </div>
               
               <h2 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight leading-snug">
-                Quy trình khôi phục tài khoản DANASEA
+                {isEn ? "DANASEA Account Recovery Protocol" : "Quy trình khôi phục tài khoản DANASEA"}
               </h2>
               
               <p className="text-[13px] text-slate-600 leading-relaxed">
-                Quy trình áp dụng mã OTP bảo mật 2 lớp có thời hạn và tự động khóa sau 5 lần thử sai để bảo vệ an toàn tài khoản của bạn.
+                {isEn
+                  ? "Our 2-step verification protocol uses time-limited OTP tokens and auto-locks after 5 failed attempts to protect your maritime account."
+                  : "Quy trình áp dụng mã OTP bảo mật 2 lớp có thời hạn và tự động khóa sau 5 lần thử sai để bảo vệ an toàn tài khoản của bạn."}
               </p>
 
               {/* Trust List */}
@@ -238,24 +256,36 @@ export function ForgotPassword() {
                 <div className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <Clock className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   <div className="flex flex-col">
-                    <span className="text-xs font-bold text-slate-900">Thời hạn mã OTP an toàn</span>
-                    <span className="text-xs text-slate-500">Mã có hiệu lực trong 15 phút và tự hủy sau 5 lần thử sai</span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {isEn ? "Secure OTP Expiration" : "Thời hạn mã OTP an toàn"}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {isEn ? "Valid for 15 minutes, auto-expires after 5 failed attempts" : "Mã có hiệu lực trong 15 phút và tự hủy sau 5 lần thử sai"}
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <ShieldAlert className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   <div className="flex flex-col">
-                    <span className="text-xs font-bold text-slate-900">Thu hồi phiên đăng nhập cũ</span>
-                    <span className="text-xs text-slate-500">Tự động vô hiệu hóa các thiết bị khác ngay khi đổi mật khẩu</span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {isEn ? "Revoke Prior Sessions" : "Thu hồi phiên đăng nhập cũ"}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {isEn ? "Automatically logs out all other devices upon password update" : "Tự động vô hiệu hóa các thiết bị khác ngay khi đổi mật khẩu"}
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <Headphones className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   <div className="flex flex-col">
-                    <span className="text-xs font-bold text-slate-900">Hỗ trợ khẩn cấp 24/7</span>
-                    <span className="text-xs text-slate-500">Kênh hotline hỗ trợ du khách gặp sự cố đăng nhập</span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {isEn ? "24/7 Support Assistance" : "Hỗ trợ khẩn cấp 24/7"}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {isEn ? "Dedicated support channel for travelers experiencing login issues" : "Kênh hotline hỗ trợ du khách gặp sự cố đăng nhập"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -279,17 +309,19 @@ export function ForgotPassword() {
             {step === 1 && (
               <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
                 <h1 className="text-xl sm:text-[22px] font-bold text-slate-900 mb-1.5">
-                  Khôi phục mật khẩu tài khoản
+                  {isEn ? "Recover Account Password" : "Khôi phục mật khẩu tài khoản"}
                 </h1>
                 
                 <p className="text-[13px] text-slate-600 mb-5 leading-relaxed">
-                  Nhập địa chỉ email liên kết với tài khoản DANASEA của bạn để nhận mã xác minh OTP 6 chữ số.
+                  {isEn
+                    ? "Enter the email associated with your DANASEA account to receive a 6-digit OTP verification code."
+                    : "Nhập địa chỉ email liên kết với tài khoản DANASEA của bạn để nhận mã xác minh OTP 6 chữ số."}
                 </p>
 
                 <form className="flex flex-col gap-4" onSubmit={handleRequestSubmit}>
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[13px] font-semibold text-slate-700" htmlFor="recovery-email">
-                      Địa chỉ email
+                      {isEn ? "Email address" : "Địa chỉ email"}
                     </label>
                     <div className="relative flex items-center">
                       <Mail className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
@@ -314,24 +346,24 @@ export function ForgotPassword() {
                     {isSubmitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang xử lý...</span>
+                        <span>{isEn ? "Processing..." : "Đang xử lý..."}</span>
                       </>
                     ) : (
                       <>
-                        <span>Gửi mã OTP xác nhận</span>
+                        <span>{isEn ? "Send OTP verification code" : "Gửi mã OTP xác nhận"}</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
                   </button>
 
                   <div className="flex items-center justify-center gap-1.5 pt-2 text-[13px] text-slate-600">
-                    <span>Bạn đã nhớ lại mật khẩu?</span>
+                    <span>{isEn ? "Remembered your password?" : "Bạn đã nhớ lại mật khẩu?"}</span>
                     <button
                       type="button"
                       className="font-bold text-slate-900 hover:underline inline-flex items-center gap-1 cursor-pointer bg-transparent border-0"
                       onClick={() => navigate("/auth")}
                     >
-                      <span>Đăng nhập</span>
+                      <span>{isEn ? "Sign in" : "Đăng nhập"}</span>
                       <ArrowLeft className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -346,7 +378,7 @@ export function ForgotPassword() {
               <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <h2 className="text-base font-bold text-slate-900">
-                    Xác thực OTP và đổi mật khẩu
+                    {isEn ? "Verify OTP & Reset Password" : "Xác thực OTP và đổi mật khẩu"}
                   </h2>
                   <button
                     type="button"
@@ -354,16 +386,18 @@ export function ForgotPassword() {
                     className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer flex items-center gap-1 bg-transparent border-0"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>Đổi email</span>
+                    <span>{isEn ? "Change email" : "Đổi email"}</span>
                   </button>
                 </div>
 
                 <h1 className="text-xl sm:text-[22px] font-bold text-slate-900 mb-1">
-                  Thiết lập mật khẩu mới
+                  {isEn ? "Create New Password" : "Thiết lập mật khẩu mới"}
                 </h1>
                 
                 <p className="text-[13px] text-slate-600 mb-4 leading-relaxed">
-                  Mã xác nhận 6 số đã được gửi tới <strong className="text-slate-900">{email}</strong>. Vui lòng kiểm tra hộp thư đến.
+                  {isEn
+                    ? <>A 6-digit verification code has been sent to <strong className="text-slate-900">{email}</strong>. Please check your inbox.</>
+                    : <>Mã xác nhận 6 số đã được gửi tới <strong className="text-slate-900">{email}</strong>. Vui lòng kiểm tra hộp thư đến.</>}
                 </p>
 
                 <form className="flex flex-col gap-3.5" onSubmit={handlePasswordSubmit}>
@@ -371,7 +405,7 @@ export function ForgotPassword() {
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
                       <label className="text-[13px] font-semibold text-slate-700" htmlFor="otp-input">
-                        Mã xác nhận OTP (6 chữ số)
+                        {isEn ? "OTP Verification Code (6 digits)" : "Mã xác nhận OTP (6 chữ số)"}
                       </label>
                       <button
                         type="button"
@@ -379,7 +413,9 @@ export function ForgotPassword() {
                         disabled={timer > 0 || isSubmitting}
                         className={`text-xs font-bold transition-colors cursor-pointer bg-transparent border-0 ${timer > 0 ? "text-slate-400 cursor-not-allowed" : "text-[#0284c7] hover:underline"}`}
                       >
-                        {timer > 0 ? `Gửi lại mã sau (${timer}s)` : "Gửi lại mã OTP"}
+                        {timer > 0
+                          ? (isEn ? `Resend code in (${timer}s)` : `Gửi lại mã sau (${timer}s)`)
+                          : (isEn ? "Resend OTP code" : "Gửi lại mã OTP")}
                       </button>
                     </div>
                     <div className="relative flex items-center">
@@ -401,14 +437,14 @@ export function ForgotPassword() {
                   {/* New Password */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[13px] font-semibold text-slate-700" htmlFor="new-pass">
-                      Mật khẩu mới
+                      {isEn ? "New Password" : "Mật khẩu mới"}
                     </label>
                     <div className="relative flex items-center">
                       <Lock className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
                       <input
                         className="w-full h-11 pl-10 pr-10 bg-slate-50 border border-slate-200 text-slate-900 rounded-xl outline-none focus:bg-white focus:border-slate-400 transition text-sm font-medium"
                         id="new-pass"
-                        placeholder="Tối thiểu 8 ký tự..."
+                        placeholder={isEn ? "Minimum 8 characters..." : "Tối thiểu 8 ký tự..."}
                         required
                         type={showNewPass ? "text" : "password"}
                         value={newPass}
@@ -428,7 +464,9 @@ export function ForgotPassword() {
                   {/* Password Strength Checklist */}
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex flex-col gap-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-medium">Độ mạnh mật khẩu:</span>
+                      <span className="text-slate-500 font-medium">
+                        {isEn ? "Password strength:" : "Độ mạnh mật khẩu:"}
+                      </span>
                       <span className={`font-bold ${passedCriteria === 4 ? "text-emerald-600" : passedCriteria >= 2 ? "text-amber-600" : "text-slate-600"}`}>
                         {getStrengthLabel()}
                       </span>
@@ -443,19 +481,19 @@ export function ForgotPassword() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs pt-0.5">
                       <div className={`flex items-center gap-1.5 ${hasMinLength ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasMinLength ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
-                        <span>Tối thiểu 8 ký tự</span>
+                        <span>{isEn ? "At least 8 characters" : "Tối thiểu 8 ký tự"}</span>
                       </div>
                       <div className={`flex items-center gap-1.5 ${hasUppercase ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasUppercase ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
-                        <span>Ít nhất 1 chữ hoa (A-Z)</span>
+                        <span>{isEn ? "At least 1 uppercase (A-Z)" : "Ít nhất 1 chữ hoa (A-Z)"}</span>
                       </div>
                       <div className={`flex items-center gap-1.5 ${hasNumber ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasNumber ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
-                        <span>Ít nhất 1 chữ số (0-9)</span>
+                        <span>{isEn ? "At least 1 number (0-9)" : "Ít nhất 1 chữ số (0-9)"}</span>
                       </div>
                       <div className={`flex items-center gap-1.5 ${hasSpecial ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasSpecial ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
-                        <span>Ký tự đặc biệt (@$!%*?&amp;)</span>
+                        <span>{isEn ? "Special character (@$!%*?&)" : "Ký tự đặc biệt (@$!%*?&)"}</span>
                       </div>
                     </div>
                   </div>
@@ -463,14 +501,14 @@ export function ForgotPassword() {
                   {/* Confirm Password */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[13px] font-semibold text-slate-700" htmlFor="confirm-pass">
-                      Xác nhận mật khẩu mới
+                      {isEn ? "Confirm new password" : "Xác nhận mật khẩu mới"}
                     </label>
                     <div className="relative flex items-center">
                       <Lock className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
                       <input
                         className="w-full h-11 pl-10 pr-10 bg-slate-50 border border-slate-200 text-slate-900 rounded-xl outline-none focus:bg-white focus:border-slate-400 transition text-sm font-medium"
                         id="confirm-pass"
-                        placeholder="Nhập lại mật khẩu mới..."
+                        placeholder={isEn ? "Re-enter new password..." : "Nhập lại mật khẩu mới..."}
                         required
                         type={showConfirmPass ? "text" : "password"}
                         value={confirmPass}
@@ -495,11 +533,11 @@ export function ForgotPassword() {
                     {isSubmitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang xác thực...</span>
+                        <span>{isEn ? "Verifying..." : "Đang xác thực..."}</span>
                       </>
                     ) : (
                       <>
-                        <span>Cập nhật mật khẩu</span>
+                        <span>{isEn ? "Update Password" : "Cập nhật mật khẩu"}</span>
                         <CheckCircle2 className="w-4 h-4" />
                       </>
                     )}
@@ -518,15 +556,17 @@ export function ForgotPassword() {
                 </div>
                 
                 <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold uppercase mb-2 border border-emerald-200/60">
-                  Khôi phục thành công
+                  {isEn ? "Successfully Recovered" : "Khôi phục thành công"}
                 </span>
                 
                 <h1 className="text-xl sm:text-[22px] font-bold text-slate-900 mb-2">
-                  Mật khẩu đã được cập nhật!
+                  {isEn ? "Password Updated Successfully!" : "Mật khẩu đã được cập nhật!"}
                 </h1>
                 
                 <p className="text-[13px] text-slate-600 max-w-md mx-auto mb-6 leading-relaxed">
-                  Tài khoản của bạn đã được thiết lập mật khẩu mới an toàn. Toàn bộ phiên đăng nhập cũ trên các thiết bị khác đã được thu hồi tự động.
+                  {isEn
+                    ? "Your account has been secured with your new password. All prior sessions on other devices have been automatically revoked."
+                    : "Tài khoản của bạn đã được thiết lập mật khẩu mới an toàn. Toàn bộ phiên đăng nhập cũ trên các thiết bị khác đã được thu hồi tự động."}
                 </p>
 
                 <button
@@ -535,7 +575,7 @@ export function ForgotPassword() {
                   onClick={() => navigate("/auth")}
                 >
                   <LogIn className="w-4 h-4" />
-                  <span>Đăng nhập ngay</span>
+                  <span>{isEn ? "Sign In Now" : "Đăng nhập ngay"}</span>
                 </button>
               </div>
             )}
@@ -550,15 +590,17 @@ export function ForgotPassword() {
                 </div>
                 
                 <span className="inline-block px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold uppercase mb-2 border border-rose-200/60">
-                  Mã xác nhận đã bị khóa
+                  {isEn ? "Verification Code Locked" : "Mã xác nhận đã bị khóa"}
                 </span>
                 
                 <h1 className="text-xl sm:text-[22px] font-bold text-slate-900 mb-2">
-                  Đã quá số lần thử cho phép
+                  {isEn ? "Maximum Attempts Exceeded" : "Đã quá số lần thử cho phép"}
                 </h1>
                 
                 <p className="text-[13px] text-slate-600 max-w-md mx-auto mb-6 leading-relaxed">
-                  Để bảo đảm an toàn dữ liệu hàng hải của bạn, mã OTP này đã bị vô hiệu hóa vì nhập sai quá 5 lần. Vui lòng gửi lại yêu cầu để nhận mã mới.
+                  {isEn
+                    ? "To safeguard your maritime account data, this OTP token has been revoked after 5 failed attempts. Please submit a new request."
+                    : "Để bảo đảm an toàn dữ liệu hàng hải của bạn, mã OTP này đã bị vô hiệu hóa vì nhập sai quá 5 lần. Vui lòng gửi lại yêu cầu để nhận mã mới."}
                 </p>
 
                 <button
@@ -567,7 +609,7 @@ export function ForgotPassword() {
                   onClick={() => { setStep(1); setErrorMsg(""); setOtp(""); setNewPass(""); setConfirmPass(""); }}
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Gửi lại yêu cầu mới</span>
+                  <span>{isEn ? "Submit New Request" : "Gửi lại yêu cầu mới"}</span>
                 </button>
               </div>
             )}

@@ -130,8 +130,9 @@ export const useAuthStore = create<AuthState>()(
         const targetUser = OFFICIAL_SEED_ACCOUNTS[roleKey];
         console.log('[useAuthStore] switchRole() to:', roleKey, targetUser.email);
 
-        // Optimistically set authentic user
-        set({ user: targetUser, accessToken: null, isAuthenticated: true });
+        // Optimistically set authentic user with valid mock JWT fallback until real JWT resolves
+        const initialToken = `mock_jwt_token_${roleKey}_${targetUser.id}`;
+        set({ user: targetUser, accessToken: initialToken, isAuthenticated: true });
 
         // Authenticate directly with Backend API to obtain real JWT Bearer token
         apiClient
