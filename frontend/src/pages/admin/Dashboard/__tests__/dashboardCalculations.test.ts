@@ -247,5 +247,37 @@ describe('Admin Dashboard Operations — Settlements & Payout Requests Aggregati
     assert.equal(data.badgeRiskAlerts?.[0].vendorId, 'v-risk-1');
     assert.equal(data.badgeRiskAlerts?.[0].issueType, 'BADGE_AT_RISK');
   });
+
+  test('BadgeQualityCard alert branches: error, no TOP_RATED, stable TOP_RATED, and at-risk alerts', async () => {
+    const { getBadgeRiskAlertViewState } = await import('../dashboardModel.ts');
+
+    const errorState = getBadgeRiskAlertViewState({ TOP_RATED: 3, VERIFIED: 7, NONE: 3 }, null);
+    assert.equal(errorState.kind, 'error');
+    assert.equal(errorState.countLabel, '—');
+
+    const noTopRatedState = getBadgeRiskAlertViewState({ TOP_RATED: 0, VERIFIED: 5, NONE: 2 }, []);
+    assert.equal(noTopRatedState.kind, 'no_top_rated');
+    assert.equal(noTopRatedState.countLabel, '0');
+
+    const stableState = getBadgeRiskAlertViewState({ TOP_RATED: 3, VERIFIED: 7, NONE: 3 }, []);
+    assert.equal(stableState.kind, 'stable');
+    assert.equal(stableState.countLabel, '0');
+
+    const alertsState = getBadgeRiskAlertViewState(
+      { TOP_RATED: 3, VERIFIED: 7, NONE: 3 },
+      [
+        {
+          vendorId: 'v-1',
+          businessName: 'DNOA',
+          issueType: 'BADGE_AT_RISK',
+          severity: 'WARNING',
+          message: 'Điểm TB 4.43/5.0',
+          metricValue: 4.43,
+        },
+      ]
+    );
+    assert.equal(alertsState.kind, 'alerts');
+    assert.equal(alertsState.countLabel, '1');
+  });
 });
 

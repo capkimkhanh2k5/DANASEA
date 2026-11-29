@@ -3,7 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useAiModalStore } from '../../store/useAiModalStore';
 import { refreshAccessToken, TOKEN_REFRESH_SKEW_MS } from '../../services/apiClient';
-import { expireSession, getTokenExpiryMs, registerSessionNavigator } from '../../services/sessionEvents';
+import {
+  clearAuthTransitionState,
+  expireSession,
+  getTokenExpiryMs,
+  markManualLogout,
+  registerSessionNavigator,
+} from '../../services/sessionEvents';
 import { syncProfile } from '../../services/sessionService';
 
 const AUTH_PERSIST_KEY = 'danasea_auth_storage';
@@ -25,6 +31,7 @@ export function SessionBridge() {
   useEffect(() => {
     const loggedIn = isAuthenticated && Boolean(accessToken);
     if (loggedIn) {
+      clearAuthTransitionState();
       void useAiModalStore.getState().syncAfterLogin();
     } else if (wasAuthenticatedRef.current) {
       useAiModalStore.getState().resetForLogout();
@@ -85,7 +92,22 @@ export function SessionBridge() {
   // Cross-tab sync: another tab logged in/out or rotated the token.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === AUTH_PERSIST_KEY) void useAuthStore.persist.rehydrate();
+      if (e.key !== AUTH_PERSIST_KEY) return;
+      if (useAuthStore.getState().isAuthenticated) {
+        let nextAuth = false;
+        try {
+          const parsed = e.newValue
+            ? (JSON.parse(e.newValue) as { state?: { isAuthenticated?: boolean } })
+            : null;
+          nextAuth = Boolean(parsed?.state?.isAuthenticated);
+        } catch {
+          // Malformed storage payload -> treat as signed out.
+        }
+        if (!nextAuth) {
+          markManualLogout();
+        }
+      }
+      void useAuthStore.persist.rehydrate();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

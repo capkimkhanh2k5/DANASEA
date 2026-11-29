@@ -140,4 +140,54 @@ describe('AdminPagination — Vendor-styled Navigation Controls', () => {
     );
     assert.ok(htmlUnder.includes('aria-label="Trang hiện tại 1"'));
   });
+
+  test('renders up to 3 consecutive page numbers using sliding window starting from currentPage', () => {
+    const extractPageButtons = (html: string) => {
+      const groupMatch = html.match(/<div class="admin-pagination__pages"[\s\S]*?<\/div>/);
+      const groupHtml = groupMatch ? groupMatch[0] : '';
+      return [...groupHtml.matchAll(/>(\d+)<\/button>/g)].map((m) => Number(m[1]));
+    };
+
+    // 5 pages across pages 1..5
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 1, totalPages: 5, totalRecords: 40, onPageChange: () => {} }))),
+      [1, 2, 3]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 2, totalPages: 5, totalRecords: 40, onPageChange: () => {} }))),
+      [2, 3, 4]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 3, totalPages: 5, totalRecords: 40, onPageChange: () => {} }))),
+      [3, 4, 5]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 4, totalPages: 5, totalRecords: 40, onPageChange: () => {} }))),
+      [3, 4, 5]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 5, totalPages: 5, totalRecords: 40, onPageChange: () => {} }))),
+      [3, 4, 5]
+    );
+
+    // Fewer than 3 pages
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 1, totalPages: 2, totalRecords: 12, onPageChange: () => {} }))),
+      [1, 2]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 1, totalPages: 1, totalRecords: 5, onPageChange: () => {} }))),
+      [1]
+    );
+
+    // Many pages (e.g., 269 pages)
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 1, totalPages: 269, totalRecords: 2152, onPageChange: () => {} }))),
+      [1, 2, 3]
+    );
+    assert.deepEqual(
+      extractPageButtons(renderToStaticMarkup(React.createElement(AdminPagination, { currentPage: 268, totalPages: 269, totalRecords: 2152, onPageChange: () => {} }))),
+      [267, 268, 269]
+    );
+  });
 });

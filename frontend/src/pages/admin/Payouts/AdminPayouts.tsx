@@ -172,32 +172,45 @@ export function AdminPayouts() {
     loadSettlementsData();
   }, [loadSettlementsData]);
 
+  const selectedSettlementId = useMemo(() => {
+    if (!selectedPayoutId) return '';
+    const targetPayout = payouts.find(p => p.id === selectedPayoutId);
+    return targetPayout?.settlementId || selectedPayoutId;
+  }, [payouts, selectedPayoutId]);
+
   // Load Line Items for Selected Settlement
   useEffect(() => {
-    if (demo || !selectedPayoutId) return;
+    if (demo || !selectedPayoutId || !selectedSettlementId) {
+      setSelectedDetail(null);
+      return;
+    }
     let isMounted = true;
+    setSelectedDetail(null);
     setLoadingDetail(true);
 
-    const targetPayout = payouts.find(p => p.id === selectedPayoutId);
-    const targetSettlementId = targetPayout?.settlementId || selectedPayoutId;
-
-    adminSettlementService.getSettlementDetail(targetSettlementId)
+    adminSettlementService.getSettlementDetail(selectedSettlementId)
       .then(detail => {
         if (!isMounted) return;
         setSelectedDetail(detail);
-        setPayouts(prev => prev.map(p => p.id === selectedPayoutId ? { ...p, totalOrdersCount: detail.lineItems?.length || 0 } : p));
+        const nextCount = detail.lineItems?.length || 0;
+        setPayouts(prev => prev.map(p =>
+          p.id === selectedPayoutId && p.totalOrdersCount !== nextCount
+            ? { ...p, totalOrdersCount: nextCount }
+            : p
+        ));
         setLoadingDetail(false);
       })
       .catch(err => {
         if (!isMounted) return;
         console.debug('Failed to load settlement detail:', err);
+        setSelectedDetail(null);
         setLoadingDetail(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [demo, selectedPayoutId, payouts]);
+  }, [demo, selectedPayoutId, selectedSettlementId]);
 
   // Metrics
   const metrics = useMemo(() => calculatePayoutMetrics(payouts), [payouts]);
@@ -710,14 +723,18 @@ export function AdminPayouts() {
                       className="admin-payouts__info-val admin-payouts__info-val--mono"
                       title={selectedPayout.settlementId}
                     >
-                      {formatDisplayCode(selectedPayout.settlementId, 'STL')}
+                      #{formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}
                     </span>
                     <button
                       type="button"
                       className="admin-payouts__copy-btn"
-                      onClick={() => handleCopyAccount(selectedPayout.settlementId)}
-                      title="Sao chép UUID bảng quyết toán"
-                      aria-label="Sao chép UUID bảng quyết toán"
+                      onClick={() => {
+                        const stlCode = `#${formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}`;
+                        navigator.clipboard?.writeText(stlCode);
+                        setNotice(`Đã sao chép mã bảng quyết toán: ${stlCode}`);
+                      }}
+                      title="Sao chép mã bảng quyết toán"
+                      aria-label="Sao chép mã bảng quyết toán"
                     >
                       <Copy size={13} />
                     </button>
@@ -755,7 +772,7 @@ export function AdminPayouts() {
                     <div key={item.id} className="admin-payouts__orders-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
                       <div>
                         <div style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--admin-ink, #171717)', fontSize: 13 }}>
-                          #{formatDisplayCode(item.subOrderId, 'SUB')}
+                          #{formatDisplayCode((item as { subOrderCode?: string }).subOrderCode || item.subOrderId, 'SUB')}
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--admin-muted, #64748b)' }}>
                           Doanh thu: {item.grossAmount.toLocaleString('vi-VN')} đ • Phí sàn: -{item.commissionAmount.toLocaleString('vi-VN')} đ ({Math.round(item.commissionRate * 100)}%)

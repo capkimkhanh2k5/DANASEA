@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
 import {
   KeyRound,
@@ -19,6 +20,7 @@ import {
 
 export function ChangePassword() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated, user } = useAuthStore();
   const hydrated = useAuthHydrated();
   const { language } = useLanguageStore();
@@ -60,7 +62,7 @@ export function ChangePassword() {
   }
 
   if (!isAuthenticated || !user) {
-    return <Navigate to="/auth" replace state={{ returnTo: "/profile/change-password" }} />;
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
   }
 
   return (

@@ -119,6 +119,21 @@
   cursor: not-allowed;
 }
 
+.admin-doc-viewer-pdf-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+
+.admin-doc-viewer-pdf-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
 .admin-doc-viewer-zoom-badge {
   display: inline-block;
   min-width: 44px;

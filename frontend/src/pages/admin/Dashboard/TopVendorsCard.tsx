@@ -10,7 +10,7 @@ interface TopVendorsCardProps {
 }
 
 export function TopVendorsCard({ vendors, loading, rangeLabel }: TopVendorsCardProps) {
-  const items = vendors ?? [];
+  const items = (vendors ?? []).filter(v => v.revenue > 0);
   const empty = !loading && items.length === 0;
 
   return (

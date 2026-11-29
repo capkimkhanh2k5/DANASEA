@@ -110,9 +110,10 @@ function parseTopVendors(value: unknown): TopVendorItem[] {
       sharePercent: 0,
     };
   });
-  parsed.sort((a, b) => b.revenue - a.revenue);
-  const totalRevenue = parsed.reduce((sum, v) => sum + v.revenue, 0);
-  return parsed.slice(0, 5).map(v => ({
+  const activeVendors = parsed.filter(v => v.revenue > 0);
+  activeVendors.sort((a, b) => b.revenue - a.revenue);
+  const totalRevenue = activeVendors.reduce((sum, v) => sum + v.revenue, 0);
+  return activeVendors.slice(0, 5).map(v => ({
     ...v,
     sharePercent: totalRevenue > 0 ? Math.round((v.revenue / totalRevenue) * 1000) / 10 : 0,
   }));
@@ -209,7 +210,7 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     topVendors: topVendors?.topVendors ?? null,
     topServingVendors: topVendors?.topServingVendors ?? null,
     vendorBadgeDistribution: adminOverview?.vendorBadgeDistribution ?? null,
-    badgeRiskAlerts: adminOverview?.badgeRiskAlerts ?? [],
+    badgeRiskAlerts: adminOverview ? adminOverview.badgeRiskAlerts : null,
     operations: {
       vendors, services, refunds,
       disputes: disputesOpen === null || disputesReview === null ? null : disputesOpen + disputesReview,

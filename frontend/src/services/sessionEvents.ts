@@ -17,22 +17,125 @@ export function registerSessionNavigator(fn: SessionNavigate | null) {
 
 const PROTECTED_PREFIXES = ['/vendor', '/admin', '/profile', '/checkout', '/inbox'];
 
+export interface ReturnToValidationOptions {
+  expectedUserId?: string | null;
+  currentUserId?: string | null;
+}
+
+export interface AuthRedirectState {
+  returnTo: string;
+  returnToUserId?: string | null;
+}
+
+let manualLogoutOriginPath: string | null = null;
+let expiredSessionContext: { pathname: string; userId: string | null } | null = null;
+
+/** Mark an intentional user-initiated logout so protected route guards don't inject returnTo. */
+export function markManualLogout(pathname?: string) {
+  expiredSessionContext = null;
+  if (typeof pathname === 'string') {
+    manualLogoutOriginPath = pathname;
+    return;
+  }
+  manualLogoutOriginPath = typeof window !== 'undefined' ? window.location.pathname : null;
+}
+
+/** Clear transient logout/expiry transition markers once navigation or login settles. */
+export function clearAuthTransitionState() {
+  manualLogoutOriginPath = null;
+  expiredSessionContext = null;
+}
+
+export function isManualLogoutAt(pathname: string): boolean {
+  return manualLogoutOriginPath !== null && manualLogoutOriginPath === pathname;
+}
+
+/**
+ * Build React Router state when an unauthenticated guard redirects to /auth.
+ * - Returns undefined during an intentional manual logout (clean login, no stale returnTo).
+ * - Preserves expected user ownership if the redirect raced with expireSession().
+ * - Otherwise preserves the deep-link returnTo for unauthenticated visits.
+ */
+export function buildUnauthenticatedAuthState(location: {
+  pathname: string;
+  search?: string;
+  hash?: string;
+}): AuthRedirectState | undefined {
+  if (isManualLogoutAt(location.pathname)) {
+    return undefined;
+  }
+  const returnTo = `${location.pathname}${location.search ?? ''}${location.hash ?? ''}`;
+  if (expiredSessionContext && expiredSessionContext.pathname === location.pathname) {
+    return { returnTo, returnToUserId: expiredSessionContext.userId };
+  }
+  return { returnTo };
+}
+
 export function isProtectedPath(pathname: string) {
   return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 /**
- * Validate a post-login destination: internal absolute path only, never the auth page,
- * and never a portal the role cannot enter.
+ * Validate a post-login destination:
+ * - Internal absolute path only (no open redirects, traversal, or control chars)
+ * - Never the auth page itself
+ * - If bound to a specific expired-session user, only valid when the exact same user logs back in
+ * - Strictly isolated by role portal:
+ *   ADMIN -> /admin or /admin/*
+ *   VENDOR -> /vendor or /vendor/*
+ *   CUSTOMER -> non-/admin*, non-/vendor*, non-/auth* routes
  */
-export function resolveSafeReturnTo(returnTo: unknown, role: string): string | null {
-  if (typeof returnTo !== 'string') return null;
+export function resolveSafeReturnTo(
+  returnTo: unknown,
+  role: string,
+  options?: ReturnToValidationOptions
+): string | null {
+  if (typeof returnTo !== 'string' || returnTo.length === 0) return null;
   if (!returnTo.startsWith('/') || returnTo.startsWith('//') || returnTo.includes('\\')) return null;
-  const path = returnTo.split(/[?#]/)[0];
-  if (path === '/auth' || path.startsWith('/auth/')) return null;
-  if ((path === '/admin' || path.startsWith('/admin/')) && role !== 'ADMIN') return null;
-  if ((path === '/vendor' || path.startsWith('/vendor/')) && role !== 'VENDOR' && role !== 'ADMIN') return null;
-  return returnTo;
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(returnTo)) return null;
+
+  const rawPath = returnTo.split(/[?#]/)[0];
+  if (/%2f|%5c|%2e%2e/i.test(rawPath)) return null;
+  if (rawPath.split('/').some((seg) => seg === '..')) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(returnTo, 'https://danasea.local');
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== 'https://danasea.local') return null;
+
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(parsed.pathname).toLowerCase();
+  } catch {
+    return null;
+  }
+  if (decodedPath.includes('\\') || decodedPath.split('/').some((seg) => seg === '..')) return null;
+
+  if (decodedPath === '/auth' || decodedPath.startsWith('/auth/')) return null;
+
+  if (options?.expectedUserId && options.expectedUserId !== options.currentUserId) {
+    return null;
+  }
+
+  const normalizedRole = role.toUpperCase();
+  const isAdminPath = decodedPath === '/admin' || decodedPath.startsWith('/admin/');
+  const isVendorPath = decodedPath === '/vendor' || decodedPath.startsWith('/vendor/');
+  const canonicalTarget = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+
+  if (normalizedRole === 'ADMIN') {
+    return isAdminPath ? canonicalTarget : null;
+  }
+  if (normalizedRole === 'VENDOR') {
+    return isVendorPath ? canonicalTarget : null;
+  }
+  if (normalizedRole === 'CUSTOMER') {
+    return !isAdminPath && !isVendorPath ? canonicalTarget : null;
+  }
+  return null;
 }
 
 /**
@@ -40,19 +143,36 @@ export function resolveSafeReturnTo(returnTo: unknown, role: string): string | n
  * Idempotent: concurrent failing requests only trigger it once.
  */
 export function expireSession() {
-  const { isAuthenticated, accessToken } = useAuthStore.getState();
+  const { isAuthenticated, accessToken, user } = useAuthStore.getState();
   if (!isAuthenticated && !accessToken) return;
+
+  const expiredUserId = user?.id ?? null;
+  const locationSnapshot =
+    typeof window !== 'undefined'
+      ? {
+          pathname: window.location.pathname,
+          search: window.location.search,
+          hash: window.location.hash,
+        }
+      : null;
+
+  manualLogoutOriginPath = null;
+  expiredSessionContext =
+    locationSnapshot && isProtectedPath(locationSnapshot.pathname)
+      ? { pathname: locationSnapshot.pathname, userId: expiredUserId }
+      : null;
 
   useAuthStore.getState().logout();
   toast.warning('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
 
-  if (typeof window === 'undefined') return;
-  const { pathname, search, hash } = window.location;
-  if (!isProtectedPath(pathname)) return;
+  if (!locationSnapshot || !isProtectedPath(locationSnapshot.pathname)) return;
 
-  const returnTo = `${pathname}${search}${hash}`;
+  const returnTo = `${locationSnapshot.pathname}${locationSnapshot.search}${locationSnapshot.hash}`;
   if (sessionNavigate) {
-    sessionNavigate('/auth', { replace: true, state: { returnTo } });
+    sessionNavigate('/auth', {
+      replace: true,
+      state: { returnTo, returnToUserId: expiredUserId },
+    });
   } else {
     window.location.assign('/auth');
   }

@@ -1,4 +1,37 @@
 import type { AuditLog } from '../../../types';
+import { matchesDisplayCodeOrId } from '../../../utils/displayCode';
+
+export function getLogEntityDisplayPrefix(entityType?: string | null): string {
+  const norm = (entityType || '').trim().replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
+  const map: Record<string, string> = {
+    ORDER: 'ORD',
+    MASTER_ORDER: 'ORD',
+    SUB_ORDER: 'SUB',
+    SETTLEMENT: 'STL',
+    PAYOUT: 'PAYV',
+    PAYOUT_REQUEST: 'PAYV',
+    PAYMENT: 'PAYU',
+    DISPUTE: 'DISP',
+    REFUND: 'REF',
+    SERVICE: 'SRV',
+    SLOT: 'SLOT',
+    SERVICE_SLOT: 'SLOT',
+    VENDOR: 'VEN',
+    VENDOR_DOCUMENT: 'DOC',
+    ROLE_APPLICATION: 'APP',
+    PARTNER_APPLICATION: 'APP',
+    USER: 'USR',
+    REVIEW: 'REV',
+    EQUIPMENT: 'EQP',
+    VENDOR_EQUIPMENT: 'EQP',
+    AI_ITINERARY: 'ITIN',
+    ITINERARY: 'ITIN',
+    AI_RISK_CASE: 'CASE',
+    RISK_CASE: 'CASE',
+    CASE: 'CASE',
+  };
+  return map[norm] || 'LOG';
+}
 
 export interface AdminAuditLogItem extends AuditLog {
   actorName?: string;
@@ -706,10 +739,10 @@ export function filterAuditLogs(
     // Search query
     if (!q) return true;
 
-    const matchesId = log.id.toLowerCase().includes(q);
+    const matchesId = matchesDisplayCodeOrId(q, log.id, 'LOG');
     const matchesActorName = Boolean(log.actorName && log.actorName.toLowerCase().includes(q));
     const matchesActorEmail = Boolean(log.actorEmail && log.actorEmail.toLowerCase().includes(q));
-    const matchesEntityId = log.entityId.toLowerCase().includes(q);
+    const matchesEntityId = matchesDisplayCodeOrId(q, log.entityId, getLogEntityDisplayPrefix(log.entityType));
     const matchesEntityType = log.entityType.toLowerCase().includes(q);
     const matchesAction = log.action.toLowerCase().includes(q);
     const matchesActionLabel = getActionMeta(log.action).label.toLowerCase().includes(q);

@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import {
   Sparkles,
   Plus,
   Send,
   Pin,
+  PinOff,
   Trash2,
   Archive,
+  MoreVertical,
   Paperclip,
   X,
   RotateCcw,
@@ -21,6 +24,8 @@ import {
   ShoppingBag,
   Scale,
   Copy,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { AdminButton } from '../../../components/admin/AdminWorkspace';
@@ -98,8 +103,25 @@ export const AdminCopilot: React.FC = () => {
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [editingTitleValue, setEditingTitleValue] = useState('');
   const [conversationToDelete, setConversationToDelete] = useState<CopilotConversation | null>(null);
+  const [openMenuState, setOpenMenuState] = useState<{
+    conversationId: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const sessionListRef = useRef<HTMLDivElement>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [isSidebarPinned, setIsSidebarPinned] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('danabot_history_panel_pinned') !== 'false';
+  });
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 768);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('danabot_history_panel_pinned', String(isSidebarPinned));
+    }
+  }, [isSidebarPinned]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
@@ -154,6 +176,27 @@ export const AdminCopilot: React.FC = () => {
     clearPinnedSessionStorage();
   }, []);
 
+  const handleToggleSessionPin = useCallback(() => {
+    setIsSessionPinned((prev) => {
+      const next = !prev;
+      if (!next) {
+        savedScrollTopRef.current = null;
+        clearPinnedSessionStorage();
+      } else {
+        savePinnedSession({
+          isPinned: true,
+          conversationId: currentConversationId,
+          inputText,
+          contextType,
+          contextId,
+          pinnedSummary,
+          scrollTop: scrollTopRef.current,
+        });
+      }
+      return next;
+    });
+  }, [currentConversationId, inputText, contextType, contextId, pinnedSummary]);
+
 
 
 
@@ -196,12 +239,13 @@ export const AdminCopilot: React.FC = () => {
     if (qType && qId) {
       setContextType(qType);
       setContextId(qId);
-      const disp = formatDisplayCode(qId, qType === 'DISPUTE' ? 'DISP' : 'ORD');
+      const meta = ADMIN_CONTEXT_META[qType.toUpperCase()] || { label: qType, prefix: 'ORD' };
+      const disp = formatDisplayCode(qId, meta.prefix);
       setPinnedSummary({
         type: qType === 'DISPUTE' ? 'DISPUTE' : 'ORDER',
         id: qId,
         displayCode: disp,
-        title: `${qType === 'DISPUTE' ? 'Khiếu nại' : 'Đơn hàng'} #${disp}`,
+        title: `${meta.label} #${disp}`,
       });
     }
   }, [searchParams]);
@@ -359,8 +403,59 @@ export const AdminCopilot: React.FC = () => {
   const handleStartRename = (c: CopilotConversation, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingTitleId(c.id);
-    setEditingTitleValue(c.title);
+    setEditingTitleValue(formatTextWithDisplayCodes(c.title));
   };
+
+  const handleToggleConversationMenu = (conversationId: string, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (openMenuState?.conversationId === conversationId) {
+      setOpenMenuState(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const MENU_WIDTH = 172;
+    const MENU_HEIGHT = 176;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= MENU_HEIGHT + 12
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - MENU_HEIGHT - 4);
+    const left = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8));
+    setOpenMenuState({ conversationId, top, left });
+  };
+
+  useEffect(() => {
+    if (!openMenuState) return;
+
+    const handlePointerDown = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('.admin-copilot__more-btn')) return;
+      setOpenMenuState(null);
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setOpenMenuState(null);
+      }
+    };
+
+    const handleScrollOrResize = () => {
+      setOpenMenuState(null);
+    };
+
+    const listEl = sessionListRef.current;
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleScrollOrResize);
+    listEl?.addEventListener('scroll', handleScrollOrResize, { passive: true });
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleScrollOrResize);
+      listEl?.removeEventListener('scroll', handleScrollOrResize);
+    };
+  }, [openMenuState]);
 
   const handleSaveRename = async (id: string) => {
     if (!editingTitleValue.trim()) return;
@@ -492,11 +587,11 @@ export const AdminCopilot: React.FC = () => {
 
   const handleCopyCode = (code: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const clean = code.replace(/^#/, '');
-    navigator.clipboard.writeText(clean);
-    setCopiedCode(clean);
+    const formatted = code.trim().startsWith('#') ? code.trim() : `#${code.trim()}`;
+    navigator.clipboard?.writeText(formatted);
+    setCopiedCode(formatted);
     setTimeout(() => {
-      setCopiedCode((prev) => (prev === clean ? null : prev));
+      setCopiedCode((prev) => (prev === formatted ? null : prev));
     }, 2000);
   };
 
@@ -513,9 +608,12 @@ export const AdminCopilot: React.FC = () => {
       {/* ==================== LEFT SIDEBAR: SESSIONS ==================== */}
       <aside
         className={`admin-copilot__sidebar ${
+          !isMobile && !isSidebarPinned ? 'admin-copilot__sidebar--collapsed' : ''
+        } ${
           mobileSidebarOpen ? 'admin-copilot__sidebar--mobile-open' : ''
         }`}
         aria-label="Danh sách hội thoại DaNaBot"
+        aria-hidden={isMobile ? !mobileSidebarOpen : !isSidebarPinned}
       >
         <div className="admin-copilot__sidebar-header">
           <button
@@ -531,21 +629,27 @@ export const AdminCopilot: React.FC = () => {
             <button
               type="button"
               className={`admin-copilot__filter-tab ${!showArchived ? 'admin-copilot__filter-tab--active' : ''}`}
-              onClick={() => setShowArchived(false)}
+              onClick={() => {
+                setOpenMenuState(null);
+                setShowArchived(false);
+              }}
             >
               Đang mở
             </button>
             <button
               type="button"
               className={`admin-copilot__filter-tab ${showArchived ? 'admin-copilot__filter-tab--active' : ''}`}
-              onClick={() => setShowArchived(true)}
+              onClick={() => {
+                setOpenMenuState(null);
+                setShowArchived(true);
+              }}
             >
               Lưu trữ
             </button>
           </div>
         </div>
 
-        <div className="admin-copilot__session-list" role="list">
+        <div ref={sessionListRef} className="admin-copilot__session-list" role="list">
           {loadingList ? (
             <div className="admin-copilot__session-feedback">
               Đang tải danh sách...
@@ -563,7 +667,7 @@ export const AdminCopilot: React.FC = () => {
                 <div
                   key={c.id}
                   role="listitem"
-                  className={`admin-copilot__session-item ${isActive ? 'admin-copilot__session-item--active' : ''}`}
+                  className={`admin-copilot__session-item ${isActive ? 'admin-copilot__session-item--active' : ''} ${c.pinned ? 'admin-copilot__session-item--pinned' : ''} ${c.archived ? 'admin-copilot__session-item--archived' : ''}`}
                   onClick={() => {
                     if (c.id !== currentConversationId) {
                       clearPinnedSession();
@@ -604,9 +708,9 @@ export const AdminCopilot: React.FC = () => {
                       </div>
                     ) : (
                       <>
-                        <div className="admin-copilot__session-title" title={c.title}>
+                        <div className="admin-copilot__session-title" title={formatTextWithDisplayCodes(c.title)}>
                           {c.pinned && <Pin size={11} className="admin-copilot__pin-icon" />}
-                          <span>{formatTextWithDisplayCodes(c.title) || 'Đoạn chat mới'}</span>
+                          <span className="admin-copilot__session-title-text">{formatTextWithDisplayCodes(c.title) || 'Đoạn chat mới'}</span>
                         </div>
                         <div className="admin-copilot__session-time">
                           {new Date(c.updatedAt).toLocaleDateString('vi-VN', {
@@ -624,35 +728,16 @@ export const AdminCopilot: React.FC = () => {
                     <div className="admin-copilot__session-actions">
                       <button
                         type="button"
-                        title={c.pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
-                        className={`admin-copilot__icon-btn ${c.pinned ? 'admin-copilot__icon-btn--active' : ''}`}
-                        onClick={(e) => handleTogglePin(c, e)}
+                        className={`admin-copilot__more-btn ${
+                          openMenuState?.conversationId === c.id ? 'admin-copilot__more-btn--open' : ''
+                        }`}
+                        title="Tùy chọn"
+                        aria-label={`Tùy chọn cho ${formatTextWithDisplayCodes(c.title) || 'Đoạn chat mới'}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenuState?.conversationId === c.id}
+                        onClick={(e) => handleToggleConversationMenu(c.id, e)}
                       >
-                        <Pin size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Đổi tên"
-                        className="admin-copilot__icon-btn"
-                        onClick={(e) => handleStartRename(c, e)}
-                      >
-                        <Edit2 size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        title={c.archived ? 'Bỏ lưu trữ' : 'Lưu trữ'}
-                        className="admin-copilot__icon-btn"
-                        onClick={(e) => handleToggleArchive(c, e)}
-                      >
-                        <Archive size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Xóa đoạn chat"
-                        className="admin-copilot__icon-btn admin-copilot__icon-btn--danger"
-                        onClick={(e) => handleDeleteConversation(c, e)}
-                      >
-                        <Trash2 size={12} />
+                        <MoreVertical size={14} />
                       </button>
                     </div>
                   )}
@@ -668,14 +753,54 @@ export const AdminCopilot: React.FC = () => {
         {/* Top Header */}
         <header className="admin-copilot__topbar">
           <div className="admin-copilot__topbar-left">
+            <button
+              type="button"
+              className="admin-copilot__panel-toggle-btn"
+              onClick={() => {
+                if (isMobile) {
+                  setMobileSidebarOpen((prev) => !prev);
+                } else {
+                  setIsSidebarPinned((prev) => !prev);
+                }
+              }}
+              aria-expanded={isMobile ? mobileSidebarOpen : isSidebarPinned}
+              aria-label={
+                isMobile
+                  ? (mobileSidebarOpen ? 'Đóng danh sách hội thoại' : 'Mở danh sách hội thoại')
+                  : (isSidebarPinned ? 'Thu gọn danh sách hội thoại' : 'Ghim & mở danh sách hội thoại')
+              }
+              title={
+                isMobile
+                  ? (mobileSidebarOpen ? 'Đóng danh sách hội thoại' : 'Mở danh sách hội thoại')
+                  : (isSidebarPinned ? 'Thu gọn danh sách hội thoại' : 'Ghim & mở danh sách hội thoại')
+              }
+            >
+              {(isMobile ? mobileSidebarOpen : isSidebarPinned) ? (
+                <PanelLeftClose size={16} />
+              ) : (
+                <PanelLeftOpen size={16} />
+              )}
+            </button>
             <div className="admin-copilot__topbar-icon">
               <Sparkles size={15} />
             </div>
             <span className="admin-copilot__topbar-title">
-              {formatTextWithDisplayCodes(conversations.find((c) => c.id === currentConversationId)?.title || 'Admin DaNaBot')}
+              {formatTextWithDisplayCodes(conversations.find((c) => c.id === currentConversationId)?.title) || 'Admin DaNaBot'}
             </span>
           </div>
 
+          <div className="admin-copilot__topbar-actions">
+            <button
+              type="button"
+              className={`admin-copilot__workspace-pin-btn ${isSessionPinned ? 'admin-copilot__workspace-pin-btn--active' : ''}`}
+              onClick={handleToggleSessionPin}
+              aria-pressed={isSessionPinned}
+              title={isSessionPinned ? 'Bỏ ghim phiên làm việc (không tự khôi phục khi rời trang)' : 'Ghim phiên làm việc (giữ ngữ cảnh & vị trí đọc khi chuyển trang)'}
+            >
+              <Pin size={13} />
+              <span>{isSessionPinned ? 'Đã ghim phiên' : 'Ghim phiên'}</span>
+            </button>
+          </div>
         </header>
 
         {/* Message Stream */}
@@ -684,6 +809,9 @@ export const AdminCopilot: React.FC = () => {
           className="admin-copilot__messages"
           role="log"
           aria-live="polite"
+          onScroll={(e) => {
+            scrollTopRef.current = e.currentTarget.scrollTop;
+          }}
         >
           {loadingHistory ? (
             <div className="admin-copilot__history-loading">
@@ -830,8 +958,8 @@ export const AdminCopilot: React.FC = () => {
                 </div>
                 <div className="admin-copilot__context-deck-info">
                   <span className="admin-copilot__context-deck-title">
-                    {contextType === 'DISPUTE' ? 'Khiếu nại' : 'Đơn hàng'}:{' '}
-                    <strong>#{pinnedSummary?.displayCode || formatDisplayCode(contextId, contextType === 'DISPUTE' ? 'DISP' : 'ORD')}</strong>
+                    {ADMIN_CONTEXT_META[contextType.toUpperCase()]?.label || (contextType === 'DISPUTE' ? 'Khiếu nại' : 'Đơn hàng')}:{' '}
+                    <strong>#{pinnedSummary?.displayCode || formatDisplayCode(contextId, ADMIN_CONTEXT_META[contextType.toUpperCase()]?.prefix || 'ORD')}</strong>
                   </span>
                   {pinnedSummary?.subtitle && (
                     <span className="admin-copilot__context-deck-sub">{pinnedSummary.subtitle}</span>
@@ -845,14 +973,14 @@ export const AdminCopilot: React.FC = () => {
                   className="admin-copilot__context-action-btn"
                   onClick={(e) =>
                     handleCopyCode(
-                      pinnedSummary?.displayCode || formatDisplayCode(contextId, contextType === 'DISPUTE' ? 'DISP' : 'ORD'),
+                      pinnedSummary?.displayCode || formatDisplayCode(contextId, ADMIN_CONTEXT_META[contextType.toUpperCase()]?.prefix || 'ORD'),
                       e
                     )
                   }
                   title="Sao chép mã nghiệp vụ"
                 >
                   {copiedCode ===
-                  (pinnedSummary?.displayCode || formatDisplayCode(contextId, contextType === 'DISPUTE' ? 'DISP' : 'ORD')) ? (
+                  `#${pinnedSummary?.displayCode || formatDisplayCode(contextId, ADMIN_CONTEXT_META[contextType.toUpperCase()]?.prefix || 'ORD')}` ? (
                     <>
                       <Check size={11} className="text-emerald-600" />
                       <span>Đã chép</span>
@@ -966,7 +1094,7 @@ export const AdminCopilot: React.FC = () => {
         }
       >
         <p style={{ margin: 0, fontSize: 13, color: 'var(--admin-body, #334155)', lineHeight: 1.6 }}>
-          Bạn có chắc chắn muốn xóa cuộc trò chuyện <strong style={{ color: 'var(--admin-ink, #0f172a)' }}>"{conversationToDelete?.title}"</strong>?
+          Bạn có chắc chắn muốn xóa cuộc trò chuyện <strong style={{ color: 'var(--admin-ink, #0f172a)' }}>"{formatTextWithDisplayCodes(conversationToDelete?.title)}"</strong>?
         </p>
       </AdminDialog>
 
@@ -978,6 +1106,77 @@ export const AdminCopilot: React.FC = () => {
         currentContextType={contextType === 'DISPUTE' ? 'DISPUTE' : 'ORDER'}
         currentContextId={contextId}
       />
+
+      {openMenuState &&
+        (() => {
+          const targetConv = conversations.find((item) => item.id === openMenuState.conversationId);
+          if (!targetConv) return null;
+          return createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              aria-label={`Tác vụ cho ${formatTextWithDisplayCodes(targetConv.title) || 'Đoạn chat mới'}`}
+              className="admin-copilot__session-menu"
+              style={{ top: `${openMenuState.top}px`, left: `${openMenuState.left}px` }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-copilot__session-menu-item"
+                onClick={(e) => {
+                  setOpenMenuState(null);
+                  handleTogglePin(targetConv, e);
+                }}
+              >
+                {targetConv.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                <span>{targetConv.pinned ? 'Bỏ ghim' : 'Ghim'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-copilot__session-menu-item"
+                onClick={(e) => {
+                  setOpenMenuState(null);
+                  handleStartRename(targetConv, e);
+                }}
+              >
+                <Edit2 size={14} />
+                <span>Đổi tên</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-copilot__session-menu-item"
+                onClick={(e) => {
+                  setOpenMenuState(null);
+                  handleToggleArchive(targetConv, e);
+                }}
+              >
+                {targetConv.archived ? <RotateCcw size={14} /> : <Archive size={14} />}
+                <span>{targetConv.archived ? 'Khôi phục' : 'Lưu trữ'}</span>
+              </button>
+
+              <div className="admin-copilot__session-menu-divider" role="separator" />
+
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-copilot__session-menu-item admin-copilot__session-menu-item--danger"
+                onClick={(e) => {
+                  setOpenMenuState(null);
+                  handleDeleteConversation(targetConv, e);
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Xóa</span>
+              </button>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };
