@@ -43,7 +43,7 @@ import type { OrderResponse, SubOrderResponse } from '../../../types/order';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
 import type { AdminUserSummaryDto } from '../../../types/adminUser';
 import type { ServiceSummaryDto } from '../../../types/service';
-import { formatDisplayCode } from '../Orders/ordersModel';
+import { formatDisplayCode, resolveEntityDisplayCode } from '../Orders/ordersModel';
 import { DisputeAiArbitrationCard } from './DisputeAiArbitrationCard';
 import './Disputes.css';
 
@@ -154,8 +154,11 @@ export function Disputes() {
 
           return {
             id: d.id,
+            disputeCode: (d as { disputeCode?: string | null }).disputeCode ?? null,
             orderId: d.orderId,
+            orderCode: (ord as { orderCode?: string | null } | undefined)?.orderCode ?? null,
             subOrderId: d.subOrderId || '',
+            subOrderCode: (subOrd as { subOrderCode?: string | null } | undefined)?.subOrderCode ?? null,
             raisedBy: d.customerId,
             category: 'SERVICE_QUALITY',
             description: d.description || '',
@@ -427,12 +430,12 @@ export function Disputes() {
                     >
                       <div className="admin-disputes__item-top">
                         <span className="admin-disputes__item-id" title={d.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          #{formatDisplayCode(d.id, 'DISP')}
+                          #{resolveEntityDisplayCode(d.disputeCode, d.id, 'DISP')}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const code = formatDisplayCode(d.id, 'DISP');
+                              const code = resolveEntityDisplayCode(d.disputeCode, d.id, 'DISP');
                               navigator.clipboard.writeText(code);
                               setNotice(`Đã sao chép mã khiếu nại: ${code}`);
                             }}
@@ -492,11 +495,11 @@ export function Disputes() {
                 <div>
                   <div className="admin-disputes__detail-tag-row">
                     <span className="admin-disputes__tag-pill" title={selectedDispute.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      HỒ SƠ #{formatDisplayCode(selectedDispute.id, 'DISP')}
+                      HỒ SƠ #{resolveEntityDisplayCode(selectedDispute.disputeCode, selectedDispute.id, 'DISP')}
                       <button
                         type="button"
                         onClick={() => {
-                          const code = formatDisplayCode(selectedDispute.id, 'DISP');
+                          const code = resolveEntityDisplayCode(selectedDispute.disputeCode, selectedDispute.id, 'DISP');
                           navigator.clipboard.writeText(code);
                           setNotice(`Đã sao chép mã khiếu nại: ${code}`);
                         }}
@@ -509,13 +512,13 @@ export function Disputes() {
                     <span style={{ fontSize: 12, color: 'var(--admin-muted, #595959)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       Đơn chính:{' '}
                       <strong title={selectedDispute.orderId || ''}>
-                        #{formatDisplayCode(selectedDispute.orderId || '', 'ORD')}
+                        #{resolveEntityDisplayCode(selectedDispute.orderCode, selectedDispute.orderId || '', 'ORD')}
                       </strong>
                       <button
                         type="button"
                         onClick={() => {
                           const oid = selectedDispute.orderId || '';
-                          const code = formatDisplayCode(oid, 'ORD');
+                          const code = resolveEntityDisplayCode(selectedDispute.orderCode, oid, 'ORD');
                           navigator.clipboard.writeText(code);
                           setNotice(`Đã sao chép mã đơn chính: ${code}`);
                         }}
@@ -529,12 +532,12 @@ export function Disputes() {
                       <span style={{ fontSize: 12, color: 'var(--admin-muted, #595959)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         · Đơn con:{' '}
                         <strong title={selectedDispute.subOrderId}>
-                          #{formatDisplayCode(selectedDispute.subOrderId, 'SUB')}
+                          #{resolveEntityDisplayCode(selectedDispute.subOrderCode, selectedDispute.subOrderId, 'SUB')}
                         </strong>
                         <button
                           type="button"
                           onClick={() => {
-                            const code = formatDisplayCode(selectedDispute.subOrderId, 'SUB');
+                            const code = resolveEntityDisplayCode(selectedDispute.subOrderCode, selectedDispute.subOrderId, 'SUB');
                             navigator.clipboard.writeText(code);
                             setNotice(`Đã sao chép mã đơn con: ${code}`);
                           }}

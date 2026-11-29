@@ -26,6 +26,7 @@ import {
   filterAuditLogs,
   formatDateTimeVN,
   getActionMeta,
+  getLogEntityDisplayPrefix,
   parseAuditOutcome,
   sanitizeMetadata,
   type AdminAuditLogItem,
@@ -610,7 +611,7 @@ export function Logs() {
                               </span>
                               <div className="admin-actor-info">
                                 <strong>{log.actorName || 'Hệ thống'}</strong>
-                                <small>{log.actorEmail || (log.actorUserId ? log.actorUserId.substring(0, 18) + '...' : 'Tự động (System)')}</small>
+                                <small title={log.actorUserId || undefined}>{log.actorEmail || (log.actorUserId ? `#${formatDisplayCode(log.actorUserId, 'USR')}` : 'Tự động (System)')}</small>
                               </div>
                             </div>
                           </td>
@@ -623,7 +624,7 @@ export function Logs() {
                             <div className="admin-log-entity-badge">
                               <span>{ENTITY_LABELS[log.entityType] || log.entityType}:</span>
                               <span className="admin-log-entity-id" title={log.entityId}>
-                                #{formatDisplayCode(log.entityId, log.entityType === 'ORDER' || log.entityType === 'MASTER_ORDER' ? 'ORD' : log.entityType === 'SETTLEMENT' ? 'STL' : 'ENT')}
+                                #{formatDisplayCode(log.entityId, getLogEntityDisplayPrefix(log.entityType))}
                               </span>
                             </div>
                           </td>
@@ -742,7 +743,7 @@ export function Logs() {
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
                       <span className="admin-log-entity-id" title={selectedLog.entityId}>
-                        #{formatDisplayCode(selectedLog.entityId, selectedLog.entityType === 'ORDER' || selectedLog.entityType === 'MASTER_ORDER' ? 'ORD' : selectedLog.entityType === 'SETTLEMENT' ? 'STL' : 'ENT')}
+                        #{formatDisplayCode(selectedLog.entityId, getLogEntityDisplayPrefix(selectedLog.entityType))}
                       </span>
                       <button
                         type="button"

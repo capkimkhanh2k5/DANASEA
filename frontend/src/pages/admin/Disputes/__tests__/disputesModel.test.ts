@@ -59,6 +59,18 @@ describe('disputesModel — filterDisputes with display codes', () => {
     assert.equal(res.length, 1);
   });
 
+  test('filters by collision-suffixed server disputeCode and orderCode without losing suffix', () => {
+    const withCollision: DisputeExtended[] = [
+      {
+        ...sampleDisputes[0],
+        disputeCode: 'DISP-77777701-2',
+        orderCode: 'ORD-00010001-2',
+      },
+    ];
+    assert.equal(filterDisputes(withCollision, '#DISP-77777701-2', 'all').length, 1);
+    assert.equal(filterDisputes(withCollision, 'ORD-00010001-2', 'all').length, 1);
+  });
+
   test('filters by status OPEN and RESOLVED', () => {
     const open = filterDisputes(sampleDisputes, '', 'OPEN');
     assert.equal(open.length, 1);

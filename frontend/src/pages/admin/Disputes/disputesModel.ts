@@ -1,9 +1,12 @@
 import type { MOCK_ADMIN_DISPUTES } from '../../../data/adminMockData';
 import type { DisputeStatus } from '../../../types';
-import { formatDisplayCode } from '../../../utils/displayCode';
+import { matchesDisplayCodeOrId, resolveEntityDisplayCode } from '../../../utils/displayCode';
 
 export type DisputeExtended = (typeof MOCK_ADMIN_DISPUTES)[0] & {
+  disputeCode?: string | null;
   orderId?: string;
+  orderCode?: string | null;
+  subOrderCode?: string | null;
   vendorResponse?: string | null;
   vendorRespondedAt?: string | null;
   vendorEvidenceUrls?: string[] | null;
@@ -33,11 +36,20 @@ export function filterDisputes(
 
     const matchesCategory = category === 'all' || d.category === category;
 
+    const normQ = q.replace(/^#/, '');
+    const dispCode = resolveEntityDisplayCode(d.disputeCode, d.id, 'DISP').toLowerCase();
+    const ordCode = d.orderId ? resolveEntityDisplayCode(d.orderCode, d.orderId, 'ORD').toLowerCase() : '';
+    const subCode = d.subOrderId ? resolveEntityDisplayCode(d.subOrderCode, d.subOrderId, 'SUB').toLowerCase() : '';
+
     const matchesQuery =
       !q ||
       d.id.toLowerCase().includes(q) ||
-      formatDisplayCode(d.id, 'DISP').toLowerCase().includes(q) ||
-      (d.subOrderId && d.subOrderId.toLowerCase().includes(q)) ||
+      dispCode.includes(normQ) ||
+      ordCode.includes(normQ) ||
+      subCode.includes(normQ) ||
+      matchesDisplayCodeOrId(q, d.id, 'DISP', d.disputeCode) ||
+      (d.orderId ? matchesDisplayCodeOrId(q, d.orderId, 'ORD', d.orderCode) : false) ||
+      (d.subOrderId ? matchesDisplayCodeOrId(q, d.subOrderId, 'SUB', d.subOrderCode) : false) ||
       (d.serviceName && d.serviceName.toLowerCase().includes(q)) ||
       (d.customerName && d.customerName.toLowerCase().includes(q)) ||
       (d.vendorName && d.vendorName.toLowerCase().includes(q)) ||

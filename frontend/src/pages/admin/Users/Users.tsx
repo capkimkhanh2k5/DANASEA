@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
+  Copy,
   Download,
   Eye,
   Lock,
@@ -12,6 +13,7 @@ import {
   Users as UsersIcon,
   Search,
 } from 'lucide-react';
+import { formatDisplayCode } from '../../../utils/displayCode';
 import { MOCK_ADMIN_USERS } from '../../../data/adminMockData';
 import { adminUserService, getAdminUserError } from '../../../services/adminUserService';
 import type { Role, User } from '../../../types';
@@ -490,7 +492,7 @@ export function Users() {
                         />
                         <div>
                           <strong>{user.fullName}</strong>
-                          <span>{user.email}</span>
+                          <span>{user.email} · <code className="font-mono text-[11px]" title={user.id}>#{formatDisplayCode(user.id, 'USR')}</code></span>
                         </div>
                       </div>
                     </td>
@@ -686,8 +688,22 @@ export function Users() {
             <section className="admin-detail-section">
               <dl className="admin-detail-grid">
                 <div>
-                  <dt>Mã định danh User ID</dt>
-                  <dd className="font-mono text-xs">{selectedUser.id}</dd>
+                  <dt>Mã tài khoản</dt>
+                  <dd className="font-mono text-xs flex items-center gap-1.5">
+                    <span title={selectedUser.id}>#{formatDisplayCode(selectedUser.id, 'USR')}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(formatDisplayCode(selectedUser.id, 'USR'));
+                        setNotice(`Đã sao chép mã người dùng: ${formatDisplayCode(selectedUser.id, 'USR')}`);
+                      }}
+                      title="Sao chép mã người dùng"
+                      aria-label="Sao chép mã người dùng"
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                    >
+                      <Copy size={11} />
+                    </button>
+                  </dd>
                 </div>
                 <div>
                   <dt>Số điện thoại</dt>
