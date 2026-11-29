@@ -157,8 +157,9 @@ export function OrderDetailContent({
               <button
                 type="button"
                 className="admin-copy-mini-btn"
-                onClick={() => navigator.clipboard.writeText(resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, master.id, 'ORD'))}
-                title="Sao chép mã đơn hàng"
+                onClick={() => copyRawValue(`#${resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, master.id, 'ORD')}`, `master-${master.id}`)}
+                title={copiedId === `master-${master.id}` ? 'Đã sao chép' : 'Sao chép mã đơn hàng'}
+                aria-label="Sao chép mã đơn hàng"
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
               >
                 <Copy size={12} />
@@ -175,12 +176,13 @@ export function OrderDetailContent({
           <div>
             <dt>Mã tài khoản khách</dt>
             <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <code title={master.customerId}>{formatDisplayCode(master.customerId, 'USR')}</code>
+              <code title={master.customerId}>#{formatDisplayCode(master.customerId, 'USR')}</code>
               <button
                 type="button"
                 className="admin-copy-mini-btn"
-                onClick={() => navigator.clipboard.writeText(master.customerId)}
-                title="Sao chép UUID khách hàng"
+                onClick={() => copyRawValue(`#${formatDisplayCode(master.customerId, 'USR')}`, `cust-${master.id}`)}
+                title={copiedId === `cust-${master.id}` ? 'Đã sao chép' : 'Sao chép mã tài khoản khách'}
+                aria-label="Sao chép mã tài khoản khách"
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
               >
                 <Copy size={12} />
@@ -253,8 +255,9 @@ export function OrderDetailContent({
                         <button
                           type="button"
                           className="admin-copy-mini-btn"
-                          onClick={() => navigator.clipboard.writeText(subCode)}
-                          title="Sao chép mã đơn con"
+                          onClick={() => copyRawValue(`#${subCode}`, `sub-${sub.id}`)}
+                          title={copiedId === `sub-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã đơn con'}
+                          aria-label="Sao chép mã đơn con"
                           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                         >
                           <Copy size={11} />
@@ -291,9 +294,9 @@ export function OrderDetailContent({
                           <button
                             type="button"
                             className="admin-copy-mini-btn"
-                            onClick={() => copyRawValue(sub.masterOrderId, `sub-ord-${sub.id}`)}
-                            title="Sao chép UUID đơn hàng tổng"
-                            aria-label="Sao chép UUID đơn hàng tổng"
+                            onClick={() => copyRawValue(`#${masterCode}`, `sub-ord-${sub.id}`)}
+                            title={copiedId === `sub-ord-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã đơn hàng tổng'}
+                            aria-label="Sao chép mã đơn hàng tổng"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                           >
                             <Copy size={11} />
@@ -307,9 +310,9 @@ export function OrderDetailContent({
                           <button
                             type="button"
                             className="admin-copy-mini-btn"
-                            onClick={() => copyRawValue(sub.serviceId, `sub-srv-${sub.id}`)}
-                            title="Sao chép UUID dịch vụ"
-                            aria-label="Sao chép UUID dịch vụ"
+                            onClick={() => copyRawValue(`#${formatDisplayCode(sub.serviceId, 'SRV')}`, `sub-srv-${sub.id}`)}
+                            title={copiedId === `sub-srv-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã dịch vụ'}
+                            aria-label="Sao chép mã dịch vụ"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                           >
                             <Copy size={11} />
@@ -403,9 +406,9 @@ export function OrderDetailContent({
                   <button
                     type="button"
                     className="admin-copy-mini-btn"
-                    onClick={() => copyRawValue(payment.id, `pay-${payment.id}`)}
-                    title={copiedId === `pay-${payment.id}` ? 'Đã sao chép UUID' : 'Sao chép UUID thanh toán'}
-                    aria-label="Sao chép UUID thanh toán"
+                    onClick={() => copyRawValue(`#${resolveEntityDisplayCode((payment as { paymentCode?: string }).paymentCode, payment.id, 'PAYU')}`, `pay-${payment.id}`)}
+                    title={copiedId === `pay-${payment.id}` ? 'Đã sao chép' : 'Sao chép mã thanh toán'}
+                    aria-label="Sao chép mã thanh toán"
                     style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                   >
                     <Copy size={11} />
@@ -883,8 +886,9 @@ export function AdminOrders() {
                             className="admin-copy-mini-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigator.clipboard.writeText(orderCode);
-                              setNotice('Đã sao chép mã đơn hàng: ' + orderCode);
+                              const code = `#${orderCode}`;
+                              navigator.clipboard?.writeText(code);
+                              setNotice('Đã sao chép mã đơn hàng: ' + code);
                             }}
                             title="Sao chép mã đơn hàng"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
@@ -905,10 +909,11 @@ export function AdminOrders() {
                             className="admin-copy-mini-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigator.clipboard.writeText(order.customerId);
-                              setNotice('Đã sao chép UUID khách hàng: ' + order.customerId);
+                              const usrCode = `#${formatDisplayCode(order.customerId, 'USR')}`;
+                              navigator.clipboard?.writeText(usrCode);
+                              setNotice('Đã sao chép mã tài khoản khách: ' + usrCode);
                             }}
-                            title="Sao chép UUID khách hàng"
+                            title="Sao chép mã tài khoản khách"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'var(--admin-muted, #737373)' }}
                           >
                             <Copy size={11} />

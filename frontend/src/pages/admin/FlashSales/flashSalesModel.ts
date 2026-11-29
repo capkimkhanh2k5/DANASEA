@@ -2,10 +2,17 @@ import type {
   AdminFlashSaleDetail,
   CreateFlashSalePolicyPayload,
   FlashSaleEligibleOption,
+  FlashSalePreviewResponse,
+  FlashSaleRecord,
   FlashSaleStatus,
   FlashSaleTermsPayload,
 } from '../../../types/adminFlashSale';
-import { formatDisplayCode, matchesDisplayCodeOrId } from '../../../utils/displayCode';
+import {
+  formatDisplayCode,
+  matchesDisplayCodeOrId,
+  resolveEntityDisplayCode,
+} from '../../../utils/displayCode';
+import { normalizePrefixedDisplayCode } from '../../../components/admin/adminDisplayCopy';
 
 export type FlashSaleStatusFilter = 'all' | FlashSaleStatus;
 
@@ -33,6 +40,7 @@ export interface PolicyFormState {
 export interface EligibleServiceGroup {
   serviceId: string;
   serviceName: string;
+  serviceCode: string;
   vendorId: string;
   vendorName: string;
   options: FlashSaleEligibleOption[];
@@ -41,6 +49,11 @@ export interface EligibleServiceGroup {
 export interface FlashSaleDisplayItem {
   detail: AdminFlashSaleDetail;
   serviceName: string;
+  campaignCode: string;
+  serviceCode: string;
+  optionCode: string;
+  optionType: string | null;
+  optionName: string | null;
   pricingUnit: string;
   vendorId?: string;
   vendorName?: string;
@@ -57,25 +70,99 @@ export const FLASH_SALE_STATUS_META: Record<
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 
-export function getPricingUnitLabel(pricingUnit?: string | null): string {
-  switch ((pricingUnit || '').toUpperCase()) {
-    case 'PER_PERSON':
-      return 'Gói theo khách';
-    case 'PER_PACKAGE':
-      return 'Gói trọn bộ';
+/**
+ * Chuẩn hóa nhãn loại gói theo đúng taxonomy nghiệp vụ (`SHARED` / `PRIVATE`).
+ * Không suy luận từ `pricingUnit`.
+ */
+export function getOptionTypeLabel(optionType?: string | null): string | null {
+  switch ((optionType || '').trim().toUpperCase()) {
+    case 'SHARED':
+      return 'Gói ghép (SHARED)';
+    case 'PRIVATE':
+      return 'Gói riêng (PRIVATE)';
     default:
-      return pricingUnit || 'Gói áp dụng';
+      return null;
   }
 }
 
-export function formatOfficialServiceCode(serviceId?: string | null): string {
-  if (!serviceId) return '';
-  return `#${formatDisplayCode(serviceId, 'SRV')}`;
+export function getPricingUnitText(pricingUnit?: string | null): string {
+  switch ((pricingUnit || '').trim().toUpperCase()) {
+    case 'PER_PERSON':
+      return 'Giá theo khách';
+    case 'PER_PACKAGE':
+      return 'Giá theo gói';
+    default:
+      return pricingUnit || 'Chưa rõ đơn vị';
+  }
+}
+
+export function getPricingUnitSuffix(pricingUnit?: string | null): string {
+  switch ((pricingUnit || '').trim().toUpperCase()) {
+    case 'PER_PERSON':
+      return 'đ/khách';
+    case 'PER_PACKAGE':
+      return 'đ/gói';
+    default:
+      return 'đ';
+  }
 }
 
 export function formatVnd(amount?: number | null): string {
   if (amount == null || !Number.isFinite(amount)) return '—';
   return `${Math.round(amount).toLocaleString('vi-VN')} ₫`;
+}
+
+export function formatPriceWithUnit(amount?: number | null, pricingUnit?: string | null): string {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  return `${Math.round(amount).toLocaleString('vi-VN')} ${getPricingUnitSuffix(pricingUnit)}`;
+}
+
+/**
+ * Định dạng mã rút gọn nhất quán theo quy chuẩn `displayCode.ts`.
+ * Ghi chú: Khi Backend chưa trả mã DB chính thức cho Flash Sale (`FS`) và gói dịch vụ (`OPT`),
+ * FE tạo mã hiển thị rút gọn theo UUID hiện hành mà không tự bịa hậu tố hay ghi đè UUID gốc.
+ */
+export function getCampaignDisplayCode(flashSale: Pick<FlashSaleRecord, 'id' | 'flashSaleCode'>): string {
+  return normalizePrefixedDisplayCode(resolveEntityDisplayCode(flashSale.flashSaleCode, flashSale.id, 'FS'));
+}
+
+export function getServiceDisplayCode(serviceId: string, serviceCode?: string | null): string {
+  return normalizePrefixedDisplayCode(resolveEntityDisplayCode(serviceCode, serviceId, 'SRV'));
+}
+
+export function getOptionDisplayCode(optionId: string, optionCode?: string | null): string {
+  return normalizePrefixedDisplayCode(resolveEntityDisplayCode(optionCode, optionId, 'OPT'));
+}
+
+/**
+ * Nhãn hiển thị tạm thời theo đơn vị tính khi API chưa trả `optionName` / `optionType`.
+ * Lưu ý: KHÔNG suy luận `optionType` (`SHARED`/`PRIVATE`) từ `pricingUnit`.
+ */
+export function getPricingUnitPackageLabel(pricingUnit?: string | null): string | null {
+  switch ((pricingUnit || '').trim().toUpperCase()) {
+    case 'PER_PERSON':
+      return 'Gói theo khách';
+    case 'PER_PACKAGE':
+      return 'Gói trọn bộ';
+    default:
+      return null;
+  }
+}
+
+export function formatPackageLabel(input: {
+  optionType?: string | null;
+  optionName?: string | null;
+  pricingUnit?: string | null;
+}): string {
+  const typeLabel = getOptionTypeLabel(input.optionType);
+  const name = input.optionName?.trim();
+  const unitLabel = getPricingUnitPackageLabel(input.pricingUnit);
+  if (name && typeLabel) return `${name} · ${typeLabel}`;
+  if (typeLabel) return typeLabel;
+  if (name && unitLabel) return `${name} · ${unitLabel}`;
+  if (name) return name;
+  if (unitLabel) return unitLabel;
+  return 'Gói dịch vụ';
 }
 
 export function formatVnDateTime(value?: string | null): string {
@@ -167,6 +254,7 @@ export function groupEligibleOptionsByService(
     grouped.set(opt.serviceId, {
       serviceId: opt.serviceId,
       serviceName: opt.name,
+      serviceCode: getServiceDisplayCode(opt.serviceId, opt.serviceCode),
       vendorId: opt.vendorId,
       vendorName,
       options: [opt],
@@ -228,7 +316,10 @@ export function validateFlashSaleForm(
     return { valid: false, error: 'Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.' };
   }
   if (!(endMs > nowMs)) {
-    return { valid: false, error: 'Thời gian kết thúc phải nằm ở tương lai so với hiện tại.' };
+    return {
+      valid: false,
+      error: 'Thời gian kết thúc đang ở quá khứ. Vui lòng gia hạn thời gian kết thúc sang tương lai trước khi lưu bản nháp.',
+    };
   }
 
   return {
@@ -243,6 +334,74 @@ export function validateFlashSaleForm(
       quota,
       budget,
     },
+  };
+}
+
+/**
+ * Xác định xem form tạo/chỉnh sửa bản nháp (`DRAFT`) có được phép gửi Backend (`create` / `update`) hay không.
+ * Theo FlashSaleService.java:
+ * - `create` / `update` chỉ kiểm tra `validate(Terms)` + `eligibleOption(serviceId, optionId)`, KHÔNG gọi `resolvePolicy`.
+ * - Nếu preview chưa chạy xong (`loading` hoặc stale): chờ request mới nhất hoàn tất để tránh dùng nhầm kết quả cũ.
+ * - Nếu preview thất bại với `COMMISSION_POLICY_MISSING`: vẫn cho phép lưu bản nháp (chưa kích hoạt).
+ * - Nếu preview thất bại với `SUBSIDY_EXCEEDS_POLICY`, `INVALID_FLASH_SALE_PRICE`, hoặc `FLASH_SALE_INELIGIBLE_OPTION`: chặn submit để tránh cấu hình sai quy tắc.
+ */
+export function evaluateDraftSubmissionGate(params: {
+  form: FlashSaleFormState;
+  previewLoading: boolean;
+  desiredFingerprint: string | null;
+  settledFingerprint: string | null;
+  previewResponse: FlashSalePreviewResponse | null;
+  previewErrorCode?: string | null;
+  nowMs?: number;
+}): { canSubmit: boolean; reason: string | null; requiresPolicyToActivate: boolean } {
+  const formCheck = validateFlashSaleForm(params.form, params.nowMs);
+  if (!formCheck.valid) {
+    return { canSubmit: false, reason: formCheck.error, requiresPolicyToActivate: false };
+  }
+
+  if (
+    params.previewLoading ||
+    !params.desiredFingerprint ||
+    params.settledFingerprint !== params.desiredFingerprint
+  ) {
+    return {
+      canSubmit: false,
+      reason: 'Đang đồng bộ kiểm tra cấu hình từ máy chủ...',
+      requiresPolicyToActivate: false,
+    };
+  }
+
+  if (params.previewResponse) {
+    return { canSubmit: true, reason: null, requiresPolicyToActivate: false };
+  }
+
+  const errCode = (params.previewErrorCode || '').trim();
+  if (errCode === 'COMMISSION_POLICY_MISSING') {
+    return {
+      canSubmit: true,
+      reason: 'Chưa thiết lập chính sách trợ giá — vẫn có thể lưu Bản nháp, nhưng chưa thể kích hoạt.',
+      requiresPolicyToActivate: true,
+    };
+  }
+
+  if (
+    errCode === 'SUBSIDY_EXCEEDS_POLICY' ||
+    errCode === 'INVALID_FLASH_SALE_PRICE' ||
+    errCode === 'FLASH_SALE_INELIGIBLE_OPTION'
+  ) {
+    return {
+      canSubmit: false,
+      reason: 'Mức trợ giá hoặc gói dịch vụ hiện chưa đáp ứng quy tắc chính sách trên máy chủ.',
+      requiresPolicyToActivate: false,
+    };
+  }
+
+  // Các lỗi tạm thời khác của preview (mạng/timeout): vẫn cho phép lưu bản nháp hoặc thử lại kiểm tra,
+  // Backend `create`/`update` sẽ tự kiểm tra điều kiện Terms & Option ở server.
+  return {
+    canSubmit: true,
+    reason: 'Không kiểm tra được xem trước tài chính; hệ thống vẫn áp dụng kiểm tra điều kiện bản nháp trên máy chủ.',
+    requiresPolicyToActivate: false,
   };
 }
 
@@ -306,10 +465,6 @@ export function getLifecycleCapabilities(status: FlashSaleStatus) {
   };
 }
 
-/**
- * Phản ánh đúng quy tắc FlashSale.activeAt(now) của Backend (`!now.isBefore(startsAt) && now.isBefore(endsAt)`):
- * chỉ áp dụng nhãn thời gian bổ sung cho chiến dịch đang ENABLED và có startsAt/endsAt hợp lệ.
- */
 export function getEnabledTimeWindowStatus(
   detail: AdminFlashSaleDetail,
   nowMs: number = Date.now()
@@ -346,6 +501,21 @@ export function countActionableMissingPolicyCampaigns(details: AdminFlashSaleDet
   ).length;
 }
 
+export function getFinancialUnavailableReason(policyIssue?: string | null): string {
+  switch ((policyIssue || '').trim()) {
+    case 'COMMISSION_POLICY_MISSING':
+      return 'Chưa tính được giá Flash Sale và hoa hồng do chưa thiết lập chính sách trợ giá.';
+    case 'SUBSIDY_EXCEEDS_POLICY':
+      return 'Mức trợ giá vượt trần cho phép nên chưa thể tính phân bổ tài chính.';
+    case 'FLASH_SALE_INELIGIBLE_OPTION':
+      return 'Gói dịch vụ không còn đủ điều kiện áp dụng Flash Sale.';
+    case 'INVALID_FLASH_SALE_PRICE':
+      return 'Giá niêm yết hoặc mức trợ giá không hợp lệ.';
+    default:
+      return 'Chưa có dữ liệu tính toán từ máy chủ.';
+  }
+}
+
 export function filterFlashSaleItems(
   items: FlashSaleDisplayItem[],
   query: string,
@@ -359,9 +529,13 @@ export function filterFlashSaleItems(
       !search ||
       item.serviceName.toLocaleLowerCase('vi').includes(search) ||
       (item.vendorName && item.vendorName.toLocaleLowerCase('vi').includes(search)) ||
-      matchesDisplayCodeOrId(search, fs.serviceId, 'SRV') ||
+      (item.optionName && item.optionName.toLocaleLowerCase('vi').includes(search)) ||
+      matchesDisplayCodeOrId(search, fs.id, 'FS', fs.flashSaleCode) ||
+      matchesDisplayCodeOrId(search, fs.serviceId, 'SRV', fs.serviceCode) ||
+      matchesDisplayCodeOrId(search, fs.optionId, 'OPT', fs.optionCode) ||
       fs.id.toLocaleLowerCase('vi').includes(search) ||
-      fs.serviceId.toLocaleLowerCase('vi').includes(search);
+      fs.serviceId.toLocaleLowerCase('vi').includes(search) ||
+      fs.optionId.toLocaleLowerCase('vi').includes(search);
 
     return matchesStatus && matchesQuery;
   });

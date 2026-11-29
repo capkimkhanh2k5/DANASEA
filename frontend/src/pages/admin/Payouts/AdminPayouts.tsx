@@ -723,14 +723,18 @@ export function AdminPayouts() {
                       className="admin-payouts__info-val admin-payouts__info-val--mono"
                       title={selectedPayout.settlementId}
                     >
-                      {formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}
+                      #{formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}
                     </span>
                     <button
                       type="button"
                       className="admin-payouts__copy-btn"
-                      onClick={() => handleCopyAccount(selectedPayout.settlementId)}
-                      title="Sao chép UUID bảng quyết toán"
-                      aria-label="Sao chép UUID bảng quyết toán"
+                      onClick={() => {
+                        const stlCode = `#${formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}`;
+                        navigator.clipboard?.writeText(stlCode);
+                        setNotice(`Đã sao chép mã bảng quyết toán: ${stlCode}`);
+                      }}
+                      title="Sao chép mã bảng quyết toán"
+                      aria-label="Sao chép mã bảng quyết toán"
                     >
                       <Copy size={13} />
                     </button>

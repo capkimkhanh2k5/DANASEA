@@ -6,14 +6,21 @@ import {
   buildEmptyPolicyForm,
   buildFormFromDetail,
   countActionableMissingPolicyCampaigns,
+  evaluateDraftSubmissionGate,
   filterFlashSaleItems,
-  formatOfficialServiceCode,
+  formatPackageLabel,
+  formatPriceWithUnit,
+  getCampaignDisplayCode,
   getEnabledTimeWindowStatus,
+  getFinancialUnavailableReason,
   getLifecycleCapabilities,
+  getOptionDisplayCode,
+  getOptionTypeLabel,
   getPreviewFingerprint,
-  getPricingUnitLabel,
+  getPricingUnitText,
   getSafeRemainingBudget,
   getSafeRemainingQuota,
+  getServiceDisplayCode,
   getTimeWindowMeta,
   groupEligibleOptionsByService,
   isoToVnDateTimeLocal,
@@ -62,11 +69,50 @@ function makeDetail(
   };
 }
 
-describe('flashSalesModel — official display codes, status & time windows', () => {
-  test('uses official SRV prefix and Vietnamese package unit labels', () => {
-    assert.equal(formatOfficialServiceCode('22222222-2222-2222-2222-222222222201'), '#SRV-22222201');
-    assert.equal(getPricingUnitLabel('PER_PERSON'), 'Gói theo khách');
-    assert.equal(getPricingUnitLabel('PER_PACKAGE'), 'Gói trọn bộ');
+describe('flashSalesModel — standardized #FS/#SRV/#OPT codes, package taxonomy & time windows', () => {
+  test('formats #FS-, #SRV-, #OPT- consistently for seed UUIDs, real UUIDs, and backend suffix codes', () => {
+    assert.equal(getServiceDisplayCode('22222222-2222-2222-2222-222222222201'), '#SRV-22222201');
+    assert.equal(
+      getServiceDisplayCode('088d874c-b411-4ca5-942c-7bf384b2d801'),
+      '#SRV-088D874C'
+    );
+    assert.equal(
+      getCampaignDisplayCode({ id: '33333333-3333-3333-3333-333333333302' }),
+      '#FS-33333302'
+    );
+    assert.equal(
+      getCampaignDisplayCode({ id: 'uuid-1', flashSaleCode: 'FS-AB12CD34-2' }),
+      '#FS-AB12CD34-2'
+    );
+    assert.equal(
+      getOptionDisplayCode('8c9b3d13-f73c-4f88-b4fc-9b5f3d160112'),
+      '#OPT-8C9B3D13'
+    );
+    assert.equal(
+      getServiceDisplayCode('uuid-2', '#SRV-088D874C-3'),
+      '#SRV-088D874C-3'
+    );
+  });
+
+  test('separates optionType (SHARED/PRIVATE) cleanly from pricingUnit (PER_PERSON/PER_PACKAGE) without inference', () => {
+    assert.equal(getOptionTypeLabel('SHARED'), 'Gói ghép (SHARED)');
+    assert.equal(getOptionTypeLabel('PRIVATE'), 'Gói riêng (PRIVATE)');
+    assert.equal(getOptionTypeLabel(null), null);
+    assert.equal(getPricingUnitText('PER_PERSON'), 'Giá theo khách');
+    assert.equal(getPricingUnitText('PER_PACKAGE'), 'Giá theo gói');
+
+    assert.equal(formatPackageLabel({ optionType: null, optionName: null, pricingUnit: 'PER_PERSON' }), 'Gói theo khách');
+    assert.equal(formatPackageLabel({ optionType: null, optionName: null, pricingUnit: 'PER_PACKAGE' }), 'Gói trọn bộ');
+    assert.equal(formatPackageLabel({ optionType: null, optionName: null, pricingUnit: null }), 'Gói dịch vụ');
+    assert.equal(formatPackageLabel({ optionType: null, optionName: 'Bay đôi', pricingUnit: 'PER_PACKAGE' }), 'Bay đôi · Gói trọn bộ');
+    assert.equal(formatPackageLabel({ optionType: 'SHARED', optionName: null, pricingUnit: 'PER_PERSON' }), 'Gói ghép (SHARED)');
+    assert.equal(
+      formatPackageLabel({ optionType: 'PRIVATE', optionName: 'Gói VIP 2 người', pricingUnit: 'PER_PACKAGE' }),
+      'Gói VIP 2 người · Gói riêng (PRIVATE)'
+    );
+    assert.equal(formatPriceWithUnit(650000, 'PER_PACKAGE'), '650.000 đ/gói');
+    assert.equal(formatPriceWithUnit(450000, 'PER_PERSON'), '450.000 đ/khách');
+    assert.equal(formatPriceWithUnit(300000, ''), '300.000 đ');
   });
 
   test('gates lifecycle buttons strictly by campaign status', () => {
@@ -128,16 +174,36 @@ describe('flashSalesModel — official display codes, status & time windows', ()
   test('filters by status tab and search across service name, vendor, #SRV-', () => {
     const items: FlashSaleDisplayItem[] = [
       {
-        detail: makeDetail({ serviceId: '22222222-2222-2222-2222-222222222201', status: 'ENABLED' }),
+        detail: makeDetail({
+          id: '33333333-3333-3333-3333-333333333301',
+          serviceId: '22222222-2222-2222-2222-222222222201',
+          optionId: '44444444-4444-4444-4444-444444444401',
+          status: 'ENABLED',
+        }),
         serviceName: 'Chèo SUP Bình Minh Mỹ Khê',
+        campaignCode: '#FS-33333301',
+        serviceCode: '#SRV-22222201',
+        optionCode: '#OPT-44444401',
+        optionType: 'SHARED',
+        optionName: 'Gói ghép sáng',
         pricingUnit: 'PER_PERSON',
         vendorId: 'ven-1',
         vendorName: 'Danabeach Club',
         referencePrice: 450000,
       },
       {
-        detail: makeDetail({ serviceId: '22222222-2222-2222-2222-222222222202', status: 'DRAFT' }),
+        detail: makeDetail({
+          id: '33333333-3333-3333-3333-333333333302',
+          serviceId: '22222222-2222-2222-2222-222222222202',
+          optionId: '44444444-4444-4444-4444-444444444402',
+          status: 'DRAFT',
+        }),
         serviceName: 'Lặn Ngắm San Hô Sơn Trà',
+        campaignCode: '#FS-33333302',
+        serviceCode: '#SRV-22222202',
+        optionCode: '#OPT-44444402',
+        optionType: null,
+        optionName: null,
         pricingUnit: 'PER_PACKAGE',
         vendorId: 'ven-2',
         vendorName: 'Blue Sea Dive',
@@ -148,6 +214,8 @@ describe('flashSalesModel — official display codes, status & time windows', ()
     assert.equal(filterFlashSaleItems(items, '', 'all').length, 2);
     assert.equal(filterFlashSaleItems(items, '', 'ENABLED').length, 1);
     assert.equal(filterFlashSaleItems(items, '#SRV-22222202', 'all').length, 1);
+    assert.equal(filterFlashSaleItems(items, '#FS-33333301', 'all').length, 1);
+    assert.equal(filterFlashSaleItems(items, '#OPT-44444402', 'all').length, 1);
     assert.equal(filterFlashSaleItems(items, 'danabeach', 'all').length, 1);
     assert.equal(filterFlashSaleItems(items, 'sơn trà', 'DRAFT').length, 1);
   });
@@ -261,5 +329,69 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
     const timeoutErr = new AxiosError('Network Error', 'ERR_NETWORK');
     const mutationErr = getAdminFlashSaleError(timeoutErr, 'Lỗi', true);
     assert.equal(mutationErr.outcomeUnknown, true);
+  });
+
+  test('allows saving/editing DRAFT when COMMISSION_POLICY_MISSING while enforcing future endsAt & blocking subsidy violations', () => {
+    const now = Date.parse('2026-11-29T12:00:00Z');
+    const expiredDraft = buildFormFromDetail(
+      makeDetail({
+        startsAt: '2026-11-20T01:00:00Z',
+        endsAt: '2026-11-25T16:59:00Z',
+      })
+    );
+    const fp = getPreviewFingerprint(expiredDraft.serviceId, expiredDraft.optionId, expiredDraft.unitSubsidy);
+
+    // 1. Expired endsAt is always blocked even when preview only reports COMMISSION_POLICY_MISSING
+    const blockedExpired = evaluateDraftSubmissionGate({
+      form: expiredDraft,
+      previewLoading: false,
+      desiredFingerprint: fp,
+      settledFingerprint: fp,
+      previewResponse: null,
+      previewErrorCode: 'COMMISSION_POLICY_MISSING',
+      nowMs: now,
+    });
+    assert.equal(blockedExpired.canSubmit, false);
+    assert.ok(blockedExpired.reason?.includes('quá khứ'));
+
+    // 2. Updating endsAt into the future allows DRAFT save despite COMMISSION_POLICY_MISSING
+    const extendedDraft = { ...expiredDraft, endsAtLocal: '2026-12-05T17:00' };
+    const allowedMissingPolicy = evaluateDraftSubmissionGate({
+      form: extendedDraft,
+      previewLoading: false,
+      desiredFingerprint: fp,
+      settledFingerprint: fp,
+      previewResponse: null,
+      previewErrorCode: 'COMMISSION_POLICY_MISSING',
+      nowMs: now,
+    });
+    assert.equal(allowedMissingPolicy.canSubmit, true);
+    assert.equal(allowedMissingPolicy.requiresPolicyToActivate, true);
+
+    // 3. Stale or in-flight preview waits cleanly before allowing save
+    const blockedStale = evaluateDraftSubmissionGate({
+      form: extendedDraft,
+      previewLoading: true,
+      desiredFingerprint: fp,
+      settledFingerprint: null,
+      previewResponse: null,
+      previewErrorCode: null,
+      nowMs: now,
+    });
+    assert.equal(blockedStale.canSubmit, false);
+
+    // 4. Policy rule violations (SUBSIDY_EXCEEDS_POLICY / FLASH_SALE_INELIGIBLE_OPTION) remain blocked
+    const blockedPolicyRule = evaluateDraftSubmissionGate({
+      form: extendedDraft,
+      previewLoading: false,
+      desiredFingerprint: fp,
+      settledFingerprint: fp,
+      previewResponse: null,
+      previewErrorCode: 'SUBSIDY_EXCEEDS_POLICY',
+      nowMs: now,
+    });
+    assert.equal(blockedPolicyRule.canSubmit, false);
+
+    assert.ok(getFinancialUnavailableReason('COMMISSION_POLICY_MISSING').includes('chính sách trợ giá'));
   });
 });

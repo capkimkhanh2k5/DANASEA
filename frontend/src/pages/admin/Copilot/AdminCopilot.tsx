@@ -587,11 +587,11 @@ export const AdminCopilot: React.FC = () => {
 
   const handleCopyCode = (code: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const clean = code.replace(/^#/, '');
-    navigator.clipboard.writeText(clean);
-    setCopiedCode(clean);
+    const formatted = code.trim().startsWith('#') ? code.trim() : `#${code.trim()}`;
+    navigator.clipboard?.writeText(formatted);
+    setCopiedCode(formatted);
     setTimeout(() => {
-      setCopiedCode((prev) => (prev === clean ? null : prev));
+      setCopiedCode((prev) => (prev === formatted ? null : prev));
     }, 2000);
   };
 
@@ -980,7 +980,7 @@ export const AdminCopilot: React.FC = () => {
                   title="Sao chép mã nghiệp vụ"
                 >
                   {copiedCode ===
-                  (pinnedSummary?.displayCode || formatDisplayCode(contextId, ADMIN_CONTEXT_META[contextType.toUpperCase()]?.prefix || 'ORD')) ? (
+                  `#${pinnedSummary?.displayCode || formatDisplayCode(contextId, ADMIN_CONTEXT_META[contextType.toUpperCase()]?.prefix || 'ORD')}` ? (
                     <>
                       <Check size={11} className="text-emerald-600" />
                       <span>Đã chép</span>

@@ -689,8 +689,9 @@ export function Logs() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleCopyText(selectedLog.id, 'UUID bản ghi')}
-                  title="Sao chép UUID bản ghi"
+                  onClick={() => handleCopyText(`#${formatDisplayCode(selectedLog.id, 'LOG')}`, 'mã nhật ký')}
+                  title="Sao chép mã nhật ký"
+                  aria-label="Sao chép mã nhật ký"
                   style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted)' }}
                 >
                   <Copy size={12} />
@@ -747,8 +748,14 @@ export function Logs() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleCopyText(selectedLog.entityId, 'UUID đối tượng tác động')}
-                        title="Sao chép UUID đối tượng tác động"
+                        onClick={() =>
+                          handleCopyText(
+                            `#${formatDisplayCode(selectedLog.entityId, getLogEntityDisplayPrefix(selectedLog.entityType))}`,
+                            'mã đối tượng tác động'
+                          )
+                        }
+                        title="Sao chép mã đối tượng tác động"
+                        aria-label="Sao chép mã đối tượng tác động"
                         style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted)' }}
                       >
                         <Copy size={12} />

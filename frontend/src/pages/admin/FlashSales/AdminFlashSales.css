@@ -131,9 +131,92 @@
 }
 
 .admin-flash-sales__cell-sub {
-  margin-top: 2px;
+  margin-top: 3px;
   font-size: 12.5px;
   color: #64748b;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.admin-flash-sales__code-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-flash-sales__code-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 1px 6px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.admin-flash-sales__code-chip--inline {
+  font-size: 11.5px;
+  padding: 0 5px;
+  color: #334155;
+}
+
+.admin-flash-sales__copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.admin-flash-sales__copy-btn:hover,
+.admin-flash-sales__copy-btn:focus-visible {
+  background: #f8fafc;
+  border-color: #0b5d6f;
+  color: #0b5d6f;
+  outline: 2px solid #0b5d6f;
+  outline-offset: 1px;
+}
+
+.admin-flash-sales__copy-btn--copied {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.admin-flash-sales__copied-tag {
+  font-family: var(--admin-font, 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #047857;
+  white-space: nowrap;
+}
+
+.admin-flash-sales__title-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-flash-sales__price-note {
+  margin: 2px 0 0;
 }
 
 .admin-flash-sales__num {

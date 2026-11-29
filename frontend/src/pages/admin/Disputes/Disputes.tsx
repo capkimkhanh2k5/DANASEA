@@ -435,8 +435,8 @@ export function Disputes() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const code = resolveEntityDisplayCode(d.disputeCode, d.id, 'DISP');
-                              navigator.clipboard.writeText(code);
+                              const code = `#${resolveEntityDisplayCode(d.disputeCode, d.id, 'DISP')}`;
+                              navigator.clipboard?.writeText(code);
                               setNotice(`Đã sao chép mã khiếu nại: ${code}`);
                             }}
                             title="Sao chép mã khiếu nại"
@@ -499,8 +499,8 @@ export function Disputes() {
                       <button
                         type="button"
                         onClick={() => {
-                          const code = resolveEntityDisplayCode(selectedDispute.disputeCode, selectedDispute.id, 'DISP');
-                          navigator.clipboard.writeText(code);
+                          const code = `#${resolveEntityDisplayCode(selectedDispute.disputeCode, selectedDispute.id, 'DISP')}`;
+                          navigator.clipboard?.writeText(code);
                           setNotice(`Đã sao chép mã khiếu nại: ${code}`);
                         }}
                         title="Sao chép mã khiếu nại"
@@ -518,8 +518,8 @@ export function Disputes() {
                         type="button"
                         onClick={() => {
                           const oid = selectedDispute.orderId || '';
-                          const code = resolveEntityDisplayCode(selectedDispute.orderCode, oid, 'ORD');
-                          navigator.clipboard.writeText(code);
+                          const code = `#${resolveEntityDisplayCode(selectedDispute.orderCode, oid, 'ORD')}`;
+                          navigator.clipboard?.writeText(code);
                           setNotice(`Đã sao chép mã đơn chính: ${code}`);
                         }}
                         title="Sao chép mã đơn chính"
@@ -537,8 +537,8 @@ export function Disputes() {
                         <button
                           type="button"
                           onClick={() => {
-                            const code = resolveEntityDisplayCode(selectedDispute.subOrderCode, selectedDispute.subOrderId, 'SUB');
-                            navigator.clipboard.writeText(code);
+                            const code = `#${resolveEntityDisplayCode(selectedDispute.subOrderCode, selectedDispute.subOrderId, 'SUB')}`;
+                            navigator.clipboard?.writeText(code);
                             setNotice(`Đã sao chép mã đơn con: ${code}`);
                           }}
                           title="Sao chép mã đơn con"

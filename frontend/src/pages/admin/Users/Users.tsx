@@ -694,8 +694,9 @@ export function Users() {
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard.writeText(formatDisplayCode(selectedUser.id, 'USR'));
-                        setNotice(`Đã sao chép mã người dùng: ${formatDisplayCode(selectedUser.id, 'USR')}`);
+                        const code = `#${formatDisplayCode(selectedUser.id, 'USR')}`;
+                        navigator.clipboard?.writeText(code);
+                        setNotice(`Đã sao chép mã người dùng: ${code}`);
                       }}
                       title="Sao chép mã người dùng"
                       aria-label="Sao chép mã người dùng"

@@ -142,9 +142,9 @@ export function ManualRefundPanel({ orderId }: { orderId?: string }) {
                     <button
                       type="button"
                       className="admin-copy-mini-btn"
-                      onClick={() => navigator.clipboard.writeText(refund.id)}
-                      title="Sao chép UUID yêu cầu hoàn"
-                      aria-label="Sao chép UUID yêu cầu hoàn"
+                      onClick={() => navigator.clipboard?.writeText(`#${resolveEntityDisplayCode((refund as { refundCode?: string }).refundCode, refund.id, 'REF')}`)}
+                      title="Sao chép mã yêu cầu hoàn"
+                      aria-label="Sao chép mã yêu cầu hoàn"
                       style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                     >
                       <Copy size={11} />

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  Check,
+  Copy,
   Eye,
   MoreVertical,
   Pencil,
@@ -30,33 +32,39 @@ import type {
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import {
   AdminButton,
-  AdminDisclosure,
   AdminFilterTabs,
   AdminNotice,
   AdminPagination,
 } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
+import { copyAdminDisplayCode } from '../../../components/admin/adminDisplayCopy';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import {
   buildDefaultFlashSaleForm,
   buildEmptyPolicyForm,
   buildFormFromDetail,
   countActionableMissingPolicyCampaigns,
+  evaluateDraftSubmissionGate,
   filterFlashSaleItems,
   FLASH_SALE_STATUS_META,
-  formatOfficialServiceCode,
+  formatPackageLabel,
+  formatPriceWithUnit,
   formatVnDateTime,
   formatVnd,
+  getCampaignDisplayCode,
   getEnabledTimeWindowStatus,
+  getFinancialUnavailableReason,
   getLifecycleCapabilities,
+  getOptionDisplayCode,
   getPreviewFingerprint,
-  getPricingUnitLabel,
   getSafeRemainingBudget,
   getSafeRemainingQuota,
+  getServiceDisplayCode,
   getTimeWindowMeta,
   groupEligibleOptionsByService,
   validateFlashSaleForm,
   validatePolicyForm,
+  vnDateTimeLocalToIso,
   type FlashSaleDisplayItem,
   type FlashSaleFormState,
   type FlashSaleStatusFilter,
@@ -65,6 +73,50 @@ import {
 import './AdminFlashSales.css';
 
 type LifecycleActionKind = 'activate' | 'cancel' | 'delete';
+
+function DisplayCodeCopy({
+  copyKey,
+  code,
+  copiedKey,
+  onCopy,
+  inline = false,
+}: {
+  copyKey: string;
+  code: string;
+  copiedKey: string | null;
+  onCopy: (key: string, displayCode: string) => void;
+  inline?: boolean;
+}) {
+  const copied = copiedKey === copyKey;
+  return (
+    <span className="admin-flash-sales__code-row" onClick={e => e.stopPropagation()}>
+      <span
+        className={`admin-flash-sales__code-chip ${inline ? 'admin-flash-sales__code-chip--inline' : ''
+          }`}
+      >
+        {code}
+      </span>
+      <button
+        type="button"
+        className={`admin-flash-sales__copy-btn ${copied ? 'admin-flash-sales__copy-btn--copied' : ''
+          }`}
+        aria-label={copied ? `Đã sao chép mã ${code}` : `Sao chép mã ${code}`}
+        data-tooltip={copied ? 'Đã sao chép' : 'Sao chép mã'}
+        onClick={e => {
+          e.stopPropagation();
+          onCopy(copyKey, code);
+        }}
+      >
+        {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      </button>
+      {copied && (
+        <span className="admin-flash-sales__copied-tag" role="status">
+          Đã sao chép
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function AdminFlashSales() {
   const [details, setDetails] = useState<AdminFlashSaleDetail[]>([]);
@@ -80,6 +132,31 @@ export function AdminFlashSales() {
   const [statusFilter, setStatusFilter] = useState<FlashSaleStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyCode = useCallback(async (key: string, displayCode: string) => {
+    const ok = await copyAdminDisplayCode(displayCode);
+    if (!ok) {
+      setNotice('Không thể sao chép mã vào bộ nhớ tạm.');
+      return;
+    }
+    setCopiedKey(key);
+    if (copyTimerRef.current) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedKey(prev => (prev === key ? null : prev));
+    }, 1800);
+  }, []);
 
   // Detail Drawer
   const [detailTargetId, setDetailTargetId] = useState<string | null>(null);
@@ -205,7 +282,7 @@ export function AdminFlashSales() {
       g =>
         g.serviceName.toLocaleLowerCase('vi').includes(q) ||
         g.vendorName.toLocaleLowerCase('vi').includes(q) ||
-        formatOfficialServiceCode(g.serviceId).toLocaleLowerCase('vi').includes(q)
+        g.serviceCode.toLocaleLowerCase('vi').includes(q)
     );
   }, [serviceGroups, serviceFilterQuery]);
 
@@ -223,8 +300,10 @@ export function AdminFlashSales() {
       const vendorName = vendorId
         ? vendorMap.get(vendorId) ?? `Đối tác #${formatDisplayCode(vendorId, 'VEN')}`
         : undefined;
-      const serviceName =
-        opt?.name ?? srvMeta?.name ?? `Dịch vụ ${formatOfficialServiceCode(fs.serviceId)}`;
+      const campaignCode = getCampaignDisplayCode(fs);
+      const serviceCode = getServiceDisplayCode(fs.serviceId, fs.serviceCode ?? opt?.serviceCode);
+      const optionCode = getOptionDisplayCode(fs.optionId, fs.optionCode ?? opt?.optionCode);
+      const serviceName = opt?.name ?? srvMeta?.name ?? `Dịch vụ ${serviceCode}`;
       const referencePrice =
         detail.financialPreview?.originalUnitPrice ??
         fs.originalUnitPrice ??
@@ -234,7 +313,12 @@ export function AdminFlashSales() {
       return {
         detail,
         serviceName,
-        pricingUnit: opt?.pricingUnit ?? 'PER_PACKAGE',
+        campaignCode,
+        serviceCode,
+        optionCode,
+        optionType: opt?.optionType ?? null,
+        optionName: opt?.optionName ?? null,
+        pricingUnit: opt?.pricingUnit ?? '',
         vendorId,
         vendorName,
         image: opt?.image ?? null,
@@ -552,19 +636,19 @@ export function AdminFlashSales() {
       return;
     }
 
-    if (
-      previewLoading ||
-      !desiredPreviewFingerprint ||
-      previewFingerprint !== desiredPreviewFingerprint
-    ) {
-      setFormError('Vui lòng hoàn tất xem trước tài chính trước khi lưu.');
-      return;
-    }
-
-    if (previewError || !previewResponse) {
+    const submitGate = evaluateDraftSubmissionGate({
+      form: formState,
+      previewLoading,
+      desiredFingerprint: desiredPreviewFingerprint,
+      settledFingerprint: previewFingerprint,
+      previewResponse,
+      previewErrorCode: previewError?.code,
+    });
+    if (!submitGate.canSubmit) {
       setFormError(
+        submitGate.reason ||
         previewError?.message ||
-          'Cấu hình hiện tại chưa hợp lệ theo chính sách. Vui lòng kiểm tra lại.'
+        'Cấu hình hiện tại chưa hợp lệ để lưu bản nháp.'
       );
       return;
     }
@@ -671,12 +755,41 @@ export function AdminFlashSales() {
     [optionByKey, formState.serviceId, formState.optionId]
   );
 
-  const previewIsReady =
-    Boolean(desiredPreviewFingerprint) &&
-    previewFingerprint === desiredPreviewFingerprint &&
-    !previewLoading &&
-    !previewError &&
-    Boolean(previewResponse);
+  const [formClockMs, setFormClockMs] = useState<number>(0);
+
+  useEffect(() => {
+    if (!formDrawerOpen) return;
+    setFormClockMs(Date.now());
+  }, [formDrawerOpen, formState.endsAtLocal, previewRefreshNonce]);
+
+  const draftGate = useMemo(
+    () =>
+      evaluateDraftSubmissionGate({
+        form: formState,
+        previewLoading,
+        desiredFingerprint: desiredPreviewFingerprint,
+        settledFingerprint: previewFingerprint,
+        previewResponse,
+        previewErrorCode: previewError?.code,
+        nowMs: formClockMs || undefined,
+      }),
+    [
+      formState,
+      previewLoading,
+      desiredPreviewFingerprint,
+      previewFingerprint,
+      previewResponse,
+      previewError,
+      formClockMs,
+    ]
+  );
+
+  const formEndAtExpired = useMemo(() => {
+    if (!formClockMs) return false;
+    const iso = vnDateTimeLocalToIso(formState.endsAtLocal);
+    if (!iso) return false;
+    return new Date(iso).getTime() <= formClockMs;
+  }, [formState.endsAtLocal, formClockMs]);
 
   const budgetScopeText = isTruncated
     ? `Tổng ngân sách (${budgetSummary.loadedCount} chiến dịch gần nhất)`
@@ -713,7 +826,7 @@ export function AdminFlashSales() {
         <div className="admin-flash-sales__notice-strip" role="status">
           <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
           <span>
-            Chưa thiết lập đầy đủ chính sách trợ giá ({budgetSummary.missingPolicyActionable} chiến dịch chưa thể xem trước hoặc kích hoạt).
+            Có {budgetSummary.missingPolicyActionable} chiến dịch chưa đủ điều kiện kích hoạt hoặc áp dụng thanh toán do thiếu chính sách trợ giá đối tác. Bấm &quot;Chính sách trợ giá&quot; để thiết lập.
           </span>
         </div>
       )}
@@ -748,8 +861,8 @@ export function AdminFlashSales() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                aria-label="Tìm chiến dịch theo tên dịch vụ, đối tác hoặc mã dịch vụ"
-                placeholder="Tìm theo dịch vụ, đối tác hoặc mã #SRV-..."
+                aria-label="Tìm chiến dịch theo tên dịch vụ, đối tác hoặc mã hiển thị"
+                placeholder="Tìm theo dịch vụ, đối tác hoặc mã #FS- / #SRV-..."
               />
             </label>
             <button
@@ -828,30 +941,38 @@ export function AdminFlashSales() {
                     const policyWarning =
                       fs.status !== 'CANCELLED' ? translateFlashSaleIssueCode(item.detail.policyIssue) : null;
                     const isMenuOpen = openMenuState?.flashSaleId === fs.id;
+                    const rowStatusNote =
+                      item.detail.policyIssue === 'COMMISSION_POLICY_MISSING'
+                        ? fs.status === 'ENABLED'
+                          ? 'Thiếu chính sách · Tạm chặn đặt suất'
+                          : 'Chưa thể kích hoạt'
+                        : policyWarning;
 
                     return (
                       <tr key={fs.id}>
                         <td>
                           <div className="admin-flash-sales__cell-main">{item.serviceName}</div>
                           <div className="admin-flash-sales__cell-sub">
-                            {item.vendorName || 'Chưa rõ đối tác'} · {formatOfficialServiceCode(fs.serviceId)}
+                            {item.vendorName || 'Chưa rõ đối tác'}
                           </div>
                         </td>
 
                         <td>
-                          <div>{getPricingUnitLabel(item.pricingUnit)}</div>
+                          <div className="admin-flash-sales__cell-main">{formatPackageLabel(item)}</div>
                           <div className="admin-flash-sales__cell-sub admin-flash-sales__num">
-                            Niêm yết: {formatVnd(item.referencePrice)}
+                            Niêm yết {formatPriceWithUnit(item.referencePrice, item.pricingUnit)}
                           </div>
                         </td>
 
                         <td className="admin-flash-sales__num">
-                          <div className="admin-flash-sales__cell-main">{formatVnd(fs.unitSubsidy)}</div>
-                          {item.detail.financialPreview && (
-                            <div className="admin-flash-sales__cell-sub">
-                              Khách trả: {formatVnd(item.detail.financialPreview.customerPayable)}
-                            </div>
-                          )}
+                          <div className="admin-flash-sales__cell-main">
+                            {formatPriceWithUnit(fs.unitSubsidy, item.pricingUnit)}
+                          </div>
+                          <div className="admin-flash-sales__cell-sub">
+                            {item.detail.financialPreview
+                              ? `Flash Sale: ${formatPriceWithUnit(item.detail.financialPreview.customerPayable, item.pricingUnit)}`
+                              : 'Chưa có giá sau trợ giá'}
+                          </div>
                         </td>
 
                         <td>
@@ -876,11 +997,9 @@ export function AdminFlashSales() {
                             {timeWindowMeta && (
                               <span className="admin-flash-sales__sub-status">{timeWindowMeta.label}</span>
                             )}
-                            {policyWarning && (
+                            {policyWarning && rowStatusNote && (
                               <span className="admin-flash-sales__sub-status admin-flash-sales__sub-status--warn">
-                                {item.detail.policyIssue === 'COMMISSION_POLICY_MISSING'
-                                  ? 'Thiếu chính sách trợ giá'
-                                  : policyWarning}
+                                {rowStatusNote}
                               </span>
                             )}
                           </div>
@@ -889,9 +1008,8 @@ export function AdminFlashSales() {
                         <td className="admin-flash-sales__action-col" onClick={e => e.stopPropagation()}>
                           <button
                             type="button"
-                            className={`admin-action-icon-btn admin-flash-sales__more-btn ${
-                              isMenuOpen ? 'admin-flash-sales__more-btn--open' : ''
-                            }`}
+                            className={`admin-action-icon-btn admin-flash-sales__more-btn ${isMenuOpen ? 'admin-flash-sales__more-btn--open' : ''
+                              }`}
                             disabled={isMutating}
                             aria-label={`Tùy chọn thao tác cho ${item.serviceName}`}
                             aria-haspopup="menu"
@@ -1004,26 +1122,57 @@ export function AdminFlashSales() {
           const d = selectedDetailItem.detail;
           const fs = d.flashSale;
           const fp = d.financialPreview;
-          const issueText = fs.status !== 'CANCELLED' ? translateFlashSaleIssueCode(d.policyIssue) : null;
           const meta = FLASH_SALE_STATUS_META[fs.status];
           const timeWindowMeta = getTimeWindowMeta(getEnabledTimeWindowStatus(d));
+          const detailAlertText = (() => {
+            if (fs.status === 'CANCELLED' || !d.policyIssue) return null;
+            if (d.policyIssue === 'COMMISSION_POLICY_MISSING') {
+              return fs.status === 'ENABLED'
+                ? 'Chiến dịch đang hiển thị ở trạng thái kích hoạt nhưng tạm chặn đặt suất khi thanh toán do đối tác chưa có chính sách trợ giá. Hãy mở "Chính sách trợ giá" để thiết lập.'
+                : 'Bản nháp có thể chỉnh sửa và lưu lại, nhưng cần thiết lập chính sách trợ giá cho đối tác trước khi kích hoạt.';
+            }
+            return translateFlashSaleIssueCode(d.policyIssue);
+          })();
 
           return (
             <div className="admin-flash-sales__drawer-stack">
-              {issueText && (
+              {detailAlertText && (
                 <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
-                  {issueText}
+                  {detailAlertText}
                 </div>
               )}
 
               <section className="admin-flash-sales__section">
                 <h3 className="admin-flash-sales__section-title">
                   <span>Thông tin chiến dịch</span>
-                  <AdminBadge tone={meta.tone}>{meta.label}</AdminBadge>
+                  <span className="admin-flash-sales__title-badges">
+                    <AdminBadge tone={meta.tone}>{meta.label}</AdminBadge>
+                    {timeWindowMeta && (
+                      <AdminBadge tone={timeWindowMeta.tone}>{timeWindowMeta.label}</AdminBadge>
+                    )}
+                  </span>
                 </h3>
                 <div className="admin-flash-sales__kv-grid">
                   <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Dịch vụ</span>
+                    <span className="admin-flash-sales__kv-label">Mã chiến dịch</span>
+                    <DisplayCodeCopy
+                      copyKey={`detail-fs-${fs.id}`}
+                      code={selectedDetailItem.campaignCode}
+                      copiedKey={copiedKey}
+                      onCopy={handleCopyCode}
+                    />
+                  </div>
+                  <div className="admin-flash-sales__kv-item">
+                    <span className="admin-flash-sales__kv-label">Mã dịch vụ</span>
+                    <DisplayCodeCopy
+                      copyKey={`detail-srv-${fs.id}`}
+                      code={selectedDetailItem.serviceCode}
+                      copiedKey={copiedKey}
+                      onCopy={handleCopyCode}
+                    />
+                  </div>
+                  <div className="admin-flash-sales__kv-item">
+                    <span className="admin-flash-sales__kv-label">Tên dịch vụ</span>
                     <span className="admin-flash-sales__kv-value">{selectedDetailItem.serviceName}</span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
@@ -1031,13 +1180,19 @@ export function AdminFlashSales() {
                     <span className="admin-flash-sales__kv-value">{selectedDetailItem.vendorName || 'Chưa xác định'}</span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Gói áp dụng</span>
-                    <span className="admin-flash-sales__kv-value">{getPricingUnitLabel(selectedDetailItem.pricingUnit)}</span>
+                    <span className="admin-flash-sales__kv-label">Mã gói dịch vụ</span>
+                    <DisplayCodeCopy
+                      copyKey={`detail-opt-${fs.id}`}
+                      code={selectedDetailItem.optionCode}
+                      copiedKey={copiedKey}
+                      onCopy={handleCopyCode}
+                    />
                   </div>
                   <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Hiệu lực theo lịch</span>
+                    <span className="admin-flash-sales__kv-label">Gói áp dụng</span>
                     <span className="admin-flash-sales__kv-value">
-                      {timeWindowMeta ? timeWindowMeta.label : meta.label}
+                      {formatPackageLabel(selectedDetailItem)} ·{' '}
+                      {formatPriceWithUnit(selectedDetailItem.referencePrice, selectedDetailItem.pricingUnit)}
                     </span>
                   </div>
                 </div>
@@ -1049,44 +1204,52 @@ export function AdminFlashSales() {
                   <div className="admin-flash-sales__kv-item">
                     <span className="admin-flash-sales__kv-label">Giá niêm yết</span>
                     <span className="admin-flash-sales__kv-value">
-                      {formatVnd(fp?.originalUnitPrice ?? selectedDetailItem.referencePrice)}
+                      {formatPriceWithUnit(fp?.originalUnitPrice ?? selectedDetailItem.referencePrice, selectedDetailItem.pricingUnit)}
                     </span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
                     <span className="admin-flash-sales__kv-label">Mức trợ giá / đơn vị</span>
-                    <span className="admin-flash-sales__kv-value">{formatVnd(fs.unitSubsidy)}</span>
-                  </div>
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Giá khách thanh toán</span>
                     <span className="admin-flash-sales__kv-value">
-                      {fp ? formatVnd(fp.customerPayable) : 'Chưa có dữ liệu'}
-                    </span>
-                  </div>
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Đối tác thực nhận</span>
-                    <span className="admin-flash-sales__kv-value">
-                      {fp ? formatVnd(fp.vendorReceivable) : 'Chưa có dữ liệu'}
+                      {formatPriceWithUnit(fs.unitSubsidy, selectedDetailItem.pricingUnit)}
                     </span>
                   </div>
                   {fp && (
                     <>
                       <div className="admin-flash-sales__kv-item">
-                        <span className="admin-flash-sales__kv-label">Hoa hồng sàn</span>
+                        <span className="admin-flash-sales__kv-label">Giá Flash Sale (trước voucher)</span>
                         <span className="admin-flash-sales__kv-value">
-                          {(fp.commissionRate * 100).toFixed(2)}% ({formatVnd(fp.commissionAmount)})
+                          {formatPriceWithUnit(fp.customerPayable, selectedDetailItem.pricingUnit)}
                         </span>
                       </div>
                       <div className="admin-flash-sales__kv-item">
-                        <span className="admin-flash-sales__kv-label">Trần trợ giá tối đa / đv</span>
+                        <span className="admin-flash-sales__kv-label">
+                          Hoa hồng sàn ({(fp.commissionRate * 100).toFixed(2)}%, ước tính)
+                        </span>
+                        <span className="admin-flash-sales__kv-value">{formatVnd(fp.commissionAmount)}</span>
+                      </div>
+                      <div className="admin-flash-sales__kv-item">
+                        <span className="admin-flash-sales__kv-label">Đối tác thực nhận</span>
+                        <span className="admin-flash-sales__kv-value">{formatVnd(fp.vendorReceivable)}</span>
+                      </div>
+                      <div className="admin-flash-sales__kv-item">
+                        <span className="admin-flash-sales__kv-label">Trần trợ giá tối đa</span>
                         <span className="admin-flash-sales__kv-value">{formatVnd(fp.maximumUnitSubsidy)}</span>
                       </div>
                     </>
                   )}
                 </div>
-                {!fp && (
-                  <div className="admin-flash-sales__alert admin-flash-sales__alert--info">
-                    Hệ thống chưa tính được cơ cấu giá và hoa hồng cho chiến dịch này do thiếu chính sách trợ giá hoặc gói dịch vụ không còn hợp lệ.
-                  </div>
+                {fp ? (
+                  <p className="admin-flash-sales__help admin-flash-sales__price-note">
+                    {fs.status === 'ENABLED'
+                      ? 'Số liệu ước tính theo chính sách hiện hành (chính sách khóa tại thời điểm kích hoạt có thể khác nếu vừa cập nhật).'
+                      : 'Số liệu ước tính theo chính sách trợ giá hiện hành.'}
+                  </p>
+                ) : (
+                  <p className="admin-flash-sales__help admin-flash-sales__price-note">
+                    {fs.status === 'CANCELLED' && d.policyIssue === 'COMMISSION_POLICY_MISSING'
+                      ? 'Chiến dịch đã hủy và chưa có dữ liệu chính sách để tính phân bổ hoa hồng.'
+                      : getFinancialUnavailableReason(d.policyIssue)}
+                  </p>
                 )}
               </section>
 
@@ -1131,27 +1294,6 @@ export function AdminFlashSales() {
                   </div>
                 </div>
               </section>
-
-              <AdminDisclosure title="Thông tin kỹ thuật đối soát">
-                <div className="admin-flash-sales__kv-grid">
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Mã chiến dịch (UUID)</span>
-                    <code className="admin-flash-sales__help">{fs.id}</code>
-                  </div>
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Mã dịch vụ</span>
-                    <code className="admin-flash-sales__help">{formatOfficialServiceCode(fs.serviceId)} ({fs.serviceId})</code>
-                  </div>
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Mã gói (UUID)</span>
-                    <code className="admin-flash-sales__help">{fs.optionId}</code>
-                  </div>
-                  <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Trạng thái kiểm tra chính sách</span>
-                    <code className="admin-flash-sales__help">{d.policyIssue || 'OK'}</code>
-                  </div>
-                </div>
-              </AdminDisclosure>
             </div>
           );
         })()}
@@ -1169,9 +1311,13 @@ export function AdminFlashSales() {
             <span className="admin-flash-sales__help">
               {previewLoading
                 ? 'Đang lấy xem trước tài chính từ hệ thống...'
-                : previewIsReady
-                ? 'Đã xác nhận xem trước tài chính hợp lệ.'
-                : 'Cần xem trước tài chính hợp lệ từ hệ thống trước khi lưu.'}
+                : !draftGate.canSubmit && draftGate.reason
+                  ? draftGate.reason
+                  : draftGate.requiresPolicyToActivate
+                    ? 'Có thể lưu Bản nháp; cần thiết lập chính sách trợ giá trước khi kích hoạt.'
+                    : previewResponse
+                      ? 'Đã xác nhận xem trước tài chính hợp lệ.'
+                      : draftGate.reason || 'Nhập đầy đủ thông tin chiến dịch để lưu bản nháp.'}
             </span>
             <div className="admin-flash-sales__footer-group">
               <AdminButton disabled={isMutating} onClick={() => setFormDrawerOpen(false)}>
@@ -1182,7 +1328,7 @@ export function AdminFlashSales() {
                 form="admin-flash-sale-form"
                 variant="primary"
                 loading={isMutating}
-                disabled={isMutating || !previewIsReady}
+                disabled={isMutating || !draftGate.canSubmit}
               >
                 {editingDetail ? 'Lưu thay đổi' : 'Tạo bản nháp'}
               </AdminButton>
@@ -1236,7 +1382,7 @@ export function AdminFlashSales() {
                 ) : (
                   filteredServiceGroups.map(group => (
                     <option key={group.serviceId} value={group.serviceId}>
-                      {group.serviceName} — {group.vendorName} ({group.options.length} gói)
+                      {group.serviceCode} · {group.serviceName} — {group.vendorName} ({group.options.length} gói)
                     </option>
                   ))
                 )}
@@ -1254,22 +1400,34 @@ export function AdminFlashSales() {
                 className="admin-flash-sales__select"
                 value={formState.optionId}
                 onChange={e => setFormState(prev => ({ ...prev, optionId: e.target.value }))}
-                disabled={selectedServiceOptions.length === 0}
+                disabled={selectedServiceOptions.length === 0 && !formState.optionId}
               >
-                {selectedServiceOptions.length === 0 ? (
+                {selectedServiceOptions.length === 0 && !formState.optionId ? (
                   <option value="">Vui lòng chọn dịch vụ trước</option>
                 ) : (
-                  selectedServiceOptions.map((opt, idx) => (
-                    <option key={opt.optionId} value={opt.optionId}>
-                      Gói {idx + 1}: {getPricingUnitLabel(opt.pricingUnit)} — Niêm yết {formatVnd(opt.price)}
-                    </option>
-                  ))
+                  <>
+                    {selectedServiceOptions.map(opt => {
+                      const optCode = getOptionDisplayCode(opt.optionId, opt.optionCode);
+                      return (
+                        <option key={opt.optionId} value={opt.optionId}>
+                          {`${optCode} · ${formatPackageLabel(opt)} · ${formatPriceWithUnit(opt.price, opt.pricingUnit)}`}
+                        </option>
+                      );
+                    })}
+                    {formState.optionId &&
+                      !selectedServiceOptions.some(o => o.optionId === formState.optionId) && (
+                        <option value={formState.optionId}>
+                          {`${getOptionDisplayCode(formState.optionId)} · Không còn trong danh sách gói khả dụng`}
+                        </option>
+                      )}
+                  </>
                 )}
               </select>
               {currentFormOption && (
                 <span className="admin-flash-sales__help">
-                  Giá niêm yết hiện tại trên hệ thống: <strong>{formatVnd(currentFormOption.price)}</strong> ·{' '}
-                  {getPricingUnitLabel(currentFormOption.pricingUnit)}
+                  {getOptionDisplayCode(currentFormOption.optionId, currentFormOption.optionCode)} ·{' '}
+                  {formatPackageLabel(currentFormOption)} · Giá niêm yết hiện tại:{' '}
+                  <strong>{formatPriceWithUnit(currentFormOption.price, currentFormOption.pricingUnit)}</strong>
                 </span>
               )}
             </div>
@@ -1359,6 +1517,11 @@ export function AdminFlashSales() {
                 />
               </div>
             </div>
+            {formEndAtExpired && (
+              <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
+                Thời gian kết thúc đang ở quá khứ. Vui lòng gia hạn sang tương lai trước khi lưu bản nháp.
+              </div>
+            )}
             <span className="admin-flash-sales__help">
               Thời gian nhập theo giờ Việt Nam và tự động chuẩn hóa múi giờ khi gửi hệ thống.
             </span>
@@ -1388,7 +1551,13 @@ export function AdminFlashSales() {
               <span className="admin-flash-sales__help">Đang lấy dữ liệu xem trước từ máy chủ...</span>
             )}
 
-            {!previewLoading && previewError && (
+            {!previewLoading && previewError && previewError.code === 'COMMISSION_POLICY_MISSING' && (
+              <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
+                Chưa thiết lập chính sách trợ giá cho đối tác nên chưa tính được hoa hồng và trần trợ giá. Bạn vẫn có thể lưu Bản nháp và bổ sung chính sách trước khi kích hoạt.
+              </div>
+            )}
+
+            {!previewLoading && previewError && previewError.code !== 'COMMISSION_POLICY_MISSING' && (
               <div className="admin-flash-sales__alert admin-flash-sales__alert--error">
                 {previewError.message}
               </div>
@@ -1398,14 +1567,15 @@ export function AdminFlashSales() {
               <>
                 <div className="admin-flash-sales__kv-grid">
                   <div className="admin-flash-sales__kv-item">
-                    <span className="admin-flash-sales__kv-label">Giá niêm yết / Khách trả</span>
+                    <span className="admin-flash-sales__kv-label">Giá niêm yết / Giá Flash Sale (trước voucher)</span>
                     <span className="admin-flash-sales__kv-value">
-                      {formatVnd(previewResponse.financial.originalUnitPrice)} → {formatVnd(previewResponse.financial.customerPayable)}
+                      {formatPriceWithUnit(previewResponse.financial.originalUnitPrice, currentFormOption?.pricingUnit)} →{' '}
+                      {formatPriceWithUnit(previewResponse.financial.customerPayable, currentFormOption?.pricingUnit)}
                     </span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
                     <span className="admin-flash-sales__kv-label">
-                      Hoa hồng ({(previewResponse.financial.commissionRate * 100).toFixed(2)}%)
+                      Hoa hồng ({(previewResponse.financial.commissionRate * 100).toFixed(2)}%, ước tính)
                     </span>
                     <span className="admin-flash-sales__kv-value">{formatVnd(previewResponse.financial.commissionAmount)}</span>
                   </div>
@@ -1607,15 +1777,15 @@ export function AdminFlashSales() {
           confirmAction?.kind === 'activate'
             ? 'Xác nhận kích hoạt Flash Sale'
             : confirmAction?.kind === 'cancel'
-            ? 'Xác nhận hủy chiến dịch Flash Sale'
-            : 'Xác nhận xóa bản nháp Flash Sale'
+              ? 'Xác nhận hủy chiến dịch Flash Sale'
+              : 'Xác nhận xóa bản nháp Flash Sale'
         }
         description={
           confirmAction?.kind === 'activate'
             ? 'Sau khi kích hoạt, thông số trợ giá, hạn mức và thời gian áp dụng không thể chỉnh sửa.'
             : confirmAction?.kind === 'cancel'
-            ? 'Chiến dịch sẽ dừng áp dụng ngay lập tức và không thể kích hoạt lại.'
-            : 'Bản nháp sẽ bị xóa khỏi danh sách và không thể hoàn tác.'
+              ? 'Chiến dịch sẽ dừng áp dụng ngay lập tức và không thể kích hoạt lại.'
+              : 'Bản nháp sẽ bị xóa khỏi danh sách và không thể hoàn tác.'
         }
         footer={
           <>
@@ -1631,8 +1801,8 @@ export function AdminFlashSales() {
               {confirmAction?.kind === 'activate'
                 ? 'Xác nhận kích hoạt'
                 : confirmAction?.kind === 'cancel'
-                ? 'Xác nhận hủy'
-                : 'Xác nhận xóa'}
+                  ? 'Xác nhận hủy'
+                  : 'Xác nhận xóa'}
             </AdminButton>
           </>
         }

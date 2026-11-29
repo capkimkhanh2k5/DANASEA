@@ -1,5 +1,7 @@
 export type FlashSaleStatus = 'DRAFT' | 'ENABLED' | 'CANCELLED';
 
+export type ServiceOptionType = 'SHARED' | 'PRIVATE' | string;
+
 export type PricingUnit = 'PER_PERSON' | 'PER_PACKAGE' | string;
 
 export interface FlashSaleRecord {
@@ -15,6 +17,9 @@ export interface FlashSaleRecord {
   originalUnitPrice: number | null;
   policyId: string | null;
   createdBy: string;
+  flashSaleCode?: string | null;
+  serviceCode?: string | null;
+  optionCode?: string | null;
 }
 
 export interface FlashSalePricingSnapshot {
@@ -49,6 +54,8 @@ export interface AdminFlashSaleDetail {
   financialPreview: FlashSalePricingSnapshot | null;
   usage: FlashSaleUsage;
   policyIssue: string | null;
+  optionType?: ServiceOptionType | null;
+  optionName?: string | null;
 }
 
 export interface FlashSaleEligibleOption {
@@ -60,6 +67,10 @@ export interface FlashSaleEligibleOption {
   name: string;
   image?: string | null;
   eligible: boolean;
+  optionType?: ServiceOptionType | null;
+  optionName?: string | null;
+  serviceCode?: string | null;
+  optionCode?: string | null;
 }
 
 export interface FlashSaleTermsPayload {
