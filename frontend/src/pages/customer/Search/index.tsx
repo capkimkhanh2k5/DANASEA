@@ -425,11 +425,14 @@ export function Search() {
       setIsLoading(true);
 
       try {
+        const totalGuests = (guests.adults || 0) + (guests.children || 0);
         const queryParams: ServiceQueryParams = {
           size: 40,
           ...(onlyTopRatedVendors ? { badgeTier: 'TOP_RATED' } : {}),
           ...(onlyOnSale ? { onSale: true } : {}),
           ...(sortBy === 'newest' || sortBy === 'price_asc' || sortBy === 'price_desc' || sortBy === 'rating_desc' ? { sortBy } : {}),
+          ...(selectedDate ? { date: selectedDate } : {}),
+          ...(totalGuests > 0 ? { guests: totalGuests } : {}),
         };
 
         const response = await serviceCatalogService.getServices(queryParams);
@@ -514,7 +517,7 @@ export function Search() {
 
     fetchServices();
     return () => { isMounted = false; };
-  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language]);
+  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, guests.adults, guests.children]);
 
   // Toggle helpers for Traveloka Multi-Checkboxes
   const toggleArea = (area: string) => {

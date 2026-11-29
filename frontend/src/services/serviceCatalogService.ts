@@ -13,6 +13,8 @@ export interface ServiceQueryParams {
   sortBy?: 'recommended' | 'newest' | 'price_asc' | 'price_desc' | 'rating_desc' | 'views_desc';
   minPrice?: number;
   maxPrice?: number;
+  date?: string;
+  guests?: number;
 }
 
 interface RawSlotResponse {
@@ -47,6 +49,8 @@ export const serviceCatalogService = {
       ...(params.sortBy ? { sortBy: params.sortBy } : {}),
       ...(params.minPrice !== undefined ? { minPrice: params.minPrice } : {}),
       ...(params.maxPrice !== undefined ? { maxPrice: params.maxPrice } : {}),
+      ...(params.date ? { date: params.date } : {}),
+      ...(params.guests !== undefined && params.guests > 0 ? { guests: params.guests } : {}),
     };
 
     flowLogger.start({
