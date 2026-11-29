@@ -175,16 +175,51 @@ export const useVendorCopilotStore = create<VendorCopilotState>((set, get) => ({
         displayContent = displayContent.replace(/\[Tệp đính kèm: .+?\]\n*/g, '').trim();
 
         // Check for context prefix
-        const prefixMatch = displayContent.match(/^\[Về (?:\[(.+?)\] )?(.+?) \(ID: ([a-f0-9-]+)\)\] (.*)$/s);
+        const prefixMatch = displayContent.match(
+          /^\[(?:Về|About)\s+(?:\[(.+?)\]\s+)?(.+?)\s+\(ID:\s*([a-f0-9-]+)\)(?:\s*\|\s*([^\]]+))?\]\s*(.*)$/is
+        );
         if (!extractedContext && prefixMatch && m.role.toLowerCase() === 'user') {
           const typeStr = prefixMatch[1] || 'SERVICE';
-          const labelStr = prefixMatch[2];
-          const idStr = prefixMatch[3];
-          displayContent = prefixMatch[4];
+          const labelStr = prefixMatch[2]?.trim() || '';
+          const idStr = prefixMatch[3]?.trim() || '';
+          const rawSpecs = prefixMatch[4];
+          displayContent = prefixMatch[5]?.trim() || '';
+
+          const parsedSpecs = rawSpecs
+            ? rawSpecs
+                .split('|')
+                .map((pair) => {
+                  const colonIdx = pair.indexOf(':');
+                  if (colonIdx !== -1) {
+                    return {
+                      label: pair.substring(0, colonIdx).trim(),
+                      value: pair.substring(colonIdx + 1).trim(),
+                    };
+                  }
+                  return { label: 'Chi tiết', value: pair.trim() };
+                })
+                .filter((s) => s.label && s.value)
+            : undefined;
+
+          let mappedType: VendorContextType = 'SERVICE';
+          const typeLower = typeStr.toLowerCase();
+          if (typeLower.includes('đơn') || typeLower.includes('order')) mappedType = 'ORDER';
+          else if (typeLower.includes('đánh giá') || typeLower.includes('review')) mappedType = 'REVIEW';
+          else if (typeLower.includes('khiếu nại') || typeLower.includes('dispute')) mappedType = 'DISPUTE';
+          else if (typeLower.includes('ca') || typeLower.includes('slot')) mappedType = 'SLOT';
+          else if (typeLower.includes('thiết bị') || typeLower.includes('equipment')) mappedType = 'EQUIPMENT';
+          else if (typeLower.includes('hoàn') || typeLower.includes('refund')) mappedType = 'REFUND';
+          else if (typeLower.includes('quyết toán') || typeLower.includes('payout')) mappedType = 'PAYOUT';
+
           extractedContext = {
-            type: (typeStr.includes('Dịch vụ') ? 'SERVICE' : 'ORDER') as VendorContextType,
+            type: mappedType,
             id: idStr,
             label: labelStr,
+            meta: {
+              categoryLabel: typeStr,
+              title: labelStr,
+              detailSpecs: parsedSpecs,
+            },
           };
         }
 
@@ -231,7 +266,18 @@ export const useVendorCopilotStore = create<VendorCopilotState>((set, get) => ({
       const mediaList = attachedMedia
         .map((m) => `[Tệp đính kèm: ${m.name}${m.url ? ` (${m.url})` : ''}]`)
         .join('\n');
-      effectiveText = `${mediaList}\n\n${trimmed}`;
+      effectiveText = `${mediaList}\n\n${effectiveText}`;
+    }
+
+    // If context is attached, enrich prompt with structured specs compatible with backend ATTACHED_CONTEXT_PREFIX
+    if (attachedContext) {
+      const typeLabel = (attachedContext.meta?.categoryLabel as string) || attachedContext.type;
+      const specsList = (attachedContext.meta?.detailSpecs as Array<{ label: string; value: string }> || [])
+        .map((s) => `${s.label}: ${s.value}`)
+        .join(' | ');
+      const specsPart = specsList ? ` | ${specsList}` : '';
+      const contextPrefix = `[Về [${typeLabel}] ${attachedContext.label} (ID: ${attachedContext.id})${specsPart}]`;
+      effectiveText = `${contextPrefix}\n${effectiveText}`;
     }
 
     const userMsgId = 'user-' + Date.now();

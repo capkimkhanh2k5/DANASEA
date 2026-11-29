@@ -75,7 +75,7 @@ export function VendorCopilotPage() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-2.5 flex flex-col gap-1">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 py-1">
+          <span className="text-xs font-semibold text-slate-400 px-2 py-1">
             Lịch sử hội thoại
           </span>
 
