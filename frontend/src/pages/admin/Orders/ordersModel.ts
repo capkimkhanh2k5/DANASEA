@@ -1,28 +1,45 @@
 import type { MasterOrder, SubOrder } from '../../../types/index.ts';
 
+import { formatDisplayCode, matchesDisplayCodeOrId, resolveEntityDisplayCode } from '../../../utils/displayCode';
+export { formatDisplayCode, resolveEntityDisplayCode };
+
 export interface AdminDisplayOrder extends MasterOrder {
+  orderCode?: string | null;
   customerName?: string;
   paymentStatus?: string;
   paymentProvider?: string;
   totalItems?: number;
 }
 
-import { formatDisplayCode } from '../../../utils/displayCode';
-export { formatDisplayCode };
+export interface AdminDisplaySubOrder extends Omit<SubOrder, 'commissionRate' | 'commissionAmount' | 'vendorPayoutAmount'> {
+  subOrderCode?: string | null;
+  commissionRate: number | null;
+  commissionAmount: number | null;
+  vendorPayoutAmount: number | null;
+}
+
+export function normalizeCommissionRatePercent(commissionRate?: number | null): number | null {
+  if (commissionRate == null || !Number.isFinite(commissionRate)) return null;
+  const pct = commissionRate > 0 && commissionRate < 1 ? commissionRate * 100 : commissionRate;
+  return Number(pct.toFixed(4));
+}
+
+export function formatSubOrderCommissionRate(commissionRate?: number | null): string {
+  const pct = normalizeCommissionRatePercent(commissionRate);
+  if (pct === null) return 'Chưa có dữ liệu';
+  return `${pct}%`;
+}
 
 export function filterMasterOrders(orders: MasterOrder[], query: string, status: string) {
   const search = query.trim().toLowerCase();
   return orders.filter(order => {
     const matchesStatus = status === 'all' || order.status === status;
     const customerName = ((order as AdminDisplayOrder).customerName || '').toLowerCase();
-    const customerId = (order.customerId || '').toLowerCase();
-    const orderId = (order.id || '').toLowerCase();
-    const orderCode = formatDisplayCode(order.id, 'ORD').toLowerCase();
+    const orderCode = (order as AdminDisplayOrder).orderCode;
     const matchesSearch =
       !search ||
-      orderId.includes(search) ||
-      orderCode.includes(search) ||
-      customerId.includes(search) ||
+      matchesDisplayCodeOrId(search, order.id, 'ORD', orderCode) ||
+      matchesDisplayCodeOrId(search, order.customerId, 'USR') ||
       customerName.includes(search);
     return matchesStatus && matchesSearch;
   });
@@ -37,7 +54,7 @@ export function ordersToCsv(orders: MasterOrder[]) {
   return [
     ['Mã Hiển Thị', 'Mã Đơn (UUID)', 'Khách Hàng', 'Mã Khách Hàng (UUID)', 'Trạng Thái', 'Tổng Tiền (VNĐ)', 'Giảm Giá', 'Trạng Thái TT', 'Thời Gian Tạo'],
     ...orders.map(order => [
-      formatDisplayCode(order.id, 'ORD'),
+      resolveEntityDisplayCode((order as AdminDisplayOrder).orderCode, order.id, 'ORD'),
       order.id,
       (order as AdminDisplayOrder).customerName || order.customerId,
       order.customerId,
@@ -48,6 +65,25 @@ export function ordersToCsv(orders: MasterOrder[]) {
       order.createdAt || ''
     ]),
   ].map(row => row.map(quote).join(',')).join('\r\n');
+}
+
+export function getOrderStatusMeta(status: string): { label: string; tone: 'teal' | 'amber' | 'rose' | 'neutral' } {
+  const map: Record<string, { label: string; tone: 'teal' | 'amber' | 'rose' | 'neutral' }> = {
+    PENDING: { label: 'Chờ xác nhận', tone: 'amber' },
+    PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'amber' },
+    PAID: { label: 'Đã thanh toán', tone: 'teal' },
+    CONFIRMED: { label: 'Đã xác nhận', tone: 'teal' },
+    CHECKED_IN: { label: 'Đã check-in', tone: 'teal' },
+    IN_PROGRESS: { label: 'Đang thực hiện', tone: 'teal' },
+    PARTIALLY_COMPLETED: { label: 'Hoàn thành một phần', tone: 'teal' },
+    COMPLETED: { label: 'Hoàn thành', tone: 'teal' },
+    PARTIALLY_REFUNDED: { label: 'Hoàn tiền một phần', tone: 'amber' },
+    CANCELLED: { label: 'Đã hủy', tone: 'rose' },
+    REJECTED: { label: 'Đã từ chối', tone: 'rose' },
+    REFUNDED: { label: 'Đã hoàn tiền', tone: 'rose' },
+    NO_SHOW: { label: 'Khách vắng mặt', tone: 'rose' },
+  };
+  return map[status] || { label: status, tone: 'neutral' };
 }
 
 export function simulateRefund(orders: SubOrder[], input: { demo: boolean; masterOrderId: string; subOrderId: string; reason: string }) {

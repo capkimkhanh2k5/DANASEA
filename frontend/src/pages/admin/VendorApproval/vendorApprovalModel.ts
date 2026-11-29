@@ -1,8 +1,10 @@
 import type { MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import type { VerificationStatus } from '../../../types';
 import type { VendorDocumentResponse } from '../../../types/adminVendor';
+import { matchesDisplayCodeOrId } from '../../../utils/displayCode';
 
 export type VendorRecord = typeof MOCK_ADMIN_VENDORS[number] & {
+  vendorCode?: string | null;
   documents?: VendorDocumentResponse[];
   rejectionReason?: string;
   verifiedByName?: string | null;
@@ -36,7 +38,8 @@ export function filterVendors(vendors: VendorRecord[], query: string, status: st
     const matchesSearch = !search ||
       vendor.businessName.toLocaleLowerCase('vi').includes(search) ||
       rawTax.toLocaleLowerCase('vi').includes(search) ||
-      formattedTax.includes(search);
+      formattedTax.includes(search) ||
+      matchesDisplayCodeOrId(search, vendor.id, 'VEN', vendor.vendorCode);
     const matchesStatus = status === 'all' || vendor.verificationStatus === status;
     const matchesTier = tier === 'all' || vendor.badgeTier === tier;
     return matchesSearch && matchesStatus && matchesTier;

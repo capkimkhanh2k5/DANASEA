@@ -55,6 +55,7 @@ const Categories = lazy(() => import("./pages/admin/Categories/Categories").then
 const ServiceApproval = lazy(() => import("./pages/admin/ServiceApproval/ServiceApproval").then((m) => ({ default: m.ServiceApproval })));
 const AdminOrders = lazy(() => import("./pages/admin/Orders/AdminOrders").then((m) => ({ default: m.AdminOrders })));
 const AdminPromotions = lazy(() => import("./pages/admin/Promotions/AdminPromotions").then((m) => ({ default: m.AdminPromotions })));
+const AdminFlashSales = lazy(() => import("./pages/admin/FlashSales/AdminFlashSales").then((m) => ({ default: m.AdminFlashSales })));
 const AdminPayouts = lazy(() => import("./pages/admin/Payouts/AdminPayouts").then((m) => ({ default: m.AdminPayouts })));
 const Disputes = lazy(() => import("./pages/admin/Disputes/Disputes").then((m) => ({ default: m.Disputes })));
 const Settings = lazy(() => import("./pages/admin/Settings/Settings").then((m) => ({ default: m.Settings })));
@@ -140,6 +141,7 @@ function App() {
             <Route path="service-approval" element={<ServiceApproval />} />
             <Route path="orders" element={<AdminOrders />} />
             <Route path="promotions" element={<AdminPromotions />} />
+            <Route path="flash-sales" element={<AdminFlashSales />} />
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="disputes" element={<Disputes />} />
             <Route path="settings" element={<Settings />} />

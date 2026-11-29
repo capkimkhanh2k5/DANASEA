@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import {
   formatDisplayCode,
   filterMasterOrders,
+  formatSubOrderCommissionRate,
+  getOrderStatusMeta,
+  normalizeCommissionRatePercent,
   ordersToCsv,
+  resolveEntityDisplayCode,
   type AdminDisplayOrder,
 } from '../ordersModel.ts';
 import type { MasterOrder } from '../../../../types/index.ts';
@@ -72,5 +76,96 @@ describe('ordersModel — ordersToCsv export', () => {
     assert.ok(csv.includes('Mã Đơn (UUID)'));
     assert.ok(csv.includes('ORD-99999991'));
     assert.ok(csv.includes('Nguyễn Văn Test'));
+  });
+});
+
+describe('ordersModel — getOrderStatusMeta Vietnamese localization', () => {
+  test('maps PARTIALLY_COMPLETED and extended statuses to Vietnamese labels', () => {
+    assert.deepEqual(getOrderStatusMeta('PARTIALLY_COMPLETED'), {
+      label: 'Hoàn thành một phần',
+      tone: 'teal',
+    });
+    assert.deepEqual(getOrderStatusMeta('PARTIALLY_REFUNDED'), {
+      label: 'Hoàn tiền một phần',
+      tone: 'amber',
+    });
+    assert.deepEqual(getOrderStatusMeta('PENDING_PAYMENT'), {
+      label: 'Chờ thanh toán',
+      tone: 'amber',
+    });
+  });
+});
+
+describe('ordersModel — SubOrder commissionRate unit handling & missing snapshot safety', () => {
+  test('renders 5%, 6.5%, 10%, 11.5%, 12% accurately for both ratio and percentage inputs', () => {
+    const cases: Array<[number, number, string]> = [
+      [0.05, 5, '5%'],
+      [0.065, 6.5, '6.5%'],
+      [0.10, 10, '10%'],
+      [0.115, 11.5, '11.5%'],
+      [0.12, 12, '12%'],
+      [5, 5, '5%'],
+      [6.5, 6.5, '6.5%'],
+      [10, 10, '10%'],
+      [11.5, 11.5, '11.5%'],
+      [12, 12, '12%'],
+      [0, 0, '0%'],
+    ];
+
+    for (const [input, expectedPct, expectedLabel] of cases) {
+      assert.equal(normalizeCommissionRatePercent(input), expectedPct);
+      assert.equal(formatSubOrderCommissionRate(input), expectedLabel);
+    }
+  });
+
+  test('returns honest fallback instead of fabricating 10% when API omits commissionRate', () => {
+    assert.equal(normalizeCommissionRatePercent(null), null);
+    assert.equal(normalizeCommissionRatePercent(undefined), null);
+    assert.equal(formatSubOrderCommissionRate(null), 'Chưa có dữ liệu');
+    assert.equal(formatSubOrderCommissionRate(undefined), 'Chưa có dữ liệu');
+  });
+});
+
+describe('ordersModel — server displayCode suffix preservation & PAYU/PAYV/seed/new UUID rules', () => {
+  test('prefers authoritative server orderCode with -2/-3 collision suffix in display, search, and CSV', () => {
+    const orders: AdminDisplayOrder[] = [
+      {
+        id: '7a2f1c4d-9999-4000-8000-111111111111',
+        orderCode: 'ORD-7A2F1C4D-2',
+        customerId: '00010000-0000-0000-0000-000000000001',
+        customerName: 'Trần Thị Mai Anh',
+        status: 'PAID' as unknown as MasterOrder['status'],
+        totalAmount: 950000,
+        discountAmount: 0,
+        discountCodeId: '',
+      },
+      {
+        id: '00010000-0000-0000-0000-000000000036',
+        customerId: '1a5e9f3e-cbae-5840-8c20-1f7d8abeb2b0',
+        customerName: 'Khách vãng lai',
+        status: 'PAID' as unknown as MasterOrder['status'],
+        totalAmount: 500000,
+        discountAmount: 0,
+        discountCodeId: '',
+      },
+    ];
+
+    assert.equal(resolveEntityDisplayCode(orders[0].orderCode, orders[0].id, 'ORD'), 'ORD-7A2F1C4D-2');
+    assert.equal(resolveEntityDisplayCode(orders[1].orderCode, orders[1].id, 'ORD'), 'ORD-00010036');
+    assert.equal(filterMasterOrders(orders, '#ORD-7A2F1C4D-2', 'all').length, 1);
+    assert.equal(filterMasterOrders(orders, 'USR-1A5E9F3E', 'all').length, 1);
+    const csv = ordersToCsv(orders);
+    assert.ok(csv.includes('ORD-7A2F1C4D-2'));
+    assert.ok(!csv.includes('##ORD-'));
+  });
+
+  test('distinguishes PAYU customer payment and PAYV vendor payout without prefixing double #', () => {
+    const payu = resolveEntityDisplayCode('PAYU-00040036-3', '00040000-0000-0000-0000-000000000036', 'PAYU');
+    const payv = resolveEntityDisplayCode(null, '00080000-0000-0000-0000-000000000001', 'PAYV');
+    const newUuid = resolveEntityDisplayCode(undefined, 'a8c312ff-1234-4abc-9def-000000000099', 'PAYU');
+    assert.equal(payu, 'PAYU-00040036-3');
+    assert.equal(payv, 'PAYV-00080001');
+    assert.equal(newUuid, 'PAYU-A8C312FF');
+    assert.ok(!payu.startsWith('#'));
   });
 });

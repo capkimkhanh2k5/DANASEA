@@ -57,6 +57,65 @@ export const adminOrderService = {
     const response = await apiClient.post<RefundDetailResponse>(`/admin/refunds/${refundId}/manual-completion`, evidence);
     return response.data;
   },
+
+  // GET /api/orders/{id}/receipt?format=pdf - Chứng từ thanh toán nội bộ dạng PDF
+  async downloadOrderReceiptPdf(orderId: string, officialOrderCode?: string | null): Promise<{ blob: Blob; filename: string }> {
+    let response;
+    try {
+      response = await apiClient.get<Blob>(`/orders/${orderId}/receipt`, {
+        params: { format: 'pdf' },
+        responseType: 'blob',
+        headers: {
+          Accept: 'application/pdf',
+        },
+      });
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+        const text = await error.response.data.text();
+        let parsedMessage: string;
+        try {
+          const parsed = JSON.parse(text) as { message?: string; error?: string };
+          parsedMessage = parsed.message || parsed.error || '';
+        } catch {
+          parsedMessage = text.trim();
+        }
+        throw new Error(parsedMessage || 'Không thể xuất chứng từ thanh toán PDF.', { cause: error });
+      }
+      throw error;
+    }
+
+    const blob = response.data;
+    if (!(blob instanceof Blob) || blob.size === 0) {
+      throw new Error('Máy chủ trả về tệp chứng từ rỗng.');
+    }
+
+    const headerSignature = await blob.slice(0, 5).text();
+    if (headerSignature !== '%PDF-') {
+      const contentType = String(response.headers?.['content-type'] || '');
+      if (contentType.includes('application/json') || headerSignature.trim().startsWith('{')) {
+        const raw = await blob.text();
+        try {
+          const parsed = JSON.parse(raw) as { message?: string; error?: string };
+          throw new Error(parsed.message || parsed.error || 'Đơn hàng chưa đủ điều kiện xuất chứng từ PDF.');
+        } catch {
+          throw new Error('Đơn hàng chưa đủ điều kiện xuất chứng từ PDF.');
+        }
+      }
+      throw new Error('Dữ liệu tải xuống không phải tệp PDF hợp lệ.');
+    }
+
+    const disposition = String(response.headers?.['content-disposition'] || '');
+    const match = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+    const normalizedCode = (officialOrderCode || '').trim().replace(/^#/, '');
+    const isValidDisplayCode =
+      /^[A-Z]{2,6}-[0-9A-Z]+(?:-\d+)?$/i.test(normalizedCode) &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(normalizedCode);
+    const filename = isValidDisplayCode
+      ? `DANASEA-${normalizedCode.toUpperCase()}.pdf`
+      : (match?.[1] || `receipt-${orderId}.pdf`);
+
+    return { blob, filename };
+  },
 };
 
 export function getAdminOrderError(error: unknown, fallbackMessage = 'Đã có lỗi xảy ra khi xử lý đơn hàng'): string {

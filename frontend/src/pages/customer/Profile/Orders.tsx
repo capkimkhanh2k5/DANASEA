@@ -36,6 +36,7 @@ import { notificationService } from "../../../services/notificationService";
 import type { DisputeReason, DisputeResponse } from "../../../types/dispute";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { toast } from "../../../store/useToastStore";
 import type {
@@ -916,7 +917,7 @@ export function Orders() {
 
   // Redirect unauthenticated user directly to login
   if (!isAuthenticated || !user) {
-    return <Navigate to="/auth" replace state={{ returnTo: `${location.pathname}${location.search}` }} />;
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
   }
 
   return (

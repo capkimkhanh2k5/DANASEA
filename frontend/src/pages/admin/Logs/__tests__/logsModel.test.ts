@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getActionMeta,
+  getLogEntityDisplayPrefix,
   ENTITY_LABELS,
   filterAuditLogs,
   parseAuditOutcome,
@@ -285,5 +286,62 @@ describe('Audit Logs Model & Transformations', () => {
     const formatted = formatDateTimeVN('2026-11-14T13:21:49.357Z');
     assert.ok(formatted.includes('2026'));
     assert.ok(formatted.includes('20:21') || formatted.includes('13:21') || formatted.length > 5);
+  });
+
+  it('maps audit log entity types to canonical display prefixes and never ENT', () => {
+    const expected: Array<[string, string]> = [
+      ['ORDER', 'ORD'],
+      ['SUB_ORDER', 'SUB'],
+      ['SETTLEMENT', 'STL'],
+      ['PAYOUT', 'PAYV'],
+      ['PAYMENT', 'PAYU'],
+      ['DISPUTE', 'DISP'],
+      ['REFUND', 'REF'],
+      ['SERVICE', 'SRV'],
+      ['SLOT', 'SLOT'],
+      ['VENDOR', 'VEN'],
+      ['VENDOR_DOCUMENT', 'DOC'],
+      ['ROLE_APPLICATION', 'APP'],
+      ['USER', 'USR'],
+      ['REVIEW', 'REV'],
+      ['EQUIPMENT', 'EQP'],
+      ['ITINERARY', 'ITIN'],
+      ['CASE', 'CASE'],
+      ['UNKNOWN_ENTITY', 'LOG'],
+    ];
+
+    for (const [entityType, prefix] of expected) {
+      const actual = getLogEntityDisplayPrefix(entityType);
+      assert.equal(actual, prefix);
+      assert.notEqual(actual, 'ENT');
+    }
+    assert.equal(getLogEntityDisplayPrefix(undefined), 'LOG');
+  });
+
+  it('matches audit logs by #LOG, #VEN, and #PAYV display codes in filterAuditLogs', () => {
+    const sampleLogs: AdminAuditLogItem[] = [
+      {
+        id: 'a1b2c3d4-1111-2222-3333-444444444444',
+        action: 'VENDOR_APPROVAL',
+        entityType: 'VENDOR',
+        entityId: 'b2c3d4e5-1111-2222-3333-555555555555',
+        actorUserId: '11111111-1111-4111-8111-111111111111',
+        metadata: '{}',
+        createdAt: '2026-11-14T13:21:49.357Z',
+      },
+      {
+        id: 'c3d4e5f6-1111-2222-3333-666666666666',
+        action: 'PAYOUT_APPROVE',
+        entityType: 'PAYOUT_REQUEST',
+        entityId: 'd4e5f607-1111-2222-3333-777777777777',
+        actorUserId: '11111111-1111-4111-8111-111111111111',
+        metadata: '{}',
+        createdAt: '2026-11-14T13:22:00.000Z',
+      },
+    ];
+
+    assert.equal(filterAuditLogs(sampleLogs, '#LOG-A1B2C3D4', 'ALL', 'ALL').length, 1);
+    assert.equal(filterAuditLogs(sampleLogs, '#VEN-B2C3D4E5', 'ALL', 'ALL').length, 1);
+    assert.equal(filterAuditLogs(sampleLogs, '#PAYV-D4E5F607', 'ALL', 'ALL').length, 1);
   });
 });

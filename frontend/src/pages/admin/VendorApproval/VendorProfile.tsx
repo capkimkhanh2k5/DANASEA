@@ -126,7 +126,7 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
     </AdminDisclosure>
 
     <AdminDisclosure title="Thông tin bổ sung & dữ liệu gốc" description="Định danh, ngày đăng ký và thông tin vận hành mẫu">
-      <dl className="admin-detail-grid"><div><dt>Mã người dùng</dt><dd>{vendor.userId}</dd></div><div><dt>Ngày tạo</dt><dd>{date(vendor.createdAt)}</dd></div>
+      <dl className="admin-detail-grid"><div><dt>Mã người dùng</dt><dd title={vendor.userId}>#{formatDisplayCode(vendor.userId, 'USR')}</dd></div><div><dt>Ngày tạo</dt><dd>{date(vendor.createdAt)}</dd></div>
         <div><dt>Ngày đăng ký</dt><dd>{date(vendor.registrationDate)}</dd></div><div><dt>Cập nhật gần nhất</dt><dd>{date(vendor.updatedAt)}</dd></div>
         <div><dt>Dịch vụ đang hoạt động (mẫu)</dt><dd>{vendor.activeServicesCount ?? 'Chưa có dữ liệu'}</dd></div>
         <div><dt>Doanh thu (mẫu)</dt><dd>{vendor.totalRevenue === undefined ? 'Chưa có dữ liệu' : `${vendor.totalRevenue.toLocaleString('vi-VN')} ₫`}</dd></div>

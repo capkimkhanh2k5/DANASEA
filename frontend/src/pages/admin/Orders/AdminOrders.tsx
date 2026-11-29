@@ -18,7 +18,17 @@ import type { MasterOrder, SubOrder, Payment, Refund } from '../../../types';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminDisclosure, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
-import { filterMasterOrders, ordersToCsv, relatedSubOrders, simulateRefund, formatDisplayCode, type AdminDisplayOrder } from './ordersModel';
+import {
+  filterMasterOrders,
+  getOrderStatusMeta,
+  ordersToCsv,
+  relatedSubOrders,
+  resolveEntityDisplayCode,
+  simulateRefund,
+  formatDisplayCode,
+  type AdminDisplayOrder,
+  type AdminDisplaySubOrder,
+} from './ordersModel';
 import { ManualRefundPanel } from './ManualRefundPanel';
 import './AdminOrders.css';
 
@@ -40,16 +50,8 @@ const dateTime = (value?: string) => {
 };
 
 function OrderStatus({ status }: { status: MasterOrder['status'] }) {
-  const tone = status === 'CANCELLED' || status === 'REFUNDED' ? 'rose' : status === 'PENDING' ? 'amber' : 'teal';
-  const labelMap: Record<string, string> = {
-    PENDING: 'Chờ xác nhận',
-    PAID: 'Đã thanh toán',
-    CONFIRMED: 'Đã xác nhận',
-    COMPLETED: 'Hoàn thành',
-    CANCELLED: 'Đã hủy',
-    REFUNDED: 'Đã hoàn tiền'
-  };
-  return <AdminBadge tone={tone}>{labelMap[status] || status}</AdminBadge>;
+  const { label, tone } = getOrderStatusMeta(status);
+  return <AdminBadge tone={tone}>{label}</AdminBadge>;
 }
 
 function OrderPaymentBadge({ order, payment }: { order: MasterOrder; payment?: Payment }) {
@@ -58,7 +60,14 @@ function OrderPaymentBadge({ order, payment }: { order: MasterOrder; payment?: P
   const provider = ext.paymentProvider || payment?.provider;
   const oStatus = order.status as string;
 
-  if (pStatus === 'PAID' || pStatus === 'COMPLETED' || pStatus === 'SUCCESS' || oStatus === 'COMPLETED' || oStatus === 'PAID') {
+  if (
+    pStatus === 'PAID' ||
+    pStatus === 'COMPLETED' ||
+    pStatus === 'SUCCESS' ||
+    oStatus === 'COMPLETED' ||
+    oStatus === 'PAID' ||
+    oStatus === 'PARTIALLY_COMPLETED'
+  ) {
     return <AdminBadge tone="teal">{provider ? `Đã thanh toán · ${provider}` : 'Đã thanh toán'}</AdminBadge>;
   }
   if (pStatus === 'REFUNDED' || oStatus === 'REFUNDED') {
@@ -81,20 +90,56 @@ export function OrderDetailContent({
   onRefund,
   payment,
   refund,
-  showLiveRefunds = false,
 }: {
   master: MasterOrder;
-  subs: SubOrder[];
+  subs: AdminDisplaySubOrder[];
   demo: boolean;
   simulatedReasons: Record<string, string>;
   onRefund: (sub: SubOrder) => void;
   payment?: Payment;
   refund?: Refund;
-  showLiveRefunds?: boolean;
 }) {
   const ext = master as DemoMasterOrderExtended;
   const customerUser = MOCK_ADMIN_USERS.find(u => u.id === master.customerId);
   const customerDisplayName = ext.customerName || customerUser?.fullName || master.customerId;
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const copyRawValue = (val: string, labelKey: string) => {
+    navigator.clipboard.writeText(val);
+    setCopiedId(labelKey);
+    window.setTimeout(() => {
+      setCopiedId(prev => (prev === labelKey ? null : prev));
+    }, 1800);
+  };
+
+  const handleDownloadReceipt = async () => {
+    if (demo || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setReceiptError(null);
+    let objectUrl: string | null = null;
+    try {
+      const { blob, filename } = await adminOrderService.downloadOrderReceiptPdf(
+        master.id,
+        (master as AdminDisplayOrder).orderCode
+      );
+      objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (err) {
+      setReceiptError(getAdminOrderError(err, 'Không thể tải chứng từ thanh toán PDF.'));
+    } finally {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      setDownloadingPdf(false);
+    }
+  };
 
   return (
     <div className="admin-orders admin-orders-detail">
@@ -108,12 +153,13 @@ export function OrderDetailContent({
           <div>
             <dt>Mã đơn hàng (Master)</dt>
             <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <strong title={master.id}>#{formatDisplayCode(master.id, 'ORD')}</strong>
+              <strong title={master.id}>#{resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, master.id, 'ORD')}</strong>
               <button
                 type="button"
                 className="admin-copy-mini-btn"
-                onClick={() => navigator.clipboard.writeText(formatDisplayCode(master.id, 'ORD'))}
-                title="Sao chép mã đơn hàng"
+                onClick={() => copyRawValue(`#${resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, master.id, 'ORD')}`, `master-${master.id}`)}
+                title={copiedId === `master-${master.id}` ? 'Đã sao chép' : 'Sao chép mã đơn hàng'}
+                aria-label="Sao chép mã đơn hàng"
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
               >
                 <Copy size={12} />
@@ -130,12 +176,13 @@ export function OrderDetailContent({
           <div>
             <dt>Mã tài khoản khách</dt>
             <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <code title={master.customerId}>{formatDisplayCode(master.customerId, 'USR')}</code>
+              <code title={master.customerId}>#{formatDisplayCode(master.customerId, 'USR')}</code>
               <button
                 type="button"
                 className="admin-copy-mini-btn"
-                onClick={() => navigator.clipboard.writeText(master.customerId)}
-                title="Sao chép UUID khách hàng"
+                onClick={() => copyRawValue(`#${formatDisplayCode(master.customerId, 'USR')}`, `cust-${master.id}`)}
+                title={copiedId === `cust-${master.id}` ? 'Đã sao chép' : 'Sao chép mã tài khoản khách'}
+                aria-label="Sao chép mã tài khoản khách"
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
               >
                 <Copy size={12} />
@@ -158,7 +205,7 @@ export function OrderDetailContent({
         <h3>Giá trị đơn &amp; Ưu đãi</h3>
         <dl className="admin-orders-price">
           <div>
-            <dt>Tổng giá trị dịch vụ (Gross)</dt>
+            <dt>Tổng giá trị dịch vụ</dt>
             <dd>{money(master.totalAmount)}</dd>
           </div>
           <div>
@@ -172,7 +219,7 @@ export function OrderDetailContent({
             <dd>{master.discountCodeId ? <AdminBadge tone="teal">{master.discountCodeId}</AdminBadge> : 'Không áp dụng'}</dd>
           </div>
           <div>
-            <dt>Số tiền phải thanh toán (Net)</dt>
+            <dt>Số tiền phải thanh toán</dt>
             <dd><strong style={{ color: 'var(--admin-primary, #0B5D6F)', fontSize: '16px' }}>{money(master.totalAmount - master.discountAmount)}</strong></dd>
           </div>
         </dl>
@@ -195,18 +242,22 @@ export function OrderDetailContent({
               const serviceTitle = service?.name || `Trải nghiệm #${formatDisplayCode(sub.serviceId, 'SRV')}`;
               const vendorTitle = vendor?.businessName || `Đối tác #${formatDisplayCode(sub.vendorId, 'VEN')}`;
 
+              const subCode = resolveEntityDisplayCode(sub.subOrderCode, sub.id, 'SUB');
+              const masterCode = resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, sub.masterOrderId, 'ORD');
+
               return (
                 <article key={sub.id} className="admin-orders-sub">
                   <div className="admin-orders-sub-heading">
                     <div>
                       <h4>{serviceTitle}</h4>
                       <p style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        Số lượng: {sub.quantity} khách · Mã đơn con: <strong>#{formatDisplayCode(sub.id, 'SUB')}</strong>
+                        Số lượng: {sub.quantity} khách · Mã đơn con: <strong>#{subCode}</strong>
                         <button
                           type="button"
                           className="admin-copy-mini-btn"
-                          onClick={() => navigator.clipboard.writeText(formatDisplayCode(sub.id, 'SUB'))}
-                          title="Sao chép mã đơn con"
+                          onClick={() => copyRawValue(`#${subCode}`, `sub-${sub.id}`)}
+                          title={copiedId === `sub-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã đơn con'}
+                          aria-label="Sao chép mã đơn con"
                           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
                         >
                           <Copy size={11} />
@@ -234,34 +285,61 @@ export function OrderDetailContent({
                     <div><dt>Miễn trừ trách nhiệm</dt><dd>{sub.waiverAccepted ? 'Đã chấp thuận' : 'Chưa ghi nhận'}</dd></div>
                   </dl>
 
-                <AdminDisclosure title={`Chi tiết đối soát & hoa hồng · ${sub.id}`} description="Hoa hồng sàn, thanh toán đối tác và chứng từ QR">
-                  <dl className="admin-detail-grid">
-                    <div><dt>Master Order liên kết</dt><dd>#{sub.masterOrderId}</dd></div>
-                    <div><dt>Mã dịch vụ</dt><dd>{sub.serviceId}</dd></div>
-                    <div><dt>Tỷ lệ hoa hồng</dt><dd>{sub.commissionRate}%</dd></div>
-                    <div><dt>Hoa hồng sàn thu</dt><dd>{money(sub.commissionAmount)}</dd></div>
-                    <div><dt>Giá trị đối tác nhận</dt><dd>{money(sub.vendorPayoutAmount)}</dd></div>
-                    <div><dt>Thời điểm miễn trừ</dt><dd>{dateTime(sub.waiverAcceptedAt)}</dd></div>
-                    <div><dt>Mã QR Check-in</dt><dd>{sub.qrSecret ? 'Đã tạo bảo mật' : 'Chưa tạo'}</dd></div>
-                    <div><dt>Ngày tạo</dt><dd>{dateTime(sub.createdAt)}</dd></div>
-                  </dl>
-                  <p className="admin-detail-note">Hoa hồng sàn 10% được tính tự động từ giá trị dịch vụ của đối tác.</p>
-                </AdminDisclosure>
-                {sub.status !== 'REFUNDED' && (
-                  <div className="admin-orders-sub-actions">
-                    <AdminButton variant="danger" disabled={!demo} onClick={() => onRefund(sub)} aria-describedby="orders-demo-explanation">
-                      Mô phỏng hoàn tiền
-                    </AdminButton>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  <AdminDisclosure title={`Chi tiết đơn liên kết · #${subCode}`}>
+                    <dl className="admin-detail-grid">
+                      <div>
+                        <dt>Đơn hàng tổng liên kết</dt>
+                        <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <code title={sub.masterOrderId}>#{masterCode}</code>
+                          <button
+                            type="button"
+                            className="admin-copy-mini-btn"
+                            onClick={() => copyRawValue(`#${masterCode}`, `sub-ord-${sub.id}`)}
+                            title={copiedId === `sub-ord-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã đơn hàng tổng'}
+                            aria-label="Sao chép mã đơn hàng tổng"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                          >
+                            <Copy size={11} />
+                          </button>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Mã dịch vụ</dt>
+                        <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <code title={sub.serviceId}>#{formatDisplayCode(sub.serviceId, 'SRV')}</code>
+                          <button
+                            type="button"
+                            className="admin-copy-mini-btn"
+                            onClick={() => copyRawValue(`#${formatDisplayCode(sub.serviceId, 'SRV')}`, `sub-srv-${sub.id}`)}
+                            title={copiedId === `sub-srv-${sub.id}` ? 'Đã sao chép' : 'Sao chép mã dịch vụ'}
+                            aria-label="Sao chép mã dịch vụ"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                          >
+                            <Copy size={11} />
+                          </button>
+                        </dd>
+                      </div>
+                      <div><dt>Mã QR Check-in</dt><dd>{sub.qrSecret ? 'Đã tạo bảo mật' : 'Chưa ghi nhận'}</dd></div>
+                      <div><dt>Ngày tạo</dt><dd>{dateTime(sub.createdAt)}</dd></div>
+                    </dl>
+                  </AdminDisclosure>
+                  {demo && sub.status !== 'REFUNDED' && (
+                    <div className="admin-orders-sub-actions">
+                      <AdminButton variant="danger" onClick={() => onRefund(sub as SubOrder)} aria-describedby="orders-demo-explanation">
+                        Mô phỏng hoàn tiền
+                      </AdminButton>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         )}
-        <p className="admin-detail-note" id="orders-demo-explanation">
-          {demo ? 'Thao tác demo cần lý do và xác nhận, chỉ đổi trạng thái SubOrder trong phiên xem thử.' : 'Chỉ bật mô phỏng trong DEMO MODE ở môi trường phát triển.'} Không thực hiện chuyển tiền.
-        </p>
+        {demo && (
+          <p className="admin-detail-note" id="orders-demo-explanation">
+            Thao tác demo cần lý do và xác nhận, chỉ đổi trạng thái SubOrder trong phiên xem thử. Không thực hiện chuyển tiền.
+          </p>
+        )}
       </section>
 
       {/* 4. Thanh toán & hoàn tiền */}
@@ -276,7 +354,30 @@ export function OrderDetailContent({
             <dl className="admin-detail-grid">
               <div>
                 <dt>Mã giao dịch cổng</dt>
-                <dd><code>{payment.providerTransactionId || `#${formatDisplayCode((payment as { paymentCode?: string }).paymentCode || payment.id, 'PAYU')}`}</code></dd>
+                <dd style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  {payment.providerTransactionId ? (
+                    <>
+                      <code
+                        title={payment.providerTransactionId}
+                        style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}
+                      >
+                        {payment.providerTransactionId}
+                      </code>
+                      <button
+                        type="button"
+                        className="admin-copy-mini-btn"
+                        onClick={() => copyRawValue(payment.providerTransactionId!, `gw-${payment.id}`)}
+                        title={copiedId === `gw-${payment.id}` ? 'Đã sao chép' : 'Sao chép mã giao dịch cổng'}
+                        aria-label="Sao chép mã giao dịch cổng"
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                      >
+                        <Copy size={11} />
+                      </button>
+                    </>
+                  ) : (
+                    <span>Chưa ghi nhận</span>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt>Cổng thanh toán</dt>
@@ -299,8 +400,20 @@ export function OrderDetailContent({
                 </dd>
               </div>
               <div>
-                <dt>Mã lệnh hệ thống</dt>
-                <dd><code title={payment.id}>#{formatDisplayCode((payment as { paymentCode?: string }).paymentCode || payment.id, 'PAYU')}</code></dd>
+                <dt>Mã lệnh nội bộ</dt>
+                <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <code title={payment.id}>#{resolveEntityDisplayCode((payment as { paymentCode?: string }).paymentCode, payment.id, 'PAYU')}</code>
+                  <button
+                    type="button"
+                    className="admin-copy-mini-btn"
+                    onClick={() => copyRawValue(`#${resolveEntityDisplayCode((payment as { paymentCode?: string }).paymentCode, payment.id, 'PAYU')}`, `pay-${payment.id}`)}
+                    title={copiedId === `pay-${payment.id}` ? 'Đã sao chép' : 'Sao chép mã thanh toán'}
+                    aria-label="Sao chép mã thanh toán"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                  >
+                    <Copy size={11} />
+                  </button>
+                </dd>
               </div>
             </dl>
 
@@ -312,7 +425,22 @@ export function OrderDetailContent({
                   <AdminBadge tone="rose">{money(refund.amount)}</AdminBadge>
                 </div>
                 <dl className="admin-detail-grid" style={{ margin: 0 }}>
-                  <div><dt>Mã lệnh hoàn</dt><dd><code title={refund.id}>#{formatDisplayCode((refund as { refundCode?: string }).refundCode || refund.id, 'REF')}</code></dd></div>
+                  <div>
+                    <dt>Mã lệnh hoàn</dt>
+                    <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <code title={refund.id}>#{resolveEntityDisplayCode((refund as { refundCode?: string }).refundCode, refund.id, 'REF')}</code>
+                      <button
+                        type="button"
+                        className="admin-copy-mini-btn"
+                        onClick={() => copyRawValue(refund.id, `ref-${refund.id}`)}
+                        title="Sao chép UUID lệnh hoàn"
+                        aria-label="Sao chép UUID lệnh hoàn"
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                      >
+                        <Copy size={11} />
+                      </button>
+                    </dd>
+                  </div>
                   <div><dt>Lý do hoàn tiền</dt><dd>{refund.reason}</dd></div>
                   <div><dt>Thời điểm hoàn tất</dt><dd>{dateTime(refund.processedAt)}</dd></div>
                   <div><dt>Tỷ lệ hoàn</dt><dd>{refund.refundPercentage ? `${refund.refundPercentage}%` : '100%'}</dd></div>
@@ -323,12 +451,23 @@ export function OrderDetailContent({
             <div className="admin-orders-invoice" style={{ marginTop: '14px' }}>
               <AdminButton
                 variant="secondary"
-                onClick={() => alert(`Mô phỏng: Đang tải tệp hóa đơn điện tử DANASEA-VAT-${master.id}.pdf`)}
+                disabled={demo || downloadingPdf}
+                loading={downloadingPdf}
+                onClick={() => void handleDownloadReceipt()}
               >
                 <FileCheck size={16} aria-hidden="true" />
-                Tải PDF hóa đơn điện tử VAT ({master.id})
+                Tải PDF
               </AdminButton>
-              <p className="admin-detail-note">Chứng từ đối soát và hóa đơn điện tử hợp lệ DANASEA VAT Invoice.</p>
+              {receiptError && (
+                <p role="alert" className="text-sm text-rose-700" style={{ margin: '6px 0 0' }}>
+                  {receiptError}
+                </p>
+              )}
+              <p className="admin-detail-note">
+                {demo
+                  ? 'Chứng từ thanh toán PDF chỉ tải trực tiếp từ máy chủ khi tắt DEMO MODE.'
+                  : 'Chứng từ thanh toán nội bộ DANASEA (không phải hóa đơn GTGT/VAT).'}
+              </p>
             </div>
           </>
         ) : (
@@ -352,13 +491,12 @@ export function OrderDetailContent({
             <div className="admin-orders-invoice">
               <AdminButton disabled>
                 <Download size={16} aria-hidden="true" />
-                Tải PDF hóa đơn · chưa khả dụng
+                Tải PDF
               </AdminButton>
-              <p className="admin-detail-note">Chưa có tệp hóa đơn hoặc dữ liệu VAT để tải xuống.</p>
+              <p className="admin-detail-note">Chưa có chứng từ thanh toán để tải xuống.</p>
             </div>
           </>
         )}
-        {showLiveRefunds && <ManualRefundPanel orderId={master.id} />}
       </section>
     </div>
   );
@@ -395,7 +533,7 @@ export function AdminOrders() {
   const paymentMap = useMemo(() => (demo ? new Map(MOCK_ADMIN_PAYMENTS.map(p => [p.masterOrderId, p])) : new Map()), [demo]);
   const refundMap = useMemo(() => (demo ? new Map(MOCK_ADMIN_REFUNDS.map(r => [r.subOrderId, r])) : new Map()), [demo]);
 
-  const [liveSubOrders, setLiveSubOrders] = useState<SubOrder[]>([]);
+  const [liveSubOrders, setLiveSubOrders] = useState<AdminDisplaySubOrder[]>([]);
   const [livePayments, setLivePayments] = useState<Payment[]>([]);
 
   useEffect(() => {
@@ -416,6 +554,7 @@ export function AdminOrders() {
           const u = uMap.get(o.customerId);
           return {
             id: o.id,
+            orderCode: (o as { orderCode?: string | null }).orderCode ?? null,
             customerId: o.customerId,
             customerName: u?.fullName || u?.email || '',
             totalAmount: o.totalAmount,
@@ -459,34 +598,47 @@ export function AdminOrders() {
     ]).then(([orderRes, paymentsRes]) => {
       if (!isMounted) return;
       if (orderRes?.items) {
-        const mappedSubs: SubOrder[] = orderRes.items.map(item => ({
-          id: item.id,
-          masterOrderId: selectedOrderId,
-          vendorId: item.vendorId,
-          serviceId: item.serviceId,
-          slotId: item.slotId,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          subtotalAmount: item.subtotalAmount,
-          status: item.status as unknown as SubOrder['status'],
-          commissionRate: 10,
-          commissionAmount: Math.round(item.subtotalAmount * 0.1),
-          vendorPayoutAmount: item.subtotalAmount - Math.round(item.subtotalAmount * 0.1),
-          waiverAccepted: Boolean(item.waiverRequired),
-          waiverAcceptedAt: item.waiverRequired ? (orderRes.createdAt || '') : '',
-          checkedInAt: '',
-          qrSecret: 'qr-' + item.id,
-          createdAt: orderRes.createdAt,
-          updatedAt: orderRes.updatedAt,
-        }));
+        const mappedSubs: AdminDisplaySubOrder[] = orderRes.items.map(item => {
+          const itemSnapshot = item as typeof item & {
+            commissionRate?: number | null;
+            commissionAmount?: number | null;
+            vendorPayoutAmount?: number | null;
+            qrSecret?: string | null;
+            qrToken?: string | null;
+            checkInCode?: string | null;
+          };
+          const liveQrSecret = itemSnapshot.qrSecret || itemSnapshot.qrToken || itemSnapshot.checkInCode || '';
+          return {
+            id: item.id,
+            subOrderCode: (item as { subOrderCode?: string | null }).subOrderCode ?? null,
+            masterOrderId: selectedOrderId,
+            vendorId: item.vendorId,
+            serviceId: item.serviceId,
+            slotId: item.slotId,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            subtotalAmount: item.subtotalAmount,
+            status: item.status as unknown as SubOrder['status'],
+            commissionRate: itemSnapshot.commissionRate ?? null,
+            commissionAmount: itemSnapshot.commissionAmount ?? null,
+            vendorPayoutAmount: itemSnapshot.vendorPayoutAmount ?? null,
+            waiverAccepted: Boolean(item.waiverRequired),
+            waiverAcceptedAt: item.waiverRequired ? (orderRes.createdAt || '') : '',
+            checkedInAt: '',
+            qrSecret: liveQrSecret,
+            createdAt: orderRes.createdAt,
+            updatedAt: orderRes.updatedAt,
+          };
+        });
         setLiveSubOrders(mappedSubs);
       }
       if (paymentsRes?.content) {
-        const mappedP: Payment[] = paymentsRes.content.map(p => ({
+        const mappedP = paymentsRes.content.map(p => ({
           id: p.id,
+          paymentCode: (p as { paymentCode?: string | null }).paymentCode ?? null,
           masterOrderId: p.masterOrderId,
           provider: p.provider as unknown as Payment['provider'],
-          providerTransactionId: p.providerTransactionId || p.id,
+          providerTransactionId: p.providerTransactionId || '',
           amount: p.amount,
           status: p.status as unknown as Payment['status'],
           rawWebhookPayload: '',
@@ -713,7 +865,7 @@ export function AdminOrders() {
               </thead>
               <tbody>
                 {paginatedOrders.map(order => {
-                  const ext = order as DemoMasterOrderExtended;
+                  const ext = order as DemoMasterOrderExtended & AdminDisplayOrder;
                   const customer = customerMap.get(order.customerId);
                   const customerName = ext.customerName || customer?.fullName || order.customerId;
                   const customerSub = customer?.phone
@@ -721,20 +873,21 @@ export function AdminOrders() {
                     : `Mã: #${formatDisplayCode(order.customerId, 'USR')}`;
                   const orderPayment = paymentMap.get(order.id);
 
+                  const orderCode = resolveEntityDisplayCode(ext.orderCode, order.id, 'ORD');
                   return (
                     <tr key={order.id} data-selected={drawerOpen && order.id === selectedOrderId}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           <strong className="admin-orders-id" title={order.id}>
-                            #{formatDisplayCode(order.id, 'ORD')}
+                            #{orderCode}
                           </strong>
                           <button
                             type="button"
                             className="admin-copy-mini-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const code = formatDisplayCode(order.id, 'ORD');
-                              navigator.clipboard.writeText(code);
+                              const code = `#${orderCode}`;
+                              navigator.clipboard?.writeText(code);
                               setNotice('Đã sao chép mã đơn hàng: ' + code);
                             }}
                             title="Sao chép mã đơn hàng"
@@ -756,10 +909,11 @@ export function AdminOrders() {
                             className="admin-copy-mini-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigator.clipboard.writeText(order.customerId);
-                              setNotice('Đã sao chép UUID khách hàng: ' + order.customerId);
+                              const usrCode = `#${formatDisplayCode(order.customerId, 'USR')}`;
+                              navigator.clipboard?.writeText(usrCode);
+                              setNotice('Đã sao chép mã tài khoản khách: ' + usrCode);
                             }}
-                            title="Sao chép UUID khách hàng"
+                            title="Sao chép mã tài khoản khách"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'var(--admin-muted, #737373)' }}
                           >
                             <Copy size={11} />
@@ -783,7 +937,7 @@ export function AdminOrders() {
                         <button
                           type="button"
                           className="admin-action-icon-btn"
-                          aria-label={`Xem chi tiết đơn #${order.id}`}
+                          aria-label={`Xem chi tiết đơn #${orderCode}`}
                           title="Xem chi tiết đơn hàng"
                           onClick={() => {
                             setSelectedOrderId(order.id);
@@ -840,8 +994,8 @@ export function AdminOrders() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         variant="drawer"
-        title={selectedMaster ? `Chi tiết đơn #${formatDisplayCode(selectedMaster.id, 'ORD')}` : 'Chi tiết đơn hàng'}
-        description={selectedMaster ? `Mã định danh hệ thống: ${selectedMaster.id}` : 'Master / Sub Orders · Dữ liệu đối soát hệ thống'}
+        title={selectedMaster ? `Chi tiết đơn #${resolveEntityDisplayCode((selectedMaster as AdminDisplayOrder).orderCode, selectedMaster.id, 'ORD')}` : 'Chi tiết đơn hàng'}
+        description={selectedMaster ? `Đơn hàng #${resolveEntityDisplayCode((selectedMaster as AdminDisplayOrder).orderCode, selectedMaster.id, 'ORD')} · Dữ liệu đối soát hệ thống` : 'Master / Sub Orders · Dữ liệu đối soát hệ thống'}
         footer={
           <div className="admin-drawer-actions">
             <AdminButton onClick={() => navigate(`/admin/disputes${demo ? '?demo=1' : ''}`)}>
@@ -863,7 +1017,6 @@ export function AdminOrders() {
             onRefund={openRefund}
             payment={selectedPayment}
             refund={selectedRefund}
-            showLiveRefunds={drawerOpen && !demo}
           />
         )}
       </AdminDialog>

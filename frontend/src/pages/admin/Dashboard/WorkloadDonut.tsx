@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock3 } from 'lucide-react';
 import { AdminState } from '../../../components/admin/AdminUI';
-import { formatNumber, type OperationCounts, workloadGroups } from './dashboardModel';
+import { formatNumber, formatWorkloadPercent, type OperationCounts, workloadGroups } from './dashboardModel';
+
+type TooltipPlacement = 'left' | 'right' | 'top' | 'bottom';
 
 interface WorkloadDonutProps {
   counts?: OperationCounts;
@@ -13,6 +15,10 @@ interface WorkloadDonutProps {
 export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutProps) {
   const navigate = useNavigate();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [placement, setPlacement] = useState<TooltipPlacement>('left');
+  const cardRef = useRef<HTMLElement | null>(null);
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
   const href = (path: string) => `${path}${demo ? '?demo=1' : ''}`;
 
@@ -44,7 +50,7 @@ export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutPr
     const offsetFraction = acc.reduce((sum, item) => sum + item.fraction, 0);
     const strokeDasharray = `${fraction * circumference} ${circumference}`;
     const strokeDashoffset = -offsetFraction * circumference;
-    const percent = totalCount > 0 ? ((g.count / totalCount) * 100).toFixed(1) : '0';
+    const percent = formatWorkloadPercent(g.count, totalCount);
 
     acc.push({
       ...g,
@@ -58,12 +64,56 @@ export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutPr
 
   const activeSegment = segments.find(s => s.key === hoveredKey);
 
+  useLayoutEffect(() => {
+    if (!hoveredKey) return;
+    const updatePlacement = () => {
+      const chartEl = chartContainerRef.current;
+      const tipEl = tooltipRef.current;
+      if (!chartEl || !tipEl) return;
+
+      const chartRect = chartEl.getBoundingClientRect();
+      const tipW = tipEl.offsetWidth || 180;
+      const tipH = tipEl.offsetHeight || 82;
+      const gap = 14;
+
+      const mainBounds = chartEl.closest('.admin-main, main')?.getBoundingClientRect();
+      const minLeft = mainBounds ? mainBounds.left + 8 : 8;
+      const maxRight = mainBounds ? Math.min(window.innerWidth - 8, mainBounds.right - 8) : window.innerWidth - 8;
+
+      // Priority 1: Left of Donut (never overlaps Donut, title, center count, or right-hand legend)
+      if (chartRect.left - tipW - gap >= minLeft) {
+        setPlacement('left');
+        return;
+      }
+
+      // Priority 2: Right of Donut only when legend stacks vertically below on <= 768px
+      const isStackedLegend = window.innerWidth <= 768;
+      if (isStackedLegend && chartRect.right + tipW + gap <= maxRight) {
+        setPlacement('right');
+        return;
+      }
+
+      // Priority 3: Above Donut only if clear of card header, otherwise safely below Donut outside the ring
+      const headerBottom = cardRef.current?.querySelector('.admin-dashboard-block-header')?.getBoundingClientRect().bottom ?? 0;
+      if (chartRect.top - tipH - gap >= headerBottom + 8) {
+        setPlacement('top');
+        return;
+      }
+
+      setPlacement('bottom');
+    };
+
+    updatePlacement();
+    window.addEventListener('resize', updatePlacement);
+    return () => window.removeEventListener('resize', updatePlacement);
+  }, [hoveredKey]);
+
   const handleNavigate = (path: string) => {
     navigate(href(path));
   };
 
   return (
-    <section className="admin-card admin-dashboard-workload-block" aria-label="Công việc chờ xử lý">
+    <section ref={cardRef} className="admin-card admin-dashboard-workload-block" aria-label="Công việc chờ xử lý">
       <div className="admin-dashboard-block-header">
         <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Clock3 size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} />
@@ -83,14 +133,19 @@ export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutPr
       ) : (
         <div className="admin-donut-wrapper">
           {/* SVG Donut Visual */}
-          <div className="admin-donut-chart-container" onPointerLeave={() => setHoveredKey(null)}>
+          <div ref={chartContainerRef} className="admin-donut-chart-container" onPointerLeave={() => setHoveredKey(null)}>
             {activeSegment && (
-              <div className="admin-donut-tooltip" role="tooltip">
+              <div
+                ref={tooltipRef}
+                className={`admin-donut-tooltip admin-donut-tooltip--${placement}`}
+                role="tooltip"
+              >
                 <span className="admin-donut-tooltip-title">{activeSegment.label}</span>
-                <strong>
-                  {formatNumber(activeSegment.count)} mục · {activeSegment.percent}%
-                </strong>
-                <small>Nhấp để mở module xử lý</small>
+                <div className="admin-donut-tooltip-metric">
+                  <strong>{formatNumber(activeSegment.count)} mục chờ</strong>
+                  <span className="admin-donut-tooltip-pct">{activeSegment.percent}%</span>
+                </div>
+                <small>{activeSegment.actionLabel}</small>
               </div>
             )}
 

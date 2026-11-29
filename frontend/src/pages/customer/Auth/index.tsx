@@ -5,7 +5,7 @@ import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
-import { resolveSafeReturnTo } from "../../../services/sessionEvents";
+import { clearAuthTransitionState, resolveSafeReturnTo } from "../../../services/sessionEvents";
 import { AuthCinematicBackdrop } from "../../../components/customer/AuthCinematicBackdrop";
 import { GoogleLoginButton } from "../../../components/customer/GoogleLoginButton";
 import type { User, Role } from "../../../types";
@@ -33,8 +33,17 @@ const DEFAULT_AVATARS: Record<Role, string> = {
   CUSTOMER: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
 };
 
-function getLoginDestination(role: Role, paymentReturnTo: unknown, returnTo?: unknown) {
-  const safeReturnTo = resolveSafeReturnTo(returnTo, role);
+function getLoginDestination(
+  role: Role,
+  paymentReturnTo: unknown,
+  returnTo?: unknown,
+  returnToUserId?: unknown,
+  currentUserId?: string | null
+) {
+  const safeReturnTo = resolveSafeReturnTo(returnTo, role, {
+    expectedUserId: typeof returnToUserId === 'string' ? returnToUserId : null,
+    currentUserId: currentUserId ?? null,
+  });
   if (safeReturnTo) return safeReturnTo;
   if (role === 'ADMIN') return '/admin';
   if (role === 'VENDOR') return '/vendor';
@@ -49,8 +58,13 @@ export function Auth() {
   const { state } = useLocation();
   const paymentReturnTo: unknown = state?.paymentReturnTo;
   const returnTo: unknown = state?.returnTo ?? state?.from;
+  const returnToUserId: unknown = state?.returnToUserId;
   const { language } = useLanguageStore();
   const isEn = language === 'en';
+
+  useEffect(() => {
+    clearAuthTransitionState();
+  }, []);
 
   const [activeTab, setActiveTab] = useState<"login" | "register" | "forgot_password">("login");
   
@@ -120,10 +134,10 @@ export function Auth() {
 
   useEffect(() => {
     if (isAuthenticated && user?.role && accessToken) {
-      const destination = getLoginDestination(user.role, paymentReturnTo, returnTo);
+      const destination = getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id);
       navigate(destination, { replace: true });
     }
-  }, [isAuthenticated, user?.role, accessToken, paymentReturnTo, returnTo, navigate]);
+  }, [isAuthenticated, user?.role, accessToken, paymentReturnTo, returnTo, returnToUserId, user?.id, navigate]);
 
   // 60-second Registration OTP cooldown ticker
   useEffect(() => {
@@ -231,11 +245,18 @@ export function Auth() {
       // Replace the guessed profile (hardcoded names / email prefix) with the real one.
       await syncProfile();
 
-      const destination = getLoginDestination(role, paymentReturnTo, returnTo);
+      const syncedUser = useAuthStore.getState().user ?? userModel;
+      const destination = getLoginDestination(
+        syncedUser.role,
+        paymentReturnTo,
+        returnTo,
+        returnToUserId,
+        syncedUser.id
+      );
       setToastMessage(isEn ? "Signed in successfully" : "Đăng nhập thành công");
       setShowSuccessToast(true);
 
-      navigate(destination);
+      navigate(destination, { replace: true });
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
       console.error('[Auth Flow] Lỗi đăng nhập thất bại:', err);
@@ -367,12 +388,18 @@ export function Auth() {
 
       setAuth(userModel, authRes.accessToken);
 
-      const destination = getLoginDestination(userModel.role, paymentReturnTo, returnTo);
+      const destination = getLoginDestination(
+        userModel.role,
+        paymentReturnTo,
+        returnTo,
+        returnToUserId,
+        userModel.id
+      );
       setToastMessage(isEn ? "Google sign-in successful" : "Đăng nhập Google thành công");
       setShowSuccessToast(true);
 
       setTimeout(() => {
-        navigate(destination);
+        navigate(destination, { replace: true });
       }, 1200);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
@@ -537,11 +564,16 @@ export function Auth() {
         await syncProfile();
       }
 
+      const syncedUser = useAuthStore.getState().user ?? pendingUser;
+      const destination = syncedUser
+        ? getLoginDestination(syncedUser.role, paymentReturnTo, returnTo, returnToUserId, syncedUser.id)
+        : '/';
+
       setToastMessage(isEn ? 'Registered & Activated successfully!' : 'Đăng ký & Kích hoạt thành công!');
       setShowSuccessToast(true);
 
       setTimeout(() => {
-        navigate('/');
+        navigate(destination, { replace: true });
       }, 1200);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
@@ -693,7 +725,7 @@ export function Auth() {
   };
 
   if (isAuthenticated && user?.role && accessToken) {
-    const destination = getLoginDestination(user.role, paymentReturnTo, returnTo);
+    const destination = getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id);
     return <Navigate to={destination} replace />;
   }
 

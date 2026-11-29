@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Copy } from 'lucide-react';
+import { AdminBadge } from '../../../components/admin/AdminUI';
 import { AdminButton } from '../../../components/admin/AdminWorkspace';
 import { adminOrderService, getAdminOrderError } from '../../../services/adminOrderService';
+import { resolveEntityDisplayCode } from '../../../utils/displayCode';
 import type { RefundDetailResponse, SpringPage } from '../../../types/adminOrder';
 
 const providerLabels: Record<string, string> = { VNPAY: 'VNPay', PAYPAL: 'PayPal', PAYOS: 'payOS', ZALOPAY: 'ZaloPay' };
@@ -98,22 +101,80 @@ export function ManualRefundPanel({ orderId }: { orderId?: string }) {
   return (
     <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold">Hoàn tiền thủ công</h4>
+        {orderId ? (
+          <h4 className="font-semibold">Hoàn tiền thủ công</h4>
+        ) : (
+          <p className="m-0 text-xs font-medium text-slate-600">
+            {refunds ? `${refunds.totalElements} yêu cầu chờ đối soát thủ công` : 'Danh sách chờ đối soát thủ công'}
+          </p>
+        )}
         <AdminButton onClick={() => {
           setError('');
           setRefunds(undefined);
           setReload((value) => value + 1);
-        }}>Làm mới hoàn tiền</AdminButton>
+        }}>Làm mới</AdminButton>
       </div>
       {error ? <p role="alert">{error}</p> : !refunds ? <p role="status">Đang tải yêu cầu hoàn tiền…</p> : (
         <>
-          {requests.length === 0 && <p className="admin-detail-note">Trang này chưa có yêu cầu hoàn tiền.</p>}
+          {requests.length === 0 && (
+            <p className="admin-detail-note">
+              {orderId ? 'Đơn hàng này chưa phát sinh yêu cầu hoàn tiền.' : 'Hiện không có yêu cầu hoàn tiền nào ở trang này.'}
+            </p>
+          )}
           {requests.map((refund) => (
-            <article key={refund.id} className="rounded-xl border border-slate-200 p-4">
-              <h5 className="font-semibold">{providerLabels[refund.provider ?? ''] || refund.provider || 'Chưa xác định cổng'} · {formatVnd(refund.amount)}</h5>
+            <article key={refund.id} className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <strong className="text-base font-bold text-[#0B5D6F] tabular-nums">{formatVnd(refund.amount)}</strong>
+                  <span className="text-xs font-medium text-slate-600">
+                    · {providerLabels[refund.provider ?? ''] || refund.provider || 'Chưa xác định cổng'}
+                  </span>
+                </div>
+                <AdminBadge tone={refund.status === 'PROCESSED' ? 'teal' : refund.status === 'FAILED' ? 'rose' : 'amber'}>
+                  {refund.status === 'PROCESSED' ? 'Đã hoàn tất' : refund.status === 'FAILED' ? 'Thất bại' : 'Chờ đối chiếu'}
+                </AdminBadge>
+              </div>
               <dl className="admin-detail-grid">
-                <div><dt>Mã yêu cầu hoàn</dt><dd className="break-all">{refund.id}</dd></div>
-                <div><dt>Giao dịch gốc</dt><dd className="break-all">{refund.providerTransactionId || 'Chưa có mã'}</dd></div>
+                <div>
+                  <dt>Mã yêu cầu hoàn</dt>
+                  <dd className="flex items-center gap-1.5">
+                    <code title={refund.id}>#{resolveEntityDisplayCode((refund as { refundCode?: string }).refundCode, refund.id, 'REF')}</code>
+                    <button
+                      type="button"
+                      className="admin-copy-mini-btn"
+                      onClick={() => navigator.clipboard?.writeText(`#${resolveEntityDisplayCode((refund as { refundCode?: string }).refundCode, refund.id, 'REF')}`)}
+                      title="Sao chép mã yêu cầu hoàn"
+                      aria-label="Sao chép mã yêu cầu hoàn"
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                    >
+                      <Copy size={11} />
+                    </button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Giao dịch cổng gốc</dt>
+                  <dd className="flex items-center gap-1.5 min-w-0">
+                    {refund.providerTransactionId ? (
+                      <>
+                        <code title={refund.providerTransactionId} className="truncate max-w-[180px] inline-block">
+                          {refund.providerTransactionId}
+                        </code>
+                        <button
+                          type="button"
+                          className="admin-copy-mini-btn"
+                          onClick={() => navigator.clipboard.writeText(refund.providerTransactionId!)}
+                          title="Sao chép mã giao dịch cổng"
+                          aria-label="Sao chép mã giao dịch cổng"
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
+                        >
+                          <Copy size={11} />
+                        </button>
+                      </>
+                    ) : (
+                      <span>Chưa ghi nhận mã giao dịch</span>
+                    )}
+                  </dd>
+                </div>
               </dl>
               {refund.status === 'PENDING' && refund.lastError === manualReview && !refund.gatewayRequestedAt && refund.providerAmount != null && refund.providerCurrency ? (
                 <RefundConfirmation refund={refund} onComplete={(updated) =>

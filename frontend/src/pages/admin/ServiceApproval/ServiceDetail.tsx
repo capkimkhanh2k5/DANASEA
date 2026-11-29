@@ -7,6 +7,7 @@ import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { AdminDocumentPreviewModal } from '../../../components/admin/AdminDocumentPreviewModal';
 import type { ServiceRecord, ServiceReviewEvent } from './serviceApprovalModel';
 import { adminServiceApprovalService } from '../../../services/adminServiceApprovalService';
+import { resolveEntityDisplayCode } from '../../../utils/displayCode';
 import type { SafetyDocumentResponse } from '../../../types/adminServiceApproval';
 
 function formatDateTime(value?: string) {
@@ -64,7 +65,8 @@ export function ServiceDetail({
   const [safetyDocs, setSafetyDocs] = useState<SafetyDocumentResponse[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [docActionId, setDocActionId] = useState<string | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<{ url: string; title: string } | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ id?: string; url: string; title: string } | null>(null);
+  const [isRetryingPreview, setIsRetryingPreview] = useState(false);
   const [rejectDocTarget, setRejectDocTarget] = useState<SafetyDocumentResponse | null>(null);
   const [rejectDocReason, setRejectDocReason] = useState('');
   const [rejectDocError, setRejectDocError] = useState<string | null>(null);
@@ -72,6 +74,8 @@ export function ServiceDetail({
   const [docNotice, setDocNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    setSafetyDocs([]);
+    setPreviewDoc(null);
     if (demo || !service?.id) return;
     let isMounted = true;
     setLoadingDocs(true);
@@ -87,6 +91,25 @@ export function ServiceDetail({
       });
     return () => { isMounted = false; };
   }, [service?.id, demo]);
+
+  const handleRetrySafetyDocPreview = async () => {
+    if (isRetryingPreview || demo || !service?.id) return;
+    setIsRetryingPreview(true);
+    try {
+      const freshDocs = await adminServiceApprovalService.getSafetyDocuments(service.id);
+      setSafetyDocs(freshDocs);
+      const matched = previewDoc?.id
+        ? freshDocs.find(d => d.id === previewDoc.id)
+        : freshDocs.find(d => d.fileUrl === previewDoc?.url) || freshDocs[0];
+      if (matched?.fileUrl) {
+        setPreviewDoc(prev => (prev ? { ...prev, id: matched.id, url: matched.fileUrl } : prev));
+      }
+    } catch (err) {
+      console.error('Lỗi làm mới chứng chỉ an toàn:', err);
+    } finally {
+      setIsRetryingPreview(false);
+    }
+  };
 
   const handleApproveDoc = async (docId: string) => {
     try {
@@ -154,6 +177,9 @@ export function ServiceDetail({
 
         <div className="admin-services-title-block">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+            <span className="admin-services-mono" title={service.id} style={{ fontSize: '12px', fontWeight: 600, color: '#0B5D6F' }}>
+              #{resolveEntityDisplayCode(service.serviceCode, service.id, 'SRV')}
+            </span>
             <span className="admin-services-category-label">
               <Compass size={14} aria-hidden="true" /> {service.categoryName || 'Dịch vụ trải nghiệm biển'}
             </span>
@@ -282,7 +308,7 @@ export function ServiceDetail({
                     <div>
                       <button
                         type="button"
-                        onClick={() => setPreviewDoc({ url: doc.fileUrl, title: `Chứng chỉ an toàn biển #${idx + 1}` })}
+                        onClick={() => setPreviewDoc({ id: doc.id, url: doc.fileUrl, title: `Chứng chỉ an toàn biển #${idx + 1}` })}
                         style={{
                           background: 'none',
                           border: 'none',
@@ -309,45 +335,61 @@ export function ServiceDetail({
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <AdminBadge tone={doc.status === 'APPROVED' ? 'teal' : doc.status === 'REJECTED' ? 'rose' : 'amber'}>
-                      {doc.status === 'APPROVED' ? 'Đã duyệt' : doc.status === 'REJECTED' ? 'Bị từ chối' : 'Chờ duyệt'}
-                    </AdminBadge>
-                    {doc.status === 'PENDING' && !demo && (
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button
-                          type="button"
-                          disabled={docActionId === doc.id || isSubmittingDocReject}
-                          onClick={() => handleApproveDoc(doc.id)}
-                          style={{
-                            fontSize: '12px',
-                            padding: '4px 8px',
-                            background: '#0284c7',
-                            color: '#fff',
-                            borderRadius: '4px',
-                            border: 'none',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Duyệt
-                        </button>
-                        <button
-                          type="button"
-                          disabled={docActionId === doc.id || isSubmittingDocReject}
-                          onClick={() => handleOpenRejectDocModal(doc)}
-                          style={{
-                            fontSize: '12px',
-                            padding: '4px 8px',
-                            background: '#fff',
-                            color: '#e11d48',
-                            borderRadius: '4px',
-                            border: '1px solid #e11d48',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Từ chối
-                        </button>
-                      </div>
-                    )}
+                    {(() => {
+                      const docStatus = (doc.status || '').toUpperCase();
+                      const badge =
+                        docStatus === 'APPROVED'
+                          ? { label: 'Đã duyệt', tone: 'teal' as const }
+                          : docStatus === 'REJECTED'
+                            ? { label: 'Bị từ chối', tone: 'rose' as const }
+                            : docStatus === 'WITHDRAWN'
+                              ? { label: 'Đã thu hồi', tone: 'neutral' as const }
+                              : docStatus === 'SUPERSEDED'
+                                ? { label: 'Đã thay thế', tone: 'neutral' as const }
+                                : { label: 'Chờ duyệt', tone: 'amber' as const };
+                      const canReviewDoc = (docStatus === 'PENDING' || docStatus === 'PENDING_REVIEW') && !demo;
+                      return (
+                        <>
+                          <AdminBadge tone={badge.tone}>{badge.label}</AdminBadge>
+                          {canReviewDoc && (
+                            <div style={{ display: 'flex', gap: '4px' }}>
+                              <button
+                                type="button"
+                                disabled={docActionId === doc.id || isSubmittingDocReject}
+                                onClick={() => handleApproveDoc(doc.id)}
+                                style={{
+                                  fontSize: '12px',
+                                  padding: '4px 8px',
+                                  background: '#0284c7',
+                                  color: '#fff',
+                                  borderRadius: '4px',
+                                  border: 'none',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Duyệt
+                              </button>
+                              <button
+                                type="button"
+                                disabled={docActionId === doc.id || isSubmittingDocReject}
+                                onClick={() => handleOpenRejectDocModal(doc)}
+                                style={{
+                                  fontSize: '12px',
+                                  padding: '4px 8px',
+                                  background: '#fff',
+                                  color: '#e11d48',
+                                  borderRadius: '4px',
+                                  border: '1px solid #e11d48',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Từ chối
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}
@@ -506,10 +548,15 @@ export function ServiceDetail({
 
       <AdminDocumentPreviewModal
         open={Boolean(previewDoc)}
-        onClose={() => setPreviewDoc(null)}
+        onClose={() => {
+          setPreviewDoc(null);
+          setIsRetryingPreview(false);
+        }}
         imageUrl={previewDoc?.url}
         title={previewDoc?.title || 'Chứng chỉ an toàn biển'}
         description="Hồ sơ chứng chỉ an toàn hàng hải khai báo cho dịch vụ"
+        onRetry={handleRetrySafetyDocPreview}
+        isRetrying={isRetryingPreview}
       />
 
       <AdminDialog
