@@ -472,7 +472,7 @@ export function Orders() {
         proposalId: vendorOption.proposalId,
         expectedVersion: version,
       });
-      toast.success("Đã đồng ý chuyển sang ca khởi hành mới thành công!");
+      toast.success(isEn ? "Successfully accepted the new departure slot!" : "Đã đồng ý chuyển sang ca khởi hành mới thành công!");
       setRescheduleMap((prev) => {
         const next = { ...prev };
         delete next[subOrderId];
@@ -480,14 +480,14 @@ export function Orders() {
       });
       fetchOrders();
     } catch (err: unknown) {
-      let msg = "Không thể xác nhận đổi ca.";
+      let msg = isEn ? "Could not confirm reschedule." : "Không thể xác nhận đổi ca.";
       if (err && typeof err === "object" && "response" in err) {
         const resp = (err as { response?: { data?: { message?: string } } }).response;
         if (resp?.data?.message) msg = resp.data.message;
       } else if (err instanceof Error) {
         msg = err.message;
       }
-      toast.error("Lỗi: " + msg);
+      toast.error((isEn ? "Error: " : "Lỗi: ") + msg);
     } finally {
       setConfirmingRescheduleId(null);
     }
@@ -547,7 +547,7 @@ export function Orders() {
       window.URL.revokeObjectURL(url);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi tải vé/hóa đơn PDF:", err);
-      alert("Không thể tải hóa đơn PDF. Vui lòng kiểm tra lại trạng thái đơn hàng.");
+      alert(isEn ? "Could not download receipt PDF. Please check order status." : "Không thể tải hóa đơn PDF. Vui lòng kiểm tra lại trạng thái đơn hàng.");
     } finally {
       setDownloadingPdfId(null);
     }
@@ -621,7 +621,7 @@ export function Orders() {
   const handleSubmitReview = async () => {
     if (!reviewingSubOrder) return;
     if (!reviewComment.trim()) {
-      toast.error("Vui lòng nhập nội dung nhận xét chi tiết.");
+      toast.error(isEn ? "Please enter a detailed review comment." : "Vui lòng nhập nội dung nhận xét chi tiết.");
       return;
     }
 
@@ -640,14 +640,14 @@ export function Orders() {
           comment: reviewComment.trim(),
           images: images.length > 0 ? images : undefined,
         });
-        toast.success("Cập nhật đánh giá thành công!");
+        toast.success(isEn ? "Review updated successfully!" : "Cập nhật đánh giá thành công!");
       } else {
         result = await reviewService.createReview(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
           images: images.length > 0 ? images : undefined,
         });
-        toast.success("Gửi đánh giá trải nghiệm thành công!");
+        toast.success(isEn ? "Review submitted successfully!" : "Gửi đánh giá trải nghiệm thành công!");
       }
       setReviewsMap((prev) => {
         const next = { ...prev, [reviewingSubOrder.id]: result };
@@ -682,7 +682,7 @@ export function Orders() {
         }
         return next;
       });
-      toast.success("Đã ghi nhận đánh giá trải nghiệm!");
+      toast.success(isEn ? "Experience review recorded!" : "Đã ghi nhận đánh giá trải nghiệm!");
       setReviewingSubOrder(null);
     } finally {
       setIsSubmittingReview(false);
@@ -703,7 +703,7 @@ export function Orders() {
       (o.items || o.subOrders || []).some((sub) => sub.id === disputingSubOrder.id)
     );
     if (!parentOrder) {
-      toast.error("Không tìm thấy thông tin đơn hàng gốc.");
+      toast.error(isEn ? "Original order information not found." : "Không tìm thấy thông tin đơn hàng gốc.");
       return;
     }
 
@@ -714,7 +714,7 @@ export function Orders() {
         reason: disputeReasonType,
         description: disputeReason.trim(),
       });
-      toast.success("Đã gửi khiếu nại thành công! Đội ngũ điều phối sẽ xử lý trong 24h.");
+      toast.success(isEn ? "Dispute submitted successfully! Our dispatch team will process it within 24h." : "Đã gửi khiếu nại thành công! Đội ngũ điều phối sẽ xử lý trong 24h.");
       setSubmittedDisputes((prev) => ({
         ...prev,
         [disputingSubOrder.id]: createdDispute || {
@@ -731,22 +731,22 @@ export function Orders() {
       setDisputingSubOrder(null);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi gửi khiếu nại:", err);
-      let msg = "Không thể gửi khiếu nại.";
+      let msg = isEn ? "Could not submit dispute." : "Không thể gửi khiếu nại.";
       if (err && typeof err === "object" && "response" in err) {
         const resp = (err as { response?: { data?: { message?: string; code?: string } } }).response;
         const code = resp?.data?.code;
         const rawMsg = resp?.data?.message || "";
         if (code === "ACTIVE_DISPUTE_ALREADY_EXISTS" || rawMsg.includes("already exists")) {
-          msg = "Đơn này đã có khiếu nại đang được xử lý.";
+          msg = isEn ? "This order already has an active dispute being processed." : "Đơn này đã có khiếu nại đang được xử lý.";
         } else if (code === "INVALID_SUB_ORDER_STATE" || rawMsg.includes("đánh giá") || rawMsg.includes("started")) {
-          msg = "Chuyến đi chưa đến giờ khởi hành hoặc trạng thái đơn chưa hợp lệ để mở khiếu nại.";
+          msg = isEn ? "Departure time has not arrived or order status is not eligible for dispute." : "Chuyến đi chưa đến giờ khởi hành hoặc trạng thái đơn chưa hợp lệ để mở khiếu nại.";
         } else if (rawMsg) {
           msg = rawMsg;
         }
       } else if (err instanceof Error) {
         msg = err.message;
       }
-      toast.error("Lỗi: " + msg);
+      toast.error((isEn ? "Error: " : "Lỗi: ") + msg);
     } finally {
       setIsSubmittingDispute(false);
     }

@@ -2,6 +2,7 @@ import type { HttpRequestError } from "../../../types/http";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
 import { resolveSafeReturnTo } from "../../../services/sessionEvents";
@@ -48,6 +49,8 @@ export function Auth() {
   const { state } = useLocation();
   const paymentReturnTo: unknown = state?.paymentReturnTo;
   const returnTo: unknown = state?.returnTo ?? state?.from;
+  const { language } = useLanguageStore();
+  const isEn = language === 'en';
 
   const [activeTab, setActiveTab] = useState<"login" | "register" | "forgot_password">("login");
   
@@ -86,7 +89,7 @@ export function Auth() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
-  const [toastMessage, setToastMessage] = useState("Đăng nhập thành công");
+  const [toastMessage, setToastMessage] = useState(isEn ? "Signed in successfully" : "Đăng nhập thành công");
   
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -221,7 +224,7 @@ export function Auth() {
       await syncProfile();
 
       const destination = getLoginDestination(role, paymentReturnTo, returnTo);
-      setToastMessage("Đăng nhập thành công");
+      setToastMessage(isEn ? "Signed in successfully" : "Đăng nhập thành công");
       setShowSuccessToast(true);
 
       navigate(destination);
@@ -357,7 +360,7 @@ export function Auth() {
       setAuth(userModel, authRes.accessToken);
 
       const destination = getLoginDestination(userModel.role, paymentReturnTo, returnTo);
-      setToastMessage("Đăng nhập Google thành công");
+      setToastMessage(isEn ? "Google sign-in successful" : "Đăng nhập Google thành công");
       setShowSuccessToast(true);
 
       setTimeout(() => {
@@ -526,7 +529,7 @@ export function Auth() {
         await syncProfile();
       }
 
-      setToastMessage('Đăng ký & Kích hoạt thành công!');
+      setToastMessage(isEn ? 'Registered & Activated successfully!' : 'Đăng ký & Kích hoạt thành công!');
       setShowSuccessToast(true);
 
       setTimeout(() => {
@@ -654,7 +657,7 @@ export function Auth() {
       });
 
       setForgotStep('success');
-      setToastMessage('Đặt lại mật khẩu thành công!');
+      setToastMessage(isEn ? 'Password reset successfully!' : 'Đặt lại mật khẩu thành công!');
       setShowSuccessToast(true);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;

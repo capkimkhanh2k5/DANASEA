@@ -1,4 +1,5 @@
 import { useAuthStore } from '../store/useAuthStore';
+import { useLanguageStore } from '../store/useLanguageStore';
 import { toast } from '../store/useToastStore';
 
 /**
@@ -44,7 +45,8 @@ export function expireSession() {
   if (!isAuthenticated && !accessToken) return;
 
   useAuthStore.getState().logout();
-  toast.warning('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+  const isEn = useLanguageStore.getState().language === 'en';
+  toast.warning(isEn ? 'Session expired, please sign in again.' : 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
 
   if (typeof window === 'undefined') return;
   const { pathname, search, hash } = window.location;
