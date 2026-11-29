@@ -1,7 +1,10 @@
 import type { MOCK_ADMIN_SERVICES } from '../../../data/adminMockData';
 import type { ServiceStatus } from '../../../types';
+import { matchesDisplayCodeOrId } from '../../../utils/displayCode';
 
-export type ServiceRecord = typeof MOCK_ADMIN_SERVICES[number];
+export type ServiceRecord = typeof MOCK_ADMIN_SERVICES[number] & {
+  serviceCode?: string | null;
+};
 
 export type ServiceDecisionKind = 'approve' | 'reject' | 'pause';
 
@@ -22,6 +25,11 @@ export type ServiceReviewState = {
   timeline: ServiceReviewEvent[];
 };
 
+/** Loại bỏ dịch vụ bản nháp (DRAFT) khỏi hàng đợi kiểm duyệt của Admin. */
+export function excludeDraftServices<T extends { status: string }>(services: T[]): T[] {
+  return services.filter(service => String(service.status || '').toUpperCase() !== 'DRAFT');
+}
+
 export function filterServices(
   services: ServiceRecord[],
   query: string,
@@ -29,12 +37,12 @@ export function filterServices(
   categoryId: string
 ): ServiceRecord[] {
   const search = query.trim().toLocaleLowerCase('vi');
-  return services.filter(service => {
+  return excludeDraftServices(services).filter(service => {
     const matchesSearch =
       !search ||
       service.name.toLocaleLowerCase('vi').includes(search) ||
       (service.nameEn && service.nameEn.toLocaleLowerCase('vi').includes(search)) ||
-      service.id.toLocaleLowerCase('vi').includes(search) ||
+      matchesDisplayCodeOrId(search, service.id, 'SRV', service.serviceCode) ||
       (service.vendorName && service.vendorName.toLocaleLowerCase('vi').includes(search)) ||
       (service.locationName && service.locationName.toLocaleLowerCase('vi').includes(search));
 
@@ -57,7 +65,7 @@ export function applyServiceDecision(
   demo: boolean
 ): ServiceReviewState {
   const service = state.services.find(item => item.id === decision.serviceId);
-  if (!demo || !service) return state;
+  if (!demo || !service || String(service.status || '').toUpperCase() === 'DRAFT') return state;
 
   let newStatus: ServiceStatus = service.status;
   let newRejectionReason = service.rejectionReason;
