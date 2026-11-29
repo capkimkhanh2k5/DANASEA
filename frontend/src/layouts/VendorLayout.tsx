@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { notificationService } from "../services/notificationService";
 import { logoutSession } from "../services/sessionService";
+import { buildUnauthenticatedAuthState } from "../services/sessionEvents";
 import type { NotificationResponse } from "../types/notification";
 import { 
   LayoutDashboard, 
@@ -122,7 +123,7 @@ export function VendorLayout() {
   const { user, isAuthenticated, accessToken } = useAuthStore();
   const hydrated = useAuthHydrated();
   const isAuthorizedVendor = Boolean(
-    hydrated && accessToken && isAuthenticated && user && (user.role === "VENDOR" || user.role === "ADMIN")
+    hydrated && accessToken && isAuthenticated && user && user.role === "VENDOR"
   );
 
   const vendorDisplayName = 
@@ -134,17 +135,19 @@ export function VendorLayout() {
   useEffect(() => {
     if (!hydrated) return;
     if (!accessToken || !isAuthenticated) {
-      navigate("/auth", {
-        replace: true,
-        state: { returnTo: `${location.pathname}${location.search}` },
-      });
+      const authState = buildUnauthenticatedAuthState(location);
+      navigate("/auth", authState ? { replace: true, state: authState } : { replace: true });
       return;
     }
-    if (user && user.role !== "VENDOR" && user.role !== "ADMIN") {
+    if (user && user.role === "ADMIN") {
+      navigate("/admin", { replace: true });
+      return;
+    }
+    if (user && user.role !== "VENDOR") {
       toast.warning("Tài khoản chưa được kích hoạt quyền Đối tác vận hành.");
       navigate("/profile", { replace: true });
     }
-  }, [hydrated, accessToken, isAuthenticated, user, navigate, location.pathname, location.search]);
+  }, [hydrated, accessToken, isAuthenticated, user, navigate, location]);
 
   const [prevPath, setPrevPath] = useState(location.pathname);
   const [animationClass, setAnimationClass] = useState("animate-fade-in-up");
@@ -228,7 +231,7 @@ export function VendorLayout() {
     );
   }
 
-  if (!accessToken || !isAuthenticated || (user && user.role !== "VENDOR" && user.role !== "ADMIN")) {
+  if (!accessToken || !isAuthenticated || (user && user.role !== "VENDOR")) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-600">
         <p className="text-sm font-semibold">Chuyển hướng xác thực tài khoản đối tác...</p>
