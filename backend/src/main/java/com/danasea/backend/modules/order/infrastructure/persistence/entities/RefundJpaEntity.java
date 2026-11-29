@@ -8,8 +8,14 @@ import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -68,5 +74,19 @@ public class RefundJpaEntity extends BaseJpaEntity {
 
     @Column(name = "provider_transaction_id", length = 255)
     private String providerTransactionId;
+
+    @Column(name = "refund_code", length = 24)
+    private String refundCode;
+
+    @PrePersist
+    private void ensureRefundCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((refundCode == null || refundCode.isBlank()) && getId() != null) {
+            refundCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_REFUND);
+        }
+    }
 
 }

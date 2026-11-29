@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.danasea.backend.modules.report.domain.models.TimeRange;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.JsonNode;
 
 final class CopilotReportAnswer {
@@ -40,9 +41,9 @@ final class CopilotReportAnswer {
     private static final Pattern DIAGNOSTICS_THRESHOLD_RULE = CopilotRequest.words(
             "45%|40%|20%|nghiem trong|critical|warning|nguong|vi sao.*warning|why.*warning|why.*critical");
     private static final Pattern DIAGNOSTICS_SUSPENSION = CopilotRequest.words(
-            "dinh chi|suspend|tu dong.*khoa|xu phat");
+            "dinh chi|suspend|tu dong.*khoa|xu phat|auto[- ]?lock|ban|penalt(?:y|ies)");
     private static final Pattern DIAGNOSTICS_IMPROVE = CopilotRequest.words(
-            "cai thien|de xuat|khuyen nghi|improve|recommendation");
+            "cai thien|de xuat|khuyen nghi|improve|suggest|suggestions?|recommendations?");
     private static final Pattern SLOT_UNSAFE_OR_UNKNOWN = CopilotRequest.words(
             "nguy hiem|chua co du lieu|khong ro|unsafe|high_risk|unknown|khong an toan|thoi tiet xau");
     private static final Pattern SLOT_LOW_OCCUPANCY = Pattern.compile(
@@ -260,6 +261,24 @@ final class CopilotReportAnswer {
         return sb.toString();
     }
 
+    static String adminPlatformDashboard(JsonNode data, boolean english) {
+        if (data == null || (!data.has("totalGmv") && !data.has("totalBookings"))) {
+            return unavailable(english);
+        }
+        String gmv = money(data.path("totalGmv").decimalValue(), english);
+        String payout = money(data.path("netPayout").decimalValue(), english);
+        String commission = money(data.path("platformCommission").decimalValue(), english);
+        long bookings = data.path("totalBookings").asLong(0);
+        long services = data.path("activeServices").asLong(0);
+        long vendors = data.path("activeVendors").asLong(0);
+        long critical = data.path("criticalVendorsCount").asLong(0);
+        return english
+                ? "Platform overview (current operational snapshot): GMV %s, net payout %s, platform commission %s, %d total bookings across %d active services and %d active vendors (%d vendor(s) flagged for review). See the dashboard card below for alerts."
+                        .formatted(gmv, payout, commission, bookings, services, vendors, critical)
+                : "Tổng quan vận hành toàn nền tảng (ảnh chụp hiện tại): GMV %s, thực thu đối tác %s, hoa hồng nền tảng %s, tổng %d đơn đặt trên %d dịch vụ và %d đối tác đang hoạt động (%d đối tác cần lưu ý). Chi tiết cảnh báo xem thẻ bên dưới."
+                        .formatted(gmv, payout, commission, bookings, services, vendors, critical);
+    }
+
     static String adminQueue(JsonNode data, boolean english) {
         if (!data.path("pendingSupportRequestsCount").isIntegralNumber()) return unavailable(english);
         long support = data.path("pendingSupportRequestsCount").asLong();
@@ -391,6 +410,32 @@ final class CopilotReportAnswer {
                 sb.append(formatVendorList(highCancel, english));
             }
             return sb.toString().strip();
+        }
+
+        if (data.size() == 1 && !asksLowReviewCount && !asksHighOccLowRating && !asksThreshold
+                && !asksSuspension && !asksImprove) {
+            JsonNode single = data.get(0);
+            String singleName = single.path("businessName").asText("Vendor");
+            long bookings = single.path("totalBookings").asLong(0);
+            BigDecimal gmvVal = single.path("gmv").decimalValue();
+            int rCount = single.path("ratingCount").asInt(0);
+            double occ = single.path("slotOccupancyRate").asDouble(0.0);
+            double cancel = single.path("cancellationRate").asDouble(0.0);
+            if (CopilotRequest.matches(CopilotRequest.words("ty le huy|ti le huy|don huy|tap trung.*huy|cancellation"), q)) {
+                String sev = severityLabel(single.path("severity").asText("HEALTHY"), english);
+                return english
+                        ? "Cancellation focus for %s: cancellation rate is %.1f%% across %d booking(s) in this period (status: %s). See the vendor diagnostics table below for full metrics."
+                                .formatted(singleName, cancel, bookings, sev)
+                        : "Tập trung tỷ lệ hủy của đối tác %s: tỷ lệ hủy %.1f%% trên tổng số %d đơn hàng trong kỳ (mức theo dõi: %s). Chi tiết các chỉ số khác xem bảng bên dưới."
+                                .formatted(singleName, cancel, bookings, sev);
+            }
+            if (bookings == 0 && rCount == 0 && gmvVal.compareTo(BigDecimal.ZERO) == 0 && occ == 0.0) {
+                return english
+                        ? "Insufficient operational data for %s in this period (0 bookings, 0 reviews, 0 VND GMV, 0.0%% slot occupancy). There is not enough activity to assess vendor quality with certainty (the report table only flags low-volume tracking). See the table below for details."
+                                .formatted(singleName)
+                        : "Chưa đủ dữ liệu hoạt động trong kỳ cho đối tác %s (0 đơn hàng, 0 đánh giá, GMV 0 ₫, lấp đầy 0,0%%) nên chưa thể kết luận chắc chắn chất lượng vận hành (bảng báo cáo chỉ tạm gắn nhãn theo dõi do chưa phát sinh đơn). Chi tiết xem bảng bên dưới."
+                                .formatted(singleName);
+            }
         }
 
         if (!flagged.isEmpty()) {
@@ -592,8 +637,10 @@ final class CopilotReportAnswer {
             int rating = q.path("rating").asInt(0);
             String exact = q.path("exactQuote").asText("");
             if (exact.isBlank()) continue;
+            String formattedCode = DisplayCodeFormatter.format(reviewId, DisplayCodeFormatter.PREFIX_REVIEW);
+            String reviewCode = formattedCode.isEmpty() ? reviewId : "#" + formattedCode;
             String dedupKey = reviewId + "|" + exact;
-            String formatted = "[reviewId: %s | %d/5 | %s]: \"%s\"".formatted(reviewId, rating, pillar, exact);
+            String formatted = "[%s | %d/5 | %s]: \"%s\"".formatted(reviewCode, rating, pillar, exact);
             if (seen.add(dedupKey)) {
                 allQuotes.add(formatted);
             }

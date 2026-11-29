@@ -25,6 +25,8 @@ import java.util.UUID;
 public interface JpaServiceSlotRepository
                 extends JpaRepository<ServiceSlotJpaEntity, UUID>, JpaSpecificationExecutor<ServiceSlotJpaEntity> {
 
+        Optional<ServiceSlotJpaEntity> findBySlotCodeIgnoreCase(String slotCode);
+
         @Query("SELECT s FROM ServiceSlotJpaEntity s WHERE s.serviceId = :serviceId " +
                         "AND (s.date > :fromDate OR (s.date = :fromDate AND s.startTime >= :fromTime)) " +
                         "AND (s.date < :toDate OR (s.date = :toDate AND s.endTime <= :toTime)) " +

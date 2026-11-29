@@ -2,6 +2,7 @@ package com.danasea.backend.modules.service.presentation.dtos;
 
 import com.danasea.backend.modules.flashsale.application.FlashSaleService.PublicOffer;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ServiceDetailResponse {
     private List<PublicOffer> flashSales;
+    private List<PublicVendorPromotionResponse> vendorPromotions;
     private UUID id;
     private String name;
     private String slug;
@@ -54,4 +56,10 @@ public class ServiceDetailResponse {
 
     // Structured slots
     private List<StructuredSlotResponse> slots;
+
+    private String serviceCode;
+
+    public String getServiceCode() {
+        return DisplayCodeFormatter.formatOrExisting(serviceCode, id, DisplayCodeFormatter.PREFIX_SERVICE);
+    }
 }

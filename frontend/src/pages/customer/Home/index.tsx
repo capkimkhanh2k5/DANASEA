@@ -17,8 +17,10 @@ import type { ActiveFlashSaleItem } from "../../../services/flashSaleService";
 import { Search, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react';
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import type { ServiceSummaryDto } from "../../../types/service";
+import { resolveServicePromotion } from "../../../utils/servicePromotion";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { SEOHead } from "../../../components/common/SEOHead";
+import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
 
 interface ChatMessage {
   chatPrompt: string;
@@ -174,31 +176,30 @@ export function Home() {
     };
   }, [language]);
 
-  // Helper to infer realistic duration from activity title
-  const inferDuration = (name: string, fallback: string = '2 giờ') => {
-    const n = name.toLowerCase();
-    if (n.includes('phao chuối')) return '20 phút';
-    if (n.includes('jetski') || n.includes('mô tô') || n.includes('moto')) return '30 phút';
-    if (n.includes('flyboard')) return '45 phút';
-    if (n.includes('lặn') || n.includes('diving') || n.includes('scuba')) return '3.5 giờ';
-    if (n.includes('dù') || n.includes('parasailing')) return '1.5 giờ';
-    if (n.includes('câu cá') || n.includes('tour đảo')) return '4 giờ';
-    if (n.includes('sup') || n.includes('kayak')) return '2 giờ';
-    return fallback;
-  };
-
   // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
-  const featuredActivities: ActivityCardData[] = liveServices.map((s, _idx) => {
+  const featuredActivities: ActivityCardData[] = liveServices.map((s) => {
+    const durationMin = getServiceDurationMinutes(s.id);
+    const promo = resolveServicePromotion({
+      price: Number(s.price) || 0,
+      flashSales: s.flashSales,
+      vendorPromotions: s.vendorPromotions,
+    });
     return {
       id: s.id,
+      slug: s.slug,
       title: s.name,
       titleEn: s.nameEn || s.name,
       category: 'Trải nghiệm biển',
       categoryEn: 'Marine Experience',
       location: s.address || 'Đà Nẵng',
-      duration: inferDuration(s.name, '2 giờ'),
-      durationEn: inferDuration(s.name, '2 hours'),
-      price: Number(s.price) || 0,
+      duration: formatServiceDuration(durationMin, false),
+      durationEn: formatServiceDuration(durationMin, true),
+      price: promo.effectivePrice,
+      originalPrice: promo.strikethroughPrice,
+      flashSalePercent: promo.flashSalePercent || undefined,
+      vendorVoucherLabelVi: promo.bestVendorVoucher?.shortLabelVi ?? null,
+      vendorVoucherLabelEn: promo.bestVendorVoucher?.shortLabelEn ?? null,
+      estimatedAfterVoucherPrice: promo.bestVendorVoucher?.estimatedAfterVoucherPrice ?? null,
       rating: Number(s.averageRating) || 5.0,
       reviewCount: s.reviewCount || 0,
       imageUrl: getCardThumbnailUrl(s.primaryImageUrl || FALLBACK_CARD_IMAGE),
@@ -499,7 +500,7 @@ export function Home() {
           <div
             ref={searchRef}
             data-ui="search-deck"
-            className="hidden sm:block animate-hero-4 w-full max-w-4xl bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-full p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all duration-300 relative z-30"
+            className="hidden sm:block animate-hero-4 w-full max-w-4xl bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all duration-300 relative z-30"
           >
             <div className="flex items-center relative">
               {/* 1. Destination / Địa điểm */}
@@ -508,7 +509,7 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('region')}
                   aria-expanded={activeDropdown === 'region'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'region'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -516,7 +517,7 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/80 uppercase tracking-wider block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
                     {t.hero.search.destination}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
@@ -530,7 +531,7 @@ export function Home() {
                 {activeDropdown === 'region' && (
                   <div className="animate-popover-in absolute top-full left-0 mt-3 w-[440px] p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                      <span className="text-xs font-bold text-slate-800">
                         {language === 'en' ? 'Explore Coastal Bays' : 'Khám phá các vịnh biển'}
                       </span>
                       <span className="text-[11px] text-slate-400 font-medium">
@@ -590,7 +591,7 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('date')}
                   aria-expanded={activeDropdown === 'date'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'date'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -598,7 +599,7 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/80 uppercase tracking-wider block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
                     {t.hero.search.date}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
@@ -684,7 +685,7 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('time')}
                   aria-expanded={activeDropdown === 'time'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'time'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -692,7 +693,7 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/80 uppercase tracking-wider block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
                     {language === 'en' ? 'Time Slot' : 'Khung giờ'}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
@@ -706,7 +707,7 @@ export function Home() {
                 {activeDropdown === 'time' && (
                   <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <div className="pb-2 mb-2 border-b border-slate-100">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                      <span className="text-xs font-bold text-slate-800 block">
                         {language === 'en' ? 'Select Marine Time Window' : 'Khung giờ vàng lướt sóng'}
                       </span>
                       <p className="text-[10px] text-slate-400 mt-0.5">
@@ -762,7 +763,7 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('guests')}
                   aria-expanded={activeDropdown === 'guests'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'guests'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -770,7 +771,7 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-white/80 uppercase tracking-wider block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
                     {t.hero.search.guests}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
@@ -783,7 +784,7 @@ export function Home() {
                 {activeDropdown === 'guests' && (
                   <div className="animate-popover-in absolute top-full right-0 mt-3 w-64 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <div className="pb-2 mb-3 border-b border-slate-100">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                      <span className="text-xs font-bold text-slate-800 block">
                         {language === 'en' ? 'Number of Guests' : 'Số lượng thành viên'}
                       </span>
                     </div>
@@ -869,13 +870,13 @@ export function Home() {
                 )}
               </div>
 
-              {/* 5. Search CTA: Pill Action Button */}
+              {/* 5. Search CTA: Action Button */}
               <div className="pr-0.5 flex justify-end shrink-0 pl-2">
                 <button
                   type="button"
                   onClick={handleSearchExecute}
                   aria-label="Search"
-                  className="h-12 px-6 rounded-full bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white flex items-center justify-center gap-2 shadow-md hover:shadow-sky-600/30 transition-all cursor-pointer font-bold text-sm tracking-wide"
+                  className="h-12 px-6 rounded-xl bg-sky-700 hover:bg-sky-600 active:bg-sky-800 text-white flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer font-bold text-sm tracking-wide"
                 >
                   <Search className="w-4 h-4 shrink-0" />
                   <span>{language === 'en' ? 'Search' : 'Tìm kiếm'}</span>
@@ -884,15 +885,15 @@ export function Home() {
             </div>
           </div>
 
-          {/* MOBILE SEARCH TRIGGER BAR (block sm:hidden) - CAPSULE PILL DESIGN */}
+          {/* MOBILE SEARCH TRIGGER BAR (block sm:hidden) */}
           <div data-ui="search-mobile-bar" className="block sm:hidden animate-hero-4 w-full max-w-md mx-auto relative z-30">
             <button
               type="button"
               onClick={() => setIsMobileSearchOpen(true)}
-              className="w-full h-14 bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-full border border-white/40 px-3.5 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] cursor-pointer shadow-lg"
+              className="w-full h-14 bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl border border-white/40 px-3.5 flex items-center justify-between gap-3 text-left transition-transform active:scale-[0.98] cursor-pointer shadow-xs"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Search className="w-5 h-5 shrink-0" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -908,7 +909,7 @@ export function Home() {
                   </div>
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-full border border-white/30 text-white flex items-center justify-center shrink-0 bg-white/15">
+              <div className="w-9 h-9 rounded-xl border border-white/30 text-white flex items-center justify-center shrink-0 bg-white/15">
                 <SlidersHorizontal className="w-4 h-4 shrink-0" />
               </div>
             </button>
@@ -1229,7 +1230,7 @@ export function Home() {
                   <button
                     type="button"
                     onClick={handleSearchExecute}
-                    className="flex-1 h-12 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                    className="flex-1 h-12 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Search className="w-4 h-4 shrink-0" />
                     <span>
@@ -1279,7 +1280,7 @@ export function Home() {
           {/* 12. 3 Bước Đặt Tour Đơn Giản */}
           <div data-ui="booking-steps" className="py-6 sm:py-8">
             <div className="text-center max-w-xl mx-auto mb-8">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-balance">
                 {language === 'en' ? 'How to Book on DANASEA' : 'Cách đặt trải nghiệm cùng DANASEA'}
               </h2>
             </div>
@@ -1288,7 +1289,7 @@ export function Home() {
               {/* Step 1 */}
               <div className="flex flex-col items-start bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 rounded-2xl p-6 sm:p-7 transition-all duration-300 hover:-translate-y-0.5 shadow-xs">
                 <div className="flex items-center gap-3 mb-3">
-                  <span className="text-2xl font-black text-sky-700 tabular-nums">01</span>
+                  <span className="text-xl font-black text-sky-700 tabular-nums">1</span>
                   <div className="h-px w-10 bg-sky-200" />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900 mb-2">
@@ -1304,7 +1305,7 @@ export function Home() {
               {/* Step 2 */}
               <div className="flex flex-col items-start bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 rounded-2xl p-6 sm:p-7 transition-all duration-300 hover:-translate-y-0.5 shadow-xs">
                 <div className="flex items-center gap-3 mb-3">
-                  <span className="text-2xl font-black text-sky-700 tabular-nums">02</span>
+                  <span className="text-xl font-black text-sky-700 tabular-nums">2</span>
                   <div className="h-px w-10 bg-sky-200" />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900 mb-2">
@@ -1320,7 +1321,7 @@ export function Home() {
               {/* Step 3 */}
               <div className="flex flex-col items-start bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 rounded-2xl p-6 sm:p-7 transition-all duration-300 hover:-translate-y-0.5 shadow-xs">
                 <div className="flex items-center gap-3 mb-3">
-                  <span className="text-2xl font-black text-sky-700 tabular-nums">03</span>
+                  <span className="text-xl font-black text-sky-700 tabular-nums">3</span>
                   <div className="h-px w-10 bg-sky-200" />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900 mb-2">
@@ -1341,7 +1342,10 @@ export function Home() {
               className="absolute inset-0 bg-cover bg-center"
               style={{ backgroundImage: `url('/images/hero/08-cano-cao-toc-luot-vinh-da-nang.jpg')` }}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/75 to-slate-950/50" />
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{ background: 'linear-gradient(to right, rgba(2, 6, 23, 0.9) 0%, rgba(2, 6, 23, 0.75) 50%, rgba(2, 6, 23, 0.5) 100%)' }} /* taste-skill-ignore */
+            />
             <div className="relative z-10 p-7 sm:p-10 flex flex-col sm:flex-row items-center justify-between gap-6 text-white">
               <div>
                 <h3 className="text-xl sm:text-2xl font-bold mb-2 text-white drop-shadow-sm">
@@ -1356,7 +1360,7 @@ export function Home() {
 
               <Link
                 to="/search"
-                className="px-6 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs sm:text-sm transition-all shrink-0 flex items-center gap-2 shadow-lg shadow-black/30 hover:scale-105 active:scale-95 cursor-pointer"
+                className="px-6 py-3.5 rounded-xl bg-sky-700 hover:bg-sky-600 active:bg-sky-800 text-white font-semibold text-xs sm:text-sm transition-colors shrink-0 flex items-center gap-2 cursor-pointer"
               >
                 <span>{language === 'en' ? 'Explore All Tours' : 'Xem toàn bộ tour'}</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />

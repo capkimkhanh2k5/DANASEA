@@ -22,6 +22,7 @@ import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.Ve
 import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorDocumentRepository;
 import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorRepository;
 import com.danasea.backend.modules.vendor.presentation.dtos.VendorDocumentResponse;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,7 +80,9 @@ class GetVendorDetailUseCaseTest {
 
         AdminVendorResponse response = useCase.execute(vendor.getId());
 
-        assertThat(response).usingRecursiveComparison().ignoringFields("documents", "verifiedByName").isEqualTo(vendor);
+        assertThat(response).usingRecursiveComparison().ignoringFields("documents", "verifiedByName", "vendorCode").isEqualTo(vendor);
+        assertThat(response.getVendorCode())
+                .isEqualTo(DisplayCodeFormatter.format(vendor.getId(), DisplayCodeFormatter.PREFIX_VENDOR));
         assertThat(response.getDocuments()).containsExactly(new VendorDocumentResponse(
                 document.getId(), vendor.getId(), DocType.BUSINESS_LICENSE,
                 "https://delivery.example/signed-license.pdf", DocStatus.APPROVED,

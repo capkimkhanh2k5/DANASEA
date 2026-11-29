@@ -4,29 +4,30 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.Instant;
-import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
-import com.danasea.backend.modules.ai.application.api.CustomerPreferenceReadApi;
-import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.danasea.backend.modules.ai.application.api.CustomerPreferenceReadApi;
 import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.application.ports.TravelDataPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
+import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Option;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
@@ -35,8 +36,6 @@ import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 import lombok.RequiredArgsConstructor;
-import java.time.Duration;
-import java.util.HexFormat;
 
 @Service
 @RequiredArgsConstructor
@@ -70,7 +69,7 @@ public class DiscoverServicesUseCase {
         if ("NEARBY".equals(mode) && context.latitude() == null) return missing(context, mode, List.of("latitude", "longitude"));
         Result primary = runDiscovery(context, mode, language, userId, List.of());
         LocalDate today = LocalDate.now(TravelContext.ZONE);
-        if (("SEARCH".equals(mode) || "RECOMMENDATION".equals(mode))
+        if (("SEARCH".equals(mode) || "RECOMMENDATION".equals(mode) || "NEARBY".equals(mode))
                 && "NO_MATCHES".equals(primary.status())
                 && context.from().equals(today)
                 && context.to().equals(today)

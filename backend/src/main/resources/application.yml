@@ -204,6 +204,9 @@ ai:
     max-input-tokens: ${AI_CLIPROXY_MAX_INPUT_TOKENS:1048576}
     fallback-context-tokens: ${AI_CLIPROXY_FALLBACK_CONTEXT_TOKENS:131072}
     input-safety-tokens: ${AI_CLIPROXY_INPUT_SAFETY_TOKENS:8192}
+  eval-fault:
+    enabled: ${APP_AI_EVAL_FAULT_ENABLED:false}
+    profile-file: ${APP_AI_EVAL_FAULT_PROFILE_FILE:}
 
 danasea:
   payment:

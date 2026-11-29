@@ -126,6 +126,7 @@ export function AdminLayout() {
   const demo = accessResult.allowed && accessResult.reason === 'demo';
   const page = adminPages.find(item => item.to === location.pathname) ?? adminPages[0];
   const isExpanded = mobileOpen || isPinned || isHovered;
+  const isCopilot = location.pathname.startsWith('/admin/copilot');
 
   return (
     <div className={`admin-shell flex min-h-screen bg-[#f5f8fa] text-slate-800 ${isPinned ? 'admin-shell--pinned' : ''}`}>
@@ -191,7 +192,7 @@ export function AdminLayout() {
                 <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
                   DANASEA
                 </span>
-                <span className="text-[10px] text-[#0B5D6F] font-bold tracking-wider uppercase mt-1 whitespace-nowrap">
+                <span className="text-xs text-[#0B5D6F] font-bold mt-1 whitespace-nowrap">
                   QUẢN TRỊ VIÊN
                 </span>
               </div>
@@ -248,7 +249,7 @@ export function AdminLayout() {
 
       {/* WORKSPACE AREA - NO TOPBAR */}
       <div
-        className="admin-workspace flex-1 flex flex-col min-w-0"
+        className={`admin-workspace flex-1 flex flex-col min-w-0 ${isCopilot ? 'admin-workspace--copilot' : ''}`}
         style={{ marginLeft: 0 }}
         inert={mobileOpen || undefined}
       >
@@ -258,8 +259,8 @@ export function AdminLayout() {
             <span>Phiên hiện tại mang vai trò <strong>{user.role === 'VENDOR' ? 'Đối tác (Vendor)' : 'Khách hàng'}</strong>. Dữ liệu Admin vẫn yêu cầu quyền do Backend kiểm tra.</span>
           </div>
         )}
-        <div id="admin-content" className="admin-content" tabIndex={-1}>
-          <header className="admin-main-header">
+        <div id="admin-content" className={`admin-content ${isCopilot ? 'admin-content--copilot' : ''}`} tabIndex={-1}>
+          <header className={`admin-main-header ${isCopilot ? 'admin-main-header--copilot' : ''}`}>
             <div className="admin-main-header-row">
               <div className="admin-main-header-left">
                 <button

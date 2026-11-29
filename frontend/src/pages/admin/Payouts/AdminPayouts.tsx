@@ -22,6 +22,7 @@ import { adminPayoutService } from '../../../services/adminPayoutService';
 import type { PayoutRequestItem } from '../../../services/vendorPayoutService';
 import type { SettlementDetailResponse, SettlementResponse } from '../../../types/adminSettlement';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
+import { getBadgeTierLabel, normalizeBadgeTier } from '../../../utils/badgeTier';
 import {
   AdminBadge,
   AdminState,
@@ -112,7 +113,7 @@ export function AdminPayouts() {
               status: p.status as unknown as PayoutExtended['status'],
               processedBy: p.processedBy ? 'Ban Quản trị DANASEA' : '',
               processedAt: p.processedAt || p.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(p.vendorId, 'VND')}`,
+              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(p.vendorId, 'VEN')}`,
               bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
               bankAccountNumber: v?.bankAccountNumber || '****',
               bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chủ tài khoản đối tác',
@@ -124,6 +125,7 @@ export function AdminPayouts() {
               rejectionReason: p.rejectionReason,
               adminNote: p.adminNote,
               note: p.note || p.vendorNote,
+              vendorBadgeTier: normalizeBadgeTier(p.vendorBadgeTier ?? v?.badgeTier),
             };
           });
         } else {
@@ -137,7 +139,7 @@ export function AdminPayouts() {
               status: (s.status === 'PAID' || s.status === 'FINALIZED' ? 'PAID' : (s.status as string) === 'APPROVED' ? 'APPROVED' : 'REQUESTED') as unknown as PayoutExtended['status'],
               processedBy: s.status === 'FINALIZED' ? 'Ban Quản trị DANASEA' : '',
               processedAt: s.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(s.vendorId, 'VND')}`,
+              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(s.vendorId, 'VEN')}`,
               bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
               bankAccountNumber: v?.bankAccountNumber || 'Chưa cập nhật số TK',
               bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chưa cập nhật chủ TK',
@@ -145,6 +147,7 @@ export function AdminPayouts() {
               totalOrdersCount: 0,
               createdAt: s.createdAt,
               updatedAt: s.updatedAt,
+              vendorBadgeTier: normalizeBadgeTier(v?.badgeTier),
             };
           });
         }
@@ -251,7 +254,7 @@ export function AdminPayouts() {
           processedAt: new Date().toISOString() 
         } : p));
         setIsApproveModalOpen(false);
-        setNotice(`Đã phê duyệt lệnh chi trả #${formatDisplayCode(selectedPayout.id, 'PAY')}. Tiếp theo có thể bấm xác nhận giải ngân chuyển khoản.`);
+        setNotice(`Đã phê duyệt lệnh chi trả #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}. Tiếp theo có thể bấm xác nhận giải ngân chuyển khoản.`);
         return;
       }
 
@@ -274,7 +277,7 @@ export function AdminPayouts() {
       await adminSettlementService.finalizeSettlement(selectedPayout.id);
       setPayouts(prev => prev.map(p => p.id === selectedPayout.id ? { ...p, status: 'PAID' as unknown as PayoutExtended['status'], processedBy: 'Ban Quản trị DANASEA', processedAt: new Date().toISOString() } : p));
       setIsApproveModalOpen(false);
-      setNotice(`Đã chốt sổ và chi trả kỳ đối soát #${formatDisplayCode(selectedPayout.id, 'PAY')}.`);
+      setNotice(`Đã chốt sổ và chi trả kỳ đối soát #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}.`);
     } catch (err) {
       const msg = getAdminSettlementError(err, 'Lỗi khi xử lý lệnh chi trả.');
       setNotice(msg);
@@ -295,7 +298,7 @@ export function AdminPayouts() {
 
       setPayouts(updatedList);
       setIsRejectModalOpen(false);
-      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(targetPayout?.id || '', 'PAY')}`);
+      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(targetPayout?.payoutCode || targetPayout?.id || '', 'PAYV')}`);
       return;
     }
 
@@ -309,7 +312,7 @@ export function AdminPayouts() {
         processedAt: new Date().toISOString() 
       } : p));
       setIsRejectModalOpen(false);
-      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(selectedPayout.id, 'PAY')}: ${rejectReason}`);
+      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}: ${rejectReason}`);
     } catch (err) {
       const msg = getAdminSettlementError(err, 'Lỗi khi từ chối lệnh chi trả.');
       setNotice(msg);
@@ -548,7 +551,7 @@ export function AdminPayouts() {
                   >
                     <div className="admin-payouts__item-top">
                       <span className="admin-payouts__item-id" title={p.id}>
-                        #{formatDisplayCode(p.id, 'PAY')}
+                        #{formatDisplayCode(p.payoutCode || p.id, 'PAYV')}
                       </span>
                       <AdminBadge
                         tone={
@@ -571,7 +574,12 @@ export function AdminPayouts() {
                       </AdminBadge>
                     </div>
 
-                    <div className="admin-payouts__item-vendor">{p.vendorName}</div>
+                    <div className="admin-payouts__item-vendor" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>{p.vendorName}</span>
+                      {p.vendorBadgeTier === 'TOP_RATED' && (
+                        <AdminBadge tone="amber">Ưu tiên · {getBadgeTierLabel('TOP_RATED')}</AdminBadge>
+                      )}
+                    </div>
 
                     <div className="admin-payouts__item-meta">
                       <span>{p.periodText}</span>
@@ -605,10 +613,13 @@ export function AdminPayouts() {
             <div className="admin-payouts__detail-header">
               <div>
                 <span className="admin-payouts__detail-id-tag" title={selectedPayout.id}>
-                  LỆNH CHI #{formatDisplayCode(selectedPayout.id, 'PAY')}
+                  LỆNH CHI #{formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}
                 </span>
-                <h2 id="payout-detail-heading" className="admin-payouts__detail-vendor-name">
-                  {selectedPayout.vendorName}
+                <h2 id="payout-detail-heading" className="admin-payouts__detail-vendor-name" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>{selectedPayout.vendorName}</span>
+                  {selectedPayout.vendorBadgeTier === 'TOP_RATED' && (
+                    <AdminBadge tone="amber">Ưu tiên · {getBadgeTierLabel('TOP_RATED')}</AdminBadge>
+                  )}
                 </h2>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
                   <Calendar size={14} />
@@ -907,7 +918,7 @@ export function AdminPayouts() {
           <p>
             Bạn có chắc chắn muốn từ chối lệnh chi{' '}
             <strong style={{ fontFamily: 'monospace' }} title={selectedPayout?.id}>
-              #{formatDisplayCode(selectedPayout?.id || '', 'PAY')}
+              #{formatDisplayCode(selectedPayout?.payoutCode || selectedPayout?.id || '', 'PAYV')}
             </strong> không?
           </p>
 
@@ -960,7 +971,7 @@ export function AdminPayouts() {
               <option value="">-- Chọn đối tác --</option>
               {vendors.map(v => (
                 <option key={v.id} value={v.id}>
-                  {v.businessName || `#${formatDisplayCode(v.id, 'VND')}`}
+                  {v.businessName || `#${formatDisplayCode((v as { vendorCode?: string }).vendorCode || v.id, 'VEN')}`}
                 </option>
               ))}
             </select>

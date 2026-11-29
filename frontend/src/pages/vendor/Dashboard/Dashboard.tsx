@@ -227,7 +227,7 @@ export function Dashboard() {
             netPayout: 0,
             newOrders: 0,
             completedOrders: 0,
-            completionRate: 100,
+            completionRate: 0,
             cancellationRate: 0,
             alerts: [],
           });
@@ -690,9 +690,11 @@ export function Dashboard() {
     const gross = (dateRange === "MONTH" && metrics?.totalRevenue != null && metrics.totalRevenue > 0) ? metrics.totalRevenue : (net > 0 ? Math.round(net / 0.9) : bookingsGross);
     const platformFee = Math.max(0, gross - net);
     const completed = (dateRange === "MONTH" && metrics?.completedOrders != null) ? metrics.completedOrders : rangeBookings.filter((b) => b.bookingStatus === "CHECKED_IN").length;
-    const completionRate = (dateRange === "MONTH" && metrics?.completionRate != null)
-      ? metrics.completionRate
-      : (rangeBookings.length > 0 ? Math.round((completed / rangeBookings.length) * 100) : 100);
+    const completionRate = completed === 0
+      ? 0
+      : (dateRange === "MONTH" && metrics?.completionRate != null
+          ? metrics.completionRate
+          : (rangeBookings.length > 0 ? Math.round((completed / rangeBookings.length) * 100) : 0));
     const aov = completed > 0 ? Math.round(gross / completed) : 0;
     return {
       net,
@@ -1695,7 +1697,7 @@ export function Dashboard() {
             {/* Key Summary Highlights matching TailAdmin Product Performance */}
             <div className="grid grid-cols-2 gap-2 pt-3 pb-3 border-b border-slate-100 text-xs min-h-[72px]">
               <div className="p-2.5 bg-slate-50 rounded-xl">
-                <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wider block">Dịch vụ dẫn đầu</span>
+                <span className="text-xs text-slate-500 font-medium block">Dịch vụ dẫn đầu</span>
                 <span className="font-bold text-slate-900 truncate block mt-0.5" title={serviceRevenueShare[0]?.name}>
                   {cleanServiceName(serviceRevenueShare[0]?.name || "Dịch vụ biển")}
                 </span>
@@ -1704,7 +1706,7 @@ export function Dashboard() {
                 </span>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-xl">
-                <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wider block">Doanh thu trung bình</span>
+                <span className="text-xs text-slate-500 font-medium block">Doanh thu trung bình</span>
                 <span className="font-bold text-slate-900 font-mono tabular-nums block mt-0.5">
                   <AnimatedNumber value={financialSummary.aov} /> đ
                 </span>
@@ -1758,7 +1760,7 @@ export function Dashboard() {
                     </g>
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none pointer-events-none">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">TỔNG THU</span>
+                    <span className="text-xs font-semibold text-slate-500">Tổng thu</span>
                     <span className="text-base sm:text-lg font-bold font-mono text-slate-900 tabular-nums">
                       <AnimatedNumber 
                         value={Math.round(totalServiceRevenue / 100000)} 
@@ -2046,7 +2048,7 @@ export function Dashboard() {
             {/* Key Summary Highlights */}
             <div className="grid grid-cols-2 gap-2 pt-3 pb-2 text-xs font-mono">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-[10px] text-slate-500 uppercase tracking-wider block">Giải quyết khiếu nại</span>
+                <span className="text-xs text-slate-500 block">Giải quyết khiếu nại</span>
                 <span className="font-bold text-emerald-700 block mt-0.5">
                   {disputeStats.totalCount > 0
                     ? `${disputeStats.resolvedRate}% (${disputeStats.totalCount - disputeStats.openCount}/${disputeStats.totalCount})`
@@ -2054,7 +2056,7 @@ export function Dashboard() {
                 </span>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-[10px] text-slate-500 uppercase tracking-wider block">Ưu đãi đã dùng</span>
+                <span className="text-xs text-slate-500 block">Ưu đãi đã dùng</span>
                 <span className="font-bold text-sky-700 block mt-0.5">{promotionStats.usedCount} lượt</span>
               </div>
             </div>

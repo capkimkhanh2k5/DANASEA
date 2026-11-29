@@ -52,7 +52,7 @@ export const ToastContainer: React.FC = () => {
             <div className={`mt-0.5 ${config.iconClass}`}>{config.icon}</div>
             <div className="flex-1 min-w-0 pr-1">
               {title && (
-                <h4 className="text-xs font-bold leading-snug mb-0.5 tracking-wide uppercase opacity-90">
+                <h4 className="text-xs font-bold leading-snug mb-0.5 opacity-90">
                   {title}
                 </h4>
               )}

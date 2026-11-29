@@ -1,12 +1,20 @@
 package com.danasea.backend.modules.operation.infrastructure.persistence.entities;
 
-import com.danasea.backend.modules.operation.domain.models.PayoutRequestStatus;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+
+import com.danasea.backend.modules.operation.domain.models.PayoutRequestStatus;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
-import jakarta.persistence.*;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -52,4 +60,18 @@ public class PayoutRequestJpaEntity extends BaseJpaEntity {
 
     @Column(name = "vendor_note", length = 1000)
     private String vendorNote;
+
+    @Column(name = "payout_code", length = 24)
+    private String payoutCode;
+
+    @PrePersist
+    private void ensurePayoutCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((payoutCode == null || payoutCode.isBlank()) && getId() != null) {
+            payoutCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_PAYOUT);
+        }
+    }
 }

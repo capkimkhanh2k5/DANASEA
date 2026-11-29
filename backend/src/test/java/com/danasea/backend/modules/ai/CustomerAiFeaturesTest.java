@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -96,13 +97,27 @@ class CustomerAiFeaturesTest {
         assertThat(TravelQueryParser.budget("ngân sách 1.000.000 VND")).isEqualByComparingTo("1000000");
         assertThat(TravelQueryParser.budget("dưới 1,5 triệu")).isEqualByComparingTo("1500000");
         assertThat(TravelQueryParser.partySize("3 người ngày mai")).isEqualTo(3);
+        assertThat(TravelQueryParser.partySize("Lập lịch cho hai vợ chồng ngày mai")).isEqualTo(2);
+        assertThat(TravelQueryParser.partySize("Plan for four travelers")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("Lập lịch cho gia đình tôi")).isNull();
+        assertThat(TravelQueryParser.mentionsCollectiveGroup("Lập lịch cho gia đình tôi")).isTrue();
         assertThat(TravelQueryParser.date("ngày mai")).isEqualTo(date);
+    }
+
+    @Test void plannerShortCircuitsOnNeedsInputWithoutCatalogSearchOrTomorrowFallback() {
+        var req = new TravelRequest("Lập lịch cho gia đình tôi.", null, null, null,
+                null, null, null, null, null, null, null, List.of(), null, null, false);
+        var alternatives = planner.alternatives(req.context(), Set.of(), Set.of(), List.of(), SupportedLanguage.VI);
+        assertThat(alternatives).hasSize(1);
+        assertThat(alternatives.getFirst().plan().status()).isEqualTo("NEEDS_INPUT");
+        assertThat(alternatives.getFirst().plan().unresolvedConstraints()).contains("REQUIRED_INPUT:PARTY_SIZE_REQUIRED");
+        verifyNoInteractions(data, weather);
     }
     @Test void nonFiniteCoordinatesAndNullInterestsAreRejected() {
         assertThatThrownBy(() -> new TravelContext("", null, null, 1, date, date, null, null,
                 Double.NaN, 108.0, null, List.of(), 10, 3, false)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new TravelContext("", null, null, 1, date, date, null, null,
-                null, null, null, java.util.Arrays.asList((String) null), 10, 3, false)).isInstanceOf(IllegalArgumentException.class);
+                null, null, null, Arrays.asList((String) null), 10, 3, false)).isInstanceOf(IllegalArgumentException.class);
     }
     @Test void itineraryHonorsAggregateBudgetOverlapAndTransferTime() {
         var first = service("First", "100000", 9, true);
@@ -351,5 +366,13 @@ class CustomerAiFeaturesTest {
         var manThaiSonTra = new TravelRequest("Tôi muốn vừa chèo SUP ở Mân Thái vừa trải nghiệm biển Sơn Trà, hãy sắp xếp hợp lý.",
                 null, null, 2, date, date, null, null, null, null, null, null, null, null, null).context();
         assertThat(manThaiSonTra.criteria().unsupportedConstraints()).doesNotContain("PLACE_NAME_REQUIRES_COORDINATES");
+    }
+
+    @Test void assessTextDoesNotFlagRandomUuidAsVietnamesePhone() {
+        var cases = mock(AssessmentCaseStorePort.class);
+        var result = new AssessTextUseCase(model, cases)
+                .execute(owner, "Kiểm tra đơn hàng 14ceea3b-a086-4975-854a-1bdbaedc8a1d giúp tôi", false);
+        assertThat(result.contactMatches()).isEmpty();
+        assertThat(result.reasonCodes()).doesNotContain("EXTERNAL_CONTACT_DETECTED");
     }
 }

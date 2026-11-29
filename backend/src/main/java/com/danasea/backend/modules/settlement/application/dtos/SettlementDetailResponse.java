@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.settlement.application.dtos;
 
 import com.danasea.backend.modules.settlement.domain.models.SettlementStatus;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -27,5 +28,12 @@ public record SettlementDetailResponse(
     OffsetDateTime generatedAt,
     OffsetDateTime createdAt,
     OffsetDateTime updatedAt,
-    List<SettlementLineItemResponse> lineItems
-) {}
+    List<SettlementLineItemResponse> lineItems,
+    String settlementCode
+) {
+    public SettlementDetailResponse {
+        if ((settlementCode == null || settlementCode.isBlank()) && id != null) {
+            settlementCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_SETTLEMENT);
+        }
+    }
+}

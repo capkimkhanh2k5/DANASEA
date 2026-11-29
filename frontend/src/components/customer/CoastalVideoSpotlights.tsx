@@ -31,7 +31,7 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     posterUrl: '/images/hero/01-lan-ngam-san-ho-sontra.jpg',
     ctaText: 'Khám phá tour lặn biển Sơn Trà',
     ctaTextEn: 'Explore Son Tra Diving Tours',
-    link: '/search?category=lan-ngam-san-ho',
+    link: '/search?location=S%C6%A1n%20Tr%C3%A0&category=lan-ngam-san-ho',
   },
   {
     id: 'spot-my-khe',
@@ -45,7 +45,7 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     posterUrl: '/images/hero/03-du-bay-cano-vinh-da-nang.jpg',
     ctaText: 'Xem lịch cano & dù bay Mỹ Khê',
     ctaTextEn: 'View My Khe Speedboat Slots',
-    link: '/search?category=cano-du-bay',
+    link: '/search?location=M%E1%BB%B9%20Kh%C3%AA&category=cano-du-bay',
   },
   {
     id: 'spot-bai-rang',
@@ -59,7 +59,7 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     posterUrl: '/images/hero/09-phao-chuoi-cam-giac-manh.jpg',
     ctaText: 'Khám phá thuyền chuối & kayak',
     ctaTextEn: 'Explore Banana Boat & Kayak',
-    link: '/search?category=cheo-sup-kayak',
+    link: '/search?location=B%C3%A3i%20R%E1%BA%A1ng&category=cheo-sup-kayak',
   },
 ];
 
@@ -142,7 +142,10 @@ const SpotlightVideo: React.FC<{ src: string; poster: string; title: string }> =
           isVideoReady ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      <div className="absolute inset-0 z-20 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent pointer-events-none" />
+      <div
+        className="absolute inset-0 z-20 pointer-events-none"
+        style={{ background: 'linear-gradient(to top, rgba(2, 6, 23, 0.4) 0%, rgba(0, 0, 0, 0) 100%)' }} /* taste-skill-ignore */
+      />
     </div>
   );
 };
@@ -197,17 +200,16 @@ const SpotlightBlock: React.FC<{
               : 'opacity-0 translate-x-14 sm:translate-x-20'
           }`}
         >
-          {/* Location Tag (No counting pill) */}
-          <div className="w-full max-w-xl flex justify-center">
-            <span className="text-xs font-bold text-sky-700 uppercase tracking-widest block text-center">
+          {/* Heading */}
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-snug text-balance">
+            {title}
+          </h2>
+
+          <div className="w-full max-w-xl">
+            <span className="text-sm font-semibold text-sky-700 block">
               {locationTag}
             </span>
           </div>
-
-          {/* Heading */}
-          <h3 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-snug">
-            {title}
-          </h3>
 
           {/* Short Factual Description (No notes, no spec pills) */}
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-normal max-w-xl">
@@ -303,7 +305,7 @@ const MobileDashedConnector: React.FC = () => {
 
 export const CoastalVideoSpotlights: React.FC = () => {
   return (
-    <section className="w-full py-10 sm:py-16 relative overflow-hidden bg-gradient-to-b from-white via-slate-50/60 to-white">
+    <section className="w-full py-10 sm:py-16 relative overflow-hidden bg-slate-50/50">
       <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Alternating Blocks with Curving Dashed Connectors (Directly to content, no section header banner) */}

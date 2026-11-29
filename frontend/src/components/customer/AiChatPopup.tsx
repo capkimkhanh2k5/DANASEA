@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Minus, X, Send, RotateCcw } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Minus, X, Send, RotateCcw, LogIn } from 'lucide-react';
 import { useAiModalStore, type AiChatMessage } from '../../store/useAiModalStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { MarkdownText } from '../common/MarkdownText';
 import { AssistantCardList } from './AssistantCardList';
+import { CustomerContextPinButton, type CustomerPinnedContext } from './CustomerContextPinButton';
 import { formatTextWithDisplayCodes } from '../../utils/displayCode';
 import { DanaseaAiMascot } from './DanaseaAiMascot';
 
@@ -22,11 +25,16 @@ const QUICK_SUGGESTIONS_EN = [
 ];
 
 export const AiChatPopup: React.FC = () => {
-  const { isOpen, conversationId, messages, isGenerating, closeAiModal, sendMessage, clearHistory } = useAiModalStore();
+  const { isOpen, conversationId, messages, isGenerating, closeAiModal, sendMessage, clearHistory, prepareGuestLoginRedirect } = useAiModalStore();
+  const { isAuthenticated, accessToken } = useAuthStore();
   const { language } = useLanguageStore();
+  const location = useLocation();
   const isEn = language === 'en';
+  const isGuest = !isAuthenticated || !accessToken;
+  const returnTo = `${location.pathname}${location.search}`;
 
   const [inputValue, setInputValue] = useState('');
+  const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -56,8 +64,12 @@ export const AiChatPopup: React.FC = () => {
     if (!inputValue.trim() || isGenerating) return;
 
     const text = inputValue.trim();
+    const effectivePrompt = pinnedContext
+      ? `[Về ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.label} (ID: ${pinnedContext.id})]\n${text}`
+      : text;
     setInputValue('');
-    await sendMessage(text);
+    setPinnedContext(null);
+    await sendMessage(effectivePrompt);
   };
 
   const handleSuggestionClick = async (suggestion: string) => {
@@ -143,6 +155,19 @@ export const AiChatPopup: React.FC = () => {
                   language={isEn ? 'en' : 'vi'}
                   onQuickPrompt={handleSuggestionClick}
                 />
+                {isGuest && msg.requiresLogin && (
+                  <div className="mt-2 pt-2 border-t border-slate-100">
+                    <Link
+                      to="/auth"
+                      state={{ returnTo }}
+                      onClick={prepareGuestLoginRedirect}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px] transition-colors"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Sign in to DANASEA' : 'Đăng nhập tài khoản'}</span>
+                    </Link>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -175,8 +200,30 @@ export const AiChatPopup: React.FC = () => {
         ))}
       </div>
 
+      {/* Pinned Context Chip */}
+      {pinnedContext && (
+        <div className="px-3 pt-2 bg-white border-t border-slate-100 flex items-center gap-1.5 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium max-w-full">
+            <span className="truncate">{pinnedContext.label}</span>
+            <button
+              type="button"
+              onClick={() => setPinnedContext(null)}
+              className="text-sky-500 hover:text-sky-800 cursor-pointer shrink-0"
+              aria-label="Gỡ ngữ cảnh"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        </div>
+      )}
+
       {/* Input Deck */}
       <form onSubmit={handleSend} className="p-3 bg-white border-t border-slate-200/90 flex items-center gap-2 shrink-0">
+        <CustomerContextPinButton
+          pinned={pinnedContext}
+          onPin={setPinnedContext}
+          language={isEn ? 'en' : 'vi'}
+        />
         <input
           ref={inputRef}
           type="text"
@@ -184,7 +231,7 @@ export const AiChatPopup: React.FC = () => {
           onChange={(e) => setInputValue(e.target.value)}
           placeholder={isEn ? 'Ask a question or request advice...' : 'Nhập câu hỏi cần hỗ trợ...'}
           disabled={isGenerating}
-          className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:bg-white transition-all shadow-xs"
+          className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:bg-white transition-all shadow-xs disabled:opacity-60"
         />
         <button
           type="submit"

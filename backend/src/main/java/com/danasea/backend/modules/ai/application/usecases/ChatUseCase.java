@@ -1,18 +1,20 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.text.NumberFormat;
-import java.util.Arrays;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -23,30 +25,32 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
+import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
+import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
+import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
+import com.danasea.backend.modules.ai.application.tools.AiEvalFaultInjector;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutor;
-import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
-import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
+import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
-import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.domain.services.BookingIntent;
+import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -72,7 +76,8 @@ public class ChatUseCase {
             "tim (?:tour|dich vu|trai nghiem)|co (?:nhung )?(?:tour|goi|dich vu) nao|"
                     + "find|search|looking for|show me|suggest|what tours|any tours");
     private static final Pattern OTHER_TRAVEL_INTENT = CopilotRequest.words(
-            "lich trinh|so sanh|gan toi|thoi tiet|itinerary|compare|near me|forecast|weather");
+            "lich trinh|lap lich|len lich|len ke hoach|sap xep lich|ke hoach|so sanh|gan toi|thoi tiet|"
+                    + "itinerary|plan|planning|compare|near me|forecast|weather");
     private static final Pattern BOOKING_GUIDE = CopilotRequest.words("huong dan|lam the nao|how (?:do i|to)|guide");
     private static final Pattern BOOKING_WORKFLOW = CopilotRequest.words("dat tour|dat dich vu|book (?:a|the|my) (?:tour|service)|booking");
     private static final Pattern DISCOVERY_OR_PAYMENT = CopilotRequest.words("tim kiem|thanh toan|pay|search");
@@ -80,20 +85,20 @@ public class ChatUseCase {
             "phuong thuc thanh toan|cong thanh toan|ho tro thanh toan|cach thanh toan|hinh thuc thanh toan|"
                     + "payment method|payment provider|supported payment");
     private static final Pattern MISSING_TICKET_QUERY = Pattern.compile(
-            "(?:thanh toan|tra tien|paid).*(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve|missing ticket|didn'?t receive.*ticket|no ticket)"
-                    + "|(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve).*(?:thanh toan|tra tien)",
+            "(?:thanh toan|tra tien|paid|payment).*(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve|missing ticket|didn'?t receive.*ticket|no ticket)"
+                    + "|(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve|missing ticket|didn'?t receive.*ticket|no ticket).*(?:thanh toan|tra tien|paid|payment)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern QR_RULES_QUERY = Pattern.compile(
             "(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket).*(?:dung the nao|su dung|quet lai|nhieu lan|chu ky|cua so|hieu luc|scan|reuse|replay|how)"
-                    + "|(?:quet lai|nhieu lan|replay).*(?:\\bve qr\\b|\\bma qr\\b|\\bqr\\b)",
+                    + "|(?:quet lai|nhieu lan|reuse|replay).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BEYOND_HORIZON_WEATHER = Pattern.compile(
             "(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe).*(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month)"
-                    + "|(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang).*(?:thoi tiet|an toan|dam bao|du bao)",
+                    + "|(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month).*(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PRICE_CHANGED_QUERY = Pattern.compile(
             "(?:xac nhan|confirm|chot).*(?:gia da tang|gia tang|doi gia|gia thay doi|tang gia|price changed|price increased)"
-                    + "|(?:gia da tang|doi gia|gia thay doi).*(?:xac nhan|xu ly|confirm)",
+                    + "|(?:gia da tang|doi gia|gia thay doi|price changed|price increased).*(?:xac nhan|xu ly|confirm|checkout)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern SOLD_OUT_QUERY = Pattern.compile(
             "(?:xac nhan|confirm|chot).*(?:het cho|het slot|khong con cho|sold out|out of stock|slot.*unavailable)",
@@ -107,6 +112,19 @@ public class ChatUseCase {
     private static final Pattern ITINERARY_INDEX_REF = Pattern.compile(
             "(?:lich trinh|phuong an|itinerary)(?:\\s+(?:so|thu|number|#))?\\s*#?(\\d{1,2})\\b",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern ORDER_INDEX_REF = Pattern.compile(
+            "(?:don(?:\\s+hang)?|order)(?:\\s+(?:so|thu|number|#))?\\s*#?(\\d{1,2})\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern MY_ORDERS_QUERY = CopilotRequest.words(
+            "don hang cua toi|cac don hang|danh sach don|don da dat|xem don hang|tra cuu don hang|"
+                    + "my orders|list (?:my )?orders|my bookings|recent orders");
+    private static final Pattern ORDER_CONTEXT_KEYWORDS = CopilotRequest.words(
+            "don(?:\\s+(?:hang|dat|con|phu))?|ma don|order|sub.?order|booking|hoa don|ve dat");
+    private static final Pattern NON_ORDER_ENTITY_CUE = CopilotRequest.words(
+            "thoi tiet|weather|du bao|forecast|ca|slot|lich trinh|itinerary|dich vu|service|review|danh gia|so sanh|compare");
+    private static final Pattern COMPOUND_INTENT_CONNECTOR = CopilotRequest.words(
+            "roi|sau do|dong thoi|va cho biet|va xem|va kiem tra|va so sanh|va tong hop|kem theo|"
+                    + "then|and also|and check|and tell|and view|and show|and compare|and summari[sz]e");
     private static final Pattern RADIUS_KM_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*km\\b", Pattern.CASE_INSENSITIVE);
     private record ToolRequest(String name, String arguments) {}
     private static final int MAX_USER_MESSAGE_CHARS = 1800;
@@ -123,7 +141,14 @@ public class ChatUseCase {
     private final AssistantAuditLogService auditLogService;
     private PolicyChatAnswer policyAnswers;
     private CustomerPreferenceUseCase customerPreferences;
+    private AiEntityReferenceResolver entityResolver;
+    private AiEvalFaultInjector evalFaultInjector;
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    void setEvalFaultInjector(AiEvalFaultInjector evalFaultInjector) {
+        this.evalFaultInjector = evalFaultInjector;
+    }
 
     @Autowired
     void setPolicyAnswers(PolicyChatAnswer policyAnswers) {
@@ -133,6 +158,11 @@ public class ChatUseCase {
     @Autowired(required = false)
     void setCustomerPreferences(CustomerPreferenceUseCase customerPreferences) {
         this.customerPreferences = customerPreferences;
+    }
+
+    @Autowired(required = false)
+    void setEntityReferenceResolver(AiEntityReferenceResolver entityResolver) {
+        this.entityResolver = entityResolver;
     }
 
     @Autowired
@@ -174,18 +204,30 @@ public class ChatUseCase {
     }
 
     public LlmResponse processMessage(UUID conversationId, String content, SupportedLanguage language, UUID userId) {
-        return processMessageInternal(conversationId, content, language == null ? SupportedLanguage.VI : language, userId);
+        return processMessageInternal(conversationId, content, language == null ? SupportedLanguage.VI : language, userId, null, null);
+    }
+
+    public LlmResponse processMessage(UUID conversationId, String content, SupportedLanguage language, UUID userId,
+                                      String contextType, String contextId) {
+        return processMessageInternal(conversationId, content, language == null ? SupportedLanguage.VI : language, userId, contextType, contextId);
     }
 
     private LlmResponse processMessageInternal(
             UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId) {
+        return processMessageInternal(conversationId, userMessageContent, language, userId, null, null);
+    }
+
+    private LlmResponse processMessageInternal(
+            UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId,
+            String contextType, String contextId) {
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
-            return processWithinBudget(conversationId, userMessageContent, language, userId);
+            return processWithinBudget(conversationId, userMessageContent, language, userId, contextType, contextId);
         }
     }
 
     private LlmResponse processWithinBudget(
-            UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId) {
+            UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId,
+            String contextType, String contextId) {
         String effectiveContent = userMessageContent;
         if (effectiveContent != null && effectiveContent.length() > MAX_USER_MESSAGE_CHARS) {
             int maxChars = MAX_USER_MESSAGE_CHARS;
@@ -217,8 +259,13 @@ public class ChatUseCase {
                 answer.setContent(messages.get("ai.customer.finance_scope", language == null ? SupportedLanguage.EN : language));
                 return finish(conversationId, answer, List.of(), readContext(conversationId));
             }
+            ObjectNode initialState = readContext(conversationId);
+            UUID pinnedOrderId = resolvePinnedOrderId(userId, contextType, contextId);
+            if (language != null && userId == null && isGuestOrderInquiry(effectiveContent, contextType, contextId)) {
+                return finishGuestOrderLoginRequired(conversationId, language, initialState);
+            }
             if (policyAnswers != null && language != null) {
-                var policyReply = policyAnswers.resolve(effectiveContent, language, userId, null, false, null);
+                var policyReply = policyAnswers.resolve(effectiveContent, language, userId, null, false, pinnedOrderId);
                 if (policyReply != null) return finishPolicyReply(conversationId, policyReply);
             }
             if (language != null) {
@@ -235,6 +282,7 @@ public class ChatUseCase {
                                     "autoConfirmPayment", false, "autoReissueTicket", false));
                 }
                 if (PAYMENT_PROVIDERS_QUERY.matcher(query).find() && !BUDGET_SEARCH.matcher(query).find()
+                        && !isCompoundPaymentQuery(effectiveContent, query)
                         && toolExecutors.containsKey("get_payment_providers")) {
                     return finishPaymentProviders(conversationId, userId, language);
                 }
@@ -248,7 +296,8 @@ public class ChatUseCase {
                         && !CopilotRequest.words("lich trinh|itinerary").matcher(query).find()) {
                     return finishBeyondHorizonWeather(conversationId, language);
                 }
-                if (PolicyChatAnswer.reference(effectiveContent) == null) {
+                if (PolicyChatAnswer.reference(effectiveContent) == null
+                        && (entityResolver == null || !entityResolver.containsOrderLikeReference(effectiveContent))) {
                     if (PRICE_CHANGED_QUERY.matcher(query).find()) {
                         return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
                                 "ai.booking.price_changed_flow", Map.of("topic", "PRICE_CHANGED",
@@ -275,12 +324,23 @@ public class ChatUseCase {
                     return finish(conversationId, answer, List.of(), readContext(conversationId));
                 }
                 if (shouldReadBudgetSearch(effectiveContent, query)
-                        && (!readContext(conversationId).has("criteria") || needsBudgetClarification(effectiveContent))) {
+                        && (!initialState.has("criteria") || needsBudgetClarification(effectiveContent))) {
                     return finishBudgetSearch(conversationId, userId, language, effectiveContent);
                 }
-                UUID orderId = PolicyChatAnswer.reference(effectiveContent);
+                UUID orderId = resolveCustomerOrderFromTurn(userId, effectiveContent, query, pinnedOrderId, initialState);
                 if (orderId != null && TRIP_BRIEFING.matcher(query).find() && toolExecutors.containsKey("ai_marine_briefing")) {
                     return finishMarineBriefing(conversationId, userId, language, orderId);
+                }
+                if (userId != null) {
+                    if (orderId != null && toolExecutors.containsKey("ai_customer_support")) {
+                        return finishCustomerOrderLookup(conversationId, userId, language, orderId, effectiveContent, query, initialState);
+                    }
+                    if (orderId == null && hasExplicitUnresolvedOrderRef(effectiveContent, query)) {
+                        return finishOrderNotFoundInAccount(conversationId, language, initialState);
+                    }
+                    if (MY_ORDERS_QUERY.matcher(query).find() && toolExecutors.containsKey("ai_list_orders")) {
+                        return finishCustomerOrderList(conversationId, userId, language, initialState);
+                    }
                 }
             }
             return executeChatLoop(conversationId, language, userId, effectiveContent);
@@ -338,7 +398,7 @@ public class ChatUseCase {
             cards.add(new AssistantArtifact(UUID.randomUUID().toString(),
                     "ai_cancellation_preview".equals(reply.tool()) ? "CUSTOMER_SUPPORT" : "POLICY",
                     reply.tool(), "AVAILABLE", facts, List.of(new AssistantArtifact.Source(
-                    reply.tool(), "BACKEND_TOOL", reply.tool(), java.time.OffsetDateTime.now())),
+                    reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now())),
                     List.of(), List.of(), false));
         }
         return finish(conversationId, response, cards, readContext(conversationId));
@@ -394,7 +454,7 @@ public class ChatUseCase {
         String callId = UUID.randomUUID().toString();
         var card = new AssistantArtifact(callId, cardType, toolName, "AVAILABLE", facts,
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", toolName + ":" + callId,
-                        java.time.OffsetDateTime.now())),
+                        OffsetDateTime.now())),
                 List.of(), List.of(), false);
         return finish(conversationId, response, List.of(card), readContext(conversationId));
     }
@@ -408,7 +468,7 @@ public class ChatUseCase {
                 Map.of("status", "UNKNOWN", "reason", "WAITING_FOR_FORECAST", "forecastHorizonDays", 16,
                         "plannerHorizonDays", 14, "bookingAuthorized", false, "requiresRevalidation", true),
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", "ai_weather_slot:" + callId,
-                        java.time.OffsetDateTime.now())),
+                        OffsetDateTime.now())),
                 List.of(), List.of(), false);
         return finish(conversationId, response, List.of(card), readContext(conversationId));
     }
@@ -448,7 +508,7 @@ public class ChatUseCase {
         String callId = UUID.randomUUID().toString();
         var card = new AssistantArtifact(callId, "CUSTOMER_SUPPORT", "ai_customer_support", "AVAILABLE", facts,
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", "ai_preferences:" + callId,
-                        java.time.OffsetDateTime.now())),
+                        OffsetDateTime.now())),
                 List.of(), List.of(), false);
         return finish(conversationId, response, List.of(card), readContext(conversationId));
     }
@@ -480,6 +540,7 @@ public class ChatUseCase {
         boolean nearbyIntent = language != null && NEARBY_INTENT.matcher(CopilotRequest.normalize(message)).find()
                 && toolExecutors.containsKey("ai_nearby_services");
         boolean hasAreaWeather = false;
+        boolean clarificationRequired = false;
         boolean permitsBooking = language == null || BookingIntent.permitsConfirmation(message);
 
         for (int i = 0; i < MAX_CHAT_ITERATIONS && System.nanoTime() < deadline; i++) {
@@ -496,6 +557,9 @@ public class ChatUseCase {
             if (response == null) break;
             lastResponse = response;
             if (response.getToolCalls() != null && !response.getToolCalls().isEmpty()) {
+                if (clarificationRequired && language != null && !cards.isEmpty()) {
+                    return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm");
+                }
                 try {
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.ASSISTANT, response.getContent(),
                             objectMapper.writeValueAsString(response.getToolCalls()));
@@ -505,7 +569,7 @@ public class ChatUseCase {
                 boolean executedNewTool = false;
                 for (ToolCall call : response.getToolCalls()) {
                     if (++toolCount > 12 || System.nanoTime() >= deadline) break;
-                    ToolCall effectiveCall = maybeRouteNearbyCall(call, nearbyIntent);
+                    ToolCall effectiveCall = maybeRouteSlotWeatherCall(maybeRouteNearbyCall(call, nearbyIntent));
                     ToolExecutor executor = toolExecutors.get(effectiveCall.getName());
                     String arguments = language == null ? effectiveCall.getArguments() : mergeCriteria(effectiveCall, state, message);
                     var request = new ToolRequest(effectiveCall.getName(), canonicalJson(arguments));
@@ -533,11 +597,14 @@ public class ChatUseCase {
                     if (needsBookingIntent) continue;
                     AssistantArtifact card = artifactMapper.map(effectiveCall, result, conversationId);
                     cards.add(card);
+                    if ("NEEDS_INPUT".equals(card.status()) || !card.requiredInputs().isEmpty()) {
+                        clarificationRequired = true;
+                    }
                     rememberSuccessfulCriteria(state, arguments, card);
                 }
                 if (!executedNewTool) {
                     if (language != null && !cards.isEmpty()) {
-                        return finalizeFromCards(conversationId, language, cards, state, lastResponse, message);
+                        return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm");
                     }
                     break;
                 }
@@ -548,20 +615,21 @@ public class ChatUseCase {
                     String slotPrompt = messages.get("ai.weather.slot_required", language);
                     response.setContent(areaSummary == null ? slotPrompt : areaSummary + "\n\n" + slotPrompt);
                     response.setResponseStatus("NEEDS_INPUT");
-                    return finish(conversationId, response, cards, state);
+                    return finish(conversationId, response, cards, state, "llm");
                 }
                 if (containsPolicyKeywords(response.getContent())) {
                     protectPolicyClaims(response, message, language, cards, artifactMapper);
                 }
                 if (language != null) {
+                    protectNearbyNoMatches(response, cards, language);
                     enrichGroundedCitations(response, cards, language, message);
                 }
-                return finish(conversationId, response, cards, state);
+                return finish(conversationId, response, cards, state, "llm");
             }
             if (toolCount >= 12) break;
         }
         if (language != null && !cards.isEmpty()) {
-            return finalizeFromCards(conversationId, language, cards, state, lastResponse, message);
+            return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, toolCount > 0 ? "llm" : "fallback");
         }
         LlmResponse timeout = new LlmResponse();
         boolean hasServiceResults = cards.stream().anyMatch(this::hasServiceResults);
@@ -569,7 +637,50 @@ public class ChatUseCase {
                 language == null ? SupportedLanguage.EN : language));
         timeout.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         timeout.setResponseStatus("PARTIAL");
-        return finish(conversationId, timeout, cards, state);
+        return finish(conversationId, timeout, cards, state, "fallback");
+    }
+
+    private void protectNearbyNoMatches(LlmResponse response, List<AssistantArtifact> cards, SupportedLanguage language) {
+        AssistantArtifact noMatchNearby = cards.stream()
+                .filter(c -> "ai_nearby_services".equals(c.tool()) && "NO_MATCHES".equals(c.status()))
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (noMatchNearby == null || cards.stream().anyMatch(this::hasServiceResults)) return;
+        String normalized = CopilotRequest.normalize(response.getContent());
+        boolean acknowledgesNoMatch = normalized.contains("khong tim thay")
+                || normalized.contains("khong co dich vu")
+                || normalized.contains("khong co ket qua")
+                || normalized.contains("chua tim thay")
+                || normalized.contains("chua co dich vu")
+                || normalized.contains("no matching")
+                || normalized.contains("no services found")
+                || normalized.contains("no bookable services")
+                || normalized.contains("did not find any")
+                || normalized.contains("couldn't find any")
+                || normalized.contains("no results");
+        if (acknowledgesNoMatch) return;
+        Object ctxObj = noMatchNearby.facts().get("context");
+        String radius = null;
+        String coords = null;
+        if (ctxObj instanceof Map<?, ?> ctx) {
+            if (ctx.get("radiusKm") != null) radius = fmtMetric(ctx.get("radiusKm"));
+            if (ctx.get("latitude") != null && ctx.get("longitude") != null) {
+                coords = ctx.get("latitude") + ", " + ctx.get("longitude");
+            }
+        }
+        if (language == SupportedLanguage.EN) {
+            String scope = radius != null && coords != null
+                    ? "within " + radius + " km of (" + coords + ")"
+                    : "within the requested radius";
+            response.setContent("No currently bookable services were found " + scope
+                    + ". You can expand the search radius or try another area or date in Da Nang.");
+        } else {
+            String scope = radius != null && coords != null
+                    ? "trong bán kính " + radius + " km quanh tọa độ (" + coords + ")"
+                    : "trong bán kính bạn yêu cầu";
+            response.setContent("Không tìm thấy dịch vụ nào còn chỗ " + scope
+                    + ". Bạn có thể mở rộng bán kính tìm kiếm hoặc chọn khu vực, ngày khác tại Đà Nẵng để thử lại.");
+        }
     }
 
     private void protectPolicyClaims(LlmResponse response, String message, SupportedLanguage language,
@@ -588,7 +699,7 @@ public class ChatUseCase {
                 return;
             }
             var quote = cards.stream().filter(card -> "SERVICE_DETAIL".equals(card.type()) && !card.sources().isEmpty())
-                    .map(card -> serviceQuote(card, replyLanguage)).filter(java.util.Objects::nonNull).findFirst();
+                    .map(card -> serviceQuote(card, replyLanguage)).filter(Objects::nonNull).findFirst();
             if (quote.isPresent()) {
                 response.setContent(quote.get());
                 return;
@@ -629,6 +740,22 @@ public class ChatUseCase {
     private String executeTool(ToolExecutor executor, String arguments, SupportedLanguage language,
                                UUID conversationId, UUID userId, ToolCall call) {
         if (executor == null) return "{\"errorCode\":\"AI_TOOL_UNKNOWN\"}";
+        if (evalFaultInjector != null) {
+            var injected = evalFaultInjector.interceptTool(call.getName(), arguments, conversationId,
+                    () -> runToolExecutor(executor, arguments, language, conversationId, userId, call));
+            if (injected.isPresent()) {
+                log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=true args={}",
+                        conversationId, call.getName(), abbreviateArgs(arguments));
+                return injected.get();
+            }
+        }
+        log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=false args={}",
+                conversationId, call.getName(), abbreviateArgs(arguments));
+        return runToolExecutor(executor, arguments, language, conversationId, userId, call);
+    }
+
+    private String runToolExecutor(ToolExecutor executor, String arguments, SupportedLanguage language,
+                                   UUID conversationId, UUID userId, ToolCall call) {
         try {
             return language == null ? executor.execute(arguments)
                     : executor.execute(arguments, new ToolExecutionContext(language, conversationId, userId));
@@ -636,6 +763,12 @@ public class ChatUseCase {
             log.warn("Assistant tool {} failed", call.getName());
             return "{\"errorCode\":\"AI_TOOL_UNAVAILABLE\"}";
         }
+    }
+
+    private String abbreviateArgs(String arguments) {
+        if (arguments == null) return "{}";
+        String compact = arguments.replaceAll("[\\r\\n]+", " ").trim();
+        return compact.length() > 300 ? compact.substring(0, 300) + "..." : compact;
     }
 
     private boolean hasServiceResults(AssistantArtifact card) {
@@ -648,6 +781,13 @@ public class ChatUseCase {
     }
 
     private LlmResponse finish(UUID conversationId, LlmResponse response, List<AssistantArtifact> cards, ObjectNode state) {
+        return finish(conversationId, response, cards, state, "fast_path");
+    }
+
+    private LlmResponse finish(UUID conversationId, LlmResponse response, List<AssistantArtifact> cards, ObjectNode state, String route) {
+        List<String> cardTools = cards.stream().map(AssistantArtifact::tool).filter(Objects::nonNull).toList();
+        log.info("AI_CHAT_ROUTE_TRACE role=CUSTOMER conversationId={} route={} toolCount={} tools={}",
+                conversationId, route, cardTools.size(), cardTools);
         response.setCards(List.copyOf(cards));
         Set<String> required = new LinkedHashSet<>();
         cards.forEach(card -> required.addAll(card.requiredInputs()));
@@ -678,7 +818,7 @@ public class ChatUseCase {
             return mergeItineraryArguments(call, state, message);
         }
         if (!Set.of("ai_smart_search", "ai_recommend_services", "ai_nearby_services", "ai_compare_services",
-                "ai_plan_itinerary", "ai_weather_slot", "search_services", "get_service_detail").contains(call.getName())) return call.getArguments();
+                "ai_plan_itinerary", "ai_weather_slot", "get_service_detail").contains(call.getName())) return call.getArguments();
         try {
             if (call.getArguments() == null || call.getArguments().length() > 8000) return call.getArguments();
             if (!(objectMapper.readTree(call.getArguments()) instanceof ObjectNode arguments)) return call.getArguments();
@@ -713,8 +853,21 @@ public class ChatUseCase {
 
             if (supplied != null) {
                 supplied.fields().forEachRemaining(field -> {
-                    if (!field.getValue().isNull()) criteria.set(field.getKey(), field.getValue());
-                    else criteria.remove(field.getKey());
+                    if (!field.getValue().isNull()) {
+                        if ("query".equals(field.getKey()) && field.getValue().isArray()) {
+                            List<String> parts = new ArrayList<>();
+                            field.getValue().forEach(item -> {
+                                if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                                    parts.add(item.asText().trim());
+                                }
+                            });
+                            criteria.put("query", String.join(" ", parts));
+                        } else {
+                            criteria.set(field.getKey(), field.getValue());
+                        }
+                    } else {
+                        criteria.remove(field.getKey());
+                    }
                 });
             }
 
@@ -739,9 +892,11 @@ public class ChatUseCase {
 
             BigDecimal budget = TravelQueryParser.budget(message);
             Integer partySize = TravelQueryParser.partySize(message);
+            boolean savedHadPartySize = saved != null && saved.hasNonNull("partySize");
             if (partySize != null) {
                 criteria.put("partySize", partySize);
-                if ("search_services".equals(call.getName())) arguments.remove("partySize");
+            } else if (!savedHadPartySize && TravelQueryParser.mentionsCollectiveGroup(message)) {
+                criteria.remove("partySize");
             }
             if ("ai_nearby_services".equals(call.getName()) && !criteria.hasNonNull("radiusKm") && message != null) {
                 Matcher radiusMatch = RADIUS_KM_PATTERN.matcher(TravelQueryParser.normalize(message));
@@ -758,17 +913,13 @@ public class ChatUseCase {
                     budget = budget.multiply(BigDecimal.valueOf(travelers));
                 }
                 criteria.put("totalBudget", budget).put("budgetBasis", perPerson ? "PER_PERSON" : "TOTAL");
-                if ("search_services".equals(call.getName())) arguments.remove("max_price");
             } else if (needsBudgetClarification(message)) {
                 criteria.remove("totalBudget");
                 criteria.put("query", message);
-                if ("search_services".equals(call.getName())) arguments.remove(List.of("query", "category", "max_price"));
             } else if (saved != null && saved.hasNonNull("totalBudget") && !explicitReset) {
                 criteria.set("totalBudget", saved.get("totalBudget"));
-                if ("search_services".equals(call.getName())) arguments.remove("max_price");
             }
 
-            if ("search_services".equals(call.getName()) && arguments.hasNonNull("query")) criteria.set("query", arguments.get("query"));
             if (!criteria.hasNonNull("query")) criteria.put("query", message);
             if (criteria.path("limit").asInt(15) > 15 || !criteria.hasNonNull("limit")) criteria.put("limit", 15);
             arguments.set("criteria", criteria);
@@ -777,7 +928,11 @@ public class ChatUseCase {
     }
 
     private void rememberSuccessfulCriteria(ObjectNode state, String arguments, AssistantArtifact card) {
-        if (card.sources().isEmpty()) return;
+        if (card.sources().isEmpty() || "NEEDS_INPUT".equals(card.status())) return;
+        if ("ai_nearby_services".equals(card.tool()) && "NO_MATCHES".equals(card.status())) {
+            state.remove("selectedBookingCandidate");
+            state.remove("serviceId");
+        }
         try {
             JsonNode criteria = objectMapper.readTree(arguments).get("criteria");
             if (criteria != null && criteria.isObject()) {
@@ -805,9 +960,22 @@ public class ChatUseCase {
                 if (item.get("lifecycle") instanceof String lc) entry.put("lifecycle", lc);
                 if (item.get("from") instanceof String f) entry.put("from", f);
                 if (item.get("to") instanceof String t) entry.put("to", t);
-                displayed.add(entry);
+            displayed.add(entry);
             }
             state.set("displayedItineraries", displayed);
+        }
+        if ("ai_list_orders".equals(card.tool()) && card.facts().get("orders") instanceof List<?> orders) {
+            var displayedOrders = objectMapper.createArrayNode();
+            for (int idx = 0; idx < Math.min(10, orders.size()); idx++) {
+                if (!(orders.get(idx) instanceof Map<?, ?> item)) continue;
+                ObjectNode entry = objectMapper.createObjectNode();
+                entry.put("index", item.get("index") instanceof Number n ? n.intValue() : idx + 1);
+                if (item.get("id") instanceof String id) entry.put("id", id);
+                if (item.get("orderCode") instanceof String code) entry.put("orderCode", code);
+                if (item.get("status") instanceof String st) entry.put("status", st);
+                displayedOrders.add(entry);
+            }
+            state.set("displayedOrders", displayedOrders);
         }
         if (Set.of("ai_get_itinerary", "ai_replan_itinerary", "ai_itinerary_history").contains(card.tool())) {
             Object version = card.facts().getOrDefault("version", card.facts().get("currentVersion"));
@@ -911,14 +1079,45 @@ public class ChatUseCase {
             sb.append("Last inspected bookable candidate (recheck before request_booking_confirmation): ")
                     .append(state.get("selectedBookingCandidate")).append(". ");
         }
+        if (entityResolver != null && message != null && !message.isBlank()) {
+            for (UUID uuid : entityResolver.extractUuids(message)) {
+                if (entityResolver.isKnownSlotUuid(uuid)) {
+                    sb.append("Entity hint: UUID ").append(uuid)
+                            .append(" is a service slotId (use ai_weather_slot(slotId=\"").append(uuid)
+                            .append("\"), NOT get_service_detail or ai_customer_support). ");
+                } else if (entityResolver.isKnownServiceUuid(uuid)) {
+                    sb.append("Entity hint: UUID ").append(uuid)
+                            .append(" is a published serviceId (use get_service_detail, NOT ai_customer_support). ");
+                }
+            }
+        }
         if (sb.isEmpty()) return null;
         return sb.append("Current request: ").append(message).toString();
     }
 
     private ToolCall maybeRouteNearbyCall(ToolCall call, boolean nearbyIntent) {
-        if (!nearbyIntent) return call;
-        if (!"search_services".equals(call.getName()) && !"ai_smart_search".equals(call.getName())) return call;
+        if (!nearbyIntent || !"ai_smart_search".equals(call.getName())) return call;
         return new ToolCall(call.getId(), "ai_nearby_services", call.getArguments());
+    }
+
+    private ToolCall maybeRouteSlotWeatherCall(ToolCall call) {
+        if (entityResolver == null || !"get_service_detail".equals(call.getName()) || call.getArguments() == null) {
+            return call;
+        }
+        try {
+            if (objectMapper.readTree(call.getArguments()) instanceof ObjectNode args && args.hasNonNull("service_id")) {
+                UUID candidate = UUID.fromString(args.get("service_id").asText().trim());
+                if (entityResolver.isKnownSlotUuid(candidate) && !entityResolver.isKnownServiceUuid(candidate)) {
+                    ObjectNode weatherArgs = objectMapper.createObjectNode().put("slotId", candidate.toString());
+                    if (args.has("criteria") && args.get("criteria").isObject()) {
+                        weatherArgs.set("criteria", args.get("criteria"));
+                    }
+                    return new ToolCall(call.getId(), "ai_weather_slot", weatherArgs.toString());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return call;
     }
 
     private String canonicalJson(String raw) {
@@ -1117,7 +1316,7 @@ public class ChatUseCase {
 
     private LlmResponse finalizeFromCards(UUID conversationId, SupportedLanguage language,
                                           List<AssistantArtifact> cards, ObjectNode state, LlmResponse lastResponse,
-                                          String userMessage) {
+                                          String userMessage, String route) {
         LlmResponse out = new LlmResponse();
         out.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         boolean hasNeedsInput = cards.stream().anyMatch(c -> "NEEDS_INPUT".equals(c.status()) || !c.requiredInputs().isEmpty());
@@ -1126,8 +1325,13 @@ public class ChatUseCase {
         AssistantArtifact itineraryCard = cards.stream().filter(c -> "ITINERARY".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
         AssistantArtifact listCard = cards.stream().filter(c -> "ITINERARY_LIST".equals(c.type())).findFirst().orElse(null);
         AssistantArtifact historyCard = cards.stream().filter(c -> "ITINERARY_HISTORY".equals(c.type())).findFirst().orElse(null);
+        AssistantArtifact supportCard = cards.stream().filter(c -> "CUSTOMER_SUPPORT".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
+        AssistantArtifact orderListCard = cards.stream().filter(c -> "ORDER_LIST".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
+        AssistantArtifact briefingCard = cards.stream().filter(c -> "MARINE_BRIEFING_CARD".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
         AssistantArtifact reviewCard = cards.stream().filter(c -> "REVIEW_SUMMARY".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
         AssistantArtifact paymentCard = cards.stream().filter(c -> "PAYMENT_PROVIDERS".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
+        AssistantArtifact comparisonCard = cards.stream().filter(c -> "COMPARISON".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
+        AssistantArtifact serviceDetailCard = cards.stream().filter(c -> "SERVICE_DETAIL".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
         boolean noMatches = cards.stream().anyMatch(c -> "NO_MATCHES".equals(c.status()));
 
         if (hasNeedsInput) {
@@ -1139,6 +1343,15 @@ public class ChatUseCase {
             out.setResponseStatus("NEEDS_INPUT");
         } else if (hasBookingCard) {
             out.setContent(messages.get("ai.booking.confirmation_ready", language));
+            out.setResponseStatus("ANSWERED");
+        } else if (supportCard != null) {
+            out.setContent(formatCustomerSupportMessage(supportCard, language));
+            out.setResponseStatus("ANSWERED");
+        } else if (orderListCard != null) {
+            out.setContent(formatOrderListMessage(orderListCard, language));
+            out.setResponseStatus("ANSWERED");
+        } else if (briefingCard != null) {
+            out.setContent(messages.get("ai.weather.briefing", language));
             out.setResponseStatus("ANSWERED");
         } else if (itineraryCard != null) {
             String key = "ai_replan_itinerary".equals(itineraryCard.tool())
@@ -1154,11 +1367,25 @@ public class ChatUseCase {
         } else if (paymentCard != null) {
             out.setContent(formatPaymentProvidersMessage(paymentCard, language));
             out.setResponseStatus("ANSWERED");
+        } else if (comparisonCard != null) {
+            out.setContent(formatComparisonFallbackSummary(comparisonCard, language));
+            out.setResponseStatus("PARTIAL".equals(comparisonCard.status()) ? "PARTIAL" : "ANSWERED");
         } else if (reviewCard != null) {
             out.setContent(formatReviewFallbackSummary(reviewCard, language));
             out.setResponseStatus("ANSWERED");
         } else if (hasServiceResults) {
             out.setContent(messages.get("ai.search.results_available", language));
+            out.setResponseStatus("ANSWERED");
+        } else if (serviceDetailCard != null) {
+            String quote = serviceQuote(serviceDetailCard, language);
+            if (quote != null) {
+                out.setContent(quote);
+            } else {
+                String name = String.valueOf(serviceDetailCard.facts().getOrDefault("name", ""));
+                out.setContent(language == SupportedLanguage.EN
+                        ? "Here are the verified details for " + name + ". See the service card below."
+                        : "Dưới đây là thông tin chi tiết xác thực của dịch vụ " + name + ". Bạn có thể xem đầy đủ trong thẻ bên dưới.");
+            }
             out.setResponseStatus("ANSWERED");
         } else if (noMatches) {
             out.setContent(messages.get("ai.search.no_matches", language));
@@ -1168,7 +1395,70 @@ public class ChatUseCase {
             out.setResponseStatus("PARTIAL");
         }
         enrichGroundedCitations(out, cards, language, userMessage);
-        return finish(conversationId, out, cards, state);
+        return finish(conversationId, out, cards, state, route);
+    }
+
+    private String formatComparisonFallbackSummary(AssistantArtifact card, SupportedLanguage language) {
+        boolean isEn = language == SupportedLanguage.EN;
+        boolean partial = "PARTIAL".equals(card.status());
+        Map<String, Object> facts = card.facts();
+        NumberFormat fmt = NumberFormat.getNumberInstance(language.locale());
+        List<String> lines = new ArrayList<>();
+        String cheapestName = null;
+        BigDecimal cheapestPrice = null;
+
+        if (facts.get("matrix") instanceof List<?> matrix) {
+            for (Object rowObj : matrix) {
+                if (!(rowObj instanceof Map<?, ?> row)) continue;
+                String name = row.get("serviceName") instanceof String s ? s
+                        : (row.get("name") instanceof String s2 ? s2 : null);
+                if (name == null || name.isBlank()) continue;
+                String code = row.get("serviceCode") instanceof String c && !c.isBlank() ? " (#" + c + ")" : "";
+                BigDecimal total = extractNumber(row.get("partyTotal"));
+                if (total == null) total = extractNumber(row.get("lowestPartyTotal"));
+                if (total == null) total = extractNumber(row.get("minPrice"));
+                if (total != null && (cheapestPrice == null || total.compareTo(cheapestPrice) < 0)) {
+                    cheapestPrice = total;
+                    cheapestName = name + code;
+                }
+                String pricePart = total != null ? fmt.format(total) + (isEn ? " VND" : " ₫")
+                        : (isEn ? "price unavailable" : "chưa có giá khả dụng");
+                lines.add("- **" + name + "**" + code + ": " + pricePart);
+            }
+        }
+        if (lines.isEmpty() && facts.get("services") instanceof List<?> services) {
+            for (Object svcObj : services) {
+                if (!(svcObj instanceof Map<?, ?> svc)) continue;
+                String name = svc.get("name") instanceof String s ? s : null;
+                if (name == null || name.isBlank()) continue;
+                String code = svc.get("serviceCode") instanceof String c && !c.isBlank() ? " (#" + c + ")" : "";
+                lines.add("- **" + name + "**" + code);
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        if (partial) {
+            sb.append(isEn
+                    ? "Comparison data is currently partial because one or more source services could not be fully retrieved (status: PARTIAL). Below is the verified portion currently available:"
+                    : "Kết quả so sánh hiện chỉ đầy đủ một phần do thiếu dữ liệu nguồn từ một hoặc nhiều dịch vụ (trạng thái: PARTIAL), nên chưa thể so sánh trọn vẹn cả hai lựa chọn. Phần thông tin đã xác thực:");
+        } else {
+            sb.append(messages.get("ai.search.comparison_available", language));
+        }
+        if (!lines.isEmpty()) {
+            sb.append("\n").append(String.join("\n", lines));
+        }
+        if (!partial && cheapestName != null && cheapestPrice != null) {
+            sb.append("\n").append(isEn
+                    ? "Lower-priced option from current verified quotes: **" + cheapestName + "** (" + fmt.format(cheapestPrice) + " VND)."
+                    : "Lựa chọn có chi phí thấp hơn theo báo giá xác thực hiện tại: **" + cheapestName + "** (" + fmt.format(cheapestPrice) + " ₫).");
+        }
+        return sb.toString();
+    }
+
+    private BigDecimal extractNumber(Object value) {
+        if (value instanceof BigDecimal bd) return bd;
+        if (value instanceof Number n) return new BigDecimal(n.toString());
+        return null;
     }
 
     private String formatReviewFallbackSummary(AssistantArtifact card, SupportedLanguage language) {
@@ -1180,6 +1470,253 @@ public class ChatUseCase {
         return language == SupportedLanguage.EN
                 ? String.format("Review summary: average %s/5 from %s/%s public reviews (status: %s).", avg, sampled, total, status)
                 : String.format("Tổng hợp đánh giá: điểm trung bình %s/5 trên %s/%s đánh giá công khai (trạng thái: %s).", avg, sampled, total, status);
+    }
+
+    private UUID resolvePinnedOrderId(UUID userId, String contextType, String contextId) {
+        if (contextType == null || contextId == null || contextId.isBlank()) {
+            return null;
+        }
+        String normalizedType = contextType.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("ORDER", "SUB_ORDER").contains(normalizedType)) {
+            return null;
+        }
+        if (entityResolver != null && userId != null) {
+            return entityResolver.resolveOrderForCustomer(userId, contextId)
+                    .map(AiEntityReferenceResolver.ResolvedOrder::masterOrderId)
+                    .orElse(null);
+        }
+        try {
+            return UUID.fromString(contextId.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private boolean isGuestOrderInquiry(String message, String contextType, String contextId) {
+        if (contextType != null && Set.of("ORDER", "SUB_ORDER").contains(contextType.trim().toUpperCase(Locale.ROOT))
+                && contextId != null && !contextId.isBlank()) {
+            return true;
+        }
+        String norm = CopilotRequest.normalize(message);
+        if (MY_ORDERS_QUERY.matcher(norm).find()) {
+            return true;
+        }
+        if (entityResolver != null) {
+            if (!entityResolver.extractCodes(message, Set.of("ORD", "SUB", "DNS")).isEmpty()) {
+                return true;
+            }
+            return !entityResolver.extractUuids(message).isEmpty() && ORDER_CONTEXT_KEYWORDS.matcher(norm).find();
+        }
+        return false;
+    }
+
+    private UUID resolveCustomerOrderFromTurn(UUID userId, String rawMessage, String normalizedQuery,
+                                              UUID pinnedOrderId, ObjectNode state) {
+        if (pinnedOrderId != null) {
+            return pinnedOrderId;
+        }
+        if (userId != null && entityResolver != null) {
+            var resolved = entityResolver.resolveOrderForCustomer(userId, rawMessage);
+            if (resolved.isPresent()) {
+                return resolved.get().masterOrderId();
+            }
+        }
+        if (state != null && state.path("displayedOrders").isArray() && rawMessage != null) {
+            Matcher idxMatch = ORDER_INDEX_REF.matcher(normalizedQuery);
+            if (idxMatch.find()) {
+                int targetIdx = Integer.parseInt(idxMatch.group(1));
+                for (JsonNode entry : state.path("displayedOrders")) {
+                    if (entry.path("index").asInt(-1) == targetIdx && entry.hasNonNull("id")) {
+                        try {
+                            return UUID.fromString(entry.get("id").asText());
+                        } catch (IllegalArgumentException ignored) { }
+                    }
+                }
+            }
+        }
+        UUID rawUuid = PolicyChatAnswer.reference(rawMessage);
+        if (rawUuid != null && isExplicitUnresolvedOrderContext(rawUuid, normalizedQuery)) {
+            return rawUuid;
+        }
+        return null;
+    }
+
+    private boolean hasExplicitUnresolvedOrderRef(String rawMessage, String normalizedQuery) {
+        if (entityResolver != null && !entityResolver.extractCodes(rawMessage, Set.of("ORD", "SUB", "DNS")).isEmpty()) {
+            return true;
+        }
+        UUID rawUuid = PolicyChatAnswer.reference(rawMessage);
+        return rawUuid != null && isExplicitUnresolvedOrderContext(rawUuid, normalizedQuery);
+    }
+
+    private boolean isExplicitUnresolvedOrderContext(UUID rawUuid, String normalizedQuery) {
+        if (rawUuid == null || normalizedQuery == null || normalizedQuery.isBlank()) {
+            return false;
+        }
+        if (NON_ORDER_ENTITY_CUE.matcher(normalizedQuery).find()) {
+            return false;
+        }
+        if (entityResolver != null && entityResolver.isKnownNonOrderUuid(rawUuid)) {
+            return false;
+        }
+        return ORDER_CONTEXT_KEYWORDS.matcher(normalizedQuery).find();
+    }
+
+    private boolean isCompoundPaymentQuery(String rawMessage, String normalizedQuery) {
+        if (PolicyChatAnswer.reference(rawMessage) != null) {
+            return true;
+        }
+        if (entityResolver != null && !entityResolver.extractCodes(rawMessage, Set.of("SRV", "SVC", "SLOT", "ORD", "SUB")).isEmpty()) {
+            return true;
+        }
+        if (OTHER_TRAVEL_INTENT.matcher(normalizedQuery).find()) {
+            return true;
+        }
+        return COMPOUND_INTENT_CONNECTOR.matcher(normalizedQuery).find()
+                && CopilotRequest.words("xem|chi tiet|dich vu|service|chinh sach|policy|danh gia|review").matcher(normalizedQuery).find();
+    }
+
+    private LlmResponse finishGuestOrderLoginRequired(UUID conversationId, SupportedLanguage language, ObjectNode state) {
+        var response = new LlmResponse();
+        response.setContent(messages.get("ai.guest.login_required_for_orders", language));
+        response.setResponseStatus("NEEDS_INPUT");
+        var card = new AssistantArtifact(UUID.randomUUID().toString(), "CUSTOMER_SUPPORT", "ai_customer_support",
+                "NEEDS_INPUT", Map.of("requiredInputs", List.of("AUTHENTICATION")), List.of(), List.of(),
+                List.of("AUTHENTICATION"), false);
+        return finish(conversationId, response, List.of(card), state);
+    }
+
+    private LlmResponse finishOrderNotFoundInAccount(UUID conversationId, SupportedLanguage language, ObjectNode state) {
+        var response = new LlmResponse();
+        response.setContent(messages.get("ai.order.not_found_in_account", language));
+        response.setResponseStatus("ANSWERED");
+        var card = new AssistantArtifact(UUID.randomUUID().toString(), "CUSTOMER_SUPPORT", "ai_customer_support",
+                "UNAVAILABLE", Map.of("errorCode", "ORDER_NOT_FOUND_OR_DENIED"), List.of(), List.of(), List.of(), false);
+        return finish(conversationId, response, List.of(card), state);
+    }
+
+    private LlmResponse finishCustomerOrderLookup(UUID conversationId, UUID userId, SupportedLanguage language,
+                                                    UUID orderId, String message, String normalizedQuery, ObjectNode state) {
+        boolean includePreview = CopilotRequest.words("huy|hoan|refund|cancel").matcher(normalizedQuery).find();
+        var args = objectMapper.createObjectNode()
+                .put("orderId", orderId.toString())
+                .put("message", message == null || message.isBlank() ? "Check order details" : message)
+                .put("includeCancellationPreview", includePreview);
+        var call = new ToolCall(UUID.randomUUID().toString(), "ai_customer_support", args.toString());
+        String result = executeTool(toolExecutors.get(call.getName()), call.getArguments(), language, conversationId, userId, call);
+        var card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
+        var response = new LlmResponse();
+        if ("UNAVAILABLE".equals(card.status())) {
+            response.setContent(messages.get("ai.order.not_found_in_account", language));
+            response.setResponseStatus("ANSWERED");
+        } else {
+            response.setContent(formatCustomerSupportMessage(card, language));
+            response.setResponseStatus("ANSWERED");
+            state.put("orderId", orderId.toString());
+        }
+        return finish(conversationId, response, List.of(card), state);
+    }
+
+    private LlmResponse finishCustomerOrderList(UUID conversationId, UUID userId, SupportedLanguage language, ObjectNode state) {
+        var call = new ToolCall(UUID.randomUUID().toString(), "ai_list_orders", "{\"limit\":5}");
+        String result = executeTool(toolExecutors.get(call.getName()), call.getArguments(), language, conversationId, userId, call);
+        var card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
+        rememberItineraryState(state, card);
+        var response = new LlmResponse();
+        response.setContent(formatOrderListMessage(card, language));
+        response.setResponseStatus("ANSWERED");
+        return finish(conversationId, response, List.of(card), state);
+    }
+
+    private String formatCustomerSupportMessage(AssistantArtifact card, SupportedLanguage language) {
+        boolean isEn = language == SupportedLanguage.EN;
+        Object orderObj = card.facts().get("order");
+        if (!(orderObj instanceof Map<?, ?> order)) {
+            if (card.facts().get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number amt) {
+                String amountStr = NumberFormat.getNumberInstance(language.locale()).format(amt);
+                return messages.get("ai.policy.verified_facts", language) + " (" + amountStr + (isEn ? " VND)" : " ₫)");
+            }
+            return messages.get("ai.policy.verified_facts", language);
+        }
+        String code = order.get("orderCode") instanceof String c && !c.isBlank() ? "#" + c : "#" + order.get("id");
+        String status = String.valueOf(order.get("status"));
+        String payment = String.valueOf(order.get("paymentStatus"));
+        NumberFormat fmt = NumberFormat.getNumberInstance(language.locale());
+        String total = order.get("totalAmount") instanceof Number n
+                ? fmt.format(n) + (isEn ? " VND" : " ₫") : "-";
+        StringBuilder sb = new StringBuilder();
+        sb.append(messages.get("ai.order.detail_verified", language)).append("\n");
+        sb.append(isEn
+                ? String.format("- **Order**: %s | **Status**: %s | **Payment**: %s | **Total**: %s", code, status, payment, total)
+                : String.format("- **Mã đơn**: %s | **Trạng thái**: %s | **Thanh toán**: %s | **Tổng tiền**: %s", code, status, payment, total));
+        if (order.get("items") instanceof List<?> items) {
+            for (Object itemObj : items) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : "";
+                String svc = item.get("serviceName") instanceof String sn && !sn.isBlank() ? sn : (isEn ? "Service" : "Dịch vụ");
+                String slotDate = formatSlotDatePart(item.get("slotDate"), isEn);
+                String slotTime = formatSlotTimePart(item.get("slotStartTime"));
+                String slotInfo = slotDate;
+                if (!slotTime.isBlank()) {
+                    slotInfo = slotInfo.isBlank() ? slotTime : slotInfo + " " + slotTime;
+                }
+                sb.append("\n  • ").append(subCode.isBlank() ? "" : subCode + " — ").append(svc);
+                if (!slotInfo.isBlank()) sb.append(" (").append(slotInfo).append(")");
+                sb.append(" [").append(item.get("status")).append("]");
+            }
+        }
+        if (card.facts().get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number refund) {
+            String refundStr = fmt.format(refund) + (isEn ? " VND" : " ₫");
+            sb.append("\n").append(isEn
+                    ? "Estimated cancellation refund under current policy: " + refundStr + " (preview only, no refund executed)."
+                    : "Dự kiến hoàn hủy theo chính sách hiện hành: " + refundStr + " (chỉ xem trước, chưa thực hiện hủy/hoàn).");
+        }
+        return sb.toString();
+    }
+
+    private String formatSlotDatePart(Object dateVal, boolean isEn) {
+        if (dateVal == null) return "";
+        if (dateVal instanceof List<?> parts && parts.size() >= 3) {
+            int year = ((Number) parts.get(0)).intValue();
+            int month = ((Number) parts.get(1)).intValue();
+            int day = ((Number) parts.get(2)).intValue();
+            return isEn
+                    ? String.format("%04d-%02d-%02d", year, month, day)
+                    : String.format("%02d/%02d/%04d", day, month, year);
+        }
+        String text = String.valueOf(dateVal).trim();
+        if (!isEn && text.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            String[] p = text.split("-");
+            return p[2] + "/" + p[1] + "/" + p[0];
+        }
+        return text;
+    }
+
+    private String formatSlotTimePart(Object timeVal) {
+        if (timeVal == null) return "";
+        if (timeVal instanceof List<?> parts && parts.size() >= 2) {
+            return String.format("%02d:%02d", ((Number) parts.get(0)).intValue(), ((Number) parts.get(1)).intValue());
+        }
+        String text = String.valueOf(timeVal).trim();
+        return text.length() >= 5 && text.charAt(2) == ':' ? text.substring(0, 5) : text;
+    }
+
+    private String formatOrderListMessage(AssistantArtifact card, SupportedLanguage language) {
+        boolean isEn = language == SupportedLanguage.EN;
+        if (!(card.facts().get("orders") instanceof List<?> orders) || orders.isEmpty()) {
+            return messages.get("ai.order.list_empty", language);
+        }
+        NumberFormat fmt = NumberFormat.getNumberInstance(language.locale());
+        StringBuilder sb = new StringBuilder(messages.get("ai.order.list_available", language));
+        for (int i = 0; i < orders.size(); i++) {
+            if (!(orders.get(i) instanceof Map<?, ?> o)) continue;
+            int idx = o.get("index") instanceof Number n ? n.intValue() : i + 1;
+            String code = o.get("orderCode") instanceof String c && !c.isBlank() ? "#" + c : String.valueOf(o.get("id"));
+            String total = o.get("totalAmount") instanceof Number n ? fmt.format(n) + (isEn ? " VND" : " ₫") : "-";
+            sb.append("\n").append(idx).append(". **").append(code).append("** — ")
+                    .append(o.get("status")).append(" (").append(total).append(")");
+        }
+        return sb.toString();
     }
 
     private boolean containsPolicyKeywords(String content) {

@@ -132,7 +132,7 @@ export function VendorMessages() {
     if (!activeConvId || sending) return;
     setSending(true);
     try {
-      const saved = await communicationService.sendMessage(activeConvId, '👍'); // taste-skill-ignore
+      const saved = await communicationService.sendMessage(activeConvId, '\u{1F44D}'); // taste-skill-ignore
       setMessages((prev) => [...prev, saved]);
       setConversations((prev) =>
         prev.map((c) =>
@@ -210,7 +210,7 @@ export function VendorMessages() {
     if (authCust) {
       return authCust.name;
     }
-    return `Khách hàng #${formatDisplayCode(conv.customerId, 'CUST')}`;
+    return `Khách hàng #${formatDisplayCode(conv.customerId, 'USR')}`;
   };
 
   const filteredConversations = conversations.filter((c) => {
@@ -376,7 +376,7 @@ export function VendorMessages() {
               ) : (
                 messages.map((m) => {
                   const isVendor = m.senderId === user?.id;
-                  const isLikeEmoji = m.content === '👍'; // taste-skill-ignore
+                  const isLikeEmoji = m.content === '\u{1F44D}'; // taste-skill-ignore
 
                   return (
                     <div

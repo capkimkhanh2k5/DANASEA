@@ -140,7 +140,7 @@ export function Disputes() {
           const matchedVendor = vendors.find(v => v.id === subOrd?.vendorId);
           const matchedUser = users.find(u => u.id === d.customerId);
 
-          const customerName = matchedUser?.fullName || `Khách hàng #${formatDisplayCode(d.customerId, 'CUST')}`;
+          const customerName = matchedUser?.fullName || `Khách hàng #${formatDisplayCode(d.customerId, 'USR')}`;
           const customerPhone = matchedUser?.phone || '';
           const serviceVendorId = (matchedService as (ServiceSummaryDto & { vendorId?: string }) | undefined)?.vendorId;
           const subOrdExt = subOrd as (SubOrderResponse & { vendorName?: string; serviceName?: string }) | undefined;
@@ -426,8 +426,21 @@ export function Disputes() {
                       }}
                     >
                       <div className="admin-disputes__item-top">
-                        <span className="admin-disputes__item-id" title={d.id}>
+                        <span className="admin-disputes__item-id" title={d.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           #{formatDisplayCode(d.id, 'DISP')}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const code = formatDisplayCode(d.id, 'DISP');
+                              navigator.clipboard.writeText(code);
+                              setNotice(`Đã sao chép mã khiếu nại: ${code}`);
+                            }}
+                            title="Sao chép mã khiếu nại"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'inherit' }}
+                          >
+                            <Copy size={11} />
+                          </button>
                         </span>
                         <AdminBadge
                           tone={
@@ -483,10 +496,11 @@ export function Disputes() {
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText(selectedDispute.id);
-                          setNotice(`Đã sao chép UUID hồ sơ: ${selectedDispute.id}`);
+                          const code = formatDisplayCode(selectedDispute.id, 'DISP');
+                          navigator.clipboard.writeText(code);
+                          setNotice(`Đã sao chép mã khiếu nại: ${code}`);
                         }}
-                        title="Sao chép UUID khiếu nại"
+                        title="Sao chép mã khiếu nại"
                         style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'inherit' }}
                       >
                         <Copy size={11} />
@@ -501,10 +515,11 @@ export function Disputes() {
                         type="button"
                         onClick={() => {
                           const oid = selectedDispute.orderId || '';
-                          navigator.clipboard.writeText(oid);
-                          setNotice(`Đã sao chép UUID đơn chính: ${oid}`);
+                          const code = formatDisplayCode(oid, 'ORD');
+                          navigator.clipboard.writeText(code);
+                          setNotice(`Đã sao chép mã đơn chính: ${code}`);
                         }}
-                        title="Sao chép UUID đơn chính"
+                        title="Sao chép mã đơn chính"
                         style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'var(--admin-muted, #595959)' }}
                       >
                         <Copy size={11} />
@@ -519,10 +534,11 @@ export function Disputes() {
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(selectedDispute.subOrderId);
-                            setNotice(`Đã sao chép UUID đơn con: ${selectedDispute.subOrderId}`);
+                            const code = formatDisplayCode(selectedDispute.subOrderId, 'SUB');
+                            navigator.clipboard.writeText(code);
+                            setNotice(`Đã sao chép mã đơn con: ${code}`);
                           }}
-                          title="Sao chép UUID đơn con"
+                          title="Sao chép mã đơn con"
                           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 1, color: 'var(--admin-muted, #595959)' }}
                         >
                           <Copy size={11} />
@@ -628,7 +644,6 @@ export function Disputes() {
                       borderRadius: '8px',
                       backgroundColor: '#F8FAFC',
                       border: '1px solid #E2E8F0',
-                      borderLeft: '4px solid #0284C7',
                       fontSize: 13,
                       lineHeight: 1.6,
                       color: '#1E293B',
@@ -649,7 +664,6 @@ export function Disputes() {
                       borderRadius: '8px',
                       backgroundColor: '#FFFBEB',
                       border: '1px solid #FEF3C7',
-                      borderLeft: '4px solid #F59E0B',
                       fontSize: 13,
                       color: '#92400E',
                       display: 'flex',

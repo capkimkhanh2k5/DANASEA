@@ -60,10 +60,10 @@ export function AtlasMetricCard({
   onClick,
 }: AtlasMetricCardProps) {
   const accentClasses = {
-    amber: 'border-l-4 border-l-amber-500',
-    emerald: 'border-l-4 border-l-emerald-500',
-    rose: 'border-l-4 border-l-rose-500',
-    sky: 'border-l-4 border-l-sky-500',
+    amber: 'border-amber-200/80 bg-amber-50/20',
+    emerald: 'border-emerald-200/80 bg-emerald-50/20',
+    rose: 'border-rose-200/80 bg-rose-50/20',
+    sky: 'border-sky-200/80 bg-sky-50/20',
     slate: '',
   };
 
@@ -226,6 +226,7 @@ export function AtlasButton({
   title,
   className = '',
   type = 'button',
+  form,
 }: {
   children: React.ReactNode;
   variant?: 'primary' | 'secondary' | 'outline' | 'danger';
@@ -236,6 +237,7 @@ export function AtlasButton({
   title?: string;
   className?: string;
   type?: 'button' | 'submit' | 'reset';
+  form?: string;
 }) {
   const variantStyles = {
     primary: 'bg-slate-900 text-white hover:bg-black shadow-xs',
@@ -253,6 +255,7 @@ export function AtlasButton({
   return (
     <button
       type={type}
+      form={form}
       disabled={disabled}
       title={title}
       onClick={onClick}

@@ -9,11 +9,11 @@
 | 3 | `RevalidBooking` | Sequence Diagram | [`codeFlows/Sequence_Diagram/RevalidBooking_SD.mmd`](codeFlows/Sequence_Diagram/RevalidBooking_SD.mmd) | Xác nhận đặt chỗ thời gian thực: Outcome bền vững V25, Khóa phân tán Redis 30s, Ràng buộc 3 bên, Grouping gói riêng, Tái thẩm định giá/slot & Bù trừ rollback |
 | 4 | `RevalidBookingFlow` | Decision Flowchart | [`codeFlows/Decision_Flowchart/RevalidBooking_DF.mmd`](codeFlows/Decision_Flowchart/RevalidBooking_DF.mmd) | Cây quyết định phân nhánh Re-validation chi tiết: Outcome replay → PENDING check → Package grouping → Slot/Price check → Retry count < 2 → Khóa tồn kho nguyên tử |
 | 5 | `CliProxy_ModelFallback` | Decision Flowchart | [`codeFlows/Decision_Flowchart/CliProxy_ModelFallback_DF.mmd`](codeFlows/Decision_Flowchart/CliProxy_ModelFallback_DF.mmd) | Thử model chính và model dự phòng qua cùng CLI Proxy, kiểm tra deadline, không gọi provider trực tiếp |
-| 6 | `AI_Hybrid_Architecture` | Architecture Diagram | [`codeFlows/Architecture/AI_Hybrid_Architecture_ARCH.mmd`](codeFlows/Architecture/AI_Hybrid_Architecture_ARCH.mmd) | Bức tranh kiến trúc phân tầng 3 lớp Hybrid AI toàn diện: 8 Controllers, AiExecutionBudgetFilter, 14 Use Cases, Monitoring Job, 15 Tools, Dual-Brain AI, Postgres V21-V25 & Redis |
+| 6 | `AI_Hybrid_Architecture` | Architecture Diagram | [`codeFlows/Architecture/AI_Hybrid_Architecture_ARCH.mmd`](codeFlows/Architecture/AI_Hybrid_Architecture_ARCH.mmd) | Bức tranh kiến trúc phân tầng 3 lớp Hybrid AI toàn diện: 8 Controllers, AiExecutionBudgetFilter, 14 Use Cases, Monitoring Job, 20 Customer Tools, Dual-Brain AI, Postgres & Redis |
 | 7 | `Customer_AI_Discovery_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/Customer_AI_Discovery_SD.mmd`](codeFlows/Sequence_Diagram/Customer_AI_Discovery_SD.mmd) | Khám phá Dịch vụ Thông minh (Search, Recommend, Nearby): Quét Catalog 10k items budget 8s, Preferences Consented, Lọc thời tiết 20 slot, Quyet Relevance top 5, Tracking recommendationId |
 | 8 | `Itinerary_Planning_And_Replan_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/Itinerary_Planning_And_Replan_SD.mmd`](codeFlows/Sequence_Diagram/Itinerary_Planning_And_Replan_SD.mmd) | Chu trình Lập lịch 3 giai đoạn: (1) Preview → Save Draft → Accept tái kiểm tra giá/thời tiết; (2) Re-plan tạo Proposal PENDING (diff); (3) Job nền giám sát nguồn tự động mỗi 60s |
 | 9 | `Content_Assessment_And_Transaction_Risk_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/Content_Assessment_And_Transaction_Risk_SD.mmd`](codeFlows/Sequence_Diagram/Content_Assessment_And_Transaction_Risk_SD.mmd) | Kiểm duyệt văn bản (Regex + Quyet Moderation/Category), Phân tích rủi ro giao dịch (Quy tắc vận tốc 3/5/3), Hàng đợi xét duyệt Admin có khóa lạc quan |
-| 10 | `AI_Travel_Assistant_MultiTool_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/AI_Travel_Assistant_MultiTool_SD.mmd`](codeFlows/Sequence_Diagram/AI_Travel_Assistant_MultiTool_SD.mmd) | Trợ lý du lịch đa công cụ (15 tools), Structured Artifacts (typed cards), Tạo thẻ Native Option Card trên Redis & Re-validation bền vững |
+| 10 | `AI_Travel_Assistant_MultiTool_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/AI_Travel_Assistant_MultiTool_SD.mmd`](codeFlows/Sequence_Diagram/AI_Travel_Assistant_MultiTool_SD.mmd) | Trợ lý du lịch đa công cụ (20 customer tools), Structured Artifacts (typed cards), Tạo thẻ Native Option Card trên Redis & Re-validation bền vững |
 | 11 | `Customer_Preference_And_Feedback_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/Customer_Preference_And_Feedback_SD.mmd`](codeFlows/Sequence_Diagram/Customer_Preference_And_Feedback_SD.mmd) | Quản lý sở thích cá nhân hóa (Consent bật/tắt, Exclusions, Version), Vòng lặp phản hồi gợi ý (SHOWN, CLICK, POSITIVE, NEGATIVE) & Tác động điểm xếp hạng |
 | 12 | `Customer_Support_And_Admin_Queue_Flow` | Sequence Diagram | [`codeFlows/Sequence_Diagram/Customer_Support_And_Admin_Queue_SD.mmd`](codeFlows/Sequence_Diagram/Customer_Support_And_Admin_Queue_SD.mmd) | Hỗ trợ khách hàng AI (Tra cứu đơn của chính mình, Quyet Topic/Urgency, AI Cancellation Preview tính phí hoàn), Tạo ticket có Idempotency & Hàng đợi Admin xử lý thủ công |
 | 13 | `Vendor_Review_Coaching_And_Copilot_Flow` | Workflow Diagram | [`docs/FE_AI_Features_Spec.md`](../../FE_AI_Features_Spec.md) | Huấn luyện Review 4 trụ cột, Smart Reply, Listing Optimizer, Slot Advisor & Trợ lý hội thoại Vendor Copilot đa phiên (Flyway V55) |
@@ -23,7 +23,7 @@
 
 ## 1. AI_Chat_SD.mmd — Luồng tổng quan AI Chat
 
-**Thành phần:** `User (Client)` → `AiExecutionBudgetFilter` → `LocaleContextFilter` → `AssistantController` → `RedisRateLimiter` → `ChatIdempotencyService` → `CliProxyModerationClient` → `ChatHistoryService` → `ChatUseCase` → `CliProxyLlmClient` → `AIToolRegistry (15 Tools)` → `AssistantArtifactMapper` → `PostgreSQL`
+**Thành phần:** `User (Client)` → `AiExecutionBudgetFilter` → `LocaleContextFilter` → `AssistantController` → `RedisRateLimiter` → `ChatIdempotencyService` → `CliProxyModerationClient` → `ChatHistoryService` → `ChatUseCase` → `CliProxyLlmClient` → `AIToolRegistry (20 Tools)` → `AssistantArtifactMapper` → `PostgreSQL`
 
 **Luồng xử lý:**
 1. Khách gửi tin nhắn qua `POST /api/assistant/chat` kèm các headers: `Accept-Language: vi`, `Idempotency-Key` (tùy chọn) và `X-Execution-Budget-Ms: 8000`.
@@ -35,7 +35,7 @@
 6. `ChatHistoryService.getOrCreateConversation`: Đọc hoặc tạo hội thoại. Kiểm tra ràng buộc ngôn ngữ: nếu ngôn ngữ header khác ngôn ngữ đã khởi tạo hội thoại → Ném `AiConversationLocaleMismatchException` (HTTP 400).
 7. `CliProxyModerationClient` phân loại `isSafe(truncatedContent max 1800 chars)` qua gateway, chỉ chấp nhận đúng nhãn `BENIGN`:
    - Phát hiện Prompt Injection / Tấn công bẻ khóa (Jailbreak) → Ghi log vi phạm và ném ngoại lệ trả về HTTP 400.
-8. `ChatUseCase` nạp lịch sử tin nhắn từ PostgreSQL, gửi ngữ cảnh tới `CliProxyLlmClient` kèm danh sách 15 công cụ kỹ thuật.
+8. `ChatUseCase` nạp lịch sử tin nhắn từ PostgreSQL, gửi ngữ cảnh tới `CliProxyLlmClient` kèm danh sách 20 công cụ kỹ thuật.
 9. Vòng lặp Tool Calling: Nếu CLI Proxy yêu cầu gọi công cụ, backend thực thi và trả kết quả để CLI Proxy hoàn thiện câu trả lời tự nhiên.
 10. `AssistantArtifactMapper` ánh xạ các kết quả tool thực tế thành các thẻ dữ liệu có cấu trúc (`AssistantArtifact`): `BOOKING_CONFIRMATION_CARD`, `ITINERARY_PREVIEW`, `DISCOVERY_SUGGESTION`, `SERVICE_COMPARISON`, `REVIEW_HIGHLIGHT`, `CANONICAL_POLICY`, `SUPPORT_ACTION`.
 11. Lưu `AiMessage` và ghi `AssistantAuditLog`, hoàn tất claim idempotency và trả về HTTP 200 kèm cờ `generatedTextVerified = false` (văn bản do AI sinh không tự động trở thành sự thật nguồn).
@@ -272,15 +272,15 @@ Sơ đồ nguồn: `codeFlows/Decision_Flowchart/CliProxy_ModelFallback_DF.mmd`.
 
 ---
 
-## 10. AI_Travel_Assistant_MultiTool_SD.mmd — Trợ Lý Du Lịch Đa Công Cụ (15 Tools & Structured Artifacts)
+## 10. AI_Travel_Assistant_MultiTool_SD.mmd — Trợ Lý Du Lịch Đa Công Cụ (20 Tools & Structured Artifacts)
 
-**Thành phần:** `Client` → `AiExecutionBudgetFilter` → `AssistantController` → `ChatIdempotencyService` → `CliProxyLlmClient` → `AIToolRegistry (15 Tools)` → `CustomerFeatureTool` → `AssistantArtifactMapper` → `ConfirmBookingUseCase` → `CreateBookingHoldUseCase`
+**Thành phần:** `Client` → `AiExecutionBudgetFilter` → `AssistantController` → `ChatIdempotencyService` → `CliProxyLlmClient` → `AIToolRegistry (20 Tools)` → `CustomerFeatureTool` → `AssistantArtifactMapper` → `ConfirmBookingUseCase` → `CreateBookingHoldUseCase`
 
 **Luồng thực thi:**
 1. **Hội thoại & Vòng lặp gọi Tool (Tối đa 5 lượt):**
-   - CLI Proxy LLM nhận danh sách **15 công cụ kỹ thuật** đã đăng ký:
-     - 6 công cụ cơ bản: `search_services`, `get_service_detail`, `get_policy`, `get_weather_forecast`, `get_safety_alert`, `request_booking_confirmation`.
-     - 9 công cụ khách hàng mở rộng: `ai_smart_search`, `ai_recommend_services`, `ai_nearby_services`, `ai_compare_services`, `ai_plan_itinerary`, `ai_replan_itinerary`, `ai_review_summary`, `ai_weather_slot`, `ai_customer_support`.
+   - CLI Proxy LLM nhận danh sách **20 công cụ kỹ thuật** đã đăng ký cho khách hàng:
+     - 6 công cụ cơ bản: `get_service_detail`, `get_policy`, `get_weather_forecast`, `get_safety_alert`, `request_booking_confirmation`, `get_payment_providers`.
+     - 14 công cụ khách hàng mở rộng: `ai_smart_search`, `ai_recommend_services`, `ai_nearby_services`, `ai_compare_services`, `ai_plan_itinerary`, `ai_replan_itinerary`, `ai_list_itineraries`, `ai_get_itinerary`, `ai_itinerary_history`, `ai_review_summary`, `ai_weather_slot`, `ai_list_orders`, `ai_customer_support`, `ai_marine_briefing`.
    - Khi LLM gọi Tool, `CustomerFeatureTool` thực thi nghiệp vụ thật từ CSDL, đảm bảo kiểm tra quyền truy cập của người dùng.
    - `AssistantArtifactMapper` bóc tách kết quả công cụ thành các thẻ giao diện tương tác (`cards`), nguồn dẫn chứng (`sources`) và hành động (`actions`).
 2. **Khởi tạo Phiếu Đặt Chỗ Native Option (Draft Card):**
@@ -363,7 +363,7 @@ Sơ đồ nguồn: `codeFlows/Decision_Flowchart/CliProxy_ModelFallback_DF.mmd`.
 **Luồng xử lý:**
 1. **Phân tích Review Coaching 4 trụ cột:**
    - Hệ thống quét lịch sử đánh giá của đối tác trong 30-180 ngày, bóc tách dữ liệu theo 4 khía cạnh trọng yếu: Hướng dẫn viên (`GUIDE`), An toàn & Thiết bị (`SAFETY`), Đúng giờ (`PUNCTUALITY`), Giá trị xứng đáng (`VALUE`).
-   - Trích xuất điểm mạnh và điểm yếu kèm bằng chứng thực tế từ bình luận của khách, xếp hạng huy hiệu (`BadgeTier`: STANDARD → SILVER → GOLD → ELITE) và lộ trình thăng hạng.
+   - Trích xuất điểm mạnh và điểm yếu kèm bằng chứng thực tế từ bình luận của khách, xếp hạng huy hiệu (`BadgeTier`: `NONE` → `VERIFIED` → `TOP_RATED`) và lộ trình thăng hạng.
    - Lưu trữ bản phân tích vào bảng `ai_vendor_insights` (Flyway V55).
 2. **Soạn nháp phản hồi đánh giá thông minh (Smart Reply Draft):**
    - Hỗ trợ 3 tông giọng (`PROFESSIONAL`, `FRIENDLY`, `EMPATHETIC`), kiểm duyệt an toàn tự động, tích hợp voucher giữ chân khách hàng.

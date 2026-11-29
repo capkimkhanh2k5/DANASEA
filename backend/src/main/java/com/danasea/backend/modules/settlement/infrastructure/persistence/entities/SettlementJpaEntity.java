@@ -2,10 +2,12 @@ package com.danasea.backend.modules.settlement.infrastructure.persistence.entiti
 
 import com.danasea.backend.modules.settlement.domain.models.SettlementStatus;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -70,4 +72,18 @@ public class SettlementJpaEntity extends BaseJpaEntity {
 
     @Column(name = "generated_at")
     private OffsetDateTime generatedAt;
+
+    @Column(name = "settlement_code", length = 24)
+    private String settlementCode;
+
+    @PrePersist
+    private void ensureSettlementCode() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((settlementCode == null || settlementCode.isBlank()) && getId() != null) {
+            settlementCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_SETTLEMENT);
+        }
+    }
 }

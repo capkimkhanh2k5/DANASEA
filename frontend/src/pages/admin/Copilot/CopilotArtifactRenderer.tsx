@@ -393,7 +393,7 @@ const VendorDiagnosticsTableCard: React.FC<{ artifact: CopilotArtifact }> = ({ a
                     <div className="copilot-table-vendor-name">{v.businessName}</div>
                     {v.vendorId && (
                       <div className="copilot-table-vendor-id" title={v.vendorId}>
-                        ID: #{formatDisplayCode(v.vendorId, 'VND')}
+                        ID: #{formatDisplayCode(v.vendorId, 'VEN')}
                       </div>
                     )}
                   </td>

@@ -226,11 +226,11 @@ export function ForgotPassword() {
               </div>
               
               <h2 className="text-xl sm:text-[22px] font-bold text-slate-900 tracking-tight leading-snug">
-                An tâm khám phá đại dương cùng DANASEA
+                Quy trình khôi phục tài khoản DANASEA
               </h2>
               
               <p className="text-[13px] text-slate-600 leading-relaxed">
-                Quy trình khôi phục và bảo mật tài khoản áp dụng chuẩn bảo vệ chống rò rỉ danh tính và kiểm soát số lần thử mã OTP tự động, bảo vệ an toàn hành trình du ngoạn biển của bạn.
+                Quy trình áp dụng mã OTP bảo mật 2 lớp có thời hạn và tự động khóa sau 5 lần thử sai để bảo vệ an toàn tài khoản của bạn.
               </p>
 
               {/* Trust List */}
@@ -278,12 +278,6 @@ export function ForgotPassword() {
                ========================================================================= */}
             {step === 1 && (
               <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
-                <div className="flex items-center gap-2 mb-1.5">
-                  <span className="text-xs font-semibold text-slate-600">
-                    Bước 1 / 3: Nhập email tài khoản
-                  </span>
-                </div>
-                
                 <h1 className="text-xl sm:text-[22px] font-bold text-slate-900 mb-1.5">
                   Khôi phục mật khẩu tài khoản
                 </h1>
@@ -302,7 +296,7 @@ export function ForgotPassword() {
                       <input
                         className="w-full h-11 pl-10 pr-3.5 bg-slate-50 border border-slate-200 text-slate-900 rounded-xl outline-none focus:bg-white focus:border-slate-400 transition text-sm font-medium"
                         id="recovery-email"
-                        placeholder="nhap.email@example.com"
+                        placeholder="ban@email.com"
                         required
                         type="email"
                         value={email}
@@ -313,7 +307,7 @@ export function ForgotPassword() {
                   </div>
 
                   <button
-                    className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-50 mt-1"
+                    className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-1"
                     type="submit"
                     disabled={isSubmitting}
                   >
@@ -351,9 +345,9 @@ export function ForgotPassword() {
             {step === 2 && (
               <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-semibold text-slate-600">
-                    Bước 2 / 3: Xác thực OTP và đổi mật khẩu
-                  </span>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Xác thực OTP và đổi mật khẩu
+                  </h2>
                   <button
                     type="button"
                     onClick={() => { setStep(1); setErrorMsg(""); }}
@@ -494,7 +488,7 @@ export function ForgotPassword() {
                   </div>
 
                   <button
-                    className="w-full h-11 mt-1 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                    className="w-full h-11 mt-1 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed"
                     type="submit"
                     disabled={isSubmitting}
                   >
@@ -537,7 +531,7 @@ export function ForgotPassword() {
 
                 <button
                   type="button"
-                  className="w-full sm:w-auto px-6 h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                  className="w-full sm:w-auto px-6 h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
                   onClick={() => navigate("/auth")}
                 >
                   <LogIn className="w-4 h-4" />
@@ -569,7 +563,7 @@ export function ForgotPassword() {
 
                 <button
                   type="button"
-                  className="w-full sm:w-auto px-6 h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                  className="w-full sm:w-auto px-6 h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
                   onClick={() => { setStep(1); setErrorMsg(""); setOtp(""); setNewPass(""); setConfirmPass(""); }}
                 >
                   <RotateCcw className="w-4 h-4" />

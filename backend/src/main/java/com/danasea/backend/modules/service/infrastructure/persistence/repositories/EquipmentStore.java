@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -15,7 +16,17 @@ public class EquipmentStore {
 
     private final JdbcTemplate jdbc;
 
-    public record Equipment(UUID id, String name, String compatibilityGroup, int capacity) {}
+    public record Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity) {
+        public Equipment {
+            if ((equipmentCode == null || equipmentCode.isBlank()) && id != null) {
+                equipmentCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_EQUIPMENT);
+            }
+        }
+
+        public Equipment(UUID id, String name, String compatibilityGroup, int capacity) {
+            this(id, DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_EQUIPMENT), name, compatibilityGroup, capacity);
+        }
+    }
     public record Slot(UUID id, LocalDateTime start, LocalDateTime end, String status) {}
     public record Unit(UUID id, int number, UUID equipmentId, String compatibilityGroup,
             int capacity, int booked, boolean blocked) {}
@@ -29,30 +40,47 @@ public class EquipmentStore {
 
     public Equipment create(UUID vendorId, String name, String compatibilityGroup, int capacity) {
         UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO vendor_equipment(id,vendor_id,name,compatibility_group,capacity)
-                VALUES (?,?,?,?,?)
-                """, id, vendorId, name, compatibilityGroup, capacity);
-        return new Equipment(id, name, compatibilityGroup, capacity);
+        String baseCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_EQUIPMENT);
+        String savedCode = jdbc.queryForObject("""
+                INSERT INTO vendor_equipment(id,equipment_code,vendor_id,name,compatibility_group,capacity)
+                VALUES (?,?,?,?,?,?)
+                RETURNING equipment_code
+                """, String.class, id, baseCode, vendorId, name, compatibilityGroup, capacity);
+        return new Equipment(id, savedCode != null ? savedCode : baseCode, name, compatibilityGroup, capacity);
     }
 
     public List<Equipment> list(UUID vendorId) {
         return jdbc.query("""
-                SELECT id,name,compatibility_group,capacity FROM vendor_equipment
+                SELECT id,equipment_code,name,compatibility_group,capacity FROM vendor_equipment
                 WHERE vendor_id=? ORDER BY name,id
-                """, (rs, i) -> new Equipment(rs.getObject("id", UUID.class), rs.getString("name"),
-                rs.getString("compatibility_group"), rs.getInt("capacity")), vendorId);
+                """, (rs, i) -> new Equipment(rs.getObject("id", UUID.class), rs.getString("equipment_code"),
+                rs.getString("name"), rs.getString("compatibility_group"), rs.getInt("capacity")), vendorId);
     }
 
     public Optional<Equipment> equipment(UUID vendorId, UUID id, boolean lock) {
         String sql = """
-                SELECT id,name,compatibility_group,capacity FROM vendor_equipment
+                SELECT id,equipment_code,name,compatibility_group,capacity FROM vendor_equipment
                 WHERE vendor_id=? AND id=?
                 """;
         return jdbc.query(lock ? sql + " FOR UPDATE" : sql, (rs, i) ->
-                new Equipment(rs.getObject("id", UUID.class), rs.getString("name"),
-                        rs.getString("compatibility_group"), rs.getInt("capacity")),
+                new Equipment(rs.getObject("id", UUID.class), rs.getString("equipment_code"),
+                        rs.getString("name"), rs.getString("compatibility_group"), rs.getInt("capacity")),
                 vendorId, id).stream().findFirst();
+    }
+
+    public Optional<UUID> findIdByEquipmentCode(UUID vendorId, String equipmentCode) {
+        if (equipmentCode == null || equipmentCode.isBlank()) {
+            return Optional.empty();
+        }
+        String normalized = DisplayCodeFormatter.normalizeCode(equipmentCode);
+        if (vendorId != null) {
+            return jdbc.query("""
+                    SELECT id FROM vendor_equipment WHERE vendor_id=? AND UPPER(equipment_code)=UPPER(?) LIMIT 1
+                    """, (rs, i) -> rs.getObject("id", UUID.class), vendorId, normalized).stream().findFirst();
+        }
+        return jdbc.query("""
+                SELECT id FROM vendor_equipment WHERE UPPER(equipment_code)=UPPER(?) LIMIT 1
+                """, (rs, i) -> rs.getObject("id", UUID.class), normalized).stream().findFirst();
     }
 
     public Optional<Slot> lockSlot(UUID vendorId, UUID slotId) {
@@ -100,6 +128,37 @@ public class EquipmentStore {
                 UPDATE service_slot_units SET equipment_id=?, equipment_blocked=?, updated_at=now()
                 WHERE id=?
                 """, equipmentId, blocked, unitId);
+    }
+
+    public void unbind(UUID unitId) {
+        jdbc.update("""
+                UPDATE service_slot_units SET equipment_id=NULL, equipment_blocked=FALSE, updated_at=now()
+                WHERE id=?
+                """, unitId);
+    }
+
+    public void replaceUnitEquipment(UUID slotId, UUID unitId, UUID equipmentId, int capacity, boolean blocked) {
+        jdbc.update("""
+                UPDATE service_slot_units SET equipment_id=?, equipment_blocked=?, capacity=?, updated_at=now()
+                WHERE id=?
+                """, equipmentId, blocked, capacity, unitId);
+        jdbc.update("""
+                UPDATE service_slots
+                SET capacity=(SELECT COALESCE(SUM(capacity), 0) FROM service_slot_units WHERE slot_id=?),
+                    updated_at=now()
+                WHERE id=?
+                """, slotId, slotId);
+    }
+
+    public int maxPrivateOptionPax(UUID slotId) {
+        Integer maxPax = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(GREATEST(COALESCE(o.max_pax_per_package, 1), 1)), 0)
+                FROM service_options o
+                WHERE o.option_type = 'PRIVATE'
+                  AND (o.id IN (SELECT option_id FROM service_slot_options WHERE slot_id = ?)
+                       OR o.id = (SELECT option_id FROM service_slots WHERE id = ?))
+                """, Integer.class, slotId, slotId);
+        return maxPax == null ? 0 : maxPax;
     }
 
     public List<UUID> affectedSlots(UUID equipmentId, LocalDateTime start, LocalDateTime end, LocalDateTime now) {

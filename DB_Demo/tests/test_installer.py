@@ -78,37 +78,78 @@ class UnifiedInstallerTest(unittest.TestCase):
 
     def test_align_schema_defaults_populates_missing_columns(self):
         sample = {
+            'vendors': [
+                {'id': 'ba010000-0000-0000-0000-000000000010'},
+                {'id': 'ba010000-0000-0000-0000-000000000011'},
+            ],
             'services': [{'id': '088d874c-a61e-5b58-a7a9-497f32a56901'}],
+            'service_slots': [{'id': 'ed7319d7-6309-5277-bb88-43a2c5c87620'}],
+            'payments': [{'id': '00030000-0000-0000-0000-000000000001'}],
             'refunds': [{'id': '00040000-0000-0000-0000-000000000001', 'amount': '100.00'}],
-            'settlements': [{'id': '00060000-0000-0000-0000-000000000001', 'gross_amount': '1000.00'}]
+            'settlements': [{'id': '00060000-0000-0000-0000-000000000001', 'gross_amount': '1000.00'}],
+            'payout_requests': [{'id': '00080000-0000-0000-0000-000000000001'}],
+            'master_orders': [{'id': '00010000-0000-0000-0000-000000000042'}],
+            'sub_orders': [{'id': '00020000-0000-0000-0000-000000000042'}]
         }
         colmap = {
+            ('vendors', 'vendor_code'): {'column_name': 'vendor_code'},
             ('services', 'waiver_required'): {'column_name': 'waiver_required'},
+            ('services', 'service_code'): {'column_name': 'service_code'},
+            ('service_slots', 'slot_code'): {'column_name': 'slot_code'},
+            ('payments', 'payment_code'): {'column_name': 'payment_code'},
             ('refunds', 'retry_count'): {'column_name': 'retry_count'},
             ('refunds', 'verification_attempts'): {'column_name': 'verification_attempts'},
-            ('settlements', 'version'): {'column_name': 'version'}
+            ('refunds', 'refund_code'): {'column_name': 'refund_code'},
+            ('settlements', 'version'): {'column_name': 'version'},
+            ('settlements', 'settlement_code'): {'column_name': 'settlement_code'},
+            ('payout_requests', 'payout_code'): {'column_name': 'payout_code'},
+            ('master_orders', 'order_code'): {'column_name': 'order_code'},
+            ('sub_orders', 'sub_order_code'): {'column_name': 'sub_order_code'}
         }
         INSTALLER['align_schema_defaults'](sample, colmap)
+        self.assertEqual('VEN-BA010000', sample['vendors'][0]['vendor_code'])
+        self.assertEqual('VEN-BA010000-2', sample['vendors'][1]['vendor_code'])
         self.assertFalse(sample['services'][0]['waiver_required'])
         self.assertEqual(1, sample['services'][0]['waiver_version'])
+        self.assertEqual('SRV-088D874C', sample['services'][0]['service_code'])
+        self.assertEqual('SLOT-ED7319D7', sample['service_slots'][0]['slot_code'])
+        self.assertEqual('PAYU-00030001', sample['payments'][0]['payment_code'])
         self.assertEqual(0, sample['refunds'][0]['retry_count'])
         self.assertEqual(0, sample['refunds'][0]['verification_attempts'])
+        self.assertEqual('REF-00040001', sample['refunds'][0]['refund_code'])
         self.assertEqual(0, sample['settlements'][0]['version'])
+        self.assertEqual('STL-00060001', sample['settlements'][0]['settlement_code'])
+        self.assertEqual('PAYV-00080001', sample['payout_requests'][0]['payout_code'])
+        self.assertEqual('ORD-00010042', sample['master_orders'][0]['order_code'])
+        self.assertEqual('SUB-00020042', sample['sub_orders'][0]['sub_order_code'])
 
     def test_align_schema_defaults_preserves_existing_values(self):
         sample = {
-            'refunds': [{'id': '00040000-0000-0000-0000-000000000001', 'retry_count': 5, 'verification_attempts': 2}],
-            'settlements': [{'id': '00060000-0000-0000-0000-000000000001', 'version': 3}]
+            'vendors': [{'id': 'ba010000-0000-0000-0000-000000000010', 'vendor_code': 'VEN-CUSTOM'}],
+            'refunds': [{'id': '00040000-0000-0000-0000-000000000001', 'retry_count': 5, 'verification_attempts': 2, 'refund_code': 'REF-CUSTOM'}],
+            'settlements': [{'id': '00060000-0000-0000-0000-000000000001', 'version': 3, 'settlement_code': 'STL-CUSTOM'}],
+            'master_orders': [{'id': '00010000-0000-0000-0000-000000000042', 'order_code': 'ORD-CUSTOM'}],
+            'sub_orders': [{'id': '00020000-0000-0000-0000-000000000042', 'sub_order_code': 'SUB-CUSTOM'}]
         }
         colmap = {
+            ('vendors', 'vendor_code'): {'column_name': 'vendor_code'},
             ('refunds', 'retry_count'): {'column_name': 'retry_count'},
             ('refunds', 'verification_attempts'): {'column_name': 'verification_attempts'},
-            ('settlements', 'version'): {'column_name': 'version'}
+            ('refunds', 'refund_code'): {'column_name': 'refund_code'},
+            ('settlements', 'version'): {'column_name': 'version'},
+            ('settlements', 'settlement_code'): {'column_name': 'settlement_code'},
+            ('master_orders', 'order_code'): {'column_name': 'order_code'},
+            ('sub_orders', 'sub_order_code'): {'column_name': 'sub_order_code'}
         }
         INSTALLER['align_schema_defaults'](sample, colmap)
+        self.assertEqual('VEN-CUSTOM', sample['vendors'][0]['vendor_code'])
         self.assertEqual(5, sample['refunds'][0]['retry_count'])
         self.assertEqual(2, sample['refunds'][0]['verification_attempts'])
+        self.assertEqual('REF-CUSTOM', sample['refunds'][0]['refund_code'])
         self.assertEqual(3, sample['settlements'][0]['version'])
+        self.assertEqual('STL-CUSTOM', sample['settlements'][0]['settlement_code'])
+        self.assertEqual('ORD-CUSTOM', sample['master_orders'][0]['order_code'])
+        self.assertEqual('SUB-CUSTOM', sample['sub_orders'][0]['sub_order_code'])
 
     def test_legacy_cloudinary_url_is_classified_as_reconcilable(self):
         db_val = "https://res.cloudinary.com/dbkxwc5gr/image/upload/v1792170671/danasea_demo_data_package/services/sample.jpg"

@@ -10,8 +10,15 @@ import com.danasea.backend.modules.order.domain.models.PaymentCancelStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.models.PaymentStatus;
 import com.danasea.backend.shared.core.infrastructure.persistence.entities.BaseJpaEntity;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -118,9 +125,19 @@ public class PaymentJpaEntity extends BaseJpaEntity {
     @Column(name = "payos_order_code", unique = true)
     private Long payosOrderCode;
 
+    @Column(name = "payment_code", length = 24)
+    private String paymentCode;
+
     @PrePersist
     @PreUpdate
     public void syncAttemptStateWithStatus() {
+        if (getId() == null) {
+            setId(UUID.randomUUID());
+            markNew();
+        }
+        if ((this.paymentCode == null || this.paymentCode.isBlank()) && getId() != null) {
+            this.paymentCode = DisplayCodeFormatter.format(getId(), DisplayCodeFormatter.PREFIX_PAYMENT);
+        }
         if (this.attemptState == null || this.attemptState == PaymentAttemptState.PENDING) {
             if (this.status == PaymentStatus.FAILED) {
                 this.attemptState = PaymentAttemptState.FAILED;

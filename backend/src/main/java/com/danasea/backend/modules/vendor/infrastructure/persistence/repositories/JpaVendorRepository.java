@@ -3,12 +3,13 @@ package com.danasea.backend.modules.vendor.infrastructure.persistence.repositori
 import java.util.Optional;
 import java.util.UUID;
 
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
@@ -16,6 +17,8 @@ import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.Ve
 
 @Repository
 public interface JpaVendorRepository extends JpaRepository<VendorJpaEntity, UUID> {
+    Optional<VendorJpaEntity> findByVendorCodeIgnoreCase(String vendorCode);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from VendorJpaEntity v where v.id = :id")
     Optional<VendorJpaEntity> findByIdForUpdate(UUID id);

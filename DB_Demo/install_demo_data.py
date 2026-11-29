@@ -532,7 +532,10 @@ def synchronize_review_metrics(base_rows):
             avg = (Decimal(sum(rates)) / Decimal(len(rates))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             v['rating_avg'] = str(avg)
             v['rating_count'] = len(rates)
-            v['badge_tier'] = 'TOP_RATED' if len(rates) >= 5 and avg >= Decimal('4.0') else ('VERIFIED' if len(rates) >= 1 else 'NONE')
+            v['badge_tier'] = (
+                'TOP_RATED' if len(rates) >= 5 and avg >= Decimal('4.5')
+                else ('VERIFIED' if len(rates) >= 1 and avg >= Decimal('3.5') else 'NONE')
+            )
         else:
             v['rating_avg'] = '0.00'
             v['rating_count'] = 0
@@ -603,6 +606,36 @@ def align_payment_attempt_defaults(rows):
             p.setdefault('is_canonical', p is canonical)
 
 
+DISPLAY_CODE_SPECS = (
+    ('master_orders', 'order_code', 'ORD'),
+    ('sub_orders', 'sub_order_code', 'SUB'),
+    ('vendors', 'vendor_code', 'VEN'),
+    ('services', 'service_code', 'SRV'),
+    ('service_slots', 'slot_code', 'SLOT'),
+    ('payments', 'payment_code', 'PAYU'),
+    ('refunds', 'refund_code', 'REF'),
+    ('settlements', 'settlement_code', 'STL'),
+    ('payout_requests', 'payout_code', 'PAYV'),
+    ('disputes', 'dispute_code', 'DISP'),
+    ('reviews', 'review_code', 'REV'),
+    ('vendor_equipment', 'equipment_code', 'EQP'),
+    ('ai_itineraries', 'itinerary_code', 'ITIN'),
+)
+
+
+def format_display_code(raw_id, prefix):
+    clean = str(raw_id).replace('-', '').lower()
+    is_seed = (
+        clean.startswith((
+            '00010000', '00020000', '00040000', '00050000', '00060000',
+            '00080000', '00090000', 'b0010000', 'b0020000', '00000000'
+        ))
+        or (len(clean) >= 8 and len(set(clean[:8])) <= 2)
+    )
+    code = (clean[:4] + clean[-4:]) if (is_seed and len(clean) >= 8) else clean[:8]
+    return f'{prefix}-{code.upper()}'
+
+
 def align_schema_defaults(rows, colmap):
     if ('services', 'waiver_required') in colmap:
         for s in rows.get('services', []):
@@ -652,6 +685,23 @@ def align_schema_defaults(rows, colmap):
             pr.setdefault('bank_reference', None)
             pr.setdefault('admin_note', None)
             pr.setdefault('vendor_note', None)
+    for table, col, prefix in DISPLAY_CODE_SPECS:
+        if (table, col) not in colmap:
+            continue
+        seen = set()
+        for row in rows.get(table, []):
+            existing = row.get(col)
+            if existing is not None and str(existing).strip():
+                seen.add(str(existing).strip().upper())
+                continue
+            base = format_display_code(row['id'], prefix)
+            code = base
+            suffix = 2
+            while code in seen:
+                code = f'{base}-{suffix}'
+                suffix += 1
+            row[col] = code
+            seen.add(code)
 
 
 class Session:
@@ -1132,8 +1182,8 @@ def seed_extended_simulation_fixtures(session, base_rows=None, trans_rows=None):
             SET rating_avg = COALESCE(sub.avg_r, 0.00),
                 rating_count = COALESCE(sub.cnt_r, 0),
                 badge_tier = CASE
-                    WHEN COALESCE(sub.cnt_r, 0) >= 5 AND COALESCE(sub.avg_r, 0) >= 4.0 THEN 'TOP_RATED'
-                    WHEN COALESCE(sub.cnt_r, 0) >= 1 THEN 'VERIFIED'
+                    WHEN COALESCE(sub.cnt_r, 0) >= 5 AND COALESCE(sub.avg_r, 0) >= 4.5 THEN 'TOP_RATED'
+                    WHEN COALESCE(sub.cnt_r, 0) >= 1 AND COALESCE(sub.avg_r, 0) >= 3.5 THEN 'VERIFIED'
                     ELSE 'NONE'
                 END
             FROM {vnd_exp} dv
@@ -1585,8 +1635,8 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
     }
 
 
-# Replacement accepts only the exact reviewed V1-V61 table/column/FK/trigger inventory.
-REPLACEMENT_FLYWAY_VERSION = 61
+# Replacement accepts only the exact reviewed V1-V65 table/column/FK/trigger inventory.
+REPLACEMENT_FLYWAY_VERSION = 65
 RESET_INVENTORY_SQL = """
 SELECT json_build_object(
  'schemas',(SELECT json_agg(nspname ORDER BY nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'),

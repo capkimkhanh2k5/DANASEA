@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
 import com.danasea.backend.modules.vendor.presentation.dtos.VendorDocumentResponse;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 import lombok.Builder;
 import lombok.Data;
@@ -34,4 +35,9 @@ public class AdminVendorResponse {
     private OffsetDateTime updatedAt;
     private List<VendorDocumentResponse> documents;
     private String rejectionReason;
+    private String vendorCode;
+
+    public String getVendorCode() {
+        return DisplayCodeFormatter.formatOrExisting(vendorCode, id, DisplayCodeFormatter.PREFIX_VENDOR);
+    }
 }

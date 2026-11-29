@@ -508,6 +508,33 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
     }
   };
 
+  const handleWithdrawDoc = async (docId: string) => {
+    if (!currentServiceId) return;
+    try {
+      await vendorService.withdrawSafetyDocument(currentServiceId, docId);
+      setSafetyDocs(prev => prev.filter(d => d.id !== docId));
+      showToast('Đã rút chứng từ an toàn.');
+    } catch (err: unknown) {
+      toast.error(extractErrorMessage(err, 'Không thể rút chứng từ.'));
+    }
+  };
+
+  const handleReplaceDoc = async (docId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentServiceId) return;
+    setIsUploadingDoc(true);
+    try {
+      const updated = await vendorService.replaceSafetyDocument(currentServiceId, docId, file);
+      setSafetyDocs(prev => prev.map(d => (d.id === docId ? updated : d)));
+      showToast('Đã thay thế chứng từ an toàn.');
+      e.target.value = '';
+    } catch (err: unknown) {
+      toast.error(extractErrorMessage(err, 'Không thể thay thế chứng từ.'));
+    } finally {
+      setIsUploadingDoc(false);
+    }
+  };
+
   const renderStatusBadge = (status: string) => {
     switch (status) {
       case 'PUBLISHED':
@@ -1147,10 +1174,41 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                           </div>
                         </div>
 
-                        <div className="shrink-0">
-                          {doc.status === 'APPROVED' && <AtlasBadge label="Đã duyệt" variant="success" />}
-                          {doc.status === 'PENDING' && <AtlasBadge label="Chờ kiểm tra" variant="warning" />}
-                          {doc.status === 'REJECTED' && <AtlasBadge label="Bị từ chối" variant="danger" />}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                              doc.status === 'APPROVED'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                                : doc.status === 'PENDING'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+                                : 'bg-rose-50 text-rose-800 border-rose-200/80'
+                            }`}
+                          >
+                            {doc.status === 'APPROVED' ? 'Đã duyệt' : doc.status === 'PENDING' ? 'Chờ kiểm tra' : 'Bị từ chối'}
+                          </span>
+
+                          {(doc.status === 'PENDING' || doc.status === 'REJECTED') && (
+                            <>
+                              <label className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium cursor-pointer transition-colors">
+                                Thay thế
+                                <input
+                                  type="file"
+                                  accept="application/pdf,image/jpeg,image/png"
+                                  onChange={(e) => handleReplaceDoc(doc.id, e)}
+                                  disabled={isUploadingDoc}
+                                  className="hidden"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => handleWithdrawDoc(doc.id)}
+                                disabled={isUploadingDoc}
+                                className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-medium cursor-pointer transition-colors disabled:opacity-50"
+                              >
+                                Rút
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     ))}

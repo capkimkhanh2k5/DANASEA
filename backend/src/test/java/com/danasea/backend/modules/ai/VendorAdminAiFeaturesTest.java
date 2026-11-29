@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -23,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,9 +33,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockMakers;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockMakers;
+import org.mockito.Mockito;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -64,13 +68,10 @@ import com.danasea.backend.modules.ai.application.tools.VendorFeatureTool;
 import com.danasea.backend.modules.ai.application.usecases.AdminDisputeSummaryUseCase;
 import com.danasea.backend.modules.ai.application.usecases.AnalyzeTransactionRiskUseCase;
 import com.danasea.backend.modules.ai.application.usecases.AssessTextUseCase;
-import com.danasea.backend.modules.ai.domain.models.AssessmentCase;
-import com.danasea.backend.modules.ai.infrastructure.persistence.AssessmentCaseStoreAdapter;
-import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiAssessmentCaseJpaEntity;
-import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiAssessmentCaseRepository;
 import com.danasea.backend.modules.ai.application.usecases.CustomerMarineBriefingUseCase;
 import com.danasea.backend.modules.ai.application.usecases.CustomerMarineBriefingUseCase.MarineBriefingOverview;
 import com.danasea.backend.modules.ai.application.usecases.MarineSlotWeather;
+import com.danasea.backend.modules.ai.application.usecases.PolicyChatAnswer;
 import com.danasea.backend.modules.ai.application.usecases.RoleCopilotUseCase;
 import com.danasea.backend.modules.ai.application.usecases.RoleCopilotUseCase.CopilotChatResponse;
 import com.danasea.backend.modules.ai.application.usecases.VendorListingOptimizerUseCase;
@@ -85,6 +86,12 @@ import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
+import com.danasea.backend.modules.ai.infrastructure.persistence.AssessmentCaseStoreAdapter;
+import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiAssessmentCaseJpaEntity;
+import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiAssessmentCaseRepository;
+import com.danasea.backend.modules.order.application.api.AiPolicyReader;
+import com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase;
+import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
@@ -94,7 +101,9 @@ import com.danasea.backend.modules.service.infrastructure.persistence.entities.S
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -152,11 +161,11 @@ class VendorAdminAiFeaturesTest {
         roleCopilotUseCase = new RoleCopilotUseCase(
                 vendorAiData, reviewCoachingUseCase, slotAdvisorUseCase, listingOptimizerUseCase,
                 adminAiData, disputeSummaryUseCase, insightStore, llmClient, moderationPort, mapper,
-                new com.danasea.backend.modules.ai.application.usecases.PolicyChatAnswer(
-                        new com.danasea.backend.modules.order.application.api.AiPolicyReader(
-                                new com.danasea.backend.modules.order.domain.services.RefundPolicyEngine())::current,
-                        mock(com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase.class),
-                        com.danasea.backend.shared.i18n.LocalizedMessageService.standalone()));
+                new PolicyChatAnswer(
+                        new AiPolicyReader(
+                                new RefundPolicyEngine())::current,
+                        mock(GetCancellationPreviewUseCase.class),
+                        LocalizedMessageService.standalone()));
 
         marineBriefingUseCase = new CustomerMarineBriefingUseCase(
                 masterOrderRepo, subOrderRepo, serviceRepo, slotRepo, marineWeather, insightStore, mapper);
@@ -177,7 +186,7 @@ class VendorAdminAiFeaturesTest {
     @Test
     @DisplayName("Vendor Review Coaching phân tích 4 trụ cột và đề xuất lộ trình thăng hạng huy hiệu")
     void testVendorReviewCoaching_AnalyzesFourPillarsAndBadges() {
-        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "SILVER");
+        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "TOP_RATED");
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(profile));
 
         var rev1 = new VendorReviewItem(UUID.randomUUID(), UUID.randomUUID(), "SUP Sơn Trà",
@@ -198,15 +207,45 @@ class VendorAdminAiFeaturesTest {
         assertThat(result.pillars()).containsKeys("GUIDE", "SAFETY", "PUNCTUALITY", "VALUE");
         assertThat(result.pillars().get("GUIDE").positiveQuotes()).isNotEmpty();
         assertThat(result.badgeProgression()).isNotNull();
-        assertThat(result.badgeProgression().currentTier()).isEqualTo("SILVER");
+        assertThat(result.badgeProgression().currentTier()).isEqualTo("TOP_RATED");
 
         verify(insightStore).saveVendorInsight(eq(vendorId), any(), eq("REVIEW_COACHING"), anyString(), anyString(), anyString());
     }
 
     @Test
+    @DisplayName("Vendor Review Coaching tính chính xác số lượt đánh giá 5 sao cần thêm để đạt ngưỡng huy hiệu")
+    void testVendorReviewCoaching_ComputesExactFiveStarReviewsForBadgeProgression() {
+        // 60 reviews @ 3.4★ -> need ceil((4.5 - 3.4) * 60 / (5 - 4.5)) = 132 five-star reviews to reach 4.5★
+        var verifiedProfile = new VendorProfile(vendorId, vendorUserId, "Kajin Vina", new BigDecimal("3.40"), 60, "VERIFIED");
+        when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(verifiedProfile));
+        when(vendorAiData.listReviews(eq(vendorId), any(), anyInt())).thenReturn(List.of(
+                new VendorReviewItem(UUID.randomUUID(), UUID.randomUUID(), "Mô tô nước", 3, "Ổn", OffsetDateTime.now())
+        ));
+
+        CoachingResult verifiedRes = reviewCoachingUseCase.execute(vendorUserId, null, LocalDate.now().minusDays(90), LocalDate.now());
+        assertThat(verifiedRes.badgeProgression().nextTier()).isEqualTo("TOP_RATED");
+        assertThat(verifiedRes.badgeProgression().reviewsNeededForNextTier()).isEqualTo(132);
+        assertThat(verifiedRes.badgeProgression().roadmapNote()).contains("132");
+
+        // 10 reviews @ 3.0★ (NONE) -> need ceil((3.5 - 3.0) * 10 / 1.5) = 4 five-star reviews to reach 3.5★
+        var noneProfile = new VendorProfile(vendorId, vendorUserId, "Shop Mới", new BigDecimal("3.00"), 10, "NONE");
+        when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(noneProfile));
+        CoachingResult noneRes = reviewCoachingUseCase.execute(vendorUserId, null, LocalDate.now().minusDays(90), LocalDate.now());
+        assertThat(noneRes.badgeProgression().nextTier()).isEqualTo("VERIFIED");
+        assertThat(noneRes.badgeProgression().reviewsNeededForNextTier()).isEqualTo(4);
+        assertThat(noneRes.badgeProgression().roadmapNote()).contains("4");
+
+        // 2 reviews @ 4.8★ (VERIFIED) -> already >= 4.5★, needs 3 more reviews to hit minimum count 5
+        var lowCountProfile = new VendorProfile(vendorId, vendorUserId, "Shop Tốt", new BigDecimal("4.80"), 2, "VERIFIED");
+        when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(lowCountProfile));
+        CoachingResult lowCountRes = reviewCoachingUseCase.execute(vendorUserId, null, LocalDate.now().minusDays(90), LocalDate.now());
+        assertThat(lowCountRes.badgeProgression().reviewsNeededForNextTier()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("Vendor Smart Review Reply sinh bản nháp phản hồi thấu cảm cho khách")
     void testVendorSmartReviewReply_GeneratesEmpatheticReply() {
-        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "SILVER");
+        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "TOP_RATED");
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(profile));
 
         UUID reviewId = UUID.randomUUID();
@@ -244,7 +283,7 @@ class VendorAdminAiFeaturesTest {
         UUID foreignServiceId = UUID.randomUUID();
         when(vendorAiData.getService(vendorId, foreignServiceId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> reviewCoachingUseCase.execute(vendorUserId, foreignServiceId, LocalDate.now().minusDays(30), LocalDate.now()))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     // ==================== 2. VENDOR LISTING OPTIMIZER TESTS ====================
@@ -252,7 +291,7 @@ class VendorAdminAiFeaturesTest {
     @Test
     @DisplayName("Vendor Listing Optimizer phát hiện thiếu quy định an toàn và chấm điểm bài đăng")
     void testVendorListingOptimizer_DetectsMissingSafetyAndDrafts() {
-        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "SILVER");
+        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "TOP_RATED");
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(profile));
 
         OptimizeRequest req = new OptimizeRequest(
@@ -283,7 +322,7 @@ class VendorAdminAiFeaturesTest {
     @Test
     @DisplayName("Vendor Slot Advisor kiểm tra thời tiết trước khi đề xuất tăng công suất")
     void testVendorSlotAdvisor_RequiresForecastBeforeRecommendingExpansion() {
-        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "SILVER");
+        var profile = new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 25, "TOP_RATED");
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(profile));
 
         UUID slotId = UUID.randomUUID();
@@ -535,7 +574,7 @@ class VendorAdminAiFeaturesTest {
             List<?> list = (List<?>) art.get("data");
             assertThat(list).hasSize(3); // All 3 vendors retained, including 0đ Kajin
             assertThat(art.get("period")).isEqualTo(Map.of("from", today.minusDays(29).toString(), "to", today.toString()));
-            assertThat(java.time.temporal.ChronoUnit.DAYS.between(today.minusDays(29), today) + 1).isEqualTo(30);
+            assertThat(ChronoUnit.DAYS.between(today.minusDays(29), today) + 1).isEqualTo(30);
         });
 
         // 2. Kiểu B: Thống kê doanh thu từng đối tác tháng 10/2026
@@ -1008,8 +1047,8 @@ class VendorAdminAiFeaturesTest {
                 .isInstanceOf(AccessDeniedException.class);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {
+    @ParameterizedTest
+    @ValueSource(strings = {
             "chính sách đổi tra đang như nào", "chính sách hoàn tiền" })
     void vendorPolicyRepliesUseCanonicalRules(String question) {
         stubVendorPolicyConversation();
@@ -1101,11 +1140,11 @@ class VendorAdminAiFeaturesTest {
         return new RoleCopilotUseCase(
                 vendorAiData, reviewCoachingUseCase, slotAdvisorUseCase, listingOptimizerUseCase,
                 adminAiData, disputeSummaryUseCase, insightStore, llmClient, moderationPort, mapper,
-                new com.danasea.backend.modules.ai.application.usecases.PolicyChatAnswer(
-                        new com.danasea.backend.modules.order.application.api.AiPolicyReader(
-                                new com.danasea.backend.modules.order.domain.services.RefundPolicyEngine())::current,
-                        mock(com.danasea.backend.modules.order.application.usecases.GetCancellationPreviewUseCase.class),
-                        com.danasea.backend.shared.i18n.LocalizedMessageService.standalone()),
+                new PolicyChatAnswer(
+                        new AiPolicyReader(
+                                new RefundPolicyEngine())::current,
+                        mock(GetCancellationPreviewUseCase.class),
+                        LocalizedMessageService.standalone()),
                 textUseCase, riskReadPort, caseStore, riskUseCase);
     }
 
@@ -1116,8 +1155,8 @@ class VendorAdminAiFeaturesTest {
         var copilot = extendedCopilot(realAssess, mock(TransactionRiskReadPort.class), caseStore, mock(AnalyzeTransactionRiskUseCase.class));
 
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
-                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "SILVER")));
-        org.mockito.Mockito.doReturn(new DecisionResult(
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "TOP_RATED")));
+        Mockito.doReturn(new DecisionResult(
                 true, DecisionTask.MODERATION.wireName(), "quyet", "rev1", "v1", 5.0,
                 Map.of("external_payment", new DecisionResult.Answer("noul", null, null, 0.85, null, Map.of())),
                 null, true)).when(decisionModel).decide(eq(DecisionTask.MODERATION), any());
@@ -1169,7 +1208,7 @@ class VendorAdminAiFeaturesTest {
         var copilot = extendedCopilot(new AssessTextUseCase(decisionModel, caseStore),
                 mock(TransactionRiskReadPort.class), caseStore, mock(AnalyzeTransactionRiskUseCase.class));
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
-                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "SILVER")));
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "TOP_RATED")));
 
         UUID ownServiceId = UUID.randomUUID();
         UUID foreignServiceId = UUID.randomUUID();
@@ -1224,7 +1263,7 @@ class VendorAdminAiFeaturesTest {
     void v18AndV22CiteVerifiedReviewsSeparateHypothesesAndRefuseZeroReviewFabrication() {
         var vConv = vendorConversation();
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
-                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.8), 30, "GOLD")));
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.8), 30, "TOP_RATED")));
 
         UUID revWaitId = UUID.randomUUID();
         UUID revGoodId = UUID.randomUUID();
@@ -1242,7 +1281,7 @@ class VendorAdminAiFeaturesTest {
         assertThat(v18.message())
                 .contains("Bằng chứng từ đánh giá đã xác minh")
                 .contains("Giả thuyết vận hành cần kiểm chứng thêm")
-                .contains(revWaitId.toString())
+                .contains(DisplayCodeFormatter.formatWithHash(revWaitId, DisplayCodeFormatter.PREFIX_REVIEW))
                 .contains("2/5")
                 .contains("chờ cano tại bến hơn 30 phút")
                 .contains("cỡ mẫu còn nhỏ");
@@ -1270,7 +1309,7 @@ class VendorAdminAiFeaturesTest {
     void findMentionedServiceResolvesSingleKeywordMatchAndPromptsWhenAmbiguous() {
         var vConv = vendorConversation();
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
-                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.5), 10, "SILVER")));
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.5), 10, "TOP_RATED")));
         UUID supId = UUID.randomUUID();
         UUID kayakId = UUID.randomUUID();
         when(vendorAiData.listServices(vendorId)).thenReturn(List.of(
@@ -1502,10 +1541,10 @@ class VendorAdminAiFeaturesTest {
         // Vendor operational rules & safety checks
         var vConv = vendorConversation();
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
-                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "SILVER")));
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "TOP_RATED")));
         when(vendorAiData.getPerformanceMetrics(eq(vendorId), any(), any())).thenReturn(
                 new VendorAiDataPort.VendorPerformanceMetrics(BigDecimal.valueOf(10_000_000),
-                        BigDecimal.valueOf(8_500_000), 10, 2, 20.0, 0, 2, 75, BigDecimal.valueOf(4.7), 20, "SILVER", List.of()));
+                        BigDecimal.valueOf(8_500_000), 10, 2, 20.0, 0, 2, 75, BigDecimal.valueOf(4.7), 20, "TOP_RATED", List.of()));
         when(vendorAiData.listUpcomingSlots(eq(vendorId), isNull(), anyInt())).thenReturn(List.of());
 
         var v05 = roleCopilotUseCase.processMessage(vendorUserId, "VENDOR", vendorId, vConv.id(),
@@ -1570,5 +1609,30 @@ class VendorAdminAiFeaturesTest {
                 null, null, SupportedLanguage.VI);
         assertThat(v29.toolsUsed()).containsExactly("vendor_slot_advisor");
         assertThat(v29.message()).contains("Mô tô nước – Danabeach").contains("1/20 (5.0%)");
+    }
+
+    @Test
+    void pastedUuidWithDigitRunDoesNotTriggerTextAssessmentModeration() {
+        var caseStore = mock(AssessmentCaseStorePort.class);
+        var copilot = extendedCopilot(new AssessTextUseCase(decisionModel, caseStore),
+                mock(TransactionRiskReadPort.class), caseStore, mock(AnalyzeTransactionRiskUseCase.class));
+
+        var adminConv = adminConversation();
+        for (String uuid : List.of("14ceea3b-a086-4975-854a-1bdbaedc8a1d", "14ceea3b-0123-4567-8901-1bdbaedc8a1d")) {
+            var adminReply = copilot.processMessage(adminUserId, "ADMIN", null, adminConv.id(),
+                    "Kiểm tra đơn hàng " + uuid, null, null, SupportedLanguage.VI);
+            assertThat(adminReply.toolsUsed()).doesNotContain("admin_text_assessment");
+            assertThat(adminReply.artifacts()).noneMatch(c -> "COPILOT_CONTENT_ASSESSMENT_CARD".equals(c.get("type")));
+        }
+
+        when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
+                new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 20, "TOP_RATED")));
+        var vendorConv = vendorConversation();
+        for (String uuid : List.of("14ceea3b-a086-4975-854a-1bdbaedc8a1d", "14ceea3b-0123-4567-8901-1bdbaedc8a1d")) {
+            var vendorReply = copilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConv.id(),
+                    "Kiểm tra đơn hàng " + uuid, null, null, SupportedLanguage.VI);
+            assertThat(vendorReply.toolsUsed()).doesNotContain("vendor_text_assessment");
+            assertThat(vendorReply.artifacts()).noneMatch(c -> "COPILOT_CONTENT_ASSESSMENT_CARD".equals(c.get("type")));
+        }
     }
 }

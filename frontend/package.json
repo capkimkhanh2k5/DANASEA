@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
+    "test": "node scripts/run_tests.mjs",
     "audit:slop": "node scripts/anti_slop_audit.mjs",
-    "audit:taste": "node scripts/taste_gate.mjs",
-    "verify": "npm run lint && npm run audit:slop && npm run build",
+    "audit:taste": "node scripts/full_slop_audit.mjs && node scripts/taste_gate.mjs",
+    "verify": "npm run lint && npm run audit:taste && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

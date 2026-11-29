@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { CustomerContextPinButton, type CustomerPinnedContext } from './CustomerContextPinButton';
 import { communicationService, type ConversationItem, type MessageItem } from '../../services/communicationService';
 
 interface MessagesPopupProps {
@@ -32,6 +33,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState('');
+  const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -141,7 +143,11 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    executeSend(inputMessage);
+    const content = pinnedContext
+      ? `[Đính kèm ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.label}]\n${inputMessage.trim()}`
+      : inputMessage;
+    setPinnedContext(null);
+    executeSend(content);
   };
 
   const handleSendLike = () => {
@@ -410,18 +416,40 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
                 key={idx}
                 type="button"
                 onClick={() => setInputMessage(chip)}
-                className="px-2.5 py-1 rounded-full bg-[#f0f2f5] hover:bg-slate-200 text-[11px] font-medium text-slate-700 whitespace-nowrap transition-colors cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-[#f0f2f5] hover:bg-slate-200 text-[11px] font-medium text-slate-700 whitespace-nowrap transition-colors cursor-pointer shrink-0"
               >
                 {chip}
               </button>
             ))}
           </div>
 
+          {/* Pinned Context Chip */}
+          {pinnedContext && (
+            <div className="px-3 pt-2 bg-white border-t border-slate-100 flex items-center gap-1.5 shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium max-w-full">
+                <span className="truncate">{pinnedContext.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setPinnedContext(null)}
+                  className="text-sky-500 hover:text-sky-800 cursor-pointer shrink-0"
+                  aria-label="Gỡ ngữ cảnh"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            </div>
+          )}
+
           {/* ==================== MESSENGER INPUT DOCK ==================== */}
           <form
             onSubmit={handleSendMessage}
             className="p-2.5 bg-white border-t border-slate-100 flex items-center gap-2 shrink-0"
           >
+            <CustomerContextPinButton
+              pinned={pinnedContext}
+              onPin={setPinnedContext}
+              language={isEn ? 'en' : 'vi'}
+            />
             {/* Action Icons (Image & Emoji) */}
             <button
               type="button"

@@ -1,22 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Search,
-  Check,
-  ShoppingBag,
-  Compass,
-  Star,
-  Scale,
-  RotateCcw,
-  Calendar,
-  Anchor,
-  CreditCard,
-  Copy,
-  CheckCheck,
   ChevronDown,
   ChevronUp,
-  ChevronLeft,
-  ChevronRight,
   Paperclip,
 } from 'lucide-react';
 import type { VendorContextType, AttachedContext } from '../../../store/useVendorCopilotStore';
@@ -26,8 +13,10 @@ import { reviewService } from '../../../services/reviewService';
 import { disputeService } from '../../../services/disputeService';
 import { vendorEquipmentService } from '../../../services/vendorEquipmentService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
+import { vendorAiService } from '../../../services/vendorAiService';
 import { DEMO_EQUIPMENT_DATA } from '../../../data/demoEquipmentMap';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { CATEGORY_OPTIONS } from './vendorContextCategories';
 
 export interface ContextItem {
   id: string;
@@ -36,25 +25,9 @@ export interface ContextItem {
   subtitle: string;
   badge?: string;
   badgeVariant?: 'neutral' | 'success' | 'warning' | 'info';
+  dateIso?: string;
   detailSpecs?: Array<{ label: string; value: string }>;
 }
-
-interface CategoryOption {
-  type: VendorContextType;
-  label: string;
-  icon: React.ReactNode;
-}
-
-const CATEGORY_OPTIONS: CategoryOption[] = [
-  { type: 'ORDER', label: 'Đơn hàng', icon: <ShoppingBag className="w-4 h-4" /> },
-  { type: 'SERVICE', label: 'Dịch vụ / Tour', icon: <Compass className="w-4 h-4" /> },
-  { type: 'REVIEW', label: 'Đánh giá', icon: <Star className="w-4 h-4" /> },
-  { type: 'DISPUTE', label: 'Khiếu nại', icon: <Scale className="w-4 h-4" /> },
-  { type: 'SLOT', label: 'Ca khởi hành', icon: <Calendar className="w-4 h-4" /> },
-  { type: 'EQUIPMENT', label: 'Thiết bị / Cano', icon: <Anchor className="w-4 h-4" /> },
-  { type: 'REFUND', label: 'Hoàn tiền', icon: <RotateCcw className="w-4 h-4" /> },
-  { type: 'PAYOUT', label: 'Quyết toán ví', icon: <CreditCard className="w-4 h-4" /> },
-];
 
 // Fallback authoritative demo items directly grounded in DB_Demo/
 const FALLBACK_DEMO_ITEMS: Record<VendorContextType, ContextItem[]> = {
@@ -69,6 +42,8 @@ const FALLBACK_DEMO_ITEMS: Record<VendorContextType, ContextItem[]> = {
       detailSpecs: [
         { label: 'Dịch vụ', value: 'Mô tô nước – Danabeach' },
         { label: 'Khách hàng', value: 'Nguyễn Hoàng Long (0912345678)' },
+        { label: 'Thời gian đặt', value: '08:15 ngày 24/10/2026' },
+        { label: 'Thời gian ca', value: '09:30 - 10:30 ngày 25/10/2026' },
         { label: 'Số lượng', value: '2 vé' },
         { label: 'Thanh toán', value: '1,170,000 đ (VNPAY)' },
       ],
@@ -83,6 +58,8 @@ const FALLBACK_DEMO_ITEMS: Record<VendorContextType, ContextItem[]> = {
       detailSpecs: [
         { label: 'Dịch vụ', value: 'Dù bay trên biển – Danabeach' },
         { label: 'Khách hàng', value: 'Trần Thu Hà (0905111222)' },
+        { label: 'Thời gian đặt', value: '08:20 ngày 24/10/2026' },
+        { label: 'Thời gian ca', value: '09:30 - 10:30 ngày 25/10/2026' },
         { label: 'Số lượng', value: '1 vé' },
         { label: 'Thanh toán', value: '800,000 đ (MoMo)' },
       ],
@@ -290,26 +267,18 @@ export const VendorContextPinModal: React.FC<Props> = ({
 }) => {
   const [selectedType, setSelectedType] = useState<VendorContextType>(initialType);
   const [searchTerm, setSearchTerm] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const [items, setItems] = useState<ContextItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<ContextItem | null>(null);
   const [showManualInput, setShowManualInput] = useState(false);
   const [manualIdInput, setManualIdInput] = useState('');
-  const [copiedId, setCopiedId] = useState(false);
-  const categoryScrollRef = useRef<HTMLDivElement>(null);
-
-  const scrollCategory = (direction: 'left' | 'right') => {
-    if (categoryScrollRef.current) {
-      const scrollAmount = direction === 'left' ? -180 : 180;
-      categoryScrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
-    }
-  };
 
   // Sync initial type when opened
   useEffect(() => {
     if (isOpen) {
       setSelectedType(initialType);
       setSearchTerm('');
+      setDateFilter('');
       setManualIdInput('');
       setShowManualInput(false);
     }
@@ -350,20 +319,32 @@ export const VendorContextPinModal: React.FC<Props> = ({
           case 'ORDER': {
             const res = await vendorOrderService.getVendorOrders(0, 50).catch(() => null);
             if (res && res.content && res.content.length > 0) {
-              loaded = res.content.map((o) => ({
-                id: o.id,
-                type: 'ORDER',
-                title: `Đơn #${formatDisplayCode(o.id, 'SUB')}${o.customerName ? ` – ${o.customerName}` : ''}`,
-                subtitle: `${o.serviceTitle || 'Dịch vụ biển'} • ${(o.finalAmount || o.subtotalAmount || 0).toLocaleString()} đ`,
-                badge: o.status,
-                badgeVariant: o.status === 'COMPLETED' ? 'success' : 'info',
-                detailSpecs: [
+              loaded = res.content.map((o) => {
+                const specs = [
                   { label: 'Mã đơn', value: `#${formatDisplayCode(o.id, 'SUB')}` },
                   { label: 'Khách hàng', value: `${o.customerName || 'Khách đặt'} (${o.customerPhone || 'N/A'})` },
+                ];
+                if (o.timeSlot || o.dateStr) {
+                  specs.push({
+                    label: 'Thời gian ca',
+                    value: `${o.timeSlot ? `${o.timeSlot} ` : ''}${o.dateStr ? `ngày ${o.dateStr}` : ''}`.trim(),
+                  });
+                }
+                specs.push(
                   { label: 'Số lượng', value: `${o.quantity} vé` },
-                  { label: 'Doanh thu', value: `${(o.finalAmount || o.subtotalAmount || 0).toLocaleString()} đ` },
-                ],
-              }));
+                  { label: 'Doanh thu', value: `${(o.finalAmount || o.subtotalAmount || 0).toLocaleString()} đ` }
+                );
+                return {
+                  id: o.id,
+                  type: 'ORDER',
+                  title: `Đơn #${formatDisplayCode(o.id, 'SUB')}${o.customerName ? ` – ${o.customerName}` : ''}`,
+                  subtitle: `${o.serviceTitle || 'Dịch vụ biển'} • ${(o.finalAmount || o.subtotalAmount || 0).toLocaleString()} đ`,
+                  badge: o.status,
+                  badgeVariant: o.status === 'COMPLETED' ? 'success' : 'info',
+                  dateIso: o.dateStr?.slice(0, 10),
+                  detailSpecs: specs,
+                };
+              });
             }
             break;
           }
@@ -423,22 +404,76 @@ export const VendorContextPinModal: React.FC<Props> = ({
             }));
             break;
           }
+          case 'SLOT': {
+            const services = await vendorService.getMyServices().catch(() => []);
+            const slotGroups = await Promise.all(
+              services.slice(0, 8).map(async (svc) => {
+                const slots = await vendorService.getSlots(svc.id).catch(() => []);
+                return slots.map((sl) => ({ svc, sl }));
+              })
+            );
+            const allSlots = slotGroups
+              .flat()
+              .sort((a, b) => `${b.sl.date} ${b.sl.startTime}`.localeCompare(`${a.sl.date} ${a.sl.startTime}`))
+              .slice(0, 50);
+            if (allSlots.length > 0) {
+              loaded = allSlots.map(({ svc, sl }) => ({
+                id: sl.id,
+                type: 'SLOT',
+                title: `Ca ${sl.startTime?.slice(0, 5)} – ${sl.endTime?.slice(0, 5)} • ${svc.name}`,
+                subtitle: `Ngày ${sl.date} • Đã đặt ${sl.bookedCount}/${sl.capacity} chỗ`,
+                badge: sl.status,
+                badgeVariant: sl.status === 'OPEN' ? 'success' : sl.status === 'BLOCKED' ? 'warning' : 'neutral',
+                detailSpecs: [
+                  { label: 'Mã ca', value: `#${formatDisplayCode(sl.id, 'SLOT')}` },
+                  { label: 'Ngày khởi hành', value: sl.date },
+                  { label: 'Khung giờ', value: `${sl.startTime?.slice(0, 5)} - ${sl.endTime?.slice(0, 5)}` },
+                  { label: 'Sức chứa', value: `${sl.bookedCount}/${sl.capacity} chỗ` },
+                ],
+              }));
+            }
+            break;
+          }
+          case 'REFUND': {
+            const res = await vendorAiService.getCopilotRefunds(50).catch(() => []);
+            if (res && res.length > 0) {
+              loaded = res.map((rf) => ({
+                id: rf.id,
+                type: 'REFUND',
+                title: `Hoàn tiền ${(rf.amount || 0).toLocaleString()} đ${rf.serviceTitle ? ` – ${rf.serviceTitle}` : ''}`,
+                subtitle: `${rf.reason || 'Hoàn tiền'}${rf.provider ? ` • ${rf.provider}` : ''}`,
+                badge: rf.status,
+                badgeVariant: rf.status === 'PROCESSED' ? 'success' : 'warning',
+                detailSpecs: [
+                  { label: 'Mã hoàn tiền', value: `#${formatDisplayCode(rf.id, 'REF')}` },
+                  { label: 'Số tiền hoàn', value: `${(rf.amount || 0).toLocaleString()} đ${rf.refundPercentage != null ? ` (${rf.refundPercentage}%)` : ''}` },
+                  { label: 'Lý do', value: rf.reason || 'N/A' },
+                  { label: 'Trạng thái', value: rf.status },
+                ],
+              }));
+            }
+            break;
+          }
           case 'PAYOUT': {
             const res = await vendorPayoutService.getPayoutRequests('ALL', 0, 50).catch(() => null);
             if (res && res.content && res.content.length > 0) {
-              loaded = res.content.map((p) => ({
-                id: p.id,
-                type: 'PAYOUT',
-                title: `Rút tiền ${(p.amount || 0).toLocaleString()} đ`,
-                subtitle: `Ngày: ${new Date(p.createdAt).toLocaleDateString('vi-VN')} • Mã: #${formatDisplayCode(p.id, 'PAY')}`,
-                badge: p.status,
-                badgeVariant: p.status === 'PAID' ? 'success' : 'warning',
-                detailSpecs: [
-                  { label: 'Mã rút tiền', value: `#${formatDisplayCode(p.id, 'PAY')}` },
-                  { label: 'Số tiền', value: `${(p.amount || 0).toLocaleString()} đ` },
-                  { label: 'Trạng thái', value: p.status },
-                ],
-              }));
+              loaded = res.content.map((p) => {
+                const payoutCode = formatDisplayCode((p as { payoutCode?: string }).payoutCode || p.id, 'PAYV');
+                return {
+                  id: p.id,
+                  type: 'PAYOUT',
+                  title: `Rút tiền ${(p.amount || 0).toLocaleString()} đ`,
+                  subtitle: `Ngày: ${new Date(p.createdAt).toLocaleDateString('vi-VN')} • Mã: #${payoutCode}`,
+                  badge: p.status,
+                  badgeVariant: p.status === 'PAID' ? 'success' : 'warning',
+                  dateIso: p.createdAt?.slice(0, 10),
+                  detailSpecs: [
+                    { label: 'Mã rút tiền', value: `#${payoutCode}` },
+                    { label: 'Số tiền', value: `${(p.amount || 0).toLocaleString()} đ` },
+                    { label: 'Trạng thái', value: p.status },
+                  ],
+                };
+              });
             }
             break;
           }
@@ -453,7 +488,6 @@ export const VendorContextPinModal: React.FC<Props> = ({
 
         if (isMounted) {
           setItems(loaded);
-          setSelectedItem(loaded[0] || null);
           setIsLoading(false);
         }
       } catch (err) {
@@ -461,7 +495,6 @@ export const VendorContextPinModal: React.FC<Props> = ({
         if (isMounted) {
           const fallback = FALLBACK_DEMO_ITEMS[selectedType] || [];
           setItems(fallback);
-          setSelectedItem(fallback[0] || null);
           setIsLoading(false);
         }
       }
@@ -474,297 +507,298 @@ export const VendorContextPinModal: React.FC<Props> = ({
     };
   }, [isOpen, selectedType]);
 
-  // Filtered items based on search input
+  // Filtered items based on search input and optional date filter
   const filteredItems = useMemo(() => {
-    if (!searchTerm.trim()) return items;
     const q = searchTerm.toLowerCase().trim();
-    return items.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q)
-    );
-  }, [items, searchTerm]);
+    const d = dateFilter.trim(); // YYYY-MM-DD
+    const dSlash = d ? d.split('-').reverse().join('/') : ''; // DD/MM/YYYY
+
+    return items.filter((item) => {
+      if (q) {
+        const matchText =
+          item.title.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          item.id.toLowerCase().includes(q) ||
+          (item.detailSpecs || []).some(
+            (s) => s.label.toLowerCase().includes(q) || s.value.toLowerCase().includes(q)
+          );
+        if (!matchText) return false;
+      }
+
+      if (d) {
+        const matchDate =
+          item.dateIso === d ||
+          item.title.includes(d) ||
+          item.title.includes(dSlash) ||
+          item.subtitle.includes(d) ||
+          item.subtitle.includes(dSlash) ||
+          (item.detailSpecs || []).some((s) => s.value.includes(d) || s.value.includes(dSlash));
+        if (!matchDate) return false;
+      }
+
+      return true;
+    });
+  }, [items, searchTerm, dateFilter]);
 
   if (!isOpen) return null;
 
   const currentCategory = CATEGORY_OPTIONS.find((c) => c.type === selectedType) || CATEGORY_OPTIONS[0];
 
-  const handleConfirmPin = (itemToPin?: ContextItem) => {
-    const target = itemToPin || selectedItem;
-    if (!target) return;
+  const handleConfirmPin = (itemToPin: ContextItem) => {
+    if (!itemToPin) return;
 
     onSelectContext({
-      type: target.type,
-      id: target.id,
-      label: target.title,
+      type: itemToPin.type,
+      id: itemToPin.id,
+      label: itemToPin.title,
       meta: {
         categoryLabel: currentCategory.label,
-        title: target.title,
-        subtitle: target.subtitle,
-        badge: target.badge,
-        detailSpecs: target.detailSpecs,
+        title: itemToPin.title,
+        subtitle: itemToPin.subtitle,
+        badge: itemToPin.badge,
+        detailSpecs: itemToPin.detailSpecs,
       },
     });
     onClose();
+  };
+
+  const prefixForType = (type: string): string => {
+    const map: Record<string, string> = {
+      SERVICE: 'SRV',
+      ORDER: 'SUB',
+      REVIEW: 'REV',
+      DISPUTE: 'DISP',
+      SLOT: 'SLOT',
+      EQUIPMENT: 'EQP',
+      REFUND: 'REF',
+      PAYOUT: 'PAYV',
+    };
+    return map[type] || 'SRV';
   };
 
   const handleManualPin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualIdInput.trim()) return;
     const cleanId = manualIdInput.trim();
+    const formattedCode = formatDisplayCode(cleanId, prefixForType(selectedType));
     onSelectContext({
       type: selectedType,
       id: cleanId,
-      label: `#${formatDisplayCode(cleanId, selectedType === 'ORDER' ? 'ORD' : selectedType === 'DISPUTE' ? 'DISP' : 'CTX')}`,
+      label: `#${formattedCode}`,
       meta: {
         categoryLabel: currentCategory.label,
-        title: `#${formatDisplayCode(cleanId, selectedType === 'ORDER' ? 'ORD' : selectedType === 'DISPUTE' ? 'DISP' : 'CTX')}`,
+        title: `#${formattedCode}`,
       },
     });
     onClose();
   };
 
-  const handleCopyId = (id: string) => {
-    navigator.clipboard.writeText(id);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 1500);
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-2xl overflow-hidden flex flex-col max-h-[88vh] animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <Paperclip className="w-4 h-4 text-sky-600 shrink-0" />
-            <h3 className="font-bold text-slate-900 text-sm">Ghim ngữ cảnh đối tượng</h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-            aria-label="Đóng"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Category Selector Tabs (Single Row with Scroll & Navigation Arrows) */}
-        <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-100 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => scrollCategory('left')}
-            className="w-7 h-7 rounded-lg border border-slate-200/80 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer shadow-2xs"
-            title="Cuộn sang trái"
-            aria-label="Cuộn sang trái"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-
-          <div
-            ref={categoryScrollRef}
-            className="flex items-center gap-1.5 overflow-x-auto scroll-smooth flex-1 py-0.5"
-            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-          >
-            {CATEGORY_OPTIONS.map((cat) => {
-              const isSelected = selectedType === cat.type;
-              return (
-                <button
-                  key={cat.type}
-                  type="button"
-                  onClick={() => {
-                    setSelectedType(cat.type);
-                    setSearchTerm('');
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap shrink-0 border cursor-pointer ${
-                    isSelected
-                      ? 'bg-white border-sky-500 text-sky-800 font-semibold shadow-xs'
-                      : 'border-transparent text-slate-600 hover:bg-white/80 hover:border-slate-200/80 hover:text-slate-900'
-                  }`}
-                >
-                  <span className={isSelected ? 'text-sky-600' : 'text-slate-400'}>{cat.icon}</span>
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
+      <div className="bg-white rounded-2xl shadow-xl border border-slate-200/90 w-full max-w-lg overflow-hidden flex flex-col max-h-[84vh] animate-in fade-in zoom-in-95 duration-150">
+        {/* Header: Title + Category Switcher + Close */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sky-600 shrink-0">{currentCategory.icon}</span>
+            <h3 className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+              {currentCategory.label}
+            </h3>
           </div>
 
-          <button
-            type="button"
-            onClick={() => scrollCategory('right')}
-            className="w-7 h-7 rounded-lg border border-slate-200/80 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer shadow-2xs"
-            title="Cuộn sang phải"
-            aria-label="Cuộn sang phải"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Quick Category Switcher */}
+            <div className="relative">
+              <select
+                value={selectedType}
+                onChange={(e) => {
+                  setSelectedType(e.target.value as VendorContextType);
+                  setSearchTerm('');
+                  setDateFilter('');
+                }}
+                className="text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/70 border border-slate-200/80 rounded-lg px-2.5 py-1 pr-6 appearance-none cursor-pointer focus:outline-none"
+                title="Chuyển danh mục"
+              >
+                {CATEGORY_OPTIONS.map((cat) => (
+                  <option key={cat.type} value={cat.type}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Search Input Bar */}
-        <div className="px-5 pt-3 pb-2">
-          <div className="relative">
+        {/* Search & Date Filter Bar */}
+        <div className="px-4 py-2.5 bg-slate-50/60 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={`Tìm ${currentCategory.label.toLowerCase()} theo tên, mã hoặc từ khóa...`}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-sky-500/20 focus:border-sky-500 transition-all"
+              placeholder={`Tìm ${currentCategory.label.toLowerCase()} theo tên, mã...`}
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500 focus:border-sky-500 shadow-2xs"
             />
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              aria-label="Lọc theo ngày"
+              title="Lọc theo ngày"
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-sky-500 focus:border-sky-500 shadow-2xs cursor-pointer"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => setDateFilter('')}
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                title="Xoá lọc ngày"
+                aria-label="Xoá lọc ngày"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Main Body: List + Quick Preview */}
-        <div className="flex-1 overflow-y-auto px-5 py-2 space-y-2 min-h-[220px]">
+        {/* Items List */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5 min-h-[220px]">
           {isLoading ? (
             <div className="space-y-2 py-2">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse border border-slate-200/50" />
+                <div key={i} className="h-20 rounded-xl bg-slate-100 animate-pulse border border-slate-200/50" />
               ))}
             </div>
           ) : filteredItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-400 text-xs">
-              Không tìm thấy {currentCategory.label.toLowerCase()} nào phù hợp.
+            <div className="py-12 text-center space-y-2">
+              <p className="text-slate-500 text-xs">
+                Không tìm thấy {currentCategory.label.toLowerCase()} nào phù hợp.
+              </p>
+              {(searchTerm || dateFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setDateFilter('');
+                  }}
+                  className="text-xs font-medium text-sky-700 hover:text-sky-800 underline cursor-pointer"
+                >
+                  Xoá bộ lọc
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-2">
-              {filteredItems.map((item) => {
-                const isSelected = selectedItem?.id === item.id;
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedItem(item)}
-                    onDoubleClick={() => handleConfirmPin(item)}
-                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                      isSelected
-                        ? 'border-sky-500 bg-sky-50/60 ring-1 ring-sky-500/20 shadow-xs'
-                        : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50'
-                    }`}
-                  >
+            <div className="space-y-2.5">
+              {filteredItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => handleConfirmPin(item)}
+                  className="p-3 rounded-xl border border-slate-200/90 bg-white hover:border-sky-300 hover:bg-sky-50/30 transition-colors cursor-pointer flex flex-col gap-2 group shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-0.5">
-                        <h4 className="font-semibold text-slate-900 text-xs truncate">{item.title}</h4>
+                        <h4 className="font-semibold text-slate-900 text-xs group-hover:text-sky-800 transition-colors">
+                          {item.title}
+                        </h4>
                         {item.badge && (
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
                               item.badgeVariant === 'success'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
                                 : item.badgeVariant === 'warning'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200/80'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
                             }`}
                           >
                             {item.badge}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate">{item.subtitle}</p>
+                      <p className="text-[11px] text-slate-500">{item.subtitle}</p>
                     </div>
 
-                    <div className="shrink-0">
-                      {isSelected ? (
-                        <div className="w-6 h-6 rounded-lg bg-sky-600 text-white flex items-center justify-center shadow-xs">
-                          <Check className="w-3.5 h-3.5" />
-                        </div>
-                      ) : (
-                        <div className="w-6 h-6 rounded-lg border border-slate-200 hover:border-slate-300 flex items-center justify-center text-slate-300">
-                          <Check className="w-3.5 h-3.5 opacity-0" />
-                        </div>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleConfirmPin(item);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-sky-50 group-hover:bg-sky-600 text-sky-700 group-hover:text-white border border-sky-200/80 group-hover:border-transparent text-[11px] font-semibold shrink-0 transition-colors flex items-center gap-1 shadow-2xs"
+                    >
+                      <Paperclip className="w-3 h-3" />
+                      <span>Ghim</span>
+                    </button>
                   </div>
-                );
-              })}
+
+                  {/* Technical Specs Preview */}
+                  {item.detailSpecs && item.detailSpecs.length > 0 && (
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-2 border-t border-slate-100 text-[10px]">
+                      {item.detailSpecs.map((spec, i) => (
+                        <div key={i} className="min-w-0">
+                          <span className="text-slate-400 block">{spec.label}</span>
+                          <span className="font-medium text-slate-700 truncate block">{spec.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Selected Item Detail Card & Action */}
-        {selectedItem && (
-          <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-sky-700">
-                  Đã chọn: {currentCategory.label}
-                </span>
-                <h5 className="font-semibold text-slate-900 text-xs truncate">{selectedItem.title}</h5>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleCopyId(selectedItem.id)}
-                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Sao chép mã UUID"
-                >
-                  {copiedId ? <CheckCheck className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  <span className="font-mono text-[10px]">#{formatDisplayCode(selectedItem.id, selectedType === 'ORDER' ? 'ORD' : 'CTX')}</span>
-                </button>
-              </div>
-            </div>
-
-            {selectedItem.detailSpecs && selectedItem.detailSpecs.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-1 border-t border-slate-200/50">
-                {selectedItem.detailSpecs.map((spec, i) => (
-                  <div key={i} className="min-w-0">
-                    <span className="text-[10px] text-slate-400 block">{spec.label}</span>
-                    <span className="text-[11px] font-medium text-slate-700 truncate block">{spec.value}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Manual ID Input Accordion (Fallback for Devs/Edge Cases) */}
-        <div className="px-5 py-1.5 bg-slate-50/40 border-t border-slate-100">
+        {/* Bottom Manual ID / Close */}
+        <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShowManualInput(!showManualInput)}
-            className="text-[11px] text-slate-400 hover:text-slate-600 flex items-center gap-1 transition-colors cursor-pointer"
+            className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors cursor-pointer"
           >
             {showManualInput ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            <span>Hoặc nhập mã UUID thủ công</span>
+            <span>Nhập mã UUID thủ công</span>
           </button>
 
-          {showManualInput && (
-            <form onSubmit={handleManualPin} className="mt-2 mb-1 flex items-center gap-2">
-              <input
-                type="text"
-                value={manualIdInput}
-                onChange={(e) => setManualIdInput(e.target.value)}
-                placeholder="Dán mã UUID (ví dụ: 088d874c-a61e-...)"
-                className="flex-1 p-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500/20 focus:border-sky-500"
-              />
-              <button
-                type="submit"
-                disabled={!manualIdInput.trim()}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-40 transition-colors cursor-pointer"
-              >
-                Ghim mã
-              </button>
-            </form>
-          )}
-        </div>
-
-        {/* Modal Actions Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-white">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-xs font-medium transition-colors cursor-pointer"
           >
-            Hủy
-          </button>
-          <button
-            type="button"
-            onClick={() => handleConfirmPin()}
-            disabled={!selectedItem}
-            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <Paperclip className="w-3.5 h-3.5" />
-            <span>Ghim ngữ cảnh</span>
+            Đóng
           </button>
         </div>
+
+        {/* Collapsible Manual Input */}
+        {showManualInput && (
+          <form onSubmit={handleManualPin} className="px-4 pb-3 pt-1 bg-slate-50/70 flex items-center gap-2">
+            <input
+              type="text"
+              value={manualIdInput}
+              onChange={(e) => setManualIdInput(e.target.value)}
+              placeholder="Dán mã UUID (ví dụ: 088d874c-a61e-...)"
+              className="flex-1 p-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500/20 focus:border-sky-500"
+            />
+            <button
+              type="submit"
+              disabled={!manualIdInput.trim()}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              Ghim
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

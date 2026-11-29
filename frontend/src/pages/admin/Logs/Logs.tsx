@@ -714,7 +714,7 @@ export function Logs() {
                 </div>
                 <div>
                   <dt>Mã định danh User</dt>
-                  <dd className="admin-log-entity-id" title={selectedLog.actorUserId}>{selectedLog.actorUserId ? '#' + formatDisplayCode(selectedLog.actorUserId, 'USER') : 'Tự động (System)'}</dd>
+                  <dd className="admin-log-entity-id" title={selectedLog.actorUserId}>{selectedLog.actorUserId ? '#' + formatDisplayCode(selectedLog.actorUserId, 'USR') : 'Tự động (System)'}</dd>
                 </div>
                 <div>
                   <dt>Thời gian thực hiện</dt>

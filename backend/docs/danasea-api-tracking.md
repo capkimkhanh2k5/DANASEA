@@ -199,6 +199,7 @@
 - [x] GET /api/vendor/equipment (Danh mục thiết bị)
 - [x] POST /api/vendor/equipment (Đăng ký thiết bị)
 - [x] PUT /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gán thiết bị vào ca)
+- [x] DELETE /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gỡ liên kết thiết bị khỏi đơn vị ca)
 - [x] PUT /api/vendor/equipment/{equipmentId}/maintenance/{maintenanceId} (Ghi lịch bảo trì)
 - [x] GET /api/vendor/equipment/{equipmentId}/maintenance/{maintenanceId} (Đọc kết quả bảo trì)
 
@@ -520,6 +521,7 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 ### Trợ lý hội thoại Customer & Multi-Session Control — API
 - [x] POST /api/assistant/chat (tự động đặt tên tiêu đề khi bắt đầu cuộc trò chuyện mới)
 - [x] POST /api/assistant/conversations/{id}/confirm (tạo hold từ confirmation card)
+- [x] POST /api/assistant/conversations/{id}/claim (gắn hội thoại khách vào tài khoản sau đăng nhập)
 - [x] GET /api/assistant/conversations (liệt kê danh sách hội thoại của user, hỗ trợ lọc archived)
 - [x] GET /api/assistant/conversations/{id}
 - [x] GET /api/assistant/conversations/{id}/history
@@ -571,6 +573,7 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] GET /api/vendor/ai/copilot/conversations/{id}/history (lịch sử tin nhắn trong phiên hội thoại của vendor)
 - [x] PATCH /api/vendor/ai/copilot/conversations/{id} (đổi tên, ghim, lưu trữ phiên hội thoại vendor)
 - [x] DELETE /api/vendor/ai/copilot/conversations/{id} (xóa mềm phiên hội thoại vendor)
+- [x] GET /api/vendor/ai/copilot/refunds (danh sách yêu cầu hoàn tiền thuộc gian hàng vendor để đính kèm ngữ cảnh Copilot)
 
 ### Quản trị viên: Đánh giá rủi ro, Hòa giải tranh chấp, BI Digest & Admin Copilot — API
 - [x] GET /api/admin/ai/assessment-cases

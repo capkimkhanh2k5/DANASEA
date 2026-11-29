@@ -19,27 +19,14 @@ public class AIToolRegistry {
     }
 
     private static List<Map<String, Object>> buildCanonicalDefinitions() {
-        List<Map<String, Object>> legacy = List.of(
-            Map.of(
-                "name", "search_services",
-                "description", "Search for travel and marine services based on user criteria",
-                "parameters", Map.of(
-                    "type", "object",
-                    "properties", Map.of(
-                        "query", Map.of("type", List.of("string", "null"), "description", "Search keywords"),
-                        "min_price", Map.of("type", List.of("number", "null"), "description", "Minimum price"),
-                        "max_price", Map.of("type", List.of("number", "null"), "description", "Maximum price"),
-                        "category", Map.of("type", List.of("string", "null"), "description", "Category ID or name")
-                    )
-                )
-            ),
+        List<Map<String, Object>> coreTools = List.of(
             Map.of(
                 "name", "get_service_detail",
-                "description", "Get detailed information about a specific service, including real-time price and availability",
+                "description", "Get detailed information about a specific published service by UUID or #SRV-XXXXXXXX code, including real-time options, pricing, and availability",
                 "parameters", Map.of(
                     "type", "object",
                     "properties", Map.of(
-                        "service_id", Map.of("type", "string", "description", "The ID of the service")
+                        "service_id", Map.of("type", "string", "description", "Service UUID or #SRV-XXXXXXXX display code")
                     ),
                     "required", List.of("service_id")
                 )
@@ -89,15 +76,15 @@ public class AIToolRegistry {
             ),
             Map.of(
                 "name", "request_booking_confirmation",
-                "description", "Request confirmation from the user to proceed with booking a service",
+                "description", "Render an interactive booking confirmation card for an explicit user booking request. Only call once the user has identified a specific service/activity, travel date, and number of participants, and you have verified current option_id and slot_id from live data. If the user only expresses generic booking intent without specifying what they want to book, ask clarifying questions first.",
                 "parameters", Map.of(
                     "type", "object",
                     "properties", Map.of(
                         "service_id", Map.of("type", "string", "description", "The ID of the service to book"),
-                        "date", Map.of("type", "string", "description", "Booking date"),
+                        "date", Map.of("type", "string", "description", "Booking date in YYYY-MM-DD format"),
                         "option_id", Map.of("type", "string", "description", "Active option ID from current service data"),
-                        "slot_id", Map.of("type", "string", "description", "Current bookable slot ID from AI search data"),
-                        "participants", Map.of("type", "integer", "description", "Number of participants")
+                        "slot_id", Map.of("type", "string", "description", "Current bookable slot ID from live availability data"),
+                        "participants", Map.of("type", "integer", "description", "Explicit number of participants requested by the user")
                     ),
                     "required", List.of("service_id", "option_id", "slot_id", "date", "participants")
                 )
@@ -112,7 +99,7 @@ public class AIToolRegistry {
                 )
             )
         );
-        return Stream.concat(legacy.stream(), CustomerFeatureToolDefinitions.definitions().stream())
+        return Stream.concat(coreTools.stream(), CustomerFeatureToolDefinitions.definitions().stream())
                 .map(AIToolRegistry::canonicalizeMap)
                 .toList();
     }

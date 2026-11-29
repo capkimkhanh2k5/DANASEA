@@ -11,12 +11,14 @@ import java.util.UUID;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort;
 import com.danasea.backend.modules.ai.application.ports.AssessmentCaseStorePort;
 import com.danasea.backend.modules.ai.application.ports.TransactionRiskReadPort;
+import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.ai.application.usecases.AdminDisputeSummaryUseCase;
 import com.danasea.backend.modules.ai.application.usecases.AnalyzeTransactionRiskUseCase;
 import com.danasea.backend.modules.ai.application.usecases.AssessTextUseCase;
 import com.danasea.backend.modules.ai.domain.models.AssessmentCase;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -35,6 +37,11 @@ public class AdminFeatureTool implements ToolExecutor {
     private final TransactionRiskReadPort transactionRiskReadPort;
     private final AnalyzeTransactionRiskUseCase analyzeTransactionRiskUseCase;
     private final AssessTextUseCase assessTextUseCase;
+    private AiEntityReferenceResolver entityResolver;
+
+    public void setEntityResolver(AiEntityReferenceResolver entityResolver) {
+        this.entityResolver = entityResolver;
+    }
 
     public AdminFeatureTool(
             String name,
@@ -42,7 +49,7 @@ public class AdminFeatureTool implements ToolExecutor {
             AdminDisputeSummaryUseCase disputeSummaryUseCase,
             ObjectMapper mapper
     ) {
-        this(name, adminAiData, disputeSummaryUseCase, mapper, null, null, null, null);
+        this(name, adminAiData, disputeSummaryUseCase, mapper, null, null, null, null, null);
     }
 
     public AdminFeatureTool(
@@ -55,7 +62,7 @@ public class AdminFeatureTool implements ToolExecutor {
             AnalyzeTransactionRiskUseCase analyzeTransactionRiskUseCase
     ) {
         this(name, adminAiData, disputeSummaryUseCase, mapper, assessmentCaseStore,
-                transactionRiskReadPort, analyzeTransactionRiskUseCase, null);
+                transactionRiskReadPort, analyzeTransactionRiskUseCase, null, null);
     }
 
     public AdminFeatureTool(
@@ -68,6 +75,21 @@ public class AdminFeatureTool implements ToolExecutor {
             AnalyzeTransactionRiskUseCase analyzeTransactionRiskUseCase,
             AssessTextUseCase assessTextUseCase
     ) {
+        this(name, adminAiData, disputeSummaryUseCase, mapper, assessmentCaseStore,
+                transactionRiskReadPort, analyzeTransactionRiskUseCase, assessTextUseCase, null);
+    }
+
+    public AdminFeatureTool(
+            String name,
+            AdminAiDataPort adminAiData,
+            AdminDisputeSummaryUseCase disputeSummaryUseCase,
+            ObjectMapper mapper,
+            AssessmentCaseStorePort assessmentCaseStore,
+            TransactionRiskReadPort transactionRiskReadPort,
+            AnalyzeTransactionRiskUseCase analyzeTransactionRiskUseCase,
+            AssessTextUseCase assessTextUseCase,
+            AiEntityReferenceResolver entityResolver
+    ) {
         this.name = name;
         this.adminAiData = adminAiData;
         this.disputeSummaryUseCase = disputeSummaryUseCase;
@@ -76,6 +98,7 @@ public class AdminFeatureTool implements ToolExecutor {
         this.transactionRiskReadPort = transactionRiskReadPort;
         this.analyzeTransactionRiskUseCase = analyzeTransactionRiskUseCase;
         this.assessTextUseCase = assessTextUseCase;
+        this.entityResolver = entityResolver;
     }
 
     @Override
@@ -108,12 +131,12 @@ public class AdminFeatureTool implements ToolExecutor {
                 case "admin_revenue_timeseries" -> adminAiData.getRevenueTimeSeries(from, to, groupBy);
                 case "admin_booking_cancellation_breakdown" -> adminAiData.getBookingCancellationBreakdown(from, to, groupBy);
                 case "admin_vendor_diagnostics" -> {
-                    UUID vendorId = args.hasNonNull("vendorId") ? UUID.fromString(args.get("vendorId").asText()) : null;
+                    UUID vendorId = args.hasNonNull("vendorId") ? resolveVendorUuid(args.get("vendorId").asText()) : null;
                     List<UUID> vendorIds = null;
                     if (args.has("vendorIds") && args.get("vendorIds").isArray()) {
                         vendorIds = new ArrayList<>();
                         for (JsonNode idNode : args.get("vendorIds")) {
-                            vendorIds.add(UUID.fromString(idNode.asText()));
+                            vendorIds.add(resolveVendorUuid(idNode.asText()));
                         }
                     }
                     Integer limit = args.hasNonNull("limit") ? args.get("limit").asInt() : null;
@@ -149,7 +172,7 @@ public class AdminFeatureTool implements ToolExecutor {
                     if (!args.hasNonNull("disputeId")) {
                         throw new IllegalArgumentException("disputeId is required for dispute summary tool");
                     }
-                    UUID disputeId = UUID.fromString(args.get("disputeId").asText());
+                    UUID disputeId = resolveDisputeUuid(args.get("disputeId").asText());
                     SupportedLanguage lang = context.language() != null ? context.language() : SupportedLanguage.VI;
                     yield disputeSummaryUseCase.execute(adminUserId, disputeId, lang);
                 }
@@ -172,7 +195,7 @@ public class AdminFeatureTool implements ToolExecutor {
     }
 
     private Map<String, Object> assessOrderRisk(UUID adminUserId, JsonNode args) {
-        UUID orderId = args.hasNonNull("orderId") ? UUID.fromString(args.get("orderId").asText()) : null;
+        UUID orderId = args.hasNonNull("orderId") ? resolveOrderUuid(args.get("orderId").asText()) : null;
         UUID caseId = args.hasNonNull("caseId") ? UUID.fromString(args.get("caseId").asText()) : null;
         if (orderId == null && caseId == null) {
             throw new IllegalArgumentException("orderId or caseId is required for order risk assessment");
@@ -225,8 +248,10 @@ public class AdminFeatureTool implements ToolExecutor {
         }
         String status = !signals.isEmpty() ? "NEEDS_REVIEW" : "NO_RULE_SIGNAL";
 
+        UUID effectiveOrderId = observed.orderId() != null ? observed.orderId() : orderId;
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("orderId", observed.orderId() != null ? observed.orderId() : orderId);
+        result.put("orderId", effectiveOrderId);
+        result.put("orderCode", DisplayCodeFormatter.format(effectiveOrderId, DisplayCodeFormatter.PREFIX_ORDER));
         result.put("caseId", null);
         result.put("status", status);
         result.put("observed", observed);
@@ -245,7 +270,9 @@ public class AdminFeatureTool implements ToolExecutor {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderId", assessmentCase.sourceId());
+        result.put("orderCode", DisplayCodeFormatter.format(assessmentCase.sourceId(), DisplayCodeFormatter.PREFIX_ORDER));
         result.put("caseId", assessmentCase.id());
+        result.put("caseCode", DisplayCodeFormatter.format(assessmentCase.id(), DisplayCodeFormatter.PREFIX_CASE));
         result.put("status", assessmentCase.status());
         result.put("observed", evidence.get("observed"));
         result.put("riskSignals", evidence.getOrDefault("riskSignals", List.of()));
@@ -261,6 +288,33 @@ public class AdminFeatureTool implements ToolExecutor {
         }
         result.put("limitations", RISK_LIMITATIONS);
         return result;
+    }
+
+    private UUID resolveVendorUuid(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveVendorId(raw.trim());
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw.trim());
+    }
+
+    private UUID resolveDisputeUuid(String raw) {
+        if (raw == null || raw.isBlank()) throw new IllegalArgumentException("disputeId is required");
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveDisputeForAdmin(raw.trim());
+            if (resolved.isPresent()) return resolved.get();
+        }
+        return UUID.fromString(raw.trim());
+    }
+
+    private UUID resolveOrderUuid(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (entityResolver != null) {
+            var resolved = entityResolver.resolveOrderForAdmin(raw.trim());
+            if (resolved.isPresent()) return resolved.get().masterOrderId();
+        }
+        return UUID.fromString(raw.trim());
     }
 
     private String error(String code, String message) {

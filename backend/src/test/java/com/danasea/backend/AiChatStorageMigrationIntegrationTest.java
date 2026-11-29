@@ -42,7 +42,7 @@ class AiChatStorageMigrationIntegrationTest {
         }
         Flyway.configure().dataSource(url, "test", "test").load().migrate();
         String content = "Ngữ cảnh tiếng Việt. ".repeat(400);
-        String tools = "[{\"id\":\"call-1\",\"name\":\"search_services\",\"arguments\":\"" + "x".repeat(2000) + "\"}]";
+        String tools = "[{\"id\":\"call-1\",\"name\":\"ai_smart_search\",\"arguments\":\"" + "x".repeat(2000) + "\"}]";
         try (var connection = DriverManager.getConnection(url, "test", "test");
              var insert = connection.prepareStatement("INSERT INTO ai_messages(id,conversation_id,role,content,tool_calls,created_at,updated_at) VALUES (?,?,?,?,?,now(),now())")) {
             UUID message = UUID.randomUUID();
