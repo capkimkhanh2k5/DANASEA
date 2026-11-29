@@ -3,6 +3,7 @@ import { Outlet, useLocation, Navigate, Link, useNavigate } from 'react-router-d
 import { FlaskConical, Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useAuthHydrated } from '../hooks/useAuthHydrated';
+import { buildUnauthenticatedAuthState } from '../services/sessionEvents';
 import { adminPages } from '../components/admin/adminRoutes';
 import { AdminNavigation } from '../components/admin/AdminNavigation';
 import { AdminAccount } from '../components/admin/AdminAccount';
@@ -111,10 +112,11 @@ export function AdminLayout() {
 
     if (!accessResult.allowed) {
       if (accessResult.reason === 'unauthenticated') {
+        const authState = buildUnauthenticatedAuthState(location);
         return (
           <Navigate
             to="/auth"
-            state={{ from: location.pathname + location.search }}
+            state={authState}
             replace
           />
         );
