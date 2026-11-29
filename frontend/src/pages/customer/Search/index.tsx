@@ -183,8 +183,7 @@ export function Search() {
   const locationParam = searchParams.get('location') || searchParams.get('area') || '';
   const keywordParam = searchParams.get('q') || '';
   const dateParam = searchParams.get('date') || '';
-  const adultsParam = parseInt(searchParams.get('adults') || '2', 10);
-  const childrenParam = parseInt(searchParams.get('children') || '0', 10);
+  const guestsParam = parseInt(searchParams.get('guests') || searchParams.get('adults') || '2', 10);
   const badgeTierParam = searchParams.get('badgeTier');
   const onSaleParam = searchParams.get('onSale');
 
@@ -199,10 +198,9 @@ export function Search() {
   // Search input state
   const [keyword, setKeyword] = useState<string>(keywordParam);
   const [selectedDate, setSelectedDate] = useState<string>(dateParam);
-  const [guests, setGuests] = useState<{ adults: number; children: number }>({
-    adults: isNaN(adultsParam) || adultsParam < 1 ? 2 : adultsParam,
-    children: isNaN(childrenParam) || childrenParam < 0 ? 0 : childrenParam,
-  });
+  const [guests, setGuests] = useState<number>(
+    isNaN(guestsParam) || guestsParam < 1 ? 2 : guestsParam
+  );
   const [activeDropdown, setActiveDropdown] = useState<'date' | 'guests' | null>(null);
   const quickQueryRef = useRef<HTMLDivElement>(null);
 
@@ -236,9 +234,9 @@ export function Search() {
       if (selectedDate) nextParams.set('date', selectedDate);
       else nextParams.delete('date');
 
-      nextParams.set('guests', String(guests.adults + guests.children));
-      nextParams.set('adults', String(guests.adults));
-      nextParams.set('children', String(guests.children));
+      nextParams.set('guests', String(guests));
+      nextParams.delete('adults');
+      nextParams.delete('children');
 
       if (selectedCategorySlugs.length > 0) nextParams.set('category', selectedCategorySlugs.join(','));
       else nextParams.delete('category');
@@ -425,14 +423,13 @@ export function Search() {
       setIsLoading(true);
 
       try {
-        const totalGuests = (guests.adults || 0) + (guests.children || 0);
         const queryParams: ServiceQueryParams = {
           size: 40,
           ...(onlyTopRatedVendors ? { badgeTier: 'TOP_RATED' } : {}),
           ...(onlyOnSale ? { onSale: true } : {}),
           ...(sortBy === 'newest' || sortBy === 'price_asc' || sortBy === 'price_desc' || sortBy === 'rating_desc' ? { sortBy } : {}),
           ...(selectedDate ? { date: selectedDate } : {}),
-          ...(totalGuests > 0 ? { guests: totalGuests } : {}),
+          ...(guests > 0 ? { guests } : {}),
         };
 
         const response = await serviceCatalogService.getServices(queryParams);
@@ -517,7 +514,7 @@ export function Search() {
 
     fetchServices();
     return () => { isMounted = false; };
-  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, guests.adults, guests.children]);
+  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, guests]);
 
   // Toggle helpers for Traveloka Multi-Checkboxes
   const toggleArea = (area: string) => {
@@ -661,7 +658,7 @@ export function Search() {
     setSelectedCategorySlugs([]);
     setKeyword('');
     setSelectedDate('');
-    setGuests({ adults: 2, children: 0 });
+    setGuests(2);
     setPriceMax(2500000);
     setMinRating(0);
     setSearchParams({});
@@ -679,8 +676,7 @@ export function Search() {
     selectedCategorySlugs.length > 0 ||
     keyword ||
     selectedDate ||
-    guests.adults !== 2 ||
-    guests.children !== 0 ||
+    guests !== 2 ||
     priceMax < 2500000 ||
     minRating > 0
   );
@@ -731,7 +727,7 @@ export function Search() {
                 />
               </div>
               {keyword && (
-                <button type="button" onClick={() => setKeyword('')} className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer" aria-label="Xoá từ khoá">
+                <button type="button" onClick={() => setKeyword('')} className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer" aria-label={isEn ? 'Clear keyword' : 'Xoá từ khoá'}>
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -785,7 +781,7 @@ export function Search() {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.guestsLabel}</p>
                   <p className="text-[13px] sm:text-sm font-semibold text-slate-900 truncate">
-                    {guests.adults + guests.children} {language === 'en' ? 'guests' : 'khách'} ({guests.adults} {language === 'en' ? 'Adults' : 'Lớn'}{guests.children > 0 ? `, ${guests.children} ${language === 'en' ? 'Kids' : 'Trẻ em'}` : ''})
+                    {guests} {isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}
                   </p>
                 </div>
               </div>
@@ -793,85 +789,51 @@ export function Search() {
               {activeDropdown === 'guests' && (
                 <div data-ui="guests-popover" className="absolute top-full left-0 right-0 mt-2 w-full p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                   <p className="text-[13px] font-bold text-slate-800 mb-3">
-                    {language === 'en' ? 'Number of Guests' : 'Số lượng thành viên'}
+                    {isEn ? 'Number of Guests' : 'Số lượng khách'}
                   </p>
-                  <div className="space-y-3 mb-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[13px] font-bold text-slate-800 block">
-                          {language === 'en' ? 'Adults' : 'Người lớn'}
-                        </span>
-                        <span className="text-[13px] text-slate-500">
-                          {language === 'en' ? 'Age 13+' : 'Từ 13 tuổi trở lên'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                          disabled={guests.adults <= 1}
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                            guests.adults <= 1
-                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                          }`}
-                        >
-                          -
-                        </button>
-                        <span className="text-[13px] font-bold text-slate-800 w-4 text-center tabular-nums">
-                          {guests.adults}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                          className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[13px] font-bold text-slate-800 block">
-                          {language === 'en' ? 'Children' : 'Trẻ em'}
-                        </span>
-                        <span className="text-[13px] text-slate-500">
-                          {language === 'en' ? 'Age 2-12' : 'Từ 2 - 12 tuổi'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                          disabled={guests.children <= 0}
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                            guests.children <= 0
-                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                          }`}
-                        >
-                          -
-                        </button>
-                        <span className="text-[13px] font-bold text-slate-800 w-4 text-center tabular-nums">
-                          {guests.children}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                          className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
+                  <div className="flex items-center justify-between mb-3 py-1">
+                    <span className="text-[13px] font-bold text-slate-800">
+                      {isEn ? 'Guests' : 'Số khách'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                        disabled={guests <= 1}
+                        aria-label={isEn ? 'Decrease guest count' : 'Giảm số khách'}
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                          guests <= 1
+                            ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                            : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                        }`}
+                      >
+                        -
+                      </button>
+                      <span className="text-[13px] font-bold text-slate-800 w-6 text-center tabular-nums">
+                        {guests}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setGuests((g) => Math.min(20, g + 1))}
+                        disabled={guests >= 20}
+                        aria-label={isEn ? 'Increase guest count' : 'Tăng số khách'}
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                          guests >= 20
+                            ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                            : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                        }`}
+                      >
+                        +
+                      </button>
                     </div>
                   </div>
                   <div className="pt-2 border-t border-slate-100 flex justify-end">
                     <button
                       type="button"
                       onClick={() => setActiveDropdown(null)}
-                      className="px-3 py-1 rounded-lg bg-sky-700 text-white text-[13px] font-bold hover:bg-sky-800 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-lg bg-sky-700 text-white text-[13px] font-bold hover:bg-sky-800 transition-colors cursor-pointer"
                     >
-                      {language === 'en' ? 'Done' : 'Xong'}
+                      {isEn ? 'Done' : 'Xong'}
                     </button>
                   </div>
                 </div>
@@ -1406,7 +1368,7 @@ export function Search() {
                             toggleWishlist(service.id, (language === 'en' && service.nameEn) ? service.nameEn : service.name);
                           }}
                           className="absolute top-2.5 right-2.5 p-1.5 rounded-full text-white hover:scale-110 active:scale-95 transition-transform cursor-pointer z-10"
-                          aria-label="Yêu thích trải nghiệm"
+                          aria-label={isEn ? "Save to wishlist" : "Yêu thích trải nghiệm"}
                         >
                           <Heart className={`w-5 h-5 transition-colors ${isSaved ? 'text-rose-500 fill-rose-500' : 'text-white stroke-[2.2]'}`} />
                         </button>

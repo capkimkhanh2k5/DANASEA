@@ -140,7 +140,7 @@ export function Home() {
   });
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
   const [selectedTime, setSelectedTime] = useState<string>('05:30');
-  const [guests, setGuests] = useState({ adults: 2, children: 0 });
+  const [guests, setGuests] = useState<number>(2);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [mobileSearchTab, setMobileSearchTab] = useState<'region' | 'date' | 'time' | 'guests'>('region');
   const searchRef = useRef<HTMLDivElement>(null);
@@ -284,7 +284,7 @@ export function Home() {
   const handleSearchExecute = () => {
     const locParam = selectedRegions.join(',');
     setIsMobileSearchOpen(false);
-    navigate(`/search?location=${encodeURIComponent(locParam)}&q=${encodeURIComponent(locParam)}&date=${encodeURIComponent(selectedDate)}&time=${encodeURIComponent(selectedTime)}&guests=${guests.adults + guests.children}&adults=${guests.adults}&children=${guests.children}`);
+    navigate(`/search?location=${encodeURIComponent(locParam)}&q=${encodeURIComponent(locParam)}&date=${encodeURIComponent(selectedDate)}&time=${encodeURIComponent(selectedTime)}&guests=${guests}`);
   };
 
   const BEACH_OPTIONS = [
@@ -689,8 +689,8 @@ export function Home() {
                     {t.hero.search.guests}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
-                    {guests.adults + guests.children}{' '}
-                    {language === 'en' ? 'guests' : 'khách'}
+                    {guests}{' '}
+                    {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}
                   </span>
                 </button>
 
@@ -699,86 +699,51 @@ export function Home() {
                   <div className="animate-popover-in absolute top-full right-0 mt-3 w-64 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <div className="pb-2 mb-3 border-b border-slate-100">
                       <span className="text-xs font-bold text-slate-800 block">
-                        {language === 'en' ? 'Number of Guests' : 'Số lượng thành viên'}
+                        {language === 'en' ? 'Number of Guests' : 'Số lượng khách'}
                       </span>
                     </div>
 
-                    <div className="space-y-3 mb-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 block">
-                            {language === 'en' ? 'Adults' : 'Người lớn'}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {language === 'en' ? 'Age 13+' : 'Từ 13 tuổi trở lên'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                            disabled={guests.adults <= 1}
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                              guests.adults <= 1
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                            }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-xs font-bold text-slate-800 w-4 text-center">
-                            {guests.adults}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                            className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 block">
-                            {language === 'en' ? 'Children' : 'Trẻ em'}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {language === 'en' ? 'Age 2-12' : 'Từ 2 - 12 tuổi'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                            disabled={guests.children <= 0}
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                              guests.children <= 0
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                            }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-xs font-bold text-slate-800 w-4 text-center">
-                            {guests.children}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                            className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
+                    <div className="flex items-center justify-between mb-3 py-1">
+                      <span className="text-xs font-bold text-slate-800">
+                        {language === 'en' ? 'Guests' : 'Số khách'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                          disabled={guests <= 1}
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                            guests <= 1
+                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                          }`}
+                        >
+                          -
+                        </button>
+                        <span className="text-xs font-bold text-slate-800 w-5 text-center tabular-nums">
+                          {guests}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setGuests((g) => Math.min(20, g + 1))}
+                          disabled={guests >= 20}
+                          className={`w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer ${
+                            guests >= 20 ? 'border-slate-200 text-slate-300 cursor-not-allowed' : ''
+                          }`}
+                        >
+                          +
+                        </button>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 text-center">
-                      {language === 'en'
-                        ? 'Children under 2 travel free with adult'
-                        : 'Trẻ dưới 2 tuổi miễn phí vé & đi cùng phụ huynh'}
+                    <div className="pt-2 border-t border-slate-100 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveDropdown(null)}
+                        className="px-3 py-1 rounded-lg bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 transition-colors cursor-pointer"
+                      >
+                        {language === 'en' ? 'Done' : 'Xong'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -819,7 +784,7 @@ export function Home() {
                     <span>•</span>
                     <span>{selectedDate.split('-').reverse().slice(0, 2).join('/')}</span>
                     <span>•</span>
-                    <span>{guests.adults + guests.children} {language === 'en' ? 'guests' : 'khách'}</span>
+                    <span>{guests} {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}</span>
                   </div>
                 </div>
               </div>
@@ -1044,70 +1009,38 @@ export function Home() {
 
                   {mobileSearchTab === 'guests' && (
                     <div className="p-2 space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                      <div className="flex items-center justify-between py-2 border-b border-slate-100">
                         <div>
                           <span className="text-sm font-bold text-slate-800 block">
-                            {language === 'en' ? 'Adults' : 'Người lớn'}
+                            {language === 'en' ? 'Guests' : 'Số khách'}
                           </span>
                           <span className="text-xs text-slate-400">
-                            {language === 'en' ? 'Age 13 and above' : 'Từ 13 tuổi trở lên'}
+                            {language === 'en' ? 'Total participants' : 'Số lượng người tham gia'}
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                            disabled={guests.adults <= 1}
+                            onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                            disabled={guests <= 1}
                             className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold text-base transition-colors ${
-                              guests.adults <= 1
+                              guests <= 1
                                 ? 'border-slate-200 text-slate-300 cursor-not-allowed'
                                 : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
                             }`}
                           >
                             -
                           </button>
-                          <span className="text-sm font-bold text-slate-800 w-5 text-center">
-                            {guests.adults}
+                          <span className="text-sm font-bold text-slate-800 w-5 text-center tabular-nums">
+                            {guests}
                           </span>
                           <button
                             type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                            className="w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-sm font-bold text-slate-800 block">
-                            {language === 'en' ? 'Children' : 'Trẻ em'}
-                          </span>
-                          <span className="text-xs text-slate-400">
-                            {language === 'en' ? 'Age 2 - 12' : 'Từ 2 đến 12 tuổi'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                            disabled={guests.children <= 0}
-                            className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold text-base transition-colors ${
-                              guests.children <= 0
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                            onClick={() => setGuests((g) => Math.min(20, g + 1))}
+                            disabled={guests >= 20}
+                            className={`w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer ${
+                              guests >= 20 ? 'border-slate-200 text-slate-300 cursor-not-allowed' : ''
                             }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-sm font-bold text-slate-800 w-5 text-center">
-                            {guests.children}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                            className="w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer"
                           >
                             +
                           </button>
@@ -1124,7 +1057,7 @@ export function Home() {
                     onClick={() => {
                       setSelectedRegions(['Mỹ Khê']);
                       setSelectedTime('05:30');
-                      setGuests({ adults: 2, children: 0 });
+                      setGuests(2);
                     }}
                     className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline px-2 cursor-pointer"
                   >
@@ -1138,8 +1071,8 @@ export function Home() {
                     <Search className="w-4 h-4 shrink-0" />
                     <span>
                       {language === 'en'
-                        ? `Search (${guests.adults + guests.children} guests)`
-                        : `Tìm kiếm (${guests.adults + guests.children} khách)`}
+                        ? `Search (${guests} ${guests === 1 ? 'guest' : 'guests'})`
+                        : `Tìm kiếm (${guests} khách)`}
                     </span>
                   </button>
                 </div>

@@ -445,7 +445,7 @@ export function Header() {
             type="button"
             onClick={handleToggleAccountMenu}
             aria-expanded={showAccountMenu}
-            aria-label="Khách hàng và điều hướng cá nhân"
+            aria-label={language === 'en' ? 'Customer menu and navigation' : 'Khách hàng và điều hướng cá nhân'}
             className={`flex items-center gap-2.5 px-3 py-1.5 rounded-2xl border transition-all cursor-pointer relative ${
               isTransparent
                 ? showAccountMenu

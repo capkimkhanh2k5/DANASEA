@@ -498,19 +498,19 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const handleAddToCart = () => {
     if (!service) return;
     if (!activeSlot) {
-      alert('Vui lòng chọn khung giờ khởi hành.');
+      alert(language === 'en' ? 'Please select a departure time slot.' : 'Vui lòng chọn khung giờ khởi hành.');
       return;
     }
     if (isSlotFullInCart) {
-      alert('Bạn đã thêm tối đa số chỗ còn lại của ca này vào giỏ hàng.');
+      alert(language === 'en' ? 'You have already added the maximum available spots for this slot to your cart.' : 'Bạn đã thêm tối đa số chỗ còn lại của ca này vào giỏ hàng.');
       return;
     }
     if (qty > remainingAddableCapacity) {
-      alert(`Ca này chỉ còn có thể thêm tối đa ${remainingAddableCapacity} vé.`);
+      alert(language === 'en' ? `You can only add up to ${remainingAddableCapacity} ticket(s) for this slot.` : `Ca này chỉ còn có thể thêm tối đa ${remainingAddableCapacity} vé.`);
       return;
     }
     if (service.waiverRequired && !isWaiverChecked) {
-      alert('Vui lòng đồng ý với Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
+      alert(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng đồng ý với Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
       return;
     }
 
@@ -1152,11 +1152,13 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
                   {/* Structured Slots Selection */}
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[13px] font-bold text-slate-700">Khung giờ khởi hành</label>
+                    <label className="text-[13px] font-bold text-slate-700">
+                      {language === 'en' ? 'Departure Time Slots' : 'Khung giờ khởi hành'}
+                    </label>
                     <div className="flex flex-col gap-2">
                       {slotsForSelectedDate.length === 0 ? (
                         <p className="text-slate-500 text-[13px] text-center py-2 bg-slate-50 rounded-xl">
-                          Không có ca giờ nào trong ngày này.
+                          {language === 'en' ? 'No time slots available for this date.' : 'Không có ca giờ nào trong ngày này.'}
                         </p>
                       ) : (
                         slotsForSelectedDate.map((slot) => {
@@ -1181,7 +1183,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                   {slot.startTime.slice(0, 5)} - {slot.endTime.slice(0, 5)}
                                 </span>
                                 <span className="text-[13px] text-slate-600 mt-0.5 tabular-nums">
-                                  {isFull ? 'Đã hết chỗ' : `Còn ${remain} / ${slot.capacity} chỗ`}
+                                  {isFull
+                                    ? (language === 'en' ? 'Sold out' : 'Đã hết chỗ')
+                                    : (language === 'en' ? `${remain} / ${slot.capacity} spots left` : `Còn ${remain} / ${slot.capacity} chỗ`)}
                                 </span>
                               </div>
                               {isSelected && (
@@ -1197,14 +1201,16 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   {/* Quantity */}
                   <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
                     <div className="flex flex-col">
-                      <span className="text-sm font-bold text-slate-900">Số lượng người</span>
+                      <span className="text-sm font-bold text-slate-900">
+                        {language === 'en' ? 'Guests' : 'Số lượng người'}
+                      </span>
                       {activeSlot && (
                         <span className="text-[13px] text-slate-500 tabular-nums">
                           {isSlotFullInCart
-                            ? `Đã thêm đủ tối đa ${inCartQuantity} chỗ vào giỏ`
+                            ? (language === 'en' ? `Added maximum ${inCartQuantity} spots to cart` : `Đã thêm đủ tối đa ${inCartQuantity} chỗ vào giỏ`)
                             : inCartQuantity > 0
-                            ? `Có thể thêm tối đa ${remainingAddableCapacity} vé nữa`
-                            : `Tối đa ${remainingAddableCapacity} người`}
+                            ? (language === 'en' ? `Can add up to ${remainingAddableCapacity} more` : `Có thể thêm tối đa ${remainingAddableCapacity} vé nữa`)
+                            : (language === 'en' ? `Max ${remainingAddableCapacity} guests` : `Tối đa ${remainingAddableCapacity} người`)}
                         </span>
                       )}
                     </div>
@@ -1213,6 +1219,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         type="button"
                         onClick={() => setQty(Math.max(1, qty - 1))}
                         disabled={qty <= 1 || isSlotFullInCart}
+                        aria-label={language === 'en' ? 'Decrease quantity' : 'Giảm số lượng'}
                         className="w-8 h-8 rounded-lg bg-white border border-slate-300 text-slate-700 flex items-center justify-center font-bold hover:bg-slate-100 transition-colors active:scale-95 disabled:opacity-40 cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -1222,6 +1229,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         type="button"
                         onClick={() => setQty(Math.min(maxSelectableQty, qty + 1))}
                         disabled={!activeSlot || isSoldOut || isSlotFullInCart || qty >= maxSelectableQty}
+                        aria-label={language === 'en' ? 'Increase quantity' : 'Tăng số lượng'}
                         className="w-8 h-8 rounded-lg bg-white border border-slate-300 text-slate-700 flex items-center justify-center font-bold hover:bg-slate-100 transition-colors active:scale-95 disabled:opacity-40 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1240,8 +1248,16 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           className="mt-1 w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
                         />
                         <span className="text-[13px] text-slate-700 leading-snug">
-                          Tôi đã đọc, hiểu rõ và đồng ý với{' '}
-                          <strong className="text-slate-900 font-semibold">Điều khoản an toàn &amp; miễn trừ trách nhiệm</strong> khi tham gia hoạt động biển.
+                          {language === 'en' ? (
+                            <>
+                              I have read and agree to the <strong className="text-slate-900 font-semibold">Safety Terms &amp; Waiver</strong> for marine activities.
+                            </>
+                          ) : (
+                            <>
+                              Tôi đã đọc, hiểu rõ và đồng ý với{' '}
+                              <strong className="text-slate-900 font-semibold">Điều khoản an toàn &amp; miễn trừ trách nhiệm</strong> khi tham gia hoạt động biển.
+                            </>
+                          )}
                         </span>
                       </label>
                     </div>
@@ -1252,13 +1268,13 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 <div className="flex flex-col gap-3 pt-4 border-t border-slate-100 mt-2">
                   {editingCartItem && (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center justify-between gap-2">
-                      <span>Đang cập nhật lịch cho mục trong giỏ hàng</span>
+                      <span>{language === 'en' ? 'Updating schedule for cart item' : 'Đang cập nhật lịch cho mục trong giỏ hàng'}</span>
                       <button
                         type="button"
                         onClick={() => navigate('/cart')}
                         className="text-amber-700 underline font-semibold hover:text-amber-900 cursor-pointer"
                       >
-                        Quay lại giỏ
+                        {language === 'en' ? 'Back to Cart' : 'Quay lại giỏ'}
                       </button>
                     </div>
                   )}
@@ -1268,7 +1284,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <ShoppingCart className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                         <span className="truncate">
-                          Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này
+                          {language === 'en' ? (
+                            <>In cart: <strong className="font-bold text-sky-700">{inCartQuantity} ticket(s)</strong> for this slot</>
+                          ) : (
+                            <>Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này</>
+                          )}
                         </span>
                       </div>
                       <button
@@ -1276,13 +1296,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         onClick={() => navigate('/cart')}
                         className="text-sky-700 font-bold hover:text-sky-900 underline shrink-0 cursor-pointer"
                       >
-                        Xem giỏ
+                        {language === 'en' ? 'View Cart' : 'Xem giỏ'}
                       </button>
                     </div>
                   )}
 
                   <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-semibold text-slate-600">Tổng tạm tính:</span>
+                    <span className="text-sm font-semibold text-slate-600">
+                      {language === 'en' ? 'Estimated Total:' : 'Tổng tạm tính:'}
+                    </span>
                     <span className="text-2xl font-black text-[#991b1b] tabular-nums">
                       {totalPrice.toLocaleString('vi-VN')}₫
                     </span>
@@ -1295,7 +1317,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         disabled
                         className="w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
                       >
-                        Đã thêm tối đa chỗ còn lại của ca này
+                        {language === 'en' ? 'Maximum remaining spots added' : 'Đã thêm tối đa chỗ còn lại của ca này'}
                       </button>
                       <button
                         type="button"
@@ -1303,7 +1325,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         className="w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center transition-all cursor-pointer bg-[#0284c7] hover:bg-[#0369a1] text-white shadow-xs active:scale-98"
                       >
                         <ShoppingCart className="w-4 h-4 mr-2" />
-                        Đến giỏ hàng thanh toán
+                        {language === 'en' ? 'Go to Cart & Checkout' : 'Đến giỏ hàng thanh toán'}
                       </button>
                     </div>
                   ) : (
@@ -1312,11 +1334,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         type="button"
                         onClick={() => {
                           if (!activeSlot || isSoldOut) {
-                            alert('Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
+                            alert(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
                             return;
                           }
                           if (service.waiverRequired && !isWaiverChecked) {
-                            alert('Vui lòng tích chọn đồng ý Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
+                            alert(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng tích chọn đồng ý Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
                             return;
                           }
                           handleAddToCart();
@@ -1330,10 +1352,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         }`}
                       >
                         {isAdding
-                          ? (editingCartItem ? 'Đang cập nhật...' : 'Đang thêm...')
+                          ? (editingCartItem ? (language === 'en' ? 'Updating...' : 'Đang cập nhật...') : (language === 'en' ? 'Adding...' : 'Đang thêm...'))
                           : (editingCartItem 
-                              ? 'Cập nhật giỏ hàng' 
-                              : (inCartQuantity > 0 ? 'Thêm tiếp vào giỏ' : 'Thêm vào giỏ hàng'))}
+                              ? (language === 'en' ? 'Update Cart' : 'Cập nhật giỏ hàng') 
+                              : (inCartQuantity > 0 ? (language === 'en' ? 'Add More to Cart' : 'Thêm tiếp vào giỏ') : (language === 'en' ? 'Add to Cart' : 'Thêm vào giỏ hàng')))}
                       </button>
 
                       {inCartQuantity > 0 && !editingCartItem && (
@@ -1341,10 +1363,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           type="button"
                           onClick={() => navigate('/cart')}
                           className="w-full sm:w-auto h-12 px-4 rounded-xl font-bold text-sm flex items-center justify-center transition-all cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 active:scale-98 shrink-0"
-                          title="Đi tới giỏ hàng"
+                          title={language === 'en' ? 'Go to cart' : 'Đi tới giỏ hàng'}
                         >
                           <ShoppingCart className="w-4 h-4 mr-1.5 text-slate-600" />
-                          <span>Xem giỏ</span>
+                          <span>{language === 'en' ? 'View Cart' : 'Xem giỏ'}</span>
                         </button>
                       )}
                     </div>
@@ -1354,14 +1376,16 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[13px] font-semibold flex items-center justify-between gap-1.5 animate-fade-in">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span className="truncate">Đã thêm vào giỏ thành công!</span>
+                        <span className="truncate">
+                          {language === 'en' ? 'Added to cart successfully!' : 'Đã thêm vào giỏ thành công!'}
+                        </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => navigate('/cart')}
                         className="text-emerald-800 underline hover:text-emerald-950 font-bold text-xs cursor-pointer ml-auto shrink-0"
                       >
-                        Xem giỏ hàng
+                        {language === 'en' ? 'View Cart' : 'Xem giỏ hàng'}
                       </button>
                     </div>
                   )}

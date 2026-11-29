@@ -102,8 +102,17 @@ export function Auth() {
       window.history.replaceState(window.history.state, '', cleanUrl);
     }
   }, [searchParams]);
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const user = useAuthStore(state => state.user);
   const setAuth = useAuthStore(state => state.setAuth);
   const setPendingToken = useAuthStore(state => state.setPendingToken);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.role) {
+      const destination = getLoginDestination(user.role, paymentReturnTo, returnTo);
+      navigate(destination, { replace: true });
+    }
+  }, [isAuthenticated, user?.role, paymentReturnTo, returnTo, navigate]);
 
   // 60-second Registration OTP cooldown ticker
   useEffect(() => {
@@ -671,6 +680,10 @@ export function Auth() {
       setIsLoading(false);
     }
   };
+
+  if (isAuthenticated && user?.role) {
+    return null;
+  }
 
   return (
     <main className="w-full min-h-screen flex items-center justify-center relative px-4 pt-24 pb-12 sm:pt-28 sm:pb-16 overflow-y-auto">
