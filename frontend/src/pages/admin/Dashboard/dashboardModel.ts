@@ -28,17 +28,26 @@ export type OperationCounts = Record<OperationKind, number | null>;
 export interface WorkloadGroup {
   key: OperationKind;
   label: string;
+  actionLabel: string;
   path: string;
   color: string;
 }
 
 export const workloadGroups: WorkloadGroup[] = [
-  { key: 'roleApplications', label: 'Duyệt vai trò', path: '/admin/role-applications', color: '#0EA5E9' },
-  { key: 'vendors', label: 'Đối tác', path: '/admin/vendor-approval', color: '#F59E0B' },
-  { key: 'services', label: 'Dịch vụ', path: '/admin/service-approval', color: '#10B981' },
-  { key: 'settlements', label: 'Quyết toán', path: '/admin/payouts', color: '#64748B' },
-  { key: 'disputes', label: 'Khiếu nại', path: '/admin/disputes', color: '#EF4444' },
+  { key: 'roleApplications', label: 'Duyệt vai trò', actionLabel: 'Xem đơn duyệt vai trò', path: '/admin/role-applications', color: '#0EA5E9' },
+  { key: 'vendors', label: 'Đối tác', actionLabel: 'Xem hồ sơ đối tác', path: '/admin/vendor-approval', color: '#F59E0B' },
+  { key: 'services', label: 'Dịch vụ', actionLabel: 'Xem kiểm duyệt dịch vụ', path: '/admin/service-approval', color: '#10B981' },
+  { key: 'settlements', label: 'Quyết toán', actionLabel: 'Xem yêu cầu quyết toán', path: '/admin/payouts', color: '#64748B' },
+  { key: 'disputes', label: 'Khiếu nại', actionLabel: 'Xem hồ sơ khiếu nại', path: '/admin/disputes', color: '#EF4444' },
 ];
+
+export function formatWorkloadPercent(count: number, total: number): string {
+  if (!Number.isFinite(count) || !Number.isFinite(total) || total <= 0 || count <= 0) {
+    return '0';
+  }
+  const rounded = Math.round((count / total) * 1000) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
 
 export const operationGroups: { key: OperationKind; label: string; title: string; description: string; path: string; priority: number }[] = [
   { key: 'roleApplications', label: 'Vai trò', title: 'đơn đăng ký vai trò đối tác', description: 'Xét duyệt đơn đăng ký chuyển đổi vai trò sang VENDOR.', path: '/admin/role-applications', priority: 2 },
@@ -103,7 +112,7 @@ export interface DashboardData {
   topServingVendors?: TopServingVendorItem[] | null;
   topVendors?: TopVendorItem[] | null;
   vendorBadgeDistribution?: VendorBadgeDistribution | null;
-  badgeRiskAlerts?: BadgeRiskAlert[];
+  badgeRiskAlerts?: BadgeRiskAlert[] | null;
   recentOrders: RecentOrder[] | null;
   errors: string[];
 }
@@ -169,3 +178,42 @@ export function chartDomain(values: number[]) {
 export const formatNumber = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 export const formatVND = (value: number) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(value);
 export const shortDate = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+
+export type BadgeRiskAlertViewState =
+  | { kind: 'error'; countLabel: string; message: string }
+  | { kind: 'alerts'; countLabel: string; alerts: BadgeRiskAlert[] }
+  | { kind: 'no_top_rated'; countLabel: string; message: string }
+  | { kind: 'stable'; countLabel: string; message: string };
+
+export function getBadgeRiskAlertViewState(
+  distribution?: VendorBadgeDistribution | null,
+  atRiskAlerts?: BadgeRiskAlert[] | null
+): BadgeRiskAlertViewState {
+  if (atRiskAlerts == null) {
+    return {
+      kind: 'error',
+      countLabel: '—',
+      message: 'Chưa thể tải dữ liệu cảnh báo từ máy chủ.',
+    };
+  }
+  if (atRiskAlerts.length > 0) {
+    return {
+      kind: 'alerts',
+      countLabel: String(atRiskAlerts.length),
+      alerts: atRiskAlerts,
+    };
+  }
+  const topRatedCount = distribution?.TOP_RATED ?? 0;
+  if (topRatedCount === 0) {
+    return {
+      kind: 'no_top_rated',
+      countLabel: '0',
+      message: 'Chưa có đối tác đạt huy hiệu hàng đầu.',
+    };
+  }
+  return {
+    kind: 'stable',
+    countLabel: '0',
+    message: 'Các đối tác hàng đầu đang duy trì chất lượng ổn định.',
+  };
+}
