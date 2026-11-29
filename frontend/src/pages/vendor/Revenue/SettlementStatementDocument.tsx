@@ -97,7 +97,7 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
         <div className="flex items-center justify-between pb-6 mb-6 border-b border-slate-200 print:hidden">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Xem trước biên bản đối soát tài chính A4</span>
+            <span className="text-xs font-bold text-slate-700">Xem trước biên bản đối soát tài chính A4</span>
           </div>
           <div className="flex items-center gap-2.5">
             <button
@@ -125,16 +125,16 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
         {/* Header Quốc hiệu / Tiêu ngữ */}
         <div className="grid grid-cols-2 gap-4 pb-4 border-b border-slate-300 text-xs">
           <div className="space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-slate-800 text-[11px]">UBND THÀNH PHỐ ĐÀ NẴNG</p>
-            <p className="font-bold uppercase tracking-wider text-slate-900 text-xs">DANASEA MARINE PLATFORM</p>
-            <p className="text-slate-500 text-[10px]">Cảng dịch vụ thể thao biển Đà Nẵng</p>
-            <p className="text-slate-600 font-mono text-[11px] pt-1 font-semibold">
+            <p className="font-bold uppercase text-slate-800 text-xs">UBND THÀNH PHỐ ĐÀ NẴNG</p>
+            <p className="font-bold uppercase text-slate-900 text-xs">DANASEA MARINE PLATFORM</p>
+            <p className="text-slate-500 text-xs">Cảng dịch vụ thể thao biển Đà Nẵng</p>
+            <p className="text-slate-600 font-mono text-xs pt-1 font-semibold">
               Số: {cleanCycleCode}/BB-DSQT/DANASEA
             </p>
           </div>
 
           <div className="text-right space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-slate-900 text-[11px]">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
+            <p className="font-bold uppercase text-slate-900 text-xs">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
             <p className="font-semibold text-slate-800 text-xs">Độc lập – Tự do – Hạnh phúc</p>
             <p className="text-slate-400 text-[10px]">---o0o---</p>
             <p className="text-slate-600 italic text-[11px] pt-1">
@@ -292,7 +292,7 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
               <p className="text-[11px] text-slate-500 italic">(Ký, đóng dấu xác nhận)</p>
             </div>
             <div className="flex flex-col items-center">
-              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500 text-emerald-700 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 shadow-2xs">
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500 text-emerald-700 text-xs font-bold bg-emerald-50 shadow-2xs">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                 <span>ĐÃ XÁC THỰC SỐ QUA HỆ THỐNG DANASEA CORE</span>
               </div>

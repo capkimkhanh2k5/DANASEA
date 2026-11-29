@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { vendorService, type OperatingScheduleExceptionDto } from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
@@ -36,7 +36,6 @@ import {
   Check,
   CalendarOff,
   Trash2,
-  Loader2,
 } from "lucide-react";
 import {
   AtlasPageHeader,
@@ -64,8 +63,8 @@ function getServiceStatusLabel(status: string) {
 }
 
 function formatOptionPriceUnit(price: number, pricingUnit: string, optionType: string) {
-  const unitLabel = pricingUnit === "PER_PACKAGE" || optionType === "PRIVATE" ? "/gói" : "/người";
-  return `${price.toLocaleString("vi-VN")} VNĐ${unitLabel}`;
+  const unitLabel = pricingUnit === "PER_PACKAGE" || optionType === "PRIVATE" ? " / gói" : " / người";
+  return `${price.toLocaleString("vi-VN")} đ${unitLabel}`;
 }
 
 export function Schedule() {
@@ -97,6 +96,43 @@ export function Schedule() {
 
   // Equipment Fleet State
   const [equipmentList, setEquipmentList] = useState<BackendEquipment[]>([]);
+  const [allVendorSlots, setAllVendorSlots] = useState<VendorServiceSlotDto[]>([]);
+
+  const loadAllVendorSlots = useCallback(async (serviceList: VendorServiceDto[]) => {
+    if (!serviceList || serviceList.length === 0) return;
+    try {
+      const slotPromises = serviceList.map((s) => vendorService.getSlots(s.id).catch(() => []));
+      const allResults = await Promise.all(slotPromises);
+      setAllVendorSlots(allResults.flat());
+    } catch (err) {
+      console.warn("[Schedule] Could not load all vendor slots:", err);
+    }
+  }, []);
+
+  const getEquipmentBusyConflict = useCallback(
+    (equipmentId: string, dateStr: string, startTimeStr: string, endTimeStr: string, excludeSlotId?: string) => {
+      if (!equipmentId || !dateStr || !startTimeStr || !endTimeStr) return null;
+      const s1 = startTimeStr.slice(0, 5);
+      const e1 = endTimeStr.slice(0, 5);
+
+      const conflictingSlot = allVendorSlots.find((s) => {
+        if (s.id === excludeSlotId) return false;
+        if (s.date !== dateStr) return false;
+        if (s.status === "CANCELLED") return false;
+        const hasEquipment = s.units?.some((u) => u.equipmentId === equipmentId);
+        if (!hasEquipment) return false;
+        const s2 = s.startTime.slice(0, 5);
+        const e2 = s.endTime.slice(0, 5);
+        return s1 < e2 && e1 > s2;
+      });
+
+      if (conflictingSlot) {
+        return `${conflictingSlot.startTime.slice(0, 5)} - ${conflictingSlot.endTime.slice(0, 5)}`;
+      }
+      return null;
+    },
+    [allVendorSlots]
+  );
 
   // Modal / Drawer State
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -162,6 +198,7 @@ export function Schedule() {
         if (!isMounted) return;
         setServices(data || []);
         if (data && data.length > 0) {
+          loadAllVendorSlots(data);
           if (queryServiceId && data.some((s) => s.id === queryServiceId)) {
             setSelectedServiceId(queryServiceId);
           } else {
@@ -192,7 +229,7 @@ export function Schedule() {
     return () => {
       isMounted = false;
     };
-  }, [queryServiceId]);
+  }, [queryServiceId, loadAllVendorSlots]);
 
   // Load ACTIVE Options for selected service
   const loadOptions = useCallback((serviceId: string) => {
@@ -434,11 +471,13 @@ export function Schedule() {
       await vendorService.updateSlot(selectedServiceId, editingSlot.id, payload);
 
       await loadSlots(selectedServiceId);
+      loadAllVendorSlots(services);
       showToast("Cập nhật ca khởi hành thành công!");
       setEditingSlot(null);
     } catch (err: unknown) {
       if (selectedServiceId) {
         await loadSlots(selectedServiceId);
+      loadAllVendorSlots(services);
       }
       console.error("[Schedule] Lỗi sửa ca:", err);
       let msg = extractErrorMessage(err, "Cập nhật ca thất bại");
@@ -549,6 +588,21 @@ export function Schedule() {
     }
   };
 
+  const openCreateSlotDrawer = () => {
+    if (newOptionIds.length === 0 && serviceOptions.length > 0) {
+      const firstOpt = serviceOptions[0];
+      setNewOptionIds([firstOpt.id]);
+      if (firstOpt.optionType === "PRIVATE") {
+        setNewInventoryType("SHARED_CAPACITY_UNITS");
+        if (newUnits.length === 0) {
+          setNewUnits([{ unitNumber: 1, capacity: firstOpt.maxPaxPerPackage || 2 }]);
+        }
+      }
+    }
+    setSlotFormErrors({});
+    setIsCreateDrawerOpen(true);
+  };
+
   // Create Slot
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -578,6 +632,13 @@ export function Schedule() {
       if (newStartTime <= nowTime) {
         errors.time = `Giờ bắt đầu (${newStartTime}) phải sau thời điểm hiện tại (${nowTime}).`;
       }
+    }
+
+    const hasOverlap = slots.some(
+      (s) => s.date === newDate && s.status !== "CANCELLED" && s.startTime.slice(0, 5) === newStartTime
+    );
+    if (hasOverlap) {
+      errors.time = `Đã có ca khởi hành lúc ${newStartTime} vào ngày ${newDate}. Vui lòng chọn khung giờ khác.`;
     }
 
     if (newOptionIds.length === 0) {
@@ -634,12 +695,30 @@ export function Schedule() {
         optionIds: uniqueOptionIds,
       };
 
+      const [y, m, d] = newDate.split("-").map(Number);
       const datesToCreate: string[] = [];
-      const base = new Date(newDate);
       for (let i = 0; i < repeatDays; i++) {
-        const d = new Date(base);
-        d.setDate(base.getDate() + i);
-        datesToCreate.push(d.toISOString().split("T")[0]);
+        const cur = new Date(y, m - 1, d + i);
+        const yStr = cur.getFullYear();
+        const mStr = String(cur.getMonth() + 1).padStart(2, "0");
+        const dStr = String(cur.getDate()).padStart(2, "0");
+        datesToCreate.push(`${yStr}-${mStr}-${dStr}`);
+      }
+
+      if (newInventoryType === "SHARED_CAPACITY_UNITS") {
+        for (const dStr of datesToCreate) {
+          for (const u of newUnits) {
+            if (u.equipmentId) {
+              const busyTime = getEquipmentBusyConflict(u.equipmentId, dStr, newStartTime, newEndTime);
+              if (busyTime) {
+                const eqName = equipmentList.find((item) => item.id === u.equipmentId)?.name || `Đơn vị #${u.unitNumber}`;
+                toast.error(`Phương tiện ${eqName} đã được xếp lịch chạy ca ${busyTime} ngày ${dStr}. Vui lòng chọn thiết bị khác hoặc khung giờ khác.`);
+                setIsSubmittingSlot(false);
+                return;
+              }
+            }
+          }
+        }
       }
 
       let successCount = 0;
@@ -685,6 +764,7 @@ export function Schedule() {
       }
 
       await loadSlots(selectedServiceId);
+      loadAllVendorSlots(services);
 
       if (repeatDays > 1) {
         if (successCount > 0) {
@@ -716,7 +796,7 @@ export function Schedule() {
   }, [serviceOptions, newOptionIds]);
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <div className="w-full px-5 sm:px-6 py-5 space-y-5">
       {/* 1. Page Header */}
       <AtlasPageHeader
         title="Lịch khởi hành & Điều phối ca"
@@ -737,7 +817,7 @@ export function Schedule() {
                 type="button"
                 onClick={() => setCreateMenuOpen((prev) => !prev)}
                 disabled={!selectedServiceId || selectedServiceObj?.status !== "PUBLISHED"}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-800 text-white text-sm font-semibold shadow-xs hover:bg-teal-900 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold shadow-xs hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tạo ca khởi hành</span>
@@ -755,7 +835,7 @@ export function Schedule() {
                     type="button"
                     onClick={() => {
                       setCreateMenuOpen(false);
-                      setIsCreateDrawerOpen(true);
+                      openCreateSlotDrawer();
                     }}
                     className="w-full px-4 py-2.5 text-left flex items-start gap-3 hover:bg-slate-50 transition-colors cursor-pointer"
                   >
@@ -774,7 +854,7 @@ export function Schedule() {
                     }}
                     className="w-full px-4 py-2.5 text-left flex items-start gap-3 hover:bg-slate-50 transition-colors cursor-pointer border-t border-slate-100"
                   >
-                    <Layers className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" />
+                    <Layers className="w-4 h-4 text-sky-600 mt-0.5 shrink-0" />
                     <div>
                       <div className="font-semibold text-xs text-slate-900">Tạo ca hàng loạt / Định kỳ</div>
                       <div className="text-[11px] text-slate-500">Cấu hình nhiều ca theo thứ hoặc 90 ngày</div>
@@ -792,7 +872,7 @@ export function Schedule() {
 
       {/* 3. Unified Flat Toolbar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex-1 min-w-[280px] max-w-md">
+        <div className="flex-1 min-w-[280px] max-w-lg">
           <label htmlFor="service-select" className="sr-only">
             Chọn dịch vụ
           </label>
@@ -800,7 +880,7 @@ export function Schedule() {
             id="service-select"
             value={selectedServiceId}
             onChange={(e) => setSelectedServiceId(e.target.value)}
-            className="w-full h-10 pl-3.5 pr-9 rounded-lg bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+            className="w-full h-10 pl-3.5 pr-9 rounded-lg bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/20"
             disabled={isLoadingServices}
           >
             {services.length === 0 ? (
@@ -829,7 +909,7 @@ export function Schedule() {
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-700/20 font-mono"
+            className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/20 font-mono"
           />
 
           <button
@@ -846,7 +926,7 @@ export function Schedule() {
             onClick={() => setSelectedDate(todayStr)}
             className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               selectedDate === todayStr
-                ? "bg-teal-50 text-teal-800 border border-teal-200"
+                ? "bg-sky-50 text-sky-800 border border-sky-200"
                 : "bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600"
             }`}
           >
@@ -893,13 +973,13 @@ export function Schedule() {
             onClick={() => setSelectedDate(d.iso)}
             className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
               d.isSelected
-                ? "bg-teal-900 text-white border-teal-900 shadow-xs"
+                ? "bg-slate-900 text-white border-slate-900 shadow-xs"
                 : d.isToday
-                  ? "bg-teal-50/70 border-teal-200 text-teal-950 hover:bg-teal-100/50"
+                  ? "bg-sky-50/70 border-sky-200 text-sky-950 hover:bg-sky-100/50"
                   : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50"
             }`}
           >
-            <span className={`text-[11px] font-semibold ${d.isSelected ? "text-teal-200" : "text-slate-500"}`}>
+            <span className={`text-[11px] font-semibold ${d.isSelected ? "text-slate-300" : "text-slate-500"}`}>
               {d.label}
             </span>
             <span className="text-base font-bold font-mono tracking-tight leading-tight">
@@ -908,9 +988,9 @@ export function Schedule() {
             <span
               className={`text-[10px] mt-0.5 font-medium ${
                 d.isSelected
-                  ? "text-teal-200"
+                  ? "text-slate-300"
                   : d.slotCount > 0
-                    ? "text-teal-700 font-semibold"
+                    ? "text-sky-700 font-semibold"
                     : "text-slate-400"
               }`}
             >
@@ -950,7 +1030,7 @@ export function Schedule() {
       {!isLoadingSlots && !slotsErrorMessage && (
         <>
           {filteredSlots.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
               {filteredSlots.map((slot) => {
                 const booked = slot.bookedCount || 0;
                 const available =
@@ -976,7 +1056,7 @@ export function Schedule() {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <Clock className="w-4 h-4 text-teal-700" />
+                            <Clock className="w-4 h-4 text-sky-600" />
                             <span className="font-mono text-base font-bold text-slate-900 tracking-tight">
                               {slot.startTime.substring(0, 5)} - {slot.endTime.substring(0, 5)}
                             </span>
@@ -1009,7 +1089,7 @@ export function Schedule() {
 
                       {/* Row 2: Bundled Options (each option shown individually with type & price/unit) */}
                       <div className="space-y-1.5 pt-1">
-                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+                        <span className="text-xs font-medium text-slate-600 block">
                           Gói bán áp dụng:
                         </span>
                         {slot.options && slot.options.length > 0 ? (
@@ -1019,7 +1099,7 @@ export function Schedule() {
                                 key={opt.id}
                                 className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs border ${
                                   opt.optionType === "PRIVATE"
-                                    ? "bg-teal-50/70 text-teal-900 border-teal-200"
+                                    ? "bg-slate-100 text-slate-900 border-slate-200"
                                     : "bg-sky-50/70 text-sky-900 border-sky-200"
                                 }`}
                               >
@@ -1028,7 +1108,7 @@ export function Schedule() {
                                   <span
                                     className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                                       opt.optionType === "PRIVATE"
-                                        ? "bg-teal-100 text-teal-800"
+                                        ? "bg-slate-200 text-slate-850"
                                         : "bg-sky-100 text-sky-800"
                                     }`}
                                   >
@@ -1045,7 +1125,7 @@ export function Schedule() {
                           <div
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border ${
                               slot.optionType === "PRIVATE"
-                                ? "bg-teal-50/70 text-teal-900 border-teal-200"
+                                ? "bg-slate-100 text-slate-900 border-slate-200"
                                 : "bg-sky-50/70 text-sky-900 border-sky-200"
                             }`}
                           >
@@ -1144,7 +1224,7 @@ export function Schedule() {
                                       ? "bg-slate-400"
                                       : isPastSlot
                                         ? "bg-slate-400"
-                                        : "bg-teal-700"
+                                        : "bg-sky-600"
                                 }`}
                                 style={{ width: `${Math.min(100, (booked / Math.max(1, slot.capacity)) * 100)}%` }}
                               />
@@ -1155,7 +1235,7 @@ export function Schedule() {
                                   {hasSharedOpt && (
                                     <span>
                                       Chỗ ghép còn trống:{" "}
-                                      <strong className="font-mono text-teal-800 font-bold">
+                                      <strong className="font-mono text-sky-700 font-bold">
                                         {Math.max(0, available)} chỗ
                                       </strong>
                                     </span>
@@ -1163,7 +1243,7 @@ export function Schedule() {
                                   {hasPrivateOpt && (
                                     <span>
                                       Gói thuê riêng trống:{" "}
-                                      <strong className="font-mono text-teal-800 font-bold">
+                                      <strong className="font-mono text-sky-700 font-bold">
                                         {emptyEligiblePrivateUnits} gói
                                       </strong>
                                     </span>
@@ -1172,7 +1252,7 @@ export function Schedule() {
                               ) : (
                                 <span>
                                   Chỗ ghép còn trống:{" "}
-                                  <strong className="font-mono text-teal-800 font-bold">
+                                  <strong className="font-mono text-sky-700 font-bold">
                                     {Math.max(0, available)} chỗ
                                   </strong>
                                 </span>
@@ -1284,8 +1364,8 @@ export function Schedule() {
                 {selectedServiceId && selectedServiceObj?.status === "PUBLISHED" && (
                   <button
                     type="button"
-                    onClick={() => setIsCreateDrawerOpen(true)}
-                    className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    onClick={openCreateSlotDrawer}
+                    className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Tạo ca đón khách ngay</span>
@@ -1297,11 +1377,11 @@ export function Schedule() {
         </>
       )}
 
-      {/* 6. DRAWER: Create Single Slot */}
+      {/* 6. MODAL: Create Single Slot */}
       {isCreateDrawerOpen && createPortal(
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end">
-          <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200 border-l border-slate-200">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60 shrink-0">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
               <div>
                 <h3 className="font-bold text-base text-slate-900">Tạo ca khởi hành mới</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{selectedServiceObj?.name}</p>
@@ -1316,9 +1396,9 @@ export function Schedule() {
             </div>
 
             <form id="create-slot-form" onSubmit={handleCreateSlot} className="flex-1 overflow-y-auto p-6 space-y-5">
-              {/* Section 1: Thời gian */}
+              {/* Thời gian */}
               <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">1. Thời gian khởi hành</h4>
+                <h4 className="text-sm font-semibold text-slate-900">Thời gian khởi hành</h4>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Ngày diễn ra:</label>
@@ -1328,7 +1408,7 @@ export function Schedule() {
                       min={todayStr}
                       value={newDate}
                       onChange={(e) => setNewDate(e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                     />
                   </div>
                   <div>
@@ -1336,7 +1416,7 @@ export function Schedule() {
                     <select
                       value={repeatDays}
                       onChange={(e) => setRepeatDays(Number(e.target.value))}
-                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/20 cursor-pointer"
+                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 cursor-pointer"
                     >
                       <option value={1}>1 ngày (Chỉ ngày này)</option>
                       <option value={3}>3 ngày liên tiếp</option>
@@ -1355,7 +1435,7 @@ export function Schedule() {
                       required
                       value={newStartTime}
                       onChange={(e) => setNewStartTime(e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-bold font-mono text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-bold font-mono text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                     />
                   </div>
                   <div>
@@ -1365,7 +1445,7 @@ export function Schedule() {
                       required
                       value={newEndTime}
                       onChange={(e) => setNewEndTime(e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-bold font-mono text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-bold font-mono text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                     />
                   </div>
                 </div>
@@ -1384,7 +1464,7 @@ export function Schedule() {
                         setNewStartTime(start);
                         setNewEndTime(end);
                       }}
-                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200/70 text-[11px] font-mono text-slate-700 transition-colors"
+                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200/70 text-[11px] font-mono text-slate-700 transition-colors cursor-pointer"
                     >
                       {start} - {end}
                     </button>
@@ -1398,20 +1478,12 @@ export function Schedule() {
                 )}
               </div>
 
-              {/* Section 2: Chọn Option sẵn có (NO inline create option, NO price input) */}
+              {/* Gói dịch vụ liên kết */}
               <div className="space-y-3 pt-4 border-t border-slate-100">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    2. Chọn gói bán cho ca này <span className="text-rose-500">*</span>
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    Gói dịch vụ liên kết <span className="text-rose-500">*</span>
                   </h4>
-                  {selectedServiceId && (
-                    <Link
-                      to={`/vendor/services/${selectedServiceId}/edit?tab=OPTIONS`}
-                      className="text-xs text-teal-800 font-semibold hover:underline"
-                    >
-                      Quản lý gói ở Tab 3
-                    </Link>
-                  )}
                 </div>
 
                 {slotFormErrors.options && (
@@ -1427,14 +1499,7 @@ export function Schedule() {
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5">
                     <p className="font-semibold">Dịch vụ chưa có gói bán nào đang mở (ACTIVE).</p>
                     <p className="text-[11px] text-amber-800">
-                      Vui lòng mở{" "}
-                      <Link
-                        to={`/vendor/services/${selectedServiceId}/edit?tab=OPTIONS`}
-                        className="font-bold underline text-teal-800 hover:text-teal-900"
-                      >
-                        Tab 3. Lựa chọn bán
-                      </Link>{" "}
-                      của dịch vụ để tạo hoặc kích hoạt gói trước khi tạo ca.
+                      Vui lòng kích hoạt gói bán của dịch vụ trước khi tạo ca.
                     </p>
                   </div>
                 ) : (
@@ -1446,7 +1511,7 @@ export function Schedule() {
                           key={opt.id}
                           className={`flex items-center justify-between gap-2 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
                             isChecked
-                              ? "bg-teal-50/50 border-teal-300 shadow-xs"
+                              ? "bg-sky-50/50 border-sky-300 shadow-xs"
                               : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
                           }`}
                         >
@@ -1455,7 +1520,7 @@ export function Schedule() {
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleToggleNewOption(opt.id)}
-                              className="rounded border-slate-300 text-teal-800 focus:ring-teal-700 w-4 h-4 shrink-0"
+                              className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 w-4 h-4 shrink-0"
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1463,11 +1528,11 @@ export function Schedule() {
                                 <span
                                   className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
                                     opt.optionType === "PRIVATE"
-                                      ? "bg-teal-100/80 text-teal-800"
+                                      ? "bg-slate-100 text-slate-800"
                                       : "bg-sky-100/80 text-sky-800"
                                   }`}
                                 >
-                                  {opt.optionType} · {opt.optionType === "PRIVATE" ? "Thuê riêng" : "Vé ghép"}
+                                  {opt.optionType === "PRIVATE" ? "Thuê riêng" : "Vé ghép"}
                                 </span>
                               </div>
                               {opt.maxPaxPerPackage && (
@@ -1487,10 +1552,10 @@ export function Schedule() {
                 )}
               </div>
 
-              {/* Section 3: Phương thức & Sức chứa */}
+              {/* Phương thức & Sức chứa */}
               <div className="space-y-3 pt-4 border-t border-slate-100">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  3. Phương thức vận hành &amp; Sức chứa
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Phương thức vận hành &amp; Sức chứa
                 </h4>
 
                 {slotFormErrors.inventory && (
@@ -1507,7 +1572,7 @@ export function Schedule() {
                     onClick={() => setNewInventoryType("PERSON_LIMIT")}
                     className={`p-3 rounded-xl border text-left transition-all ${
                       newInventoryType === "PERSON_LIMIT"
-                        ? "bg-teal-50 border-teal-300 text-teal-900 font-semibold"
+                        ? "bg-sky-50 border-sky-300 text-sky-900 font-semibold"
                         : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                     } ${hasPrivateOptionSelected ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
                   >
@@ -1525,12 +1590,12 @@ export function Schedule() {
                     onClick={() => setNewInventoryType("SHARED_CAPACITY_UNITS")}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                       newInventoryType === "SHARED_CAPACITY_UNITS"
-                        ? "bg-teal-50 border-teal-300 text-teal-900 font-semibold"
+                        ? "bg-sky-50 border-sky-300 text-sky-900 font-semibold"
                         : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex items-center gap-1.5 text-xs font-bold">
-                      <Ship className="w-4 h-4 text-teal-700" />
+                      <Ship className="w-4 h-4 text-sky-700" />
                       <span>Chia theo đơn vị tài nguyên</span>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1 leading-snug">
@@ -1540,8 +1605,8 @@ export function Schedule() {
                 </div>
 
                 {hasPrivateOptionSelected && (
-                  <div className="p-2.5 bg-teal-50/70 border border-teal-200 rounded-lg text-teal-900 text-[11px] flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <div className="p-2.5 bg-sky-50/70 border border-sky-200 rounded-lg text-sky-900 text-[11px] flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 text-sky-700 shrink-0" />
                     <span>Gói thuê riêng cần quản lý chỗ theo từng đơn vị tài nguyên.</span>
                   </div>
                 )}
@@ -1574,7 +1639,7 @@ export function Schedule() {
                           Phân bổ đơn vị tài nguyên:
                         </span>
                         <p className="text-[11px] text-slate-500">
-                          Chọn thiết bị đã liên kết để khóa trùng ca hoặc tự cấu hình
+                          Chọn thiết bị liên kết để khóa trùng ca hoặc cấu hình sức chứa
                         </p>
                       </div>
                       <button
@@ -1582,7 +1647,9 @@ export function Schedule() {
                         onClick={() => {
                           setNewUnits((prev) => {
                             const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
-                            const nextAvail = equipmentList.find((item) => !assignedIds.has(item.id));
+                            const nextAvail = equipmentList.find(
+                              (item) => !assignedIds.has(item.id) && !getEquipmentBusyConflict(item.id, newDate, newStartTime, newEndTime)
+                            );
                             if (nextAvail) {
                               return [
                                 ...prev,
@@ -1592,7 +1659,7 @@ export function Schedule() {
                             return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
                           });
                         }}
-                        className="text-xs text-teal-800 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                        className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Thêm đơn vị</span>
@@ -1658,9 +1725,11 @@ export function Schedule() {
                                   const isUsedElsewhere = newUnits.some(
                                     (other, oIdx) => oIdx !== idx && other.equipmentId === eq.id
                                   );
+                                  const busyTime = getEquipmentBusyConflict(eq.id, newDate, newStartTime, newEndTime);
+                                  const isBusy = Boolean(busyTime);
                                   return (
-                                    <option key={eq.id} value={eq.id} disabled={isUsedElsewhere}>
-                                      {eq.name} ({eq.capacity} chỗ) {isUsedElsewhere ? "(Đã chọn ở ca này)" : ""}
+                                    <option key={eq.id} value={eq.id} disabled={isUsedElsewhere || isBusy}>
+                                      {eq.name} ({eq.capacity} chỗ) {isUsedElsewhere ? "(Đã chọn ở ca này)" : isBusy ? `(Đang bận ca ${busyTime})` : ""}
                                     </option>
                                   );
                                 })}
@@ -1689,7 +1758,7 @@ export function Schedule() {
                                 <span className="text-xs text-slate-500 whitespace-nowrap">chỗ</span>
                               </div>
                               {u.equipmentId && (
-                                <span className="text-[10px] text-teal-700">Đồng bộ theo sức chứa thiết bị</span>
+                                <span className="text-[10px] text-sky-700">Đồng bộ theo sức chứa thiết bị</span>
                               )}
                             </div>
                           </div>
@@ -1699,7 +1768,7 @@ export function Schedule() {
 
                     <div className="text-right text-xs font-semibold text-slate-600 pt-1">
                       Tổng sức chứa:{" "}
-                      <span className="font-mono text-teal-900 font-bold">
+                      <span className="font-mono text-sky-900 font-bold">
                         {newUnits.reduce((acc, u) => acc + (u.capacity || 0), 0)} chỗ
                       </span>
                     </div>
@@ -1708,7 +1777,7 @@ export function Schedule() {
               </div>
             </form>
 
-            <div className="p-4 border-t border-slate-200 bg-slate-50/80 flex items-center justify-end gap-2.5 shrink-0">
+            <div className="p-4 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end gap-2.5 shrink-0">
               <AtlasButton
                 variant="outline"
                 size="md"
@@ -1751,9 +1820,10 @@ export function Schedule() {
 
       {/* 8. MODAL: Edit Slot Capacity / Status / Bundled Options */}
       {editingSlot && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200/90 w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-100">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Header (fixed shrink-0) */}
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
               <div>
                 <h3 className="font-bold text-base text-slate-900">Điều chỉnh ca vận hành</h3>
                 <p className="text-xs text-slate-500 mt-0.5 font-mono">
@@ -1763,278 +1833,298 @@ export function Schedule() {
               <button
                 type="button"
                 onClick={() => setEditingSlot(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors"
+                aria-label="Đóng"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCapacity} className="space-y-3.5 text-xs">
-              {capacityError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{capacityError}</span>
-                </div>
-              )}
+            {/* Form & Body (scrollable flex-1) */}
+            <form onSubmit={handleSaveCapacity} className="flex flex-col flex-1 overflow-hidden">
+              <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+                {capacityError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{capacityError}</span>
+                  </div>
+                )}
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Trạng thái ca:</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInputStatus("OPEN")}
-                    className={`py-2 px-3 rounded-lg border font-semibold transition-all ${
-                      inputStatus === "OPEN"
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Đón khách (OPEN)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInputStatus("CLOSED")}
-                    className={`py-2 px-3 rounded-lg border font-semibold transition-all ${
-                      inputStatus === "CLOSED"
-                        ? "bg-slate-100 border-slate-300 text-slate-800"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Tạm đóng (CLOSED)
-                  </button>
-                </div>
-              </div>
-
-              {editingSlot.inventoryType === "SHARED_CAPACITY_UNITS" ? (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-slate-700 block text-xs">
-                        Danh sách đơn vị tài nguyên (Đã đặt: {editingSlot.bookedCount || 0} khách):
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        Đơn vị đã liên kết giữ nguyên sức chứa thiết bị; đơn vị tự cấu hình cho phép điều chỉnh
-                      </span>
-                    </div>
+                {/* Status Segmented Control */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">Trạng thái ca:</label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditUnits((prev) => {
-                          const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
-                          const nextAvail = equipmentList.find((item) => !assignedIds.has(item.id));
-                          if (nextAvail) {
-                            return [
-                              ...prev,
-                              { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
-                            ];
-                          }
-                          return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
-                        });
-                      }}
-                      className="text-xs text-teal-800 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                      onClick={() => setInputStatus("OPEN")}
+                      className={`py-2 px-3 rounded-lg font-semibold transition-all cursor-pointer text-xs ${
+                        inputStatus === "OPEN"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
                     >
-                      <Plus className="w-3 h-3" />
-                      <span>Thêm đơn vị</span>
+                      Mở đón khách
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInputStatus("CLOSED")}
+                      className={`py-2 px-3 rounded-lg font-semibold transition-all cursor-pointer text-xs ${
+                        inputStatus === "CLOSED"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Tạm đóng ca
                     </button>
                   </div>
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {editUnits.map((u, idx) => {
-                      const existingUnit = editingSlot.units?.find((su) => su.unitNumber === u.unitNumber);
-                      const unitBooked = existingUnit?.bookedCount || 0;
-                      const isRegistered = Boolean(u.equipmentId);
-                      const eqInfo = equipmentList.find((item) => item.id === u.equipmentId);
-                      return (
-                        <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-slate-700">Đơn vị #{u.unitNumber}</span>
-                              {isRegistered ? (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-100 text-sky-800 border border-sky-200">
-                                  Đã liên kết: {eqInfo?.name || "Thiết bị"}
-                                </span>
-                              ) : (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200/80 text-slate-700">
-                                  Tự cấu hình
-                                </span>
+                </div>
+
+                {editingSlot.inventoryType === "SHARED_CAPACITY_UNITS" ? (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-900 text-xs">
+                          Phân bổ đơn vị tài nguyên
+                        </span>
+                        {(editingSlot.bookedCount || 0) > 0 && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                            {editingSlot.bookedCount} khách đã đặt
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditUnits((prev) => {
+                            const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
+                            const nextAvail = equipmentList.find(
+                              (item) =>
+                                !assignedIds.has(item.id) &&
+                                !getEquipmentBusyConflict(
+                                  item.id,
+                                  editingSlot.date,
+                                  editingSlot.startTime,
+                                  editingSlot.endTime,
+                                  editingSlot.id
+                                )
+                            );
+                            if (nextAvail) {
+                              return [
+                                ...prev,
+                                { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
+                              ];
+                            }
+                            return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
+                          });
+                        }}
+                        className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Thêm đơn vị</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {editUnits.map((u, idx) => {
+                        const existingUnit = editingSlot.units?.find((su) => su.unitNumber === u.unitNumber);
+                        const unitBooked = existingUnit?.bookedCount || 0;
+                        const isRegistered = Boolean(u.equipmentId);
+                        const eqInfo = equipmentList.find((item) => item.id === u.equipmentId);
+                        return (
+                          <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/90 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold font-mono text-slate-800">Đơn vị #{u.unitNumber}</span>
+                                {isRegistered ? (
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-sky-50 text-sky-800 border border-sky-200/80">
+                                    {eqInfo?.name || "Thiết bị"}
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-200/80 text-slate-700">
+                                    Tự cấu hình
+                                  </span>
+                                )}
+                              </div>
+                              {editUnits.length > 1 && !existingUnit?.equipmentId && !isRegistered && unitBooked === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditUnits((prev) =>
+                                      prev
+                                        .filter((_, i) => i !== idx)
+                                        .map((item, i) => ({ ...item, unitNumber: i + 1 }))
+                                    )
+                                  }
+                                  className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer transition-colors"
+                                  title="Xóa đơn vị này"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
-                            {editUnits.length > 1 && !existingUnit?.equipmentId && !isRegistered && unitBooked === 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditUnits((prev) =>
-                                    prev
-                                      .filter((_, i) => i !== idx)
-                                      .map((item, i) => ({ ...item, unitNumber: i + 1 }))
-                                  )
-                                }
-                                className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
-                                title="Xóa đơn vị tự cấu hình này"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
-                                Thiết bị liên kết:
-                              </label>
-                              <select
-                                value={u.equipmentId || ""}
-                                disabled={unitBooked > 0}
-                                onChange={(e) => {
-                                  const eqId = e.target.value;
-                                  setEditUnits((prev) =>
-                                    prev.map((item, i) => {
-                                      if (i !== idx) return item;
-                                      if (!eqId) return { ...item, equipmentId: undefined };
-                                      const eq = equipmentList.find((x) => x.id === eqId);
-                                      return {
-                                        ...item,
-                                        equipmentId: eqId,
-                                        capacity: eq ? eq.capacity : item.capacity,
-                                      };
-                                    })
-                                  );
-                                }}
-                                className="w-full h-8 px-2 bg-white border border-slate-200 rounded text-xs text-slate-800 disabled:bg-slate-100 disabled:text-slate-500"
-                              >
-                                <option value="">-- Tự cấu hình (Chưa liên kết thiết bị) --</option>
-                                {equipmentList.map((eq) => {
-                                  const isUsedElsewhere = editUnits.some(
-                                    (other, oIdx) => oIdx !== idx && other.equipmentId === eq.id
-                                  );
-                                  return (
-                                    <option key={eq.id} value={eq.id} disabled={isUsedElsewhere}>
-                                      {eq.name} ({eq.capacity} chỗ) {isUsedElsewhere ? "(Đã chọn)" : ""}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                            </div>
-
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
-                                Sức chứa ca này:
-                              </label>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={500}
-                                  disabled={isRegistered || unitBooked > 0}
-                                  value={u.capacity}
+                            <div className="flex items-center gap-3">
+                              <div className="flex-1 min-w-0">
+                                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                  Thiết bị liên kết:
+                                </label>
+                                <select
+                                  value={u.equipmentId || ""}
+                                  disabled={unitBooked > 0}
                                   onChange={(e) => {
-                                    const val = Math.max(1, parseInt(e.target.value) || 1);
+                                    const eqId = e.target.value;
                                     setEditUnits((prev) =>
-                                      prev.map((item, i) => (i === idx ? { ...item, capacity: val } : item))
+                                      prev.map((item, i) => {
+                                        if (i !== idx) return item;
+                                        if (!eqId) return { ...item, equipmentId: undefined };
+                                        const eq = equipmentList.find((x) => x.id === eqId);
+                                        return {
+                                          ...item,
+                                          equipmentId: eqId,
+                                          capacity: eq ? eq.capacity : item.capacity,
+                                        };
+                                      })
                                     );
                                   }}
-                                  className="w-full h-8 px-2 bg-white border border-slate-200 rounded text-xs font-bold font-mono text-slate-800 disabled:bg-slate-100 disabled:text-slate-500"
-                                />
-                                <span className="text-xs text-slate-500 whitespace-nowrap">chỗ</span>
+                                  className="w-full h-8.5 px-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-500 cursor-pointer"
+                                >
+                                  <option value="">Tự cấu hình (Không liên kết)</option>
+                                  {equipmentList.map((eq) => {
+                                    const isUsedElsewhere = editUnits.some(
+                                      (other, oIdx) => oIdx !== idx && other.equipmentId === eq.id
+                                    );
+                                    const busyTime = getEquipmentBusyConflict(
+                                      eq.id,
+                                      editingSlot.date,
+                                      editingSlot.startTime,
+                                      editingSlot.endTime,
+                                      editingSlot.id
+                                    );
+                                    const isBusy = Boolean(busyTime);
+                                    return (
+                                      <option key={eq.id} value={eq.id} disabled={isUsedElsewhere || isBusy}>
+                                        {eq.name} ({eq.capacity} chỗ){isUsedElsewhere ? " • Đã chọn" : isBusy ? ` • Bận ca ${busyTime}` : ""}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
                               </div>
-                              {isRegistered ? (
-                                <span className="text-[10px] text-teal-700 block mt-0.5">
-                                  Cố định theo thiết bị đã liên kết
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-slate-500 block mt-0.5">
-                                  Cho phép điều chỉnh linh hoạt
-                                </span>
-                              )}
+
+                              <div className="w-24 shrink-0">
+                                <label className="block text-[11px] font-medium text-slate-500 mb-1 text-right">
+                                  Sức chứa:
+                                </label>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={500}
+                                    disabled={isRegistered || unitBooked > 0}
+                                    value={u.capacity}
+                                    onChange={(e) => {
+                                      const val = Math.max(1, parseInt(e.target.value) || 1);
+                                      setEditUnits((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, capacity: val } : item))
+                                      );
+                                    }}
+                                    className="w-16 h-8.5 px-2 bg-white border border-slate-200 rounded-lg text-xs font-bold font-mono text-center text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-500"
+                                  />
+                                  <span className="text-xs text-slate-500 whitespace-nowrap">chỗ</span>
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="text-right text-xs font-semibold text-slate-600 pt-1">
+                      Tổng sức chứa:{" "}
+                      <span className="font-mono text-slate-900 font-bold">
+                        {editUnits.reduce((acc, u) => acc + (u.capacity || 0), 0)} chỗ
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Sức chứa tối đa (Đã đặt: {editingSlot.bookedCount || 0} khách):
+                    </label>
+                    <input
+                      type="number"
+                      min={editingSlot.bookedCount || 1}
+                      max={500}
+                      value={inputCapacity}
+                      onChange={(e) => setInputCapacity(parseInt(e.target.value) || 0)}
+                      className="w-full h-9 px-3 border border-slate-200 rounded-lg text-xs font-bold font-mono text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                )}
+
+                {/* Edit Options */}
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <span className="font-semibold text-slate-800 block text-xs">Gói bán áp dụng:</span>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    {serviceOptions.map((opt) => {
+                      const isChecked = editOptionIds.includes(opt.id);
+                      const isPrivateDisallowed =
+                        editingSlot.inventoryType === "PERSON_LIMIT" && opt.optionType === "PRIVATE";
+                      return (
+                        <label
+                          key={opt.id}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
+                            isPrivateDisallowed
+                              ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
+                              : isChecked
+                                ? "bg-sky-50/50 border-sky-300 text-slate-900 cursor-pointer"
+                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          }`}
+                          title={
+                            isPrivateDisallowed
+                              ? "Gói thuê riêng chỉ áp dụng cho ca quản lý theo từng phương tiện"
+                              : undefined
+                          }
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={isPrivateDisallowed}
+                              onChange={() => !isPrivateDisallowed && handleToggleEditOption(opt.id)}
+                              className="rounded border-slate-300 text-sky-600 w-4 h-4 disabled:opacity-50 shrink-0"
+                            />
+                            <span className="font-semibold truncate text-slate-900">{opt.name}</span>
+                            <span
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                                opt.optionType === "PRIVATE"
+                                  ? "bg-slate-100 text-slate-700 border border-slate-200/80"
+                                  : "bg-sky-50 text-sky-700 border border-sky-200/80"
+                              }`}
+                            >
+                              {opt.optionType === "PRIVATE" ? "Thuê riêng" : "Vé ghép"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isPrivateDisallowed && (
+                              <span className="text-[10px] text-amber-600 font-medium">
+                                Cần chia theo tài nguyên
+                              </span>
+                            )}
+                            <span className="font-mono font-bold text-slate-900 tabular-nums">
+                              {formatOptionPriceUnit(opt.price, opt.pricingUnit, opt.optionType)}
+                            </span>
+                          </div>
+                        </label>
                       );
                     })}
                   </div>
-                  <div className="text-right text-xs font-semibold text-slate-600 pt-1">
-                    Tổng sức chứa:{" "}
-                    <span className="font-mono text-teal-900 font-bold">
-                      {editUnits.reduce((acc, u) => acc + (u.capacity || 0), 0)} chỗ
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Sức chứa tối đa (Đã đặt: {editingSlot.bookedCount || 0} khách):
-                  </label>
-                  <input
-                    type="number"
-                    min={editingSlot.bookedCount || 1}
-                    max={500}
-                    value={inputCapacity}
-                    onChange={(e) => setInputCapacity(parseInt(e.target.value) || 0)}
-                    className="w-full h-10 px-3 border border-slate-200 rounded-lg text-sm font-bold font-mono text-slate-800"
-                  />
-                </div>
-              )}
-
-              {/* Edit Options */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                <span className="font-semibold text-slate-700 block">Gói bán áp dụng:</span>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                  {serviceOptions.map((opt) => {
-                    const isChecked = editOptionIds.includes(opt.id);
-                    const isPrivateDisallowed =
-                      editingSlot.inventoryType === "PERSON_LIMIT" && opt.optionType === "PRIVATE";
-                    return (
-                      <label
-                        key={opt.id}
-                        className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border text-xs ${
-                          isPrivateDisallowed
-                            ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
-                            : isChecked
-                              ? "bg-teal-50/50 border-teal-300 text-slate-900 cursor-pointer"
-                              : "bg-white border-slate-200 text-slate-600 cursor-pointer"
-                        }`}
-                        title={
-                          isPrivateDisallowed
-                            ? "Gói thuê riêng chỉ áp dụng cho ca quản lý theo từng phương tiện (SHARED_CAPACITY_UNITS)"
-                            : undefined
-                        }
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={isPrivateDisallowed}
-                            onChange={() => !isPrivateDisallowed && handleToggleEditOption(opt.id)}
-                            className="rounded border-slate-300 text-teal-800 w-4 h-4 disabled:opacity-50 shrink-0"
-                          />
-                          <span className="font-semibold truncate">{opt.name}</span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              opt.optionType === "PRIVATE"
-                                ? "bg-teal-100 text-teal-800"
-                                : "bg-sky-100 text-sky-800"
-                            }`}
-                          >
-                            {opt.optionType}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {isPrivateDisallowed && (
-                            <span className="text-[10px] text-amber-600 font-medium">
-                              Cần SHARED_CAPACITY_UNITS
-                            </span>
-                          )}
-                          <span className="font-mono font-bold text-slate-800">
-                            {formatOptionPriceUnit(opt.price, opt.pricingUnit, opt.optionType)}
-                          </span>
-                        </div>
-                      </label>
-                    );
-                  })}
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              {/* Fixed Sticky Footer */}
+              <div className="p-4 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end gap-2.5 shrink-0">
                 <AtlasButton
+                  type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setEditingSlot(null)}
@@ -2144,9 +2234,9 @@ export function Schedule() {
             <div className="space-y-2">
               <span className="font-semibold text-slate-700 block">Danh sách ngày nghỉ đã đăng ký:</span>
               {isLoadingExceptions ? (
-                <div className="py-6 text-center text-slate-400 flex items-center justify-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
-                  <span>Đang tải lịch ngoại lệ...</span>
+                <div className="space-y-2 py-2">
+                  <div className="h-10 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60" />
+                  <div className="h-10 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60" />
                 </div>
               ) : exceptions.length === 0 ? (
                 <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 text-center text-slate-500 text-xs">

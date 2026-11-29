@@ -482,7 +482,7 @@ export function Revenue() {
                     setActiveTab('ALL');
                     setCurrentPage(1);
                     loadData();
-                    toast.success('Đã đồng bộ lại sổ cái dòng tiền!');
+                    toast.success('Đã làm mới sổ cái dòng tiền!');
                   }}
                   className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer shrink-0"
                   title="Làm mới sổ cái"
