@@ -31,6 +31,7 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getSiteOrigin } from '../../../utils/seo';
 import { resolveBestFlashSale, resolveServicePromotion } from '../../../utils/servicePromotion';
 import type { ServiceDetailDto, ServiceOptionDto, StructuredSlotDto } from '../../../types/service';
+import { cleanServiceDescription, getServiceDurationMinutes } from '../../../data/serviceDurations';
 
 export function ExperienceDetail() {
   const { id } = useParams<{ id: string }>();
@@ -339,7 +340,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return slotsForSelectedDate.find((s) => s.slotId === selectedSlotId) || slotsForSelectedDate[0];
   }, [slotsForSelectedDate, selectedSlotId]);
 
-  // Activity duration in minutes: Authoritative from service.duration (configured by vendor)
+  // Activity duration in minutes: Authoritative from service.duration or DB_Demo mapping
   const activeSlotDuration = useMemo(() => {
     if (service?.duration && service.duration > 0) {
       return service.duration;
@@ -350,7 +351,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       const diff = (endH * 60 + endM) - (startH * 60 + startM);
       if (diff > 0) return diff;
     }
-    return 60;
+    return getServiceDurationMinutes(service?.id);
   }, [activeSlot, service]);
 
   // Pricing & promotion calculation (supports option-specific Flash Sale + stackable Shop Voucher)
@@ -605,7 +606,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   const isSaved = isInWishlist(service.id);
   const displayTitle = (language === 'en' && service.nameEn) ? service.nameEn : service.name;
-  const displayDesc = (language === 'en' && service.descriptionEn) ? service.descriptionEn : (service.description || '');
+  const rawDesc = (language === 'en' && service.descriptionEn) ? service.descriptionEn : (service.description || '');
+  const displayDesc = cleanServiceDescription(rawDesc);
 
   return (
     <main className="w-full pt-20 bg-slate-50/60 flex-1">
@@ -1418,7 +1420,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
                       {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
                       {rev.vendorReply && (
-                        <div className="bg-slate-50 border-l-2 border-sky-600 rounded-r-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
+                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-sky-900 flex items-center gap-1.5">
                               <MessageCircle className="w-3.5 h-3.5 text-sky-600" />

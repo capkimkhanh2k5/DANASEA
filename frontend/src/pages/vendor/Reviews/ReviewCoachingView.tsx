@@ -32,7 +32,7 @@ const PILLAR_CONFIG: Record<string, { label: string; icon: React.ReactNode; desc
   },
   VALUE: {
     label: 'Giá trị trải nghiệm (Value)',
-    icon: <Coins className="w-4 h-4 text-indigo-700" />,
+    icon: <Coins className="w-4 h-4 text-sky-700" />,
     desc: 'Mức độ hài lòng so với chi phí chi trả',
   },
 };
@@ -149,7 +149,7 @@ export const ReviewCoachingView: React.FC = () => {
       {/* 1. Metric Overview Cards - Strictly Crisp Data, No Slogan Fillers */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Điểm đánh giá trung bình</span>
+          <span className="text-xs font-medium text-slate-500">Điểm đánh giá trung bình</span>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">{coachingData.averageRating}</span>
             <span className="text-xs text-slate-400 font-mono">/ 5.0</span>
@@ -160,7 +160,7 @@ export const ReviewCoachingView: React.FC = () => {
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Huy hiệu vận hành bến bãi</span>
+          <span className="text-xs font-medium text-slate-500">Huy hiệu vận hành bến bãi</span>
           <div className="flex items-center gap-2 mt-2">
             <Award className="w-6 h-6 text-amber-500" />
             <span className="text-xl font-bold text-slate-900 font-mono">
@@ -260,7 +260,7 @@ export const ReviewCoachingView: React.FC = () => {
         <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs space-y-3.5">
           <div className="flex items-center gap-2">
             <Target className="w-4 h-4 text-slate-700" />
-            <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
+            <h3 className="text-xs font-semibold text-slate-900">
               Khuyến nghị hành động cải thiện vận hành
             </h3>
           </div>

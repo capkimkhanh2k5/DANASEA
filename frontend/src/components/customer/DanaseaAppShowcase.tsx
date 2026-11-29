@@ -29,8 +29,8 @@ export function DanaseaAppShowcase() {
       className="py-10 sm:py-14 relative overflow-hidden text-slate-900"
     >
       <div className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        {/* Cohesive Card Container with Premium Soft Oceanic Gradient Surface */}
-        <div className="relative rounded-3xl bg-gradient-to-br from-slate-50 via-sky-50/50 to-blue-50/30 border border-slate-200/80 p-6 sm:p-10 lg:p-14 overflow-hidden shadow-xs">
+        {/* Cohesive Card Container with Premium Oceanic Surface */}
+        <div className="relative rounded-3xl bg-slate-50 border border-slate-200 p-6 sm:p-10 lg:p-14 overflow-hidden">
           
           {/* Subtle Ambient Decorative Circles */}
           <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-sky-200/20 blur-3xl pointer-events-none" />
@@ -43,9 +43,6 @@ export function DanaseaAppShowcase() {
               
               {/* Header info */}
               <div>
-                <span className="text-xs font-bold text-sky-700 uppercase tracking-widest block mb-2">
-                  {language === 'en' ? 'DANASEA MOBILE EXPERIENCE' : 'ỨNG DỤNG DI ĐỘNG DANASEA'}
-                </span>
                 <h2 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 leading-tight">
                   {language === 'en'
                     ? 'Experience on DANASEA Mobile App'

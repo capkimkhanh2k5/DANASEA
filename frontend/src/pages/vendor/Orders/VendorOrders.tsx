@@ -860,7 +860,7 @@ export function VendorOrders() {
                   setSelectedShift("ALL");
                   setActiveFilter("ALL");
                   setCurrentPage(1);
-                  toast.success("Đã đồng bộ lại dữ liệu đơn hàng!");
+                  toast.success("Đã làm mới dữ liệu đơn hàng!");
                 }}
                 className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer"
                 title="Làm mới sổ cái"

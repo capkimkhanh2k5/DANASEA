@@ -17,7 +17,7 @@ export function AdminNavigation({ isExpanded, onNavigate }: AdminNavigationProps
           {/* Group Title / Divider */}
           {isExpanded ? (
             <div className="pt-2 pb-1 px-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 select-none">
+              <span className="text-xs font-semibold text-slate-400 select-none">
                 {group.label}
               </span>
             </div>

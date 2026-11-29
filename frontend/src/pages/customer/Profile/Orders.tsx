@@ -1191,7 +1191,7 @@ export function Orders() {
                               title={isEn ? "View unified QR pass for all activities" : "Xem mã QR dùng chung cho toàn bộ hoạt động trong đơn"}
                             >
                               <QrCode className="w-4 h-4" />
-                              <span>{isEn ? "All-in-One Pass" : "Vé QR toàn đơn"}</span>
+                              <span>{isEn ? "Unified QR Pass" : "Vé QR toàn đơn"}</span>
                             </button>
                           )}
                           {canDownloadPdf && (
@@ -1576,7 +1576,7 @@ export function Orders() {
                                         </div>
                                         <div className="flex flex-col gap-1 text-left">
                                           <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 text-[10px] font-bold uppercase tracking-wider">
+                                            <span className="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 text-xs font-semibold">
                                               Đối tác đề xuất đổi ca
                                             </span>
                                             <span className="text-xs font-bold text-slate-900">
@@ -1674,7 +1674,7 @@ export function Orders() {
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                    Vé điện tử toàn đơn (All-in-One Pass)
+                    {language === 'en' ? "Unified Electronic Pass" : "Vé điện tử toàn đơn"}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Mã QR hợp nhất dùng cho tất cả hoạt động thuộc đơn hàng
@@ -1764,7 +1764,7 @@ export function Orders() {
 
                 {/* Included Sub-Orders List */}
                 <div className="w-full text-left space-y-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                  <span className="text-xs font-semibold text-slate-600 block">
                     Các hoạt động áp dụng trong vé ({(selectedMasterOrder.items || selectedMasterOrder.subOrders || []).length})
                   </span>
 

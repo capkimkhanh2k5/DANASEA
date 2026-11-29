@@ -1190,7 +1190,7 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
     return (
       <div className="space-y-8 text-slate-700 leading-relaxed">
         <p>
-          DANASEA coordinates live inventory reservation, electronic safety waivers, and QR check-in to provide a seamless ocean experience. Below is the step-by-step customer journey.
+          DANASEA coordinates live inventory reservation, electronic safety waivers, and QR check-in to provide an integrated ocean experience. Below is the step-by-step customer journey.
         </p>
 
         <section className="space-y-3">
@@ -1335,7 +1335,7 @@ function AboutDocument({ isEn }: { isEn: boolean }) {
         <section className="space-y-3">
           <h2 className="text-base font-bold text-slate-900 uppercase">1. Platform Mission &amp; Overview</h2>
           <p>
-            DANASEA is the premier digital marine marketplace in Da Nang, directly integrating tourists with licensed speedboat operators, certified water sports academies, and scuba diving centers. The platform monitors ocean sensor data in real time to enforce uncompromising maritime safety, eco-preservation of coral ecosystems, and seamless e-commerce transactions.
+            DANASEA is the premier digital marine marketplace in Da Nang, directly integrating tourists with licensed speedboat operators, certified water sports academies, and scuba diving centers. The platform monitors ocean sensor data in real time to enforce uncompromising maritime safety, eco-preservation of coral ecosystems, and secure e-commerce transactions.
           </p>
           <p>
             Established in 2026, DANASEA connects over 20 licensed coastal operators, providing standardized safety protocols, transparent pricing, 100% escrow payment custody, and 1:1 certified local instructors.

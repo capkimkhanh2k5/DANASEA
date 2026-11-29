@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Info } from 'lucide-react';
 import type { GoogleCredentialResponse } from '../../types/google';
 
 interface GoogleLoginButtonProps {
@@ -106,7 +107,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
         text: mode === 'register' ? 'signup_with' : 'continue_with',
         shape: 'rectangular',
         logo_alignment: 'left',
-        width: 380,
+        width: 384,
         locale: 'vi',
       });
       renderedModeRef.current = mode;
@@ -136,8 +137,8 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
 
   return (
     <div className="w-full flex flex-col items-center">
-      {/* Locked geometry wrapper (44px height) to eliminate layout shift & jitter */}
-      <div className="w-full max-w-[380px] h-[44px] flex items-center justify-center relative">
+      {/* Locked geometry wrapper (44px height) matching parent form control width (384px) */}
+      <div className="w-full max-w-[384px] h-[44px] flex items-center justify-center relative">
         {googleClientId ? (
           <>
             {/* Shimmer skeleton while Google SDK loads or iframe renders */}
@@ -157,7 +158,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
             type="button"
             onClick={handleCustomButtonClick}
             disabled={disabled || isLoading}
-            className="w-full h-[44px] px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 border border-slate-200 shadow-xs hover:shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 transition-colors duration-150 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
           >
             {/* Official Google 4-Color SVG Icon */}
             <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
@@ -186,7 +187,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
       {/* Developer Notice when Client ID is missing */}
       {clientIdNotice && (
         <div className="w-full mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-800 text-[11px] leading-relaxed flex items-start gap-1.5">
-          <span className="material-symbols-outlined text-[16px] text-amber-600 flex-shrink-0 mt-0.5">info</span>
+          <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <span>{clientIdNotice}</span>
         </div>
       )}

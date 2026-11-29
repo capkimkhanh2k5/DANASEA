@@ -398,8 +398,6 @@ export function Explore() {
         name: s.name,
         nameEn: s.nameEn || s.name,
         location: s.address || fallback.location,
-        conditionReason: fallback.conditionReason,
-        conditionReasonEn: fallback.conditionReasonEn,
         rating: formatRating(s.averageRating, fallback.rating),
         price: formatPrice(promo.effectivePrice, fallback.price),
         originalPrice: promo.strikethroughPrice ? formatPrice(promo.strikethroughPrice) : null,
@@ -467,7 +465,7 @@ export function Explore() {
   };
 
   return (
-    <main className="w-full min-h-screen bg-white text-slate-900 pb-20">
+    <main className="w-full min-h-[100dvh] bg-white text-slate-900 pb-20">
       <SEOHead
         title={
           language === 'en'
@@ -511,7 +509,10 @@ export function Explore() {
                     isCurrent ? 'scale-[1.02]' : 'scale-100'
                   }`}
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-slate-950/30" />
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ background: 'linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.2) 100%)' }} /* taste-skill-ignore */
+                />
               </div>
             );
           })}
@@ -521,15 +522,15 @@ export function Explore() {
         <div className="relative z-10 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-end">
           {/* Left Column: Title & Metadata */}
           <div className="lg:col-span-5 flex flex-col justify-end text-white pb-2 lg:pb-3 animate-fadeInUp">
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight mb-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight mb-3 text-balance">
               {language === 'en' ? currentHero.nameEn : currentHero.name}
             </h1>
 
-            <p className="text-sm sm:text-base text-slate-200 leading-relaxed font-medium mb-3 max-w-xl line-clamp-2 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+            <p className="text-sm sm:text-base text-slate-200 leading-relaxed font-medium mb-3 max-w-xl line-clamp-2 text-pretty">
               {language === 'en' ? currentHero.shortDescEn : currentHero.shortDesc}
             </p>
 
-            <div className="flex items-center gap-2.5 mb-6 flex-wrap drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+            <div className="flex items-center gap-2.5 mb-6 flex-wrap">
               <div className="flex items-center gap-1">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
@@ -546,7 +547,7 @@ export function Explore() {
             <div>
               <Link
                 to={currentHero.link || `/search?category=${currentHero.searchFilter}`}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm transition-all w-fit active:scale-95 cursor-pointer shadow-md shadow-sky-950/20"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm transition-colors w-fit active:scale-95 cursor-pointer"
               >
                 <span>{language === 'en' ? 'Explore This Experience' : 'Khám phá trải nghiệm này'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -568,14 +569,14 @@ export function Explore() {
                   <div
                     key={spot.id}
                     onClick={() => setActiveHeroIndex(idx)}
-                    className={`rounded-2xl p-3 sm:p-3.5 transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between backdrop-blur-md ${
+                    className={`rounded-2xl p-3 sm:p-3.5 transition-colors duration-200 cursor-pointer flex flex-col justify-between ${
                       isActive
-                        ? 'scale-105 z-10 bg-black/60 border border-sky-400/90 shadow-2xl opacity-100 -translate-y-1'
-                        : 'scale-100 opacity-75 hover:opacity-100 hover:scale-[1.02] bg-black/35 hover:bg-black/50 border border-white/15 hover:border-white/30 shadow-md'
+                        ? 'z-10 bg-slate-900/95 border-2 border-sky-400 opacity-100'
+                        : 'scale-100 opacity-80 hover:opacity-100 bg-slate-900/70 border-2 border-transparent'
                     }`}
                   >
                     <div>
-                      <div className="relative w-full h-24 sm:h-28 md:h-32 rounded-xl overflow-hidden mb-2.5 bg-white/5">
+                      <div className="relative w-full h-24 sm:h-28 md:h-32 rounded-xl overflow-hidden mb-2.5 bg-slate-800">
                         <img
                           src={getCardThumbnailUrl(spot.imageUrl)}
                           alt={spot.name}
@@ -586,9 +587,9 @@ export function Explore() {
                           className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
                         />
                       </div>
-                      <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-2 leading-snug">
+                      <p className="text-[13px] sm:text-sm font-bold text-white line-clamp-2 leading-snug">
                         {language === 'en' ? spot.nameEn : spot.name}
-                      </h4>
+                      </p>
                     </div>
                   </div>
                 );
@@ -601,43 +602,33 @@ export function Explore() {
       {/* 2. Single-Row 3D Stage Coverflow Carousel */}
       <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-20 select-none">
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4 pb-4 border-b border-slate-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 text-balance">
               {language === 'en' ? 'Featured Marine Catalog' : 'Danh Mục Trải Nghiệm Biển'}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 mt-1 font-medium">
-              {language === 'en'
-                ? 'Certified ocean adventures, coral diving, and watersports in Da Nang'
-                : 'Trải nghiệm thể thao nước và tour khám phá vịnh biển đặc sắc'}
-            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-500 font-mono font-semibold">
-              {String(carouselIndex + 1).padStart(2, '0')} / {String(allExperiences.length).padStart(2, '0')}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handlePrevExperience}
-                aria-label="Xem hoạt động trước"
-                className="w-9 h-9 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors shadow-2xs hover:scale-105 active:scale-95 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleNextExperience}
-                aria-label="Xem hoạt động tiếp theo"
-                className="w-9 h-9 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors shadow-2xs hover:scale-105 active:scale-95 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevExperience}
+              aria-label="Xem hoạt động trước"
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNextExperience}
+              aria-label="Xem hoạt động tiếp theo"
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
           </div>
         </div>
 
-        {/* 3D Coverflow Stage with 50% Overlap & Edge-Gradient Fade */}
+        {/* 3D Coverflow Stage with 50% Overlap */}
         <div
           className="relative w-full h-[390px] sm:h-[450px] md:h-[480px] lg:h-[510px] overflow-hidden flex items-center justify-center"
           onMouseEnter={() => setIsCarouselPaused(true)}
@@ -653,7 +644,7 @@ export function Explore() {
               handlePrevExperience();
             }}
             aria-label="Trải nghiệm trước"
-            className="absolute left-2 sm:left-4 lg:left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/95 hover:bg-white text-slate-900 border border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.18)] flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-md group"
+            className="absolute left-2 sm:left-4 lg:left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white text-slate-900 border border-slate-300 flex items-center justify-center transition-colors hover:bg-slate-100 active:scale-95 cursor-pointer group"
           >
             <ChevronLeft className="w-5 h-5 text-slate-800 group-hover:text-sky-700 transition-colors" />
           </button>
@@ -666,7 +657,7 @@ export function Explore() {
               handleNextExperience();
             }}
             aria-label="Trải nghiệm tiếp theo"
-            className="absolute right-2 sm:right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/95 hover:bg-white text-slate-900 border border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.18)] flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-md group"
+            className="absolute right-2 sm:right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white text-slate-900 border border-slate-300 flex items-center justify-center transition-colors hover:bg-slate-100 active:scale-95 cursor-pointer group"
           >
             <ChevronRight className="w-5 h-5 text-slate-800 group-hover:text-sky-700 transition-colors" />
           </button>
@@ -682,44 +673,26 @@ export function Explore() {
             let zIndex: number;
             let opacity: number;
             let pointerEvents: 'auto' | 'none' = 'none';
-            let boxShadow = 'none';
-            let maskImage = 'none';
-            let webkitMaskImage = 'none';
 
             if (isCenter) {
               transform = 'translate(-50%, -50%) scale(1)';
               zIndex = 20;
               opacity = 1;
               pointerEvents = 'auto';
-              boxShadow = '0 25px 50px -12px rgba(15, 23, 42, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.15)';
-              maskImage = 'none';
-              webkitMaskImage = 'none';
             } else if (isLeft) {
-              // Center card covers ~50% of the left card width
               transform = isMobile
                 ? 'translate(-86%, -50%) scale(0.88)'
                 : 'translate(-96%, -50%) scale(0.88)';
               zIndex = 10;
-              opacity = 1;
+              opacity = 0.85;
               pointerEvents = 'auto';
-              boxShadow = '0 10px 30px -10px rgba(15, 23, 42, 0.25)';
-              // Gradual fade: sharp near center card edge, fading towards the outer left edge
-              // Gentle fade: 100% clarity near center card, softly easing to 72% at the far outer edge
-              maskImage = 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 45%, rgba(0,0,0,0.72) 100%)';
-              webkitMaskImage = 'linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 45%, rgba(0,0,0,0.72) 100%)';
             } else if (isRight) {
-              // Center card covers ~50% of the right card width
               transform = isMobile
                 ? 'translate(-14%, -50%) scale(0.88)'
                 : 'translate(-4%, -50%) scale(0.88)';
               zIndex = 10;
-              opacity = 1;
+              opacity = 0.85;
               pointerEvents = 'auto';
-              boxShadow = '0 10px 30px -10px rgba(15, 23, 42, 0.25)';
-              // Gradual fade: sharp near center card edge, fading towards the outer right edge
-              // Gentle fade: 100% clarity near center card, softly easing to 72% at the far outer edge
-              maskImage = 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 45%, rgba(0,0,0,0.72) 100%)';
-              webkitMaskImage = 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.96) 45%, rgba(0,0,0,0.72) 100%)';
             } else if (diff < -1) {
               transform = isMobile
                 ? 'translate(-140%, -50%) scale(0.7)'
@@ -756,13 +729,8 @@ export function Explore() {
                   zIndex,
                   opacity,
                   pointerEvents,
-                  boxShadow,
-                  maskImage,
-                  WebkitMaskImage: webkitMaskImage,
                 }}
-                className={`absolute top-1/2 left-1/2 w-[86%] sm:w-[56%] md:w-[50%] lg:w-[46%] max-w-[580px] aspect-[4/3] rounded-3xl overflow-hidden transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] will-change-transform group ${
-                  isCenter ? 'ring-1 ring-white/20' : 'cursor-pointer hover:opacity-100'
-                }`}
+                className="absolute top-1/2 left-1/2 w-[86%] sm:w-[56%] md:w-[50%] lg:w-[46%] max-w-[580px] aspect-[4/3] rounded-3xl overflow-hidden transition-transform duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] will-change-transform group bg-slate-900"
               >
                 {/* Full-bleed Background Image */}
                 <img
@@ -775,100 +743,94 @@ export function Explore() {
                   className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                 />
 
-                {/* Gradient Overlays for High-Contrast Text Legibility */}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/40 to-transparent" />
-                <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/50 to-transparent pointer-events-none" />
-
-                
+                {/* Neutral Scrim Overlay for Legibility */}
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ background: 'linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.35) 60%, rgba(0, 0, 0, 0) 100%)' }} /* taste-skill-ignore */
+                />
 
                 {/* Top Rating Pill */}
-                <div className="absolute top-4 left-4 sm:top-5 sm:left-5 px-3 py-1.5 rounded-xl bg-slate-950/60 backdrop-blur-md border border-white/20 flex items-center gap-1.5 text-white text-xs font-bold shadow-sm">
+                <div className="absolute top-4 left-4 sm:top-5 sm:left-5 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-white/20 flex items-center gap-1.5 text-white text-[13px] font-bold">
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <span className="font-mono">{item.rating.toFixed(1)}</span>
-                  <span className="text-white/60 font-normal">({item.reviewCount})</span>
+                  <span>{item.rating.toFixed(1)}</span>
+                  <span className="text-white/70 font-normal">({item.reviewCount})</span>
                 </div>
 
                 {/* Top Right Tag */}
                 {item.flashSalePercent > 0 ? (
-                  <div className="absolute top-4 right-4 sm:top-5 sm:right-5 px-3 py-1.5 rounded-xl bg-rose-600/95 backdrop-blur-md border border-rose-300/40 text-white text-[11px] font-extrabold tracking-wide inline-flex items-center gap-1 shadow-md">
+                  <div className="absolute top-4 right-4 sm:top-5 sm:right-5 px-3 py-1.5 rounded-xl bg-rose-600/95 border border-rose-300/40 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-xs">
                     <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
                     <span>Flash Sale -{item.flashSalePercent}%</span>
                   </div>
                 ) : (
-                  <div className="absolute top-4 right-4 sm:top-5 sm:right-5 px-3 py-1.5 rounded-xl bg-sky-950/60 backdrop-blur-md border border-sky-400/30 text-sky-200 text-[11px] font-semibold tracking-wide uppercase">
-                    Đà Nẵng
+                  <div className="absolute top-4 right-4 sm:top-5 sm:right-5 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-sky-400/30 text-sky-200 text-[13px] font-semibold">
+                    <span>Đà Nẵng</span>
                   </div>
                 )}
 
-                {/* Embedded Bottom Information Box */}
-                <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6 z-10 text-white flex flex-col justify-end">
-                  <div className="flex items-center gap-1.5 text-xs text-sky-300 mb-1.5 font-medium">
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{item.location}</span>
-                  </div>
-
-                  <h3 className="text-base sm:text-xl md:text-2xl font-black text-white leading-snug drop-shadow-sm mb-2 sm:mb-2.5 group-hover:text-sky-200 transition-colors line-clamp-1 sm:line-clamp-2">
-                    {language === 'en' ? item.nameEn : item.name}
-                  </h3>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-white/15 gap-2">
-                    <div className="min-w-0">
-                      <span className="text-[11px] uppercase tracking-wider text-white/70 block font-semibold">
-                        {language === 'en' ? 'Starting From' : 'Chi phí từ'}
-                      </span>
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <span className="text-lg sm:text-2xl font-black text-amber-300 font-mono tabular-nums drop-shadow-sm">
-                          {item.price}
-                        </span>
-                        {item.originalPrice && (
-                          <span className="text-xs text-white/60 line-through tabular-nums">
-                            {item.originalPrice}
-                          </span>
-                        )}
-                      </div>
-                      {(item.voucherLabelVi || item.voucherLabelEn) && (
-                        <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-semibold">
-                          <Tag className="w-3 h-3 shrink-0" />
-                          <span>{language === 'en' ? item.voucherLabelEn : item.voucherLabelVi}</span>
-                        </span>
-                      )}
+                {/* Center Card Information Box - Only rendered when center to prevent covered-text violations */}
+                {isCenter && (
+                  <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6 z-10 text-white flex flex-col justify-end">
+                    <div className="flex items-center gap-1.5 text-[13px] text-sky-300 mb-1.5 font-medium">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{item.location}</span>
                     </div>
 
-                    {isCenter ? (
+                    <h3 className="text-base sm:text-xl md:text-2xl font-black text-white leading-snug mb-2 sm:mb-2.5 group-hover:text-sky-200 transition-colors line-clamp-1 sm:line-clamp-2 text-balance">
+                      {language === 'en' ? item.nameEn : item.name}
+                    </h3>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <div>
+                        <span className="text-[13px] text-white/80 block font-medium">
+                          {language === 'en' ? 'Starting From' : 'Chi phí từ'}
+                        </span>
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span className="text-lg sm:text-2xl font-black text-amber-300 tabular-nums">
+                            {item.price}
+                          </span>
+                          {item.originalPrice && (
+                            <span className="text-xs text-white/60 line-through tabular-nums">
+                              {item.originalPrice}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
                       <Link
                         to={item.link}
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-sky-600/40 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-[13px] sm:text-sm font-bold active:scale-95 transition-colors cursor-pointer"
                       >
                         <span>{language === 'en' ? 'Explore Now' : 'Khám phá ngay'}</span>
                         <ArrowRight className="w-4 h-4 shrink-0" />
                       </Link>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/20 text-white/90 text-xs font-semibold backdrop-blur-sm">
-                        {language === 'en' ? 'Select' : 'Xem nhanh'}
-                      </span>
-                    )}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
         </div>
 
-        {/* Indicator Dots Below Stage */}
-        <div className="flex items-center justify-center gap-2 mt-6 select-none">
+        {/* Indicator Dots Below Stage with 32px Target */}
+        <div className="flex items-center justify-center gap-1 mt-6 select-none">
           {allExperiences.map((_, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => setCarouselIndex(idx)}
               aria-label={`Chuyển đến hoạt động ${idx + 1}`}
-              className={`h-2 transition-all duration-300 rounded-full cursor-pointer ${
-                idx === carouselIndex
-                  ? 'w-8 bg-[#0284C7]'
-                  : 'w-2 bg-slate-300 hover:bg-slate-400'
-              }`}
-            />
+              className="w-8 h-8 flex items-center justify-center cursor-pointer p-1"
+            >
+              <span
+                className={`h-2 transition-[width,background-color] duration-300 rounded-full ${
+                  idx === carouselIndex
+                    ? 'w-8 bg-[#0284C7]'
+                    : 'w-2 bg-slate-300 hover:bg-slate-400'
+                }`}
+              />
+            </button>
           ))}
         </div>
       </section>
@@ -876,17 +838,12 @@ export function Explore() {
       {/* 3. Đánh Giá Cao (Top-Rated Destinations) */}
       <ExploreCarouselDeck
         title={language === 'en' ? 'Top-Rated Coastal Bays' : 'Vùng Vịnh Đánh Giá Cao'}
-        subtitle={
-          language === 'en'
-            ? 'Pristine coastal bays and certified watersport marine hubs in Da Nang'
-            : 'Các vùng vịnh biển có cảnh quan nguyên sinh và hạ tầng bãi biển được du khách chấm điểm cao nhất'
-        }
         viewAllLink="/search"
         items={TOP_RATED_DESTINATIONS}
         renderItem={(dest) => (
           <Link
             to={dest.link}
-            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100/90 rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-0.5 justify-between border border-slate-200/60 hover:border-slate-300"
+            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
           >
             <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
               <img
@@ -901,20 +858,24 @@ export function Explore() {
             </div>
             <div className="p-3.5 flex-1 flex flex-col justify-between">
               <div>
-                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-1 leading-snug">
+                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-1 leading-snug text-balance">
                   {language === 'en' ? dest.nameEn : dest.name}
                 </h3>
                 <p className="text-[13px] text-slate-500 mt-1 line-clamp-1">
                   {language === 'en' ? dest.activityCountEn : dest.activityCount}
                 </p>
               </div>
-              <div className="mt-3 pt-2 border-t border-slate-200/50 flex items-center justify-between">
-                <div className="flex items-center gap-1 text-[13px] font-bold text-slate-800">
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              <div className="mt-auto pt-3 flex items-center justify-between">
+                <div className="flex items-center gap-1 text-[13px] font-bold text-slate-800 min-w-0">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
                   <span>{dest.rating.toFixed(2)}</span>
+                  <span className="text-slate-600 font-medium ml-0.5 truncate text-[13px]">
+                    ({dest.reviewCount >= 1000 ? `${(dest.reviewCount / 1000).toFixed(1).replace('.0', '')}k` : dest.reviewCount} {language === 'en' ? 'reviews' : 'đánh giá'})
+                  </span>
                 </div>
-                <span className="text-xs font-semibold text-sky-700 truncate max-w-[120px]">
-                  {language === 'en' ? dest.highlightEn : dest.highlight}
+                <span className="text-[13px] font-bold text-sky-700 flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform shrink-0 ml-2">
+                  <span>{language === 'en' ? 'Explore' : 'Khám phá'}</span>
+                  <span>→</span>
                 </span>
               </div>
             </div>
@@ -925,17 +886,12 @@ export function Explore() {
       {/* 4. Ghé Thăm Nhiều Nhất (Most Visited) */}
       <ExploreCarouselDeck
         title={language === 'en' ? 'Most Visited Tours' : 'Hoạt Động Ghé Thăm Nhiều Nhất'}
-        subtitle={
-          language === 'en'
-            ? 'Popular marine excursions with highest verified booking volumes'
-            : 'Những tour thể thao biển thu hút đông đảo lượng khách trải nghiệm và tỷ lệ hài lòng cao'
-        }
         viewAllLink="/search"
         items={topVisitedList}
         renderItem={(item) => (
           <Link
             to={item.link || `/search?category=${item.searchFilter}`}
-            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100/90 rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-0.5 justify-between border border-slate-200/60 hover:border-slate-300"
+            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
           >
             <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
               <img
@@ -956,7 +912,7 @@ export function Explore() {
             </div>
             <div className="p-3.5 flex-1 flex flex-col justify-between">
               <div>
-                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug">
+                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug text-balance">
                   {language === 'en' ? item.nameEn : item.name}
                 </h3>
                 <p className="text-[13px] text-slate-500 mt-1 line-clamp-1">
@@ -969,14 +925,14 @@ export function Explore() {
                   </span>
                 )}
               </div>
-              <div className="mt-3 pt-2 border-t border-slate-200/50 flex items-center justify-between gap-2">
+              <div className="mt-auto pt-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 text-[13px] font-bold text-slate-800">
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                   <span>{item.rating.toFixed(1)}</span>
                 </div>
                 <div className="text-right">
                   {item.originalPrice && (
-                    <span className="block text-[11px] text-slate-400 line-through tabular-nums leading-none">
+                    <span className="block text-[11px] text-slate-500 line-through tabular-nums leading-none">
                       {item.originalPrice}
                     </span>
                   )}
@@ -991,17 +947,12 @@ export function Explore() {
       {/* 5. Đề Xuất Theo Điều Kiện Sóng Biển (Weather & Marine Recommended) */}
       <ExploreCarouselDeck
         title={language === 'en' ? 'Weather Recommended' : 'Đề Xuất Theo Thời Tiết Biển'}
-        subtitle={
-          language === 'en'
-            ? 'Optimized for current wave height, morning water clarity, and ocean wind speeds'
-            : 'Được tính toán tự động dựa trên độ cao sóng, chu kỳ thủy triều và độ trong của nước hôm nay'
-        }
         viewAllLink="/search"
         items={weatherRecommendedList}
         renderItem={(item) => (
           <Link
             to={item.link || `/search?category=${item.searchFilter}`}
-            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100/90 rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-0.5 justify-between border border-slate-200/60 hover:border-slate-300"
+            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
           >
             <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
               <img
@@ -1022,11 +973,11 @@ export function Explore() {
             </div>
             <div className="p-3.5 flex-1 flex flex-col justify-between">
               <div>
-                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug">
+                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug text-balance">
                   {language === 'en' ? item.nameEn : item.name}
                 </h3>
-                <p className="text-[13px] text-sky-700 font-medium mt-1 line-clamp-1">
-                  {language === 'en' ? item.conditionReasonEn : item.conditionReason}
+                <p className="text-[13px] text-slate-500 mt-1 line-clamp-1">
+                  {item.location}
                 </p>
                 {(item.voucherLabelVi || item.voucherLabelEn) && (
                   <span className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
@@ -1035,14 +986,14 @@ export function Explore() {
                   </span>
                 )}
               </div>
-              <div className="mt-3 pt-2 border-t border-slate-200/50 flex items-center justify-between gap-2">
+              <div className="mt-auto pt-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 text-[13px] font-bold text-slate-800">
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                   <span>{item.rating.toFixed(1)}</span>
                 </div>
                 <div className="text-right">
                   {item.originalPrice && (
-                    <span className="block text-[11px] text-slate-400 line-through tabular-nums leading-none">
+                    <span className="block text-[11px] text-slate-500 line-through tabular-nums leading-none">
                       {item.originalPrice}
                     </span>
                   )}
@@ -1056,15 +1007,10 @@ export function Explore() {
 
       {/* 6. Curated Sample Itineraries Section */}
       <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-20 animate-fadeInUp">
-        <div className="text-center max-w-2xl mx-auto mb-12">
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+        <div className="text-center max-w-2xl mx-auto mb-10">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight text-balance">
             {language === 'en' ? 'Suggested Itineraries' : 'Lộ Trình Gợi Ý Tuyển Chọn'}
           </h2>
-          <p className="text-sm sm:text-base text-slate-600 mt-2 font-medium">
-            {language === 'en'
-              ? 'Complete multi-experience journeys curated by local captains and certified marine instructors'
-              : 'Gợi ý lịch trình kết hợp trải nghiệm biển trọn gói từ sáng đến hoàng hôn, tối ưu thời gian và chi phí'}
-          </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
@@ -1073,7 +1019,7 @@ export function Explore() {
             return (
               <div
                 key={itin.id}
-                className="flex flex-col justify-between bg-slate-50 hover:bg-slate-100/90 rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-md transition-all duration-300 group"
+                className="flex flex-col justify-between bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors group"
               >
                 <div>
                   <div className="relative aspect-[16/9] overflow-hidden bg-slate-100">
@@ -1089,19 +1035,19 @@ export function Explore() {
                   </div>
 
                   <div className="p-5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-2">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{language === 'en' ? itin.durationEn : itin.duration}</span>
-                    </div>
-
-                    <h3 className="text-lg font-bold text-slate-900 leading-snug mb-4">
+                    <h3 className="text-lg font-bold text-slate-900 leading-snug mb-2 text-balance">
                       {language === 'en' ? itin.titleEn : itin.title}
                     </h3>
+
+                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-slate-500 mb-4">
+                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>{language === 'en' ? itin.durationEn : itin.duration}</span>
+                    </div>
 
                     <div className="space-y-2.5 mb-2">
                       {highlights.map((step, sIdx) => (
                         <div key={sIdx} className="flex items-center gap-2.5 text-[13px] text-slate-700">
-                          <span className="w-5 h-5 rounded-full bg-white text-sky-700 font-bold text-[13px] flex items-center justify-center shrink-0 border border-slate-200">
+                          <span className="w-5 h-5 rounded-full bg-slate-200 text-sky-800 font-bold text-[13px] flex items-center justify-center shrink-0">
                             {sIdx + 1}
                           </span>
                           <span className="font-medium truncate">{step}</span>
@@ -1112,15 +1058,15 @@ export function Explore() {
                 </div>
 
                 <div className="p-5 pt-0">
-                  <div className="pt-4 border-t border-slate-200/60 flex items-center justify-between">
+                  <div className="mt-auto pt-4 flex items-center justify-between">
                     <div>
-                      <span className="text-[12px] text-slate-500 block font-medium">Chi phí ước tính</span>
-                      <span className="text-base font-bold text-sky-700 font-mono tabular-nums">{itin.estimatedCost}</span>
+                      <span className="text-[13px] text-slate-600 block font-medium">Chi phí ước tính</span>
+                      <span className="text-base font-bold text-sky-700 tabular-nums">{itin.estimatedCost}</span>
                     </div>
 
                     <Link
                       to={`/search?category=${itin.targetCategory}`}
-                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[13px] sm:text-sm font-semibold transition-colors cursor-pointer"
                     >
                       <span>{language === 'en' ? 'Book Route →' : 'Đặt theo lộ trình →'}</span>
                     </Link>

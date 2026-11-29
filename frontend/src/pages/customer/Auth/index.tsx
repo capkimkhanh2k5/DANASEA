@@ -212,27 +212,7 @@ export function Auth() {
         id: authRes.userId,
         email: authRes.email,
         role: role,
-        fullName: trimmedEmail === 'customer_1@danasea.test'
-          ? 'Nguyễn Hoàng Long'
-          : trimmedEmail === 'customer_2@danasea.test'
-          ? 'Trần Thị Mai Anh'
-          : trimmedEmail === 'customer_clean@danasea.test'
-          ? 'Hoàng Trọng Nghĩa'
-          : trimmedEmail === 'customer_13@danasea.test'
-          ? 'Bùi Khánh Linh'
-          : trimmedEmail === 'admin_demo@danasea.test'
-          ? 'Quản trị viên Hệ thống DANASEA'
-          : trimmedEmail === 'vender_2@danasea.test'
-          ? 'Công ty TNHH Kajin Vina'
-          : trimmedEmail === 'vender_1@danasea.test'
-          ? 'Danabeach Club'
-          : trimmedEmail === 'vender_3@danasea.test'
-          ? 'Da Nang Outdoor Adventures'
-          : trimmedEmail === 'vender_4@danasea.test'
-          ? 'Loca Travel Đà Nẵng'
-          : trimmedEmail === 'vender_5@danasea.test'
-          ? 'Công ty Cổ phần D BLUE'
-          : trimmedEmail.split('@')[0],
+        fullName: trimmedEmail.split('@')[0],
         avatarUrl: avatarUrl,
         isEmailVerified: true,
         isLocked: false,
@@ -745,7 +725,7 @@ export function Auth() {
 
       {/* Focused Center Auth Card */}
       <div className="w-full max-w-[440px] relative z-10 mx-auto my-auto">
-        <div className="w-full bg-white rounded-2xl shadow-2xl shadow-slate-950/40 border border-slate-200/90 p-6 sm:p-7 space-y-4">
+        <div className="w-full bg-white rounded-2xl shadow-xl shadow-slate-950/20 border border-slate-200/90 p-6 sm:p-7 space-y-4">
           {/* Top Brand & Context Header */}
           <div className="flex items-center justify-between pb-1">
             <div className="flex items-center gap-2.5">
@@ -762,48 +742,31 @@ export function Auth() {
                 DANASEA
               </span>
             </div>
-
-            {activeTab === "forgot_password" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("login");
-                  setForgotStep("email");
-                  setBanner(null);
-                  setErrorMessage(null);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer group"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
-                <span>Quay lại đăng nhập</span>
-              </button>
-            )}
           </div>
 
-          {/* Authoritative Single H1 Title & Subtitle */}
-          <div className="space-y-1">
+          {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
+          <div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               {activeTab === "login"
                 ? "Đăng nhập tài khoản"
                 : activeTab === "register"
                 ? "Tạo tài khoản DANASEA"
                 : forgotStep === "email"
-                ? "Tìm tài khoản của bạn"
+                ? "Đặt lại mật khẩu"
                 : forgotStep === "otp"
                 ? "Đặt lại mật khẩu"
                 : "Hoàn tất đặt lại mật khẩu"}
             </h1>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              {activeTab === "login"
-                ? "Truy cập hệ thống đặt trải nghiệm biển đảo Đà Nẵng."
-                : activeTab === "register"
-                ? "Đăng ký thành viên để nhận ưu đãi và quản lý chuyến đi."
-                : forgotStep === "email"
-                ? "Nhập địa chỉ email liên kết để nhận mã OTP đặt lại mật khẩu."
-                : forgotStep === "otp"
-                ? `Nhập mã 6 chữ số gửi đến ${forgotEmail} và mật khẩu mới.`
-                : "Mật khẩu của bạn đã được cập nhật thành công."}
-            </p>
+            {activeTab === "forgot_password" && forgotStep === "email" && (
+              <p className="text-xs text-slate-500 leading-relaxed mt-1">
+                Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.
+              </p>
+            )}
+            {activeTab === "forgot_password" && forgotStep === "otp" && (
+              <p className="text-xs text-slate-500 leading-relaxed mt-1">
+                Nhập mã 6 chữ số gửi đến {forgotEmail} và mật khẩu mới.
+              </p>
+            )}
           </div>
 
           {/* Banner Messages */}
@@ -866,13 +829,13 @@ export function Auth() {
                     Địa chỉ Email
                   </label>
                   <div className="relative flex items-center">
-                    <Mail className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
+                    <Mail className="w-4 h-4 absolute left-3.5 text-slate-500 pointer-events-none" />
                     <input 
                       value={email} 
                       onChange={e => setEmail(e.target.value)} 
                       disabled={isLoading}
-                      className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
-                      placeholder="customer_1@danasea.test" 
+                      className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                      placeholder="ban@email.com" 
                       required 
                       type="email" 
                     />
@@ -897,12 +860,12 @@ export function Auth() {
                     </button>
                   </div>
                   <div className="relative flex items-center">
-                    <Lock className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
+                    <Lock className="w-4 h-4 absolute left-3.5 text-slate-500 pointer-events-none" />
                     <input 
                       value={password} 
                       onChange={e => setPassword(e.target.value)} 
                       disabled={isLoading}
-                      className="w-full h-11 pl-10 pr-11 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
+                      className="w-full h-11 pl-10 pr-11 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                       placeholder="Nhập mật khẩu" 
                       required 
                       type={showPassword ? "text" : "password"} 
@@ -912,7 +875,7 @@ export function Auth() {
                       onClick={() => setShowPassword(prev => !prev)}
                       className="absolute right-3 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                       tabIndex={-1}
-                      title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -920,7 +883,7 @@ export function Auth() {
                 </div>
                 
                 <button 
-                  className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-1" 
+                  className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-1" 
                   type="submit"
                   disabled={isLoading}
                 >
@@ -961,7 +924,7 @@ export function Auth() {
                   Chưa có tài khoản tham gia trải nghiệm?
                   <button
                     type="button"
-                    className="text-sky-600 hover:text-sky-700 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
+                    className="text-sky-700 hover:text-sky-800 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
                     onClick={() => {
                       setActiveTab("register");
                       setRegStep("form");
@@ -992,7 +955,7 @@ export function Auth() {
                         onChange={e => setRegFullName(e.target.value)}
                         disabled={isLoading}
                         required
-                        className="w-full h-10 px-3 rounded-xl bg-slate-50 text-slate-900 text-xs sm:text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
+                        className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                         placeholder="Ví dụ: Nguyễn Hải Đăng" 
                         type="text" 
                       />
@@ -1006,7 +969,7 @@ export function Auth() {
                         value={regEmail}
                         onChange={e => setRegEmail(e.target.value)}
                         disabled={isLoading}
-                        className="w-full h-10 px-3 rounded-xl bg-slate-50 text-slate-900 text-xs sm:text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
+                        className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                         placeholder="ban@email.com" 
                         required 
                         type="email" 
@@ -1023,7 +986,7 @@ export function Auth() {
                             value={regPassword}
                             onChange={e => setRegPassword(e.target.value)}
                             disabled={isLoading}
-                            className="w-full h-10 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-xs sm:text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
+                            className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                             placeholder="Tối thiểu 8 ký tự" 
                             required 
                             type={showRegPassword ? "text" : "password"} 
@@ -1033,7 +996,7 @@ export function Auth() {
                             onClick={() => setShowRegPassword(prev => !prev)}
                             className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                             tabIndex={-1}
-                            title={showRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                            aria-label={showRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                           >
                             {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -1049,7 +1012,7 @@ export function Auth() {
                             value={regConfirmPassword}
                             onChange={e => setRegConfirmPassword(e.target.value)}
                             disabled={isLoading}
-                            className="w-full h-10 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-xs sm:text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60" 
+                            className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                             placeholder="Xác nhận lại" 
                             required 
                             type={showRegConfirmPassword ? "text" : "password"} 
@@ -1059,7 +1022,7 @@ export function Auth() {
                             onClick={() => setShowRegConfirmPassword(prev => !prev)}
                             className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                             tabIndex={-1}
-                            title={showRegConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                            aria-label={showRegConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                           >
                             {showRegConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -1074,7 +1037,7 @@ export function Auth() {
                     </p>
 
                     <button 
-                      className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer mt-0.5 disabled:opacity-60 disabled:cursor-not-allowed" 
+                      className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer mt-0.5 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed" 
                       type="submit"
                       disabled={isLoading}
                     >
@@ -1115,7 +1078,7 @@ export function Auth() {
                       Đã có tài khoản DANASEA?
                       <button
                         type="button"
-                        className="text-sky-600 hover:text-sky-700 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
+                        className="text-sky-700 hover:text-sky-800 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
                         onClick={() => {
                           setActiveTab("login");
                           setBanner(null);
@@ -1182,7 +1145,7 @@ export function Auth() {
                     </div>
 
                     <button 
-                      className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed" 
+                      className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed" 
                       type="submit"
                       disabled={isLoading || otpCode.length !== 6}
                     >
@@ -1236,8 +1199,8 @@ export function Auth() {
                         value={forgotEmail}
                         onChange={e => setForgotEmail(e.target.value)}
                         disabled={isLoading}
-                        className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60"
-                        placeholder="customer_1@danasea.test"
+                        className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
+                        placeholder="ban@email.com"
                         required
                         type="email"
                         autoFocus
@@ -1245,23 +1208,11 @@ export function Auth() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab("login");
-                        setBanner(null);
-                        setErrorMessage(null);
-                      }}
-                      disabled={isLoading}
-                      className="w-1/3 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      Hủy
-                    </button>
+                  <div className="pt-1 space-y-3">
                     <button
                       type="submit"
                       disabled={isLoading || !forgotEmail.trim()}
-                      className="flex-1 h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed"
                     >
                       {isLoading ? (
                         <>
@@ -1272,6 +1223,22 @@ export function Auth() {
                         <span>Gửi mã xác nhận</span>
                       )}
                     </button>
+
+                    <div className="text-center pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab("login");
+                          setBanner(null);
+                          setErrorMessage(null);
+                        }}
+                        disabled={isLoading}
+                        className="text-xs text-slate-500 hover:text-slate-900 transition-colors bg-transparent border-0 cursor-pointer inline-flex items-center gap-1.5 font-medium"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Quay lại đăng nhập</span>
+                      </button>
+                    </div>
                   </div>
                 </form>
               )}
@@ -1292,7 +1259,7 @@ export function Auth() {
                         setBanner(null);
                         setErrorMessage(null);
                       }}
-                      className="text-[11px] font-semibold text-sky-600 hover:text-sky-700 hover:underline shrink-0 cursor-pointer bg-transparent border-0"
+                      className="text-[11px] font-semibold text-sky-700 hover:text-sky-800 hover:underline shrink-0 cursor-pointer bg-transparent border-0"
                     >
                       Đổi email
                     </button>
@@ -1325,7 +1292,7 @@ export function Auth() {
                         value={forgotNewPass}
                         onChange={e => setForgotNewPass(e.target.value)}
                         disabled={isLoading}
-                        className="w-full h-10 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60"
+                        className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
                         placeholder="Tối thiểu 8 ký tự"
                         required
                         type={showForgotNewPass ? "text" : "password"}
@@ -1335,7 +1302,7 @@ export function Auth() {
                         onClick={() => setShowForgotNewPass(prev => !prev)}
                         className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                         tabIndex={-1}
-                        title={showForgotNewPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showForgotNewPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                       >
                         {showForgotNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -1352,7 +1319,7 @@ export function Auth() {
                         value={forgotConfirmPass}
                         onChange={e => setForgotConfirmPass(e.target.value)}
                         disabled={isLoading}
-                        className="w-full h-10 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-400 disabled:opacity-60"
+                        className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
                         placeholder="Nhập lại mật khẩu mới"
                         required
                         type={showForgotConfirmPass ? "text" : "password"}
@@ -1362,7 +1329,7 @@ export function Auth() {
                         onClick={() => setShowForgotConfirmPass(prev => !prev)}
                         className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                         tabIndex={-1}
-                        title={showForgotConfirmPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showForgotConfirmPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                       >
                         {showForgotConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -1408,7 +1375,7 @@ export function Auth() {
                   <button
                     type="submit"
                     disabled={isLoading || forgotOtp.length !== 6 || forgotCriteriaCount < 4}
-                    className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mt-1"
+                    className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-1"
                   >
                     {isLoading ? (
                       <>
@@ -1419,6 +1386,23 @@ export function Auth() {
                       <span>Đặt lại mật khẩu</span>
                     )}
                   </button>
+
+                  <div className="text-center pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("login");
+                        setForgotStep("email");
+                        setBanner(null);
+                        setErrorMessage(null);
+                      }}
+                      disabled={isLoading}
+                      className="text-xs text-slate-500 hover:text-slate-900 transition-colors bg-transparent border-0 cursor-pointer inline-flex items-center gap-1.5 font-medium"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Hủy và quay lại đăng nhập</span>
+                    </button>
+                  </div>
                 </form>
               )}
 
@@ -1444,7 +1428,7 @@ export function Auth() {
                       setBanner(null);
                       setErrorMessage(null);
                     }}
-                    className="w-full h-11 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
                     <LogIn className="w-4 h-4" />
                     <span>Đăng nhập ngay</span>

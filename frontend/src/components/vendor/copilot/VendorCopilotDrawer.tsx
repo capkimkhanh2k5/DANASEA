@@ -133,7 +133,7 @@ export const VendorCopilotDrawer: React.FC = () => {
       {/* Sessions Menu Dropdown */}
       {showSessions && (
         <div className="border-b border-slate-200 bg-slate-50 p-2.5 max-h-48 overflow-y-auto shrink-0 flex flex-col gap-1 shadow-inner">
-          <div className="flex items-center justify-between pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+          <div className="flex items-center justify-between pb-1 text-xs font-semibold text-slate-500">
             <span>Phiên hội thoại</span>
             <button
               onClick={() => { startNewConversation(); setShowSessions(false); }}

@@ -89,7 +89,7 @@ export const TOP_RATED_DESTINATIONS: TopDestination[] = [
     rating: 4.96,
     reviewCount: 710,
     imageUrl: 'https://images.unsplash.com/photo-1682687220063-4742bd7fd538?auto=format&fit=crop&w=600&q=80',
-    link: '/search?category=lan-ngam-san-ho'
+    link: '/search?location=S%C6%A1n%20Tr%C3%A0&category=lan-ngam-san-ho'
   }
 ];
 
@@ -198,12 +198,13 @@ export const TOP_VISITED_EXPERIENCES: VisitedExperience[] = [
 ];
 
 export interface WeatherExperience {
+  id?: string;
   link?: string;
   name: string;
   nameEn: string;
   location: string;
-  conditionReason: string;
-  conditionReasonEn: string;
+  conditionReason?: string;
+  conditionReasonEn?: string;
   rating: number;
   price: string;
   imageUrl: string;

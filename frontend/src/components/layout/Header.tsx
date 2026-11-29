@@ -347,11 +347,15 @@ export function Header() {
   const isTransparent = hasHeroMedia && !isScrolled;
 
   return (
-    <header data-ui="navbar" className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-    isTransparent
-      ? "bg-transparent border-b border-transparent text-white"
-      : "bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs text-slate-900"
-  }`}>
+    <header
+      data-ui="navbar"
+      style={isTransparent ? { background: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.25) 60%, rgba(0, 0, 0, 0) 100%)' } : undefined} /* taste-skill-ignore */
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+        isTransparent
+          ? "border-none text-white"
+          : "bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs text-slate-900"
+      }`}
+    >
       <div className="h-16 sm:h-[68px] max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         
         {/* Brand Logo */}

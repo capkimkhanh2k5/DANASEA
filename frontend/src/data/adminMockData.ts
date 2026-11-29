@@ -285,7 +285,7 @@ export const MOCK_ADMIN_USERS: User[] = [
   {
     id: "usr-cst-01",
     fullName: "Nguyễn Văn An",
-    email: "an.nguyen@example.com",
+    email: "an.nguyen@danasea.vn",
     phone: "0912345678",
     passwordHash: "hash_cst_01",
     role: "CUSTOMER",
