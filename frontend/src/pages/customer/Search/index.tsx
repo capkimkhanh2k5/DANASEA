@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search as SearchIcon,
   MapPin,
@@ -9,8 +9,6 @@ import {
   Heart,
   RotateCcw,
   SlidersHorizontal,
-  Users,
-  Calendar,
   ArrowRight,
   UserCheck,
   Camera,
@@ -43,7 +41,6 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { SEOHead } from '../../../components/common/SEOHead';
-import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
   getServiceDurationMinutes,
@@ -169,6 +166,18 @@ function calculateCenterDistance(lat?: number | null, lng?: number | null): stri
   return '3.5 km';
 }
 
+const SORT_OPTIONS: {
+  value: 'popular' | 'newest' | 'rating_desc' | 'price_asc' | 'price_desc';
+  labelEn: string;
+  labelVi: string;
+}[] = [
+  { value: 'popular', labelEn: 'Recommended', labelVi: 'Đề xuất' },
+  { value: 'newest', labelEn: 'Newest', labelVi: 'Mới nhất' },
+  { value: 'rating_desc', labelEn: 'Top Rated', labelVi: 'Đánh giá cao' },
+  { value: 'price_asc', labelEn: 'Price: Low to High', labelVi: 'Giá thấp nhất' },
+  { value: 'price_desc', labelEn: 'Price: High to Low', labelVi: 'Giá cao nhất' },
+];
+
 export function Search() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -201,29 +210,6 @@ export function Search() {
   const [guests, setGuests] = useState<number>(
     isNaN(guestsParam) || guestsParam < 1 ? 2 : guestsParam
   );
-  const [activeDropdown, setActiveDropdown] = useState<'date' | 'guests' | null>(null);
-  const quickQueryRef = useRef<HTMLDivElement>(null);
-
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (quickQueryRef.current && !quickQueryRef.current.contains(event.target as Node)) {
-        setActiveDropdown(null);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setActiveDropdown(null);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
 
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
@@ -280,6 +266,27 @@ export function Search() {
 
   // 6. Sort by
   const [sortBy, setSortBy] = useState<'popular' | 'newest' | 'rating_desc' | 'price_asc' | 'price_desc'>('popular');
+  const [isSortOpen, setIsSortOpen] = useState(false);
+  const sortDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(event.target as Node)) {
+        setIsSortOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsSortOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
   // Accordion toggle states for sidebar
   const [collapsePop, setCollapsePop] = useState(false);
   const [collapseArea, setCollapseArea] = useState(false);
@@ -664,6 +671,9 @@ export function Search() {
     setSearchParams({});
   };
 
+  const currentSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
+  const currentSortLabel = isEn ? currentSortOption.labelEn : currentSortOption.labelVi;
+
   const hasActiveFilters = Boolean(
     popFreeCancel ||
     popTopRated ||
@@ -683,182 +693,10 @@ export function Search() {
 
   return (
     <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pb-10">
-      
       {/* =========================================================================
-          TOP UNIFIED SEARCH & CONTROL STRIP WITH SCENIC OCEAN BACKDROP (Full Bleed Under Header)
+          MAIN 2-COLUMN SEARCH LAYOUT (Airbnb-Inspired: Clean Canvas + Minimalist Sidebar)
          ========================================================================= */}
-      <section className="relative pt-32 sm:pt-40 lg:pt-48 pb-16 sm:pb-24 lg:pb-32 px-4 sm:px-6 lg:px-8 z-20 overflow-visible">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          <img
-            src="/images/scenes/mykhe-danang-1.jpg"
-            alt=""
-            className="w-full h-full object-cover object-center"
-          />
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{ background: 'linear-gradient(to bottom, rgba(2, 6, 23, 0.75) 0%, rgba(2, 6, 23, 0.45) 50%, rgba(2, 6, 23, 0.75) 100%)' }} /* taste-skill-ignore */
-          />
-        </div>
-        <div className="relative z-10 max-w-[1440px] mx-auto">
-          <h1 className="sr-only">
-            {language === 'en' ? 'Explore Da Nang Marine Experiences' : 'Khám phá trải nghiệm biển Đà Nẵng'}
-          </h1>
-
-          {/* Quick Query Bar (Modern Geometric Design: rounded-2xl & rounded-xl) */}
-          <div
-            ref={quickQueryRef}
-            className="bg-white rounded-2xl border border-slate-200/90 p-2 sm:p-2.5 flex flex-col md:flex-row items-center gap-2 text-slate-800 hover:border-slate-300 transition-colors relative"
-          >
-            
-            {/* Field 1: Destination / Keyword */}
-            <div className="flex-1 min-w-0 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 focus-within:bg-white focus-within:ring-1 focus-within:ring-sky-500 border border-transparent focus-within:border-sky-500 transition-colors">
-              <MapPin className="w-4 h-4 text-sky-700 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.destLabel}</p>
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSearchSubmit();
-                  }}
-                  placeholder={t.destPlaceholder}
-                  className="w-full bg-transparent text-[13px] sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none"
-                />
-              </div>
-              {keyword && (
-                <button type="button" onClick={() => setKeyword('')} className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer" aria-label={isEn ? 'Clear keyword' : 'Xoá từ khoá'}>
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Field 2: Date Selector (Interactive Popover - Geometrically Aligned) */}
-            <div className="relative w-full md:w-64 lg:w-72 shrink-0">
-              <div
-                onClick={() => setActiveDropdown((prev) => (prev === 'date' ? null : 'date'))}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border transition-colors cursor-pointer ${
-                  activeDropdown === 'date' ? 'border-sky-500 ring-1 ring-sky-500 bg-white' : 'border-transparent'
-                }`}
-              >
-                <Calendar className="w-4 h-4 text-sky-700 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.dateLabel}</p>
-                  <p className="text-[13px] sm:text-sm font-semibold text-slate-900 truncate">
-                    {selectedDate || t.dateTodayTomorrow}
-                  </p>
-                </div>
-              </div>
-
-              {activeDropdown === 'date' && (
-                <div data-ui="date-popover" className="absolute top-full left-0 mt-2 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                  <p className="text-[13px] font-bold text-slate-800 mb-2 pb-1.5 border-b border-slate-100">
-                    {language === 'en' ? 'Select Departure Date' : 'Chọn ngày khởi hành'}
-                  </p>
-                  <CalendarDatePicker
-                    value={selectedDate}
-                    minDate={todayStr}
-                    language={language === 'en' ? 'en' : 'vi'}
-                    onChange={(dateStr) => {
-                      setSelectedDate(dateStr);
-                      setActiveDropdown(null);
-                    }}
-                    className="border-0 p-0 shadow-none"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Field 3: Pax / Guests Count (Interactive Popover - Geometrically Aligned) */}
-            <div className="relative w-full md:w-64 lg:w-72 shrink-0">
-              <div
-                onClick={() => setActiveDropdown((prev) => (prev === 'guests' ? null : 'guests'))}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border transition-colors cursor-pointer ${
-                  activeDropdown === 'guests' ? 'border-sky-500 ring-1 ring-sky-500 bg-white' : 'border-transparent'
-                }`}
-              >
-                <Users className="w-4 h-4 text-sky-700 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.guestsLabel}</p>
-                  <p className="text-[13px] sm:text-sm font-semibold text-slate-900 truncate">
-                    {guests} {isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}
-                  </p>
-                </div>
-              </div>
-
-              {activeDropdown === 'guests' && (
-                <div data-ui="guests-popover" className="absolute top-full left-0 right-0 mt-2 w-full p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                  <p className="text-[13px] font-bold text-slate-800 mb-3">
-                    {isEn ? 'Number of Guests' : 'Số lượng khách'}
-                  </p>
-                  <div className="flex items-center justify-between mb-3 py-1">
-                    <span className="text-[13px] font-bold text-slate-800">
-                      {isEn ? 'Guests' : 'Số khách'}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setGuests((g) => Math.max(1, g - 1))}
-                        disabled={guests <= 1}
-                        aria-label={isEn ? 'Decrease guest count' : 'Giảm số khách'}
-                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                          guests <= 1
-                            ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                        }`}
-                      >
-                        -
-                      </button>
-                      <span className="text-[13px] font-bold text-slate-800 w-6 text-center tabular-nums">
-                        {guests}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setGuests((g) => Math.min(20, g + 1))}
-                        disabled={guests >= 20}
-                        aria-label={isEn ? 'Increase guest count' : 'Tăng số khách'}
-                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                          guests >= 20
-                            ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                        }`}
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-slate-100 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setActiveDropdown(null)}
-                      className="px-3.5 py-1.5 rounded-lg bg-sky-700 text-white text-[13px] font-bold hover:bg-sky-800 transition-colors cursor-pointer"
-                    >
-                      {isEn ? 'Done' : 'Xong'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Search Submit Button */}
-            <button
-              type="button"
-              onClick={handleSearchSubmit}
-              className="w-full md:w-auto px-6 py-3 rounded-xl bg-sky-700 hover:bg-sky-600 active:bg-sky-800 text-white font-bold text-[13px] sm:text-sm flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer"
-            >
-              <SearchIcon className="w-4 h-4" />
-              <span>{t.searchBtn}</span>
-            </button>
-
-          </div>
-
-        </div>
-      </section>
-
-      {/* =========================================================================
-          MAIN 2-COLUMN TRAVELOKA SEARCH LAYOUT (Sidebar Filters + Results)
-         ========================================================================= */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-6">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 sm:pt-28 pb-6">
         <SEOHead
           title={
             language === 'en'
@@ -880,6 +718,27 @@ export function Search() {
           }
           canonicalUrl="/search"
         />
+
+        {/* Subtle Breadcrumb (Ergonomic Click Targets) */}
+        <nav aria-label="Breadcrumb" className="mb-3">
+          <ol className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+            <li>
+              <Link to="/" className="inline-flex items-center py-1.5 px-1 hover:text-slate-900 transition-colors">
+                {language === 'en' ? 'Home' : 'Trang chủ'}
+              </Link>
+            </li>
+            <li className="text-slate-400">/</li>
+            <li>
+              <Link to="/explore" className="inline-flex items-center py-1.5 px-1 hover:text-slate-900 transition-colors">
+                {language === 'en' ? 'Explore' : 'Khám phá'}
+              </Link>
+            </li>
+            <li className="text-slate-400">/</li>
+            <li className="text-slate-900 font-semibold truncate py-1.5 px-1">
+              {language === 'en' ? 'Experiences' : 'Trải nghiệm'}
+            </li>
+          </ol>
+        </nav>
         
         {/* Mobile Filter Toggle Button */}
         <div className="lg:hidden mb-4 flex justify-end">
@@ -896,11 +755,11 @@ export function Search() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* =====================================================================
-              LEFT COLUMN: TRAVELOKA FILTER SIDEBAR (Popular, Area, Price, etc.)
+              LEFT COLUMN: FILTER SIDEBAR (Airbnb Standard: Clean, No Slop)
              ===================================================================== */}
           <aside className={`lg:col-span-4 xl:col-span-3 ${mobileFilterOpen ? 'block' : 'hidden lg:block'} space-y-4`}>
             
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 sticky top-24 space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 sticky top-24 space-y-5">
               
               {/* Header: Title & Reset Button */}
               <div className="flex items-center justify-between pb-1">
@@ -920,47 +779,39 @@ export function Search() {
                 )}
               </div>
 
-              {/* Standout Deals & Flash Sale Filter Button (Radiating Pulse Effect) */}
-              <button
-                type="button"
-                onClick={() => setOnlyOnSale((prev) => !prev)}
-                className={`relative w-full overflow-hidden p-3 rounded-xl border text-left transition-colors cursor-pointer group flex items-center justify-between ${
-                  onlyOnSale
-                    ? 'bg-rose-50/90 border-rose-300 ring-1 ring-rose-500/20'
-                    : 'bg-white border-rose-200/80 hover:bg-rose-50/40 hover:border-rose-300'
-                }`}
-              >
-                {/* Radiating pulse halo */}
-                <span className="absolute -right-2 -top-2 w-12 h-12 bg-rose-400/10 rounded-full blur-md pointer-events-none group-hover:bg-rose-400/20 transition-opacity duration-300" />
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative flex items-center justify-center w-8 h-8 rounded-lg bg-rose-600 text-white shrink-0 shadow-xs">
-                    <Zap className="w-4 h-4 fill-white" />
-                    <span className="absolute -inset-0.5 rounded-lg border border-rose-400/60 animate-ping opacity-60 pointer-events-none" /> {/* taste-skill-ignore */}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[13px] font-bold text-rose-800 tracking-tight block">
-                      {isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}
-                      {activeFlashSales.length > 0 && (
-                        <span className="ml-1.5 text-xs font-semibold tabular-nums text-rose-600">
-                          ({activeFlashSales.length})
-                        </span>
-                      )}
-                    </span>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {isEn ? 'Tours with discounts' : 'Các tour đang giảm giá'}
-                    </p>
-                  </div>
-                </div>
-                <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                  onlyOnSale
-                    ? 'bg-rose-600 border-rose-600 text-white'
-                    : 'border-slate-300 bg-white group-hover:border-rose-400'
-                }`}>
-                  {onlyOnSale && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                </div>
-              </button>
+              {/* Keyword Search Input */}
+              <div className="relative">
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSearchSubmit();
+                  }}
+                  placeholder={t.destPlaceholder}
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/90 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 outline-none transition-colors"
+                />
+                <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {keyword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKeyword('');
+                      setSearchParams((current) => {
+                        const next = new URLSearchParams(current);
+                        next.delete('q');
+                        return next;
+                      });
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                    aria-label={isEn ? 'Clear keyword' : 'Xoá từ khoá'}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
 
-              {/* SECTION 1: FILTER POPULER (Bộ lọc phổ biến như Traveloka) */}
+              {/* SECTION 1: POPULAR FILTERS (Airbnb Standard: Unified Clean List) */}
               <div className="space-y-3">
                 <div 
                   className="flex items-center justify-between cursor-pointer select-none"
@@ -974,6 +825,26 @@ export function Search() {
 
                 {!collapsePop && (
                   <div className="space-y-2.5 pt-1 text-[13px] text-slate-700">
+                    {/* Deals & Flash Sale Filter */}
+                    <label className="flex items-center justify-between cursor-pointer hover:text-slate-900 transition-colors group select-none">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={onlyOnSale}
+                          onChange={(e) => setOnlyOnSale(e.target.checked)}
+                          className="w-4 h-4 rounded text-sky-700 accent-sky-700 cursor-pointer"
+                        />
+                        <span className="font-medium text-slate-800 group-hover:text-slate-900 transition-colors">
+                          {isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}
+                        </span>
+                      </div>
+                      {activeFlashSales.length > 0 && (
+                        <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 rounded-full tabular-nums">
+                          {activeFlashSales.length}
+                        </span>
+                      )}
+                    </label>
+
                     <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
                       <input
                         type="checkbox"
@@ -1273,39 +1144,52 @@ export function Search() {
                   </p>
                 </div>
 
-                {/* Top-Right Controls: Nút xem ưu đãi + Sắp xếp */}
+                {/* Top-Right Controls: Clean Airbnb-Style Sort */}
                 <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setOnlyOnSale((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer border ${
-                      onlyOnSale
-                        ? 'bg-rose-50 border-rose-300 text-rose-800'
-                        : 'bg-white border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300'
-                    }`}
-                  >
-                    <Zap className={`w-3.5 h-3.5 ${onlyOnSale ? 'fill-rose-600 text-rose-600' : 'text-rose-600'}`} />
-                    <span>{onlyOnSale ? (isEn ? 'Viewing Deals' : 'Đang xem ưu đãi') : (isEn ? 'View Deals' : 'Xem ưu đãi')}</span>
-                    {activeFlashSales.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] tabular-nums font-bold">
-                        {activeFlashSales.length}
-                      </span>
-                    )}
-                  </button>
-
-                  <div className="relative">
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                      className="appearance-none pl-3 pr-8 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer border border-transparent focus:border-sky-500 focus:outline-hidden"
+                  <div className="relative" ref={sortDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsSortOpen((prev) => !prev)}
+                      aria-haspopup="listbox"
+                      aria-expanded={isSortOpen}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 cursor-pointer border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-colors focus:outline-hidden min-h-[32px]"
                     >
-                      <option value="popular">{isEn ? 'Sort: Recommended' : 'Sắp xếp: Đề xuất'}</option>
-                      <option value="newest">{isEn ? 'Sort: Newest' : 'Sắp xếp: Mới nhất'}</option>
-                      <option value="rating_desc">{isEn ? 'Sort: Top Rated' : 'Sắp xếp: Đánh giá cao'}</option>
-                      <option value="price_asc">{isEn ? 'Sort: Price Low to High' : 'Sắp xếp: Giá thấp nhất'}</option>
-                      <option value="price_desc">{isEn ? 'Sort: Price High to Low' : 'Sắp xếp: Giá cao nhất'}</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <span className="text-slate-500 font-normal">{isEn ? 'Sort:' : 'Sắp xếp:'}</span>
+                      <span className="text-slate-900 font-semibold">{currentSortLabel}</span>
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isSortOpen ? 'rotate-180 text-slate-600' : ''}`} />
+                    </button>
+
+                    {isSortOpen && (
+                      <div
+                        role="listbox"
+                        className="absolute right-0 top-full mt-1.5 w-44 bg-white rounded-xl border border-slate-200/90 shadow-lg py-1.5 z-30 animate-in fade-in zoom-in-95 duration-100" /* taste-skill-ignore */
+                      >
+                        {SORT_OPTIONS.map((opt) => {
+                          const isSelected = opt.value === sortBy;
+                          const label = isEn ? opt.labelEn : opt.labelVi;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setSortBy(opt.value);
+                                setIsSortOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-3.5 py-2 text-xs text-left transition-colors cursor-pointer min-h-[32px] ${
+                                isSelected
+                                  ? 'font-bold text-sky-900 bg-sky-50/70'
+                                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                              }`}
+                            >
+                              <span>{label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-sky-700 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1350,11 +1234,11 @@ export function Search() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                         />
                         
-                        {/* Status / Single Clean Promo Badge Overlay on Image */}
+                        {/* Status / Single Clean Promo Badge Overlay on Image (Airbnb Guest-Favorite geometry) */}
                         {service.hasFlashSale && (
                           <div className="absolute top-2.5 left-2.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600/95 backdrop-blur-xs text-white text-[12px] font-extrabold shadow-sm">
-                              <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs text-rose-700 text-[11px] font-bold border border-rose-200/80 shadow-2xs">
+                              <Zap className="w-3 h-3 fill-rose-600 text-rose-600 shrink-0" />
                               <span>Flash Sale -{service.flashSalePercent}%</span>
                             </span>
                           </div>
