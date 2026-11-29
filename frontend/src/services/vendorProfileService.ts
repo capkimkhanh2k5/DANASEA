@@ -42,10 +42,8 @@ export interface VendorDocumentDto {
 
 export interface UpdateVendorProfilePayload {
   businessName?: string;
-  brandName?: string;
-  contactPhone?: string;
-  businessAddress?: string;
   taxCode?: string;
+  address?: string;
   bankName?: string;
   bankAccountNumber?: string;
   bankAccountHolder?: string;

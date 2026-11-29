@@ -80,7 +80,7 @@ export function BadgeQualityCard({ distribution, atRiskAlerts = [], loading }: B
                 <AlertTriangle size={14} style={{ color: atRiskAlerts.length > 0 ? '#d97706' : '#64748b' }} />
                 Cảnh báo nguy cơ rớt hạng ({atRiskAlerts.length})
               </span>
-              <span style={{ fontSize: '11.5px', color: '#64748b' }}>Ngưỡng: &lt; 4.65★ hoặc hủy &gt; 15%</span>
+              <span style={{ fontSize: '11.5px', color: '#64748b' }}>Ngưỡng: &lt; 4.65 sao hoặc hủy &gt; 15%</span>
             </div>
 
             {atRiskAlerts.length === 0 ? (

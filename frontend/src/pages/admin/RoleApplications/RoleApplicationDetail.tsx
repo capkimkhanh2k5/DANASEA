@@ -57,7 +57,7 @@ export function RoleApplicationDetail({
       <section className="admin-detail-section" aria-label="Tổng quan đơn xét duyệt">
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="space-y-1">
-            <span className="text-[11px] font-mono text-slate-500 uppercase tracking-wider" title={application.id}>
+            <span className="text-xs font-mono text-slate-500" title={application.id}>
               Mã đơn: #{formatDisplayCode(application.id, 'APP')}
             </span>
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">

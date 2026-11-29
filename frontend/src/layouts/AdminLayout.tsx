@@ -192,7 +192,7 @@ export function AdminLayout() {
                 <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
                   DANASEA
                 </span>
-                <span className="text-[10px] text-[#0B5D6F] font-bold tracking-wider uppercase mt-1 whitespace-nowrap">
+                <span className="text-xs text-[#0B5D6F] font-bold mt-1 whitespace-nowrap">
                   QUẢN TRỊ VIÊN
                 </span>
               </div>

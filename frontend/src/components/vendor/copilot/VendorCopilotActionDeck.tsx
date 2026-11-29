@@ -1,12 +1,14 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Paperclip,
   Send,
   X,
   Loader2,
+  ChevronRight,
 } from 'lucide-react';
-import { useVendorCopilotStore } from '../../../store/useVendorCopilotStore';
+import { useVendorCopilotStore, type VendorContextType } from '../../../store/useVendorCopilotStore';
 import { VendorContextPinModal } from './VendorContextPinModal';
+import { CATEGORY_OPTIONS } from './vendorContextCategories';
 
 interface ActionDeckProps {
   onSend?: (text: string) => void;
@@ -30,7 +32,35 @@ export const VendorCopilotActionDeck: React.FC<ActionDeckProps> = ({
 
   const [input, setInput] = useState('');
   const [showPinModal, setShowPinModal] = useState(false);
+  const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<VendorContextType>('ORDER');
   const textInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const pinButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Close category dropdown on outside click
+  useEffect(() => {
+    if (!isCategoryMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        pinButtonRef.current &&
+        !pinButtonRef.current.contains(target)
+      ) {
+        setIsCategoryMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isCategoryMenuOpen]);
+
+  const handleSelectCategory = (catType: VendorContextType) => {
+    setSelectedCategory(catType);
+    setIsCategoryMenuOpen(false);
+    setShowPinModal(true);
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -48,15 +78,43 @@ export const VendorCopilotActionDeck: React.FC<ActionDeckProps> = ({
 
   return (
     <div className="w-full relative flex flex-col gap-2">
-      {/* Modal: Ghim ngữ cảnh (8 loại đối tượng nghiệp vụ với danh sách chọn trực quan) */}
+      {/* Modal: Ghim đối tượng theo danh mục đã chọn */}
       <VendorContextPinModal
         isOpen={showPinModal}
         onClose={() => setShowPinModal(false)}
+        initialType={selectedCategory}
         onSelectContext={(ctx) => {
           setAttachedContext(ctx);
           textInputRef.current?.focus();
         }}
       />
+
+      {/* Category Dropdown Menu */}
+      {isCategoryMenuOpen && (
+        <div
+          ref={menuRef}
+          className="absolute bottom-full mb-2 left-0 z-40 w-56 bg-white rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+        >
+          <div className="p-1.5 max-h-80 overflow-y-auto space-y-0.5">
+            {CATEGORY_OPTIONS.map((cat) => (
+              <button
+                key={cat.type}
+                type="button"
+                onClick={() => handleSelectCategory(cat.type)}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-slate-50 transition-colors cursor-pointer group"
+              >
+                <div className="w-7 h-7 rounded-lg bg-slate-100 group-hover:bg-sky-50 text-slate-600 group-hover:text-sky-700 flex items-center justify-center shrink-0 transition-colors">
+                  {cat.icon}
+                </div>
+                <span className="text-xs font-semibold text-slate-900 group-hover:text-sky-800 transition-colors flex-1 truncate">
+                  {cat.label}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 shrink-0 transition-colors" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Pinned Context Chip */}
       {attachedContext && (
@@ -76,20 +134,22 @@ export const VendorCopilotActionDeck: React.FC<ActionDeckProps> = ({
         </div>
       )}
 
-      {/* Main Input Row (Clean, Professional & Native to Danasea Design) */}
+      {/* Main Input Row */}
       <form onSubmit={handleSubmit} className="flex items-center gap-2 w-full">
-        {/* Kẹp ghim (Paperclip) - Ghim đối tượng / ngữ cảnh 8 phân hệ */}
+        {/* Kẹp ghim (Paperclip) - Mở menu chọn danh mục */}
         <button
+          ref={pinButtonRef}
           type="button"
-          onClick={() => setShowPinModal(true)}
+          onClick={() => setIsCategoryMenuOpen((prev) => !prev)}
           className={`p-2.5 rounded-xl border transition-colors cursor-pointer shrink-0 shadow-2xs ${
-            attachedContext
+            isCategoryMenuOpen || attachedContext
               ? 'bg-sky-50 border-sky-300 text-sky-700'
               : 'bg-white border-slate-200/80 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
           }`}
-          title="Ghim ngữ cảnh đối tượng (Đơn hàng, dịch vụ, đánh giá...)"
+          title="Ghim ngữ cảnh (Chọn danh mục: Đơn hàng, dịch vụ, ca tour...)"
+          aria-expanded={isCategoryMenuOpen}
         >
-          <Paperclip className={`w-4 h-4 ${attachedContext ? 'text-sky-600' : 'text-slate-500'}`} />
+          <Paperclip className={`w-4 h-4 ${isCategoryMenuOpen || attachedContext ? 'text-sky-600' : 'text-slate-500'}`} />
         </button>
 
         {/* Text Input */}

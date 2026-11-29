@@ -58,7 +58,7 @@ const CONTEXT_TYPE_LABELS: Record<string, string> = {
   REVIEW: 'Đánh giá',
   DISPUTE: 'Khiếu nại',
   SLOT: 'Ca khởi hành',
-  EQUIPMENT: 'Thiết bị',
+  EQUIPMENT: 'Thiết bị / Cano',
   REFUND: 'Hoàn tiền',
   PAYOUT: 'Quyết toán ví',
 };
@@ -83,8 +83,8 @@ export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context,
   const cachedDbInfo = context.type === 'SERVICE' ? AUTHORITATIVE_SERVICE_MAP[context.id] : undefined;
   const title = (context.meta?.title as string) || cachedDbInfo?.name || context.label;
   const subtitle = (context.meta?.subtitle as string) || undefined;
-  const badge = (context.meta?.badge as string) || cachedDbInfo?.status || undefined;
-  const typeLabel = CONTEXT_TYPE_LABELS[context.type] || context.type;
+  const badge = (context.meta?.badge as string) || cachedDbInfo?.status || 'Hoàn thành';
+  const typeLabel = (context.meta?.categoryLabel as string) || CONTEXT_TYPE_LABELS[context.type] || 'Đối tượng';
   const codePrefix = CONTEXT_CODE_PREFIX[context.type] || 'SRV';
 
   // Build full, honest technical specs list without truncation
@@ -111,7 +111,7 @@ export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context,
       {/* Header bar: Title & Status badge */}
       <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-slate-100">
         <div className="min-w-0 flex-1">
-          <span className="text-[10px] font-semibold tracking-wider uppercase text-sky-700 block mb-0.5">
+          <span className="text-xs font-semibold text-sky-700 block mb-0.5">
             Ngữ cảnh đính kèm • {typeLabel}
           </span>
           <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug break-words">

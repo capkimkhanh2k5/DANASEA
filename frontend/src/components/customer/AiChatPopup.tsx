@@ -6,6 +6,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { MarkdownText } from '../common/MarkdownText';
 import { AssistantCardList } from './AssistantCardList';
+import { CustomerContextPinButton, type CustomerPinnedContext } from './CustomerContextPinButton';
 import { formatTextWithDisplayCodes } from '../../utils/displayCode';
 import { DanaseaAiMascot } from './DanaseaAiMascot';
 
@@ -33,6 +34,7 @@ export const AiChatPopup: React.FC = () => {
   const returnTo = `${location.pathname}${location.search}`;
 
   const [inputValue, setInputValue] = useState('');
+  const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -62,8 +64,12 @@ export const AiChatPopup: React.FC = () => {
     if (!inputValue.trim() || isGenerating) return;
 
     const text = inputValue.trim();
+    const effectivePrompt = pinnedContext
+      ? `[Về ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.label} (ID: ${pinnedContext.id})]\n${text}`
+      : text;
     setInputValue('');
-    await sendMessage(text);
+    setPinnedContext(null);
+    await sendMessage(effectivePrompt);
   };
 
   const handleSuggestionClick = async (suggestion: string) => {
@@ -194,8 +200,30 @@ export const AiChatPopup: React.FC = () => {
         ))}
       </div>
 
+      {/* Pinned Context Chip */}
+      {pinnedContext && (
+        <div className="px-3 pt-2 bg-white border-t border-slate-100 flex items-center gap-1.5 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-medium max-w-full">
+            <span className="truncate">{pinnedContext.label}</span>
+            <button
+              type="button"
+              onClick={() => setPinnedContext(null)}
+              className="text-sky-500 hover:text-sky-800 cursor-pointer shrink-0"
+              aria-label="Gỡ ngữ cảnh"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        </div>
+      )}
+
       {/* Input Deck */}
       <form onSubmit={handleSend} className="p-3 bg-white border-t border-slate-200/90 flex items-center gap-2 shrink-0">
+        <CustomerContextPinButton
+          pinned={pinnedContext}
+          onPin={setPinnedContext}
+          language={isEn ? 'en' : 'vi'}
+        />
         <input
           ref={inputRef}
           type="text"

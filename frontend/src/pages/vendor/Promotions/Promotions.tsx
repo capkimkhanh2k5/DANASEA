@@ -315,7 +315,7 @@ export function Promotions() {
               setFilterStatus("ALL");
               setCurrentPage(1);
               fetchPromotions();
-              showToast("Đã đồng bộ lại danh sách ưu đãi!");
+              showToast("Đã làm mới danh sách ưu đãi!");
             }}
             className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer shrink-0"
             title="Làm mới sổ ưu đãi"
@@ -328,7 +328,7 @@ export function Promotions() {
         <div className="overflow-x-auto flex-1 scrollbar-thin">
           <table className="w-full text-left border-collapse table-auto text-sm">
             <thead>
-              <tr className="bg-[#f8f9fa] text-slate-500 text-xs uppercase tracking-wider font-semibold border-b border-slate-200/80">
+              <tr className="bg-[#f8f9fa] text-slate-500 text-xs font-semibold border-b border-slate-200/80">
                 <th className="py-3.5 px-4 w-[200px]">MÃ ƯU ĐÃI</th>
                 <th className="py-3.5 px-4 w-[160px]">LOẠI CHIẾT KHẤU</th>
                 <th className="py-3.5 px-4 text-right w-[140px]">GIÁ TRỊ</th>

@@ -134,7 +134,7 @@ export function CategoryExperienceCarousel({
           onClick={scrollPrev}
           disabled={!canScrollPrev}
           aria-label="Previous slide"
-          className={`absolute -left-3 sm:-left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-xl bg-white text-slate-800 border border-slate-200/90 flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer ${
+          className={`absolute -left-3 sm:-left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-xl bg-white text-slate-800 border border-slate-200/90 flex items-center justify-center transition-colors duration-200 hover:bg-slate-50 active:scale-95 cursor-pointer ${
             canScrollPrev
               ? 'opacity-100 pointer-events-auto translate-x-0'
               : 'opacity-0 pointer-events-none -translate-x-2'
@@ -151,7 +151,7 @@ export function CategoryExperienceCarousel({
           onClick={scrollNext}
           disabled={!canScrollNext}
           aria-label="Next slide"
-          className={`absolute -right-3 sm:-right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-xl bg-white text-slate-800 border border-slate-200/90 flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer ${
+          className={`absolute -right-3 sm:-right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-xl bg-white text-slate-800 border border-slate-200/90 flex items-center justify-center transition-colors duration-200 hover:bg-slate-50 active:scale-95 cursor-pointer ${
             canScrollNext
               ? 'opacity-100 pointer-events-auto translate-x-0'
               : 'opacity-0 pointer-events-none translate-x-2'
@@ -223,7 +223,7 @@ export function CategoryExperienceCarousel({
                           }
                         }}
                         aria-label="Save to wishlist"
-                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/30 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer z-10 group/heart"
+                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/30 flex items-center justify-center active:scale-95 transition-colors cursor-pointer z-10 group/heart"
                       >
                         <svg className={`w-4 h-4 transition-all duration-200 drop-shadow-sm ${isSaved ? 'text-rose-500 fill-rose-500 scale-105' : 'text-white fill-none stroke-white stroke-[2.2] group-hover/heart:scale-110'}`} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill={isSaved ? 'currentColor' : 'none'} /></svg>
                       </button>
@@ -252,7 +252,7 @@ export function CategoryExperienceCarousel({
                         <div className="flex items-end justify-between gap-2">
                           <div className="min-w-0">
                             {item.originalPrice && item.originalPrice > item.price && (
-                              <p className="text-[11px] text-slate-400 line-through tabular-nums leading-none mb-0.5">
+                              <p className="text-[11px] text-slate-500 line-through tabular-nums leading-none mb-0.5">
                                 {item.originalPrice.toLocaleString('vi-VN')}₫
                               </p>
                             )}

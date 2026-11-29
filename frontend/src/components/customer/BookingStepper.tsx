@@ -111,18 +111,18 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
                         cy="28"
                         r="23"
                         fill="none"
-                        stroke="#0284c7"
+                        stroke="#0369a1"
                         strokeWidth="3.5"
                         strokeLinecap="round"
                         className="animate-circle-draw"
                       />
                     </svg>
-                    <span className="font-mono tabular-nums text-sky-600 font-black text-base sm:text-lg">
+                    <span className="font-mono tabular-nums text-sky-700 font-black text-base sm:text-lg">
                       {step.number}
                     </span>
                   </div>
                 ) : (
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-200 border-2 border-white text-slate-500 font-bold text-sm sm:text-base flex items-center justify-center transition-all duration-300">
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-200 border-2 border-white text-slate-700 font-bold text-sm sm:text-base flex items-center justify-center transition-all duration-300">
                     <span className="font-mono tabular-nums">{step.number}</span>
                   </div>
                 )}
@@ -135,7 +135,7 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
                     ? 'font-bold text-slate-900 tracking-tight'
                     : isCompleted
                     ? 'font-semibold text-slate-700 group-hover:text-sky-700'
-                    : 'font-medium text-slate-400'
+                    : 'font-medium text-slate-600'
                 }`}
               >
                 {step.label}

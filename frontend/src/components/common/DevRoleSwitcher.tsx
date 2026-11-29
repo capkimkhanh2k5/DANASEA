@@ -133,7 +133,7 @@ export function DevRoleSwitcher() {
           <span>{activeMeta.shortLabel}</span>
         </div>
 
-        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-600 uppercase tracking-wider">
+        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-xs font-medium text-slate-600">
           Phân hệ
         </span>
 
@@ -150,7 +150,7 @@ export function DevRoleSwitcher() {
                 <ArrowLeftRight className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                <h4 className="text-xs font-bold text-slate-900">
                   Chuyển nhanh phân hệ
                 </h4>
                 <p className="text-[11px] text-slate-500">
