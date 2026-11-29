@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/auth/auth_session.dart';
 import 'package:mobile/core/data/catalog_repository.dart';
+import 'package:mobile/core/utils/service_promotion_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +48,18 @@ void main() {
                 'name': 'SUP',
                 'price': 300000,
                 'promotionalPrice': 250000,
+                'flashSales': [
+                  {
+                    'flashSaleId': 'fs-1',
+                    'serviceId': 'real-id',
+                    'originalPrice': 300000,
+                    'salePrice': 250000,
+                    'actualDiscountAmount': 50000,
+                    'actualDiscountPercent': 17,
+                    'remainingQuota': 5,
+                    'availability': 'AVAILABLE',
+                  },
+                ],
                 'averageRating': null,
                 'primaryImageUrl': null,
               },
@@ -101,7 +114,12 @@ void main() {
       expect(page.page, 1);
       expect(page.total, 41);
       expect(page.items.single.id, 'real-id');
-      expect(page.items.single.price, 250000);
+      expect(page.items.single.price, 300000);
+      expect(page.items.single.basePrice, 300000);
+      expect(
+        ServicePromotionHelper.summarize(page.items.single).effectivePrice,
+        250000,
+      );
       expect(page.items.single.imageUrls, isEmpty);
       expect(page.items.single.avgRating, 0);
       expect(page.items.single.vendorName, isEmpty);

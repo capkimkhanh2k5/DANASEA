@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/assistant_repository.dart';
 import '../../../../core/data/catalog_repository.dart';
+import '../../../../core/data/order_repository.dart';
 import '../../../../core/data/weather_repository.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -35,10 +38,12 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _selectedTimeOfDay;
   int? _maxPrice;
   bool _onlyTopRatedVendors = false;
+  bool _onlyOnSale = false;
   String _sortBy = 'recommended';
 
   List<CategoryModel> _categories = [];
   List<ServiceModel> _items = [];
+  List<CustomerDiscountCode> _myVouchers = [];
   bool _loading = true;
   Timer? _debounce;
   int _generation = 0;
@@ -60,7 +65,25 @@ class _SearchScreenState extends State<SearchScreen> {
     _selectedCategory = widget.initialCategory;
     _loadCategories();
     _loadLiveWeather();
+    _loadMyVouchers();
     _search();
+  }
+
+  Future<void> _loadMyVouchers() async {
+    if (AuthSession.instance.profile == null) return;
+    try {
+      final codes = await OrderRepository().getMyDiscountCodes();
+      final now = DateTime.now();
+      final valid = codes.where((c) {
+        final hasRemaining = c.maxUses == null || c.usedCount < c.maxUses!;
+        final started = c.validFrom == null || !c.validFrom!.isAfter(now);
+        final notExpired = c.validTo == null || !c.validTo!.isBefore(now);
+        return c.isActive && hasRemaining && started && notExpired;
+      }).toList();
+      if (mounted) {
+        setState(() => _myVouchers = valid);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadLiveWeather() async {
@@ -320,6 +343,7 @@ class _SearchScreenState extends State<SearchScreen> {
         page: 0,
         sortBy: _sortBy == 'recommended' ? null : _sortBy,
         badgeTier: _onlyTopRatedVendors ? 'TOP_RATED' : null,
+        onSale: _onlyOnSale ? true : null,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -350,6 +374,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_selectedTimeOfDay != null) count++;
     if (_maxPrice != null) count++;
     if (_onlyTopRatedVendors) count++;
+    if (_onlyOnSale) count++;
     if (_sortBy != 'recommended') count++;
     return count;
   }
@@ -385,7 +410,8 @@ class _SearchScreenState extends State<SearchScreen> {
         }
       }
 
-      if (_maxPrice != null && srv.price > _maxPrice!) {
+      if (_maxPrice != null &&
+          ServicePromotionHelper.summarize(srv).effectivePrice > _maxPrice!) {
         return false;
       }
 
@@ -857,6 +883,141 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: Column(
         children: [
+          // QUICK FILTER CHIPS ROW
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppShapes.gutterMobile,
+            ),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+                  child: FilterChip(
+                    selected: _onlyOnSale,
+                    label: LocalizedText(
+                      '⚡ Đang ưu đãi',
+                      style: AppTypography.labelSm(
+                        color: _onlyOnSale
+                            ? Colors.white
+                            : AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                    selectedColor: AppColors.primary,
+                    checkmarkColor: Colors.white,
+                    side: BorderSide(
+                      color: AppColors.primary.withValues(alpha: 0.35),
+                    ),
+                    onSelected: (val) {
+                      setState(() => _onlyOnSale = val);
+                      _search();
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+                  child: FilterChip(
+                    selected: _onlyTopRatedVendors,
+                    label: LocalizedText(
+                      'Đối tác hàng đầu',
+                      style: AppTypography.labelSm(
+                        color: _onlyTopRatedVendors
+                            ? Colors.white
+                            : const Color(0xFFD97706),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    backgroundColor: const Color(0xFFD97706).withValues(alpha: 0.08),
+                    selectedColor: const Color(0xFFD97706),
+                    checkmarkColor: Colors.white,
+                    side: BorderSide(
+                      color: const Color(0xFFD97706).withValues(alpha: 0.35),
+                    ),
+                    onSelected: (val) {
+                      setState(() => _onlyTopRatedVendors = val);
+                      _search();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          if (_myVouchers.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.fromLTRB(
+                AppShapes.gutterMobile,
+                2,
+                AppShapes.gutterMobile,
+                6,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.secondary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.secondary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.confirmation_number_outlined,
+                    size: 16,
+                    color: AppColors.secondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: LocalizedText(
+                      'Voucher của bạn: ${_myVouchers.first.code} (${_myVouchers.first.discountType == 'PERCENTAGE' ? '-${_myVouchers.first.discountValue.toInt()}%' : '-${_formatPrice(_myVouchers.first.discountValue.toInt())}'})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.labelSm(
+                        color: AppColors.secondary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () {
+                      Clipboard.setData(
+                        ClipboardData(text: _myVouchers.first.code),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: LocalizedText(
+                            'Đã sao chép mã ${_myVouchers.first.code}',
+                          ),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const LocalizedText(
+                        'Sao chép',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // ACTIVE CHIPS ROW
           if (_activeFilterCount > 0)
             Container(
@@ -889,6 +1050,11 @@ class _SearchScreenState extends State<SearchScreen> {
                       setState(() => _onlyTopRatedVendors = false);
                       _search();
                     }),
+                  if (_onlyOnSale)
+                    _buildActiveChip('Đang ưu đãi', () {
+                      setState(() => _onlyOnSale = false);
+                      _search();
+                    }),
                   if (_sortBy != 'recommended')
                     _buildActiveChip(
                       switch (_sortBy) {
@@ -911,6 +1077,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         _selectedTimeOfDay = null;
                         _maxPrice = null;
                         _onlyTopRatedVendors = false;
+                        _onlyOnSale = false;
                         _sortBy = 'recommended';
                       });
                       _search();
@@ -1139,6 +1306,9 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildExperienceSearchCard(ServiceModel srv) {
+    final promo = ServicePromotionHelper.summarize(srv);
+    final displayPrice =
+        _aiQuoteByServiceId[srv.id] ?? promo.effectivePrice;
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -1306,6 +1476,29 @@ class _SearchScreenState extends State<SearchScreen> {
                       ),
                     ),
                   ),
+                  if (promo.hasFlashSale)
+                    Positioned(
+                      bottom: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFB91C1C),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: LocalizedText(
+                          '⚡ Flash Sale -${promo.discountPercent}%',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1419,19 +1612,79 @@ class _SearchScreenState extends State<SearchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             LocalizedText(
-                              'Giá trọn gói',
+                              promo.hasFlashSale ? 'Giá Flash Sale' : 'Giá trọn gói',
                               style: AppTypography.labelSm(
                                 color: AppColors.onSurfaceVariant,
                               ),
                             ),
-                            LocalizedText(
-                              _formatPrice(srv.price),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.headlineSm(
-                                color: AppColors.primary,
-                              ),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Flexible(
+                                  child: LocalizedText(
+                                    _formatPrice(displayPrice),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.headlineSm(
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                if (promo.strikethroughPrice != null &&
+                                    displayPrice < promo.strikethroughPrice!) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _formatPrice(promo.strikethroughPrice!),
+                                    style: AppTypography.bodySm(
+                                      color: AppColors.outline,
+                                    ).copyWith(
+                                      decoration: TextDecoration.lineThrough,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
+                            if (promo.voucherBadgeLabel != null) ...[
+                              const SizedBox(height: 5),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.primary.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: LocalizedText(
+                                  promo.voucherConditionLabel != null
+                                      ? '🎟️ ${promo.voucherBadgeLabel} • ${promo.voucherConditionLabel}'
+                                      : '🎟️ ${promo.voucherBadgeLabel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.labelSm(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ).copyWith(fontSize: 10.5),
+                                ),
+                              ),
+                              if (promo.estimatedAfterVoucherPrice != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: LocalizedText(
+                                    'Còn ~${_formatPrice(promo.estimatedAfterVoucherPrice!)} khi áp mã',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.bodySm(
+                                      color: AppColors.secondary,
+                                      fontWeight: FontWeight.w600,
+                                    ).copyWith(fontSize: 11),
+                                  ),
+                                ),
+                            ],
                           ],
                         ),
                       ),

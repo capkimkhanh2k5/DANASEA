@@ -60,6 +60,7 @@ class CatalogRepository {
     int size = 20,
     String? sortBy,
     String? badgeTier,
+    bool? onSale,
   }) async {
     final query = <String, String>{
       'page': '$page',
@@ -71,6 +72,7 @@ class CatalogRepository {
       if (sortBy != null && sortBy.trim().isNotEmpty) 'sortBy': sortBy.trim(),
       if (badgeTier != null && badgeTier.trim().isNotEmpty)
         'badgeTier': badgeTier.trim(),
+      if (onSale == true) 'onSale': 'true',
     };
     final path = Uri(path: '/api/services', queryParameters: query).toString();
     final json = await session.request(path);
@@ -145,8 +147,24 @@ class CatalogRepository {
             json['durationMinutes'] as num? ??
             0)
         .toInt();
+    final basePrice = number('price').round();
+    final flashSales = (json['flashSales'] as List? ?? [])
+        .whereType<Map>()
+        .map((m) => FlashSaleModel.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+    final vendorPromotions = (json['vendorPromotions'] as List? ?? [])
+        .whereType<Map>()
+        .map(
+          (m) => PublicVendorPromotionModel.fromJson(
+            Map<String, dynamic>.from(m),
+          ),
+        )
+        .where((p) => p.code.trim().isNotEmpty)
+        .toList();
+
     return ServiceModel(
       id: json['id'] as String,
+      serviceCode: (json['serviceCode'] ?? json['displayCode'])?.toString(),
       options: (json['options'] as List? ?? [])
           .cast<Map<String, dynamic>>()
           .where((option) => option['status'] == 'ACTIVE')
@@ -167,10 +185,11 @@ class CatalogRepository {
       },
       categoryId: json['categoryId'] as String? ?? '',
       categoryName: json['categoryName'] as String? ?? '',
-      slug: '',
+      slug: json['slug'] as String? ?? '',
       description:
           (json['description'] ?? json['shortDescription'] ?? '') as String,
-      price: (json['promotionalPrice'] as num? ?? number('price')).round(),
+      price: basePrice,
+      basePrice: basePrice,
       durationMinutes: duration,
       capacityPerSlot: number('capacity').toInt(),
       locationName: location,
@@ -191,6 +210,8 @@ class CatalogRepository {
           .map(
             (slot) => CatalogSlot(
               id: slot['slotId'] as String? ?? '',
+              slotCode: (slot['slotCode'] ?? slot['displayCode'])?.toString(),
+              optionId: slot['optionId']?.toString(),
               date: slot['date'] as String? ?? '',
               startTime: slot['startTime'] as String? ?? '',
               endTime: slot['endTime'] as String? ?? '',
@@ -201,6 +222,8 @@ class CatalogRepository {
             ),
           )
           .toList(),
+      flashSales: flashSales,
+      vendorPromotions: vendorPromotions,
       weatherSensitive: false,
       avgRating: number('averageRating').toDouble(),
       ratingCount: number('reviewCount').toInt(),

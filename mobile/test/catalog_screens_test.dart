@@ -12,6 +12,8 @@ ServiceModel service(String id) =>
 class FakeCatalog extends CatalogRepository {
   final pending = <Completer<CatalogPage>>[];
   final pages = <int>[];
+  final badgeTiers = <String?>[];
+  final onSales = <bool?>[];
   bool failDetail = false;
   @override
   Future<List<CategoryModel>> categories() async => [];
@@ -21,10 +23,14 @@ class FakeCatalog extends CatalogRepository {
     String? categoryId,
     int? maxPrice,
     int page = 0,
-    int size = 10,
+    int size = 20,
     String? sortBy,
+    String? badgeTier,
+    bool? onSale,
   }) {
     pages.add(page);
+    badgeTiers.add(badgeTier);
+    onSales.add(onSale);
     final completer = Completer<CatalogPage>();
     pending.add(completer);
     return completer.future;
@@ -75,5 +81,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('real-service'), findsOneWidget);
     expect(find.text('Exception: Unavailable'), findsNothing);
+  });
+
+  testWidgets('tapping on-sale chip sends onSale: true', (tester) async {
+    final repo = FakeCatalog();
+    await tester.pumpWidget(MaterialApp(home: SearchScreen(repository: repo)));
+    expect(repo.onSales.last, isNull);
+
+    repo.pending.first.complete(CatalogPage([], 0, 0));
+    await tester.pumpAndSettle();
+
+    final chip = find.text('⚡ Đang ưu đãi').evaluate().isNotEmpty
+        ? find.text('⚡ Đang ưu đãi')
+        : find.text('⚡ On sale');
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await tester.pump();
+
+    expect(repo.onSales.last, isTrue);
   });
 }

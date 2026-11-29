@@ -70,10 +70,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final conversations = _db.conversations.where((c) {
       if (_filter == 'unread' && c.unreadCount == 0) return false;
       if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
+        final q = _searchQuery.trim().replaceFirst(RegExp(r'^#'), '').toLowerCase();
         final matchName = c.customerName.toLowerCase().contains(q);
         final matchCode = (c.subOrderCode?.toLowerCase().contains(q) ?? false) ||
-            (c.masterOrderCode?.toLowerCase().contains(q) ?? false);
+            (c.masterOrderCode?.toLowerCase().contains(q) ?? false) ||
+            (c.subOrderId?.toLowerCase().contains(q) ?? false) ||
+            (c.masterOrderId?.toLowerCase().contains(q) ?? false) ||
+            c.customerDisplayCode.toLowerCase().contains(q);
         final matchMsg = c.lastMessage.toLowerCase().contains(q);
         return matchName || matchCode || matchMsg;
       }
@@ -294,6 +297,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 conversationId: conv.conversationId,
                 customerName: conv.customerName,
                 subOrderCode: conv.subOrderCode ?? '',
+                subOrderId: conv.subOrderId,
               ),
             ),
           );

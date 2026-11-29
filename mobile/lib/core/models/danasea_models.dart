@@ -132,6 +132,7 @@ class CatalogOption {
 
 class CatalogSlot {
   final String id, date, startTime, endTime;
+  final String? slotCode;
   final String? optionId;
   final int? availableCapacity;
   final int? maxPaxPerPackage;
@@ -140,6 +141,7 @@ class CatalogSlot {
   final bool bookable;
   const CatalogSlot({
     required this.id,
+    this.slotCode,
     this.optionId,
     required this.date,
     required this.startTime,
@@ -154,6 +156,7 @@ class CatalogSlot {
 
 class ServiceModel {
   final String id;
+  final String? serviceCode;
   final String vendorId;
   final String vendorName;
   final VendorBadgeTier vendorBadge;
@@ -163,7 +166,8 @@ class ServiceModel {
   final String? nameEn;
   final String slug;
   final String description;
-  final int price; // numeric in DB, VND integer in app
+  final int price; // base original price in VND
+  final int basePrice;
   final int durationMinutes;
   final int capacityPerSlot;
   final String locationName;
@@ -188,9 +192,12 @@ class ServiceModel {
   final List<CatalogSlot> catalogSlots;
   final List<CatalogOption> options;
   final List<String> availableSlots;
+  final List<FlashSaleModel> flashSales;
+  final List<PublicVendorPromotionModel> vendorPromotions;
 
   const ServiceModel({
     required this.id,
+    this.serviceCode,
     required this.vendorId,
     required this.vendorName,
     this.vendorBadge = VendorBadgeTier.none,
@@ -201,6 +208,7 @@ class ServiceModel {
     required this.slug,
     required this.description,
     required this.price,
+    int? basePrice,
     required this.durationMinutes,
     required this.capacityPerSlot,
     required this.locationName,
@@ -225,11 +233,19 @@ class ServiceModel {
     this.catalogSlots = const [],
     this.options = const [],
     this.availableSlots = const [],
-  });
+    this.flashSales = const [],
+    this.vendorPromotions = const [],
+  }) : basePrice = basePrice ?? price;
 
-  ServiceModel copyWith({bool? isFavorite, List<CatalogSlot>? catalogSlots}) {
+  ServiceModel copyWith({
+    bool? isFavorite,
+    List<CatalogSlot>? catalogSlots,
+    List<FlashSaleModel>? flashSales,
+    List<PublicVendorPromotionModel>? vendorPromotions,
+  }) {
     return ServiceModel(
       id: id,
+      serviceCode: serviceCode,
       vendorId: vendorId,
       vendorName: vendorName,
       vendorBadge: vendorBadge,
@@ -240,6 +256,7 @@ class ServiceModel {
       slug: slug,
       description: description,
       price: price,
+      basePrice: basePrice,
       durationMinutes: durationMinutes,
       capacityPerSlot: capacityPerSlot,
       locationName: locationName,
@@ -264,6 +281,8 @@ class ServiceModel {
       catalogSlots: catalogSlots ?? this.catalogSlots,
       options: options,
       availableSlots: availableSlots,
+      flashSales: flashSales ?? this.flashSales,
+      vendorPromotions: vendorPromotions ?? this.vendorPromotions,
     );
   }
 }
@@ -323,7 +342,8 @@ enum PaymentProvider { vnpay, momo, sepay, paypal, payos, zalopay }
 enum PaymentStatus { pending, success, failed, refunded }
 
 class MasterOrderModel {
-  final String id; // Code, e.g. "DNS-8924"
+  final String id; // Raw UUID
+  final String? orderCode; // Server display code, e.g. "ORD-00010036"
   final String? bookingId;
   final String customerId;
   final MasterOrderStatus status;
@@ -337,6 +357,7 @@ class MasterOrderModel {
 
   const MasterOrderModel({
     required this.id,
+    this.orderCode,
     this.bookingId,
     required this.customerId,
     required this.status,
@@ -354,11 +375,14 @@ class MasterOrderModel {
 }
 
 class SubOrderModel {
-  final String id; // e.g. "DNS-8924-1"
+  final String id; // Raw UUID
+  final String? subOrderCode; // Server display code, e.g. "SUB-00020015"
   final String masterOrderId;
+  final String? masterOrderCode;
   final String vendorId;
   final String vendorName;
   final String serviceId;
+  final String? serviceCode;
   final String serviceName;
   final String serviceImageUrl;
   final String locationName;
@@ -387,10 +411,13 @@ class SubOrderModel {
 
   const SubOrderModel({
     required this.id,
+    this.subOrderCode,
     required this.masterOrderId,
+    this.masterOrderCode,
     required this.vendorId,
     required this.vendorName,
     required this.serviceId,
+    this.serviceCode,
     required this.serviceName,
     required this.serviceImageUrl,
     required this.locationName,
@@ -430,6 +457,7 @@ enum RefundStatus { pending, processed, failed }
 
 class RefundModel {
   final String id;
+  final String? refundCode;
   final String subOrderId;
   final String subOrderCode;
   final String? masterOrderId;
@@ -448,6 +476,7 @@ class RefundModel {
 
   const RefundModel({
     required this.id,
+    this.refundCode,
     required this.subOrderId,
     required this.subOrderCode,
     this.masterOrderId,
@@ -469,7 +498,8 @@ class RefundModel {
 enum DisputeStatus { open, inReview, resolved, rejected }
 
 class DisputeModel {
-  final String id; // e.g. "DISP-1042"
+  final String id; // Raw UUID
+  final String? disputeCode; // Server display code, e.g. "DISP-77777704"
   final String? orderId;
   final String subOrderId;
   final String subOrderCode;
@@ -492,6 +522,7 @@ class DisputeModel {
 
   const DisputeModel({
     required this.id,
+    this.disputeCode,
     this.orderId,
     required this.subOrderId,
     required this.subOrderCode,
@@ -651,6 +682,7 @@ class AiMessageModel {
   final AiRole role;
   final String content;
   final ServiceModel? recommendedService;
+  final List<dynamic> cards;
   final DateTime createdAt;
 
   const AiMessageModel({
@@ -658,6 +690,7 @@ class AiMessageModel {
     required this.role,
     required this.content,
     this.recommendedService,
+    this.cards = const [],
     required this.createdAt,
   });
 }
@@ -666,6 +699,7 @@ class FlashSaleModel {
   final String flashSaleId;
   final String serviceId;
   final String? serviceOptionId;
+  final String? optionName;
   final String serviceName;
   final String serviceImage;
   final double originalPrice;
@@ -682,6 +716,7 @@ class FlashSaleModel {
     required this.flashSaleId,
     required this.serviceId,
     this.serviceOptionId,
+    this.optionName,
     required this.serviceName,
     required this.serviceImage,
     required this.originalPrice,
@@ -699,7 +734,9 @@ class FlashSaleModel {
     return FlashSaleModel(
       flashSaleId: json['flashSaleId']?.toString() ?? '',
       serviceId: json['serviceId']?.toString() ?? '',
-      serviceOptionId: json['serviceOptionId']?.toString(),
+      serviceOptionId:
+          (json['optionId'] ?? json['serviceOptionId'])?.toString(),
+      optionName: json['optionName']?.toString(),
       serviceName: json['serviceName']?.toString() ?? '',
       serviceImage: json['serviceImage']?.toString() ?? '',
       originalPrice: (json['originalPrice'] as num?)?.toDouble() ?? 0.0,
@@ -712,11 +749,45 @@ class FlashSaleModel {
           DateTime.tryParse(json['startsAt']?.toString() ?? '') ??
           DateTime.now(),
       endsAt:
-          DateTime.tryParse(json['endsAt']?.toString() ?? '') ??
+          DateTime.tryParse(
+            (json['endAt'] ?? json['endsAt'])?.toString() ?? '',
+          ) ??
           DateTime.now().add(const Duration(hours: 4)),
       remainingQuota: (json['remainingQuota'] as num?)?.toInt() ?? 0,
       availability: json['availability']?.toString() ?? 'AVAILABLE',
       currency: json['currency']?.toString() ?? 'VND',
+    );
+  }
+}
+
+class PublicVendorPromotionModel {
+  final String code;
+  final String discountType;
+  final double discountValue;
+  final double? minOrderAmount;
+  final double? maxDiscountAmount;
+  final String? serviceId;
+  final DateTime? validTo;
+
+  const PublicVendorPromotionModel({
+    required this.code,
+    required this.discountType,
+    required this.discountValue,
+    this.minOrderAmount,
+    this.maxDiscountAmount,
+    this.serviceId,
+    this.validTo,
+  });
+
+  factory PublicVendorPromotionModel.fromJson(Map<String, dynamic> json) {
+    return PublicVendorPromotionModel(
+      code: json['code']?.toString() ?? '',
+      discountType: json['discountType']?.toString() ?? 'FIXED',
+      discountValue: (json['discountValue'] as num?)?.toDouble() ?? 0.0,
+      minOrderAmount: (json['minOrderAmount'] as num?)?.toDouble(),
+      maxDiscountAmount: (json['maxDiscountAmount'] as num?)?.toDouble(),
+      serviceId: json['serviceId']?.toString(),
+      validTo: DateTime.tryParse(json['validTo']?.toString() ?? ''),
     );
   }
 }
@@ -728,6 +799,8 @@ class CustomerDiscountCode {
   final num discountValue;
   final num minOrderAmount;
   final num maxDiscountAmount;
+  final int? maxUses;
+  final int usedCount;
   final DateTime? validFrom;
   final DateTime? validTo;
   final bool isActive;
@@ -739,6 +812,8 @@ class CustomerDiscountCode {
     required this.discountValue,
     required this.minOrderAmount,
     required this.maxDiscountAmount,
+    this.maxUses,
+    this.usedCount = 0,
     this.validFrom,
     this.validTo,
     required this.isActive,
@@ -752,6 +827,8 @@ class CustomerDiscountCode {
       discountValue: (json['discountValue'] as num?) ?? 0,
       minOrderAmount: (json['minOrderAmount'] as num?) ?? 0,
       maxDiscountAmount: (json['maxDiscountAmount'] as num?) ?? 0,
+      maxUses: (json['maxUses'] as num?)?.toInt(),
+      usedCount: (json['usedCount'] as num?)?.toInt() ?? 0,
       validFrom: DateTime.tryParse(json['validFrom']?.toString() ?? ''),
       validTo: DateTime.tryParse(json['validTo']?.toString() ?? ''),
       isActive: json['isActive'] != false,

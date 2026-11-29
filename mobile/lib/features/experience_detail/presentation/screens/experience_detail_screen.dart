@@ -12,6 +12,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../../core/data/booking_repository.dart';
 import '../../../../core/data/order_repository.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../cart/data/cart_manager.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
@@ -27,6 +28,7 @@ class ExperienceDetailScreen extends StatefulWidget {
   final VoidCallback? onOpenBooking;
   final Function(ServiceModel service, ServiceSlotModel slot, int guests)?
       onBookNow;
+  final CatalogRepository? catalogRepository;
 
   const ExperienceDetailScreen({
     super.key,
@@ -37,6 +39,7 @@ class ExperienceDetailScreen extends StatefulWidget {
     this.onOpenVendor,
     this.onOpenBooking,
     this.onBookNow,
+    this.catalogRepository,
   });
 
   @override
@@ -69,6 +72,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
   final BookingRepository _bookingRepository = BookingRepository();
   final OrderRepository _orderRepository = OrderRepository();
+  String? _bookNowHoldKey;
+  String? _bookNowHoldSignature;
 
   late final ScrollController _scrollController;
   bool _isScrolled = false;
@@ -541,9 +546,18 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     return start;
   }
 
+  int? _resolveSlotPrice(String slotId) {
+    return _catalogSlots
+        .where((s) => s.id == slotId)
+        .firstOrNull
+        ?.price
+        ?.round();
+  }
+
   Future<void> _fetchLiveCatalogSlots() async {
     try {
-      final liveSlots = await CatalogRepository().slots(widget.service.id);
+      final repo = widget.catalogRepository ?? CatalogRepository();
+      final liveSlots = await repo.slots(widget.service.id);
       if (!mounted) return;
       setState(() {
         _catalogSlots = liveSlots;
@@ -625,10 +639,23 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           availableCapacity: slot.capacity,
           bookable: true,
         );
+        final optId = slot.optionId ??
+            (widget.service.options.length == 1
+                ? widget.service.options.first.id
+                : null);
+        final promo = ServicePromotionHelper.summarize(
+          widget.service,
+          optionId: optId,
+          overrideBasePrice: _resolveSlotPrice(slot.id),
+        );
         CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
           quantity: _guestCount,
+          optionId: optId,
+          flashSaleId: promo.bestFlashSale?.flashSaleId,
+          unitPrice: promo.effectivePrice,
+          originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
         );
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -655,16 +682,32 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       if (optId == null) {
         throw AuthFailure('Vui lòng chọn gói dịch vụ trước khi đặt chỗ.');
       }
+      final promo = ServicePromotionHelper.summarize(
+        widget.service,
+        optionId: optId,
+        overrideBasePrice: _resolveSlotPrice(slot.id),
+      );
+      final flashSaleId = promo.bestFlashSale?.flashSaleId;
+      final signature = '${slot.id}|$optId|$_guestCount|${flashSaleId ?? ''}';
+      if (_bookNowHoldSignature != signature || _bookNowHoldKey == null) {
+        _bookNowHoldSignature = signature;
+        _bookNowHoldKey = OrderRepository.generateIdempotencyKey('hold');
+      }
+      final holdKey = _bookNowHoldKey!;
       final hold = await _bookingRepository.hold(
         slotId: slot.id,
         optionId: optId,
         quantity: _guestCount,
         participantsCount: _guestCount,
+        flashSaleId: flashSaleId,
+        idempotencyKey: holdKey,
       );
       final order = await _orderRepository.createOrder(
         bookingId: hold.id,
         idempotencyKey: OrderRepository.generateIdempotencyKey('ord'),
       );
+      _bookNowHoldKey = null;
+      _bookNowHoldSignature = null;
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -739,10 +782,23 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           bookable: true,
         );
 
+        final optId = slot.optionId ??
+            (widget.service.options.length == 1
+                ? widget.service.options.first.id
+                : null);
+        final promo = ServicePromotionHelper.summarize(
+          widget.service,
+          optionId: optId,
+          overrideBasePrice: _resolveSlotPrice(slot.id),
+        );
         CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
           quantity: _guestCount,
+          optionId: optId,
+          flashSaleId: promo.bestFlashSale?.flashSaleId,
+          unitPrice: promo.effectivePrice,
+          originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
         );
 
         HapticFeedback.selectionClick();

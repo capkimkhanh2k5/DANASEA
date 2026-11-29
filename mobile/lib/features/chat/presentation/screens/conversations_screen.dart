@@ -8,6 +8,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/display_code.dart';
 import 'vendor_chat_screen.dart';
 
 class ConversationsScreen extends StatefulWidget {
@@ -199,10 +200,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, idx) {
                       final entry = subEntries[idx];
-                      final shortOrder =
-                          entry.order.id.length > 8
-                              ? entry.order.id.substring(0, 8).toUpperCase()
-                              : entry.order.id;
+                      final shortOrder = resolveEntityDisplayCode(
+                        entry.order.orderCode,
+                        entry.order.id,
+                        prefix: DisplayCodePrefix.order,
+                      );
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const CircleAvatar(

@@ -85,6 +85,8 @@ class BookingRepository {
     required int quantity,
     int? participantsCount,
     bool allowSplit = false,
+    String? flashSaleId,
+    String? idempotencyKey,
   }) async {
     if (slotId.isEmpty ||
         optionId.isEmpty ||
@@ -93,10 +95,22 @@ class BookingRepository {
         (participantsCount != null && participantsCount < 1)) {
       throw AuthFailure('Vui lòng kiểm tra số lượng và khung giờ.');
     }
+    final cleanFlashSaleId =
+        flashSaleId != null && flashSaleId.trim().isNotEmpty
+            ? flashSaleId.trim()
+            : null;
+    final effectiveKey = idempotencyKey != null && idempotencyKey.trim().isNotEmpty
+        ? idempotencyKey.trim()
+        : (cleanFlashSaleId != null
+              ? 'hold-$slotId-$optionId-${DateTime.now().microsecondsSinceEpoch}'
+              : null);
     return BookingHold.fromJson(
       await session.request(
         '/api/bookings/hold',
         method: 'POST',
+        headers: {
+          if (effectiveKey != null) 'Idempotency-Key': effectiveKey,
+        },
         data: {
           'items': [
             {
@@ -106,20 +120,36 @@ class BookingRepository {
               if (participantsCount != null)
                 'participantsCount': participantsCount,
               'allowSplit': allowSplit,
+              if (cleanFlashSaleId != null) 'flashSaleId': cleanFlashSaleId,
             },
           ],
         },
+        retry: false,
       ),
     );
   }
 
-  Future<BookingHold> holdItems(List<Map<String, dynamic>> items) async {
+  Future<BookingHold> holdItems(
+    List<Map<String, dynamic>> items, {
+    String? idempotencyKey,
+  }) async {
     if (items.isEmpty) {
       throw AuthFailure('Vui lòng chọn dịch vụ để giữ chỗ.');
     }
+    final hasFlashSale = items.any(
+      (item) => (item['flashSaleId']?.toString() ?? '').trim().isNotEmpty,
+    );
+    final effectiveKey = idempotencyKey != null && idempotencyKey.trim().isNotEmpty
+        ? idempotencyKey.trim()
+        : (hasFlashSale
+              ? 'hold-cart-${DateTime.now().microsecondsSinceEpoch}'
+              : null);
     return BookingHold.fromJson(await session.request(
       '/api/bookings/hold',
       method: 'POST',
+      headers: {
+        if (effectiveKey != null) 'Idempotency-Key': effectiveKey,
+      },
       data: {'items': items},
       retry: false,
     ));

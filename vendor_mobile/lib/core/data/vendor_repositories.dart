@@ -843,7 +843,22 @@ class VendorSlotRepository implements IVendorSlotRepository {
       bookedCount: (json['bookedCount'] as num?)?.toInt() ?? 0,
       heldCount: (json['heldCount'] as num?)?.toInt() ?? 0,
       status: status,
+      optionIds: _parseOptionIds(json),
     );
+  }
+
+  static List<String> _parseOptionIds(Map<String, dynamic> json) {
+    final raw = json['optionIds'];
+    if (raw is List) {
+      final ids = raw
+          .map((e) => e?.toString() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (ids.isNotEmpty) return ids;
+    }
+    final single = json['optionId']?.toString() ?? '';
+    if (single.isNotEmpty) return [single];
+    return const [];
   }
 
   @override
@@ -913,6 +928,7 @@ class VendorSlotRepository implements IVendorSlotRepository {
                         },
                       )
                       .toList(),
+                if (slot.optionIds.isNotEmpty) 'optionIds': slot.optionIds,
               }
             : {
                 'date': dateStr,
@@ -922,6 +938,7 @@ class VendorSlotRepository implements IVendorSlotRepository {
                 'inventoryType': slot.inventoryType,
                 if (slot.inventoryType == 'SHARED_CAPACITY_UNITS')
                   'units': slot.units,
+                if (slot.optionIds.isNotEmpty) 'optionIds': slot.optionIds,
               },
       );
       final saved = parseSlot(res);
@@ -1225,6 +1242,12 @@ class VendorOrderRepository implements IVendorOrderRepository {
     return SubOrderModel(
       id: id,
       masterOrderId: masterId,
+      serverSubOrderCode: json['subOrderCode']?.toString(),
+      serverMasterOrderCode:
+          (json['masterOrderCode'] ?? json['orderCode'])?.toString(),
+      serviceCode: json['serviceCode']?.toString(),
+      slotCode: json['slotCode']?.toString(),
+      customerCode: json['customerCode']?.toString(),
       vendorId: json['vendorId']?.toString() ?? '',
       serviceId: json['serviceId']?.toString() ?? '',
       slotId: json['slotId']?.toString() ?? '',
@@ -1850,6 +1873,7 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
 
     return SettlementModel(
       id: json['id']?.toString() ?? '',
+      settlementCode: json['settlementCode']?.toString(),
       vendorId: json['vendorId']?.toString() ?? '',
       periodStart: periodStart,
       periodEnd: periodEnd,
@@ -1862,6 +1886,16 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
       safetyRebateQualified: json['safetyRebateQualified'] == true,
       safetyRebateAmount: (json['safetyRebateAmount'] as num?)?.toDouble() ?? 0.0,
       safetyRebateNote: json['safetyRebateNote']?.toString(),
+      platformFlashSaleSubsidy:
+          (json['platformFlashSaleSubsidy'] as num? ??
+                  json['flashSaleSubsidy'] as num?)
+              ?.toDouble() ??
+          0.0,
+      vendorVoucherDiscount:
+          (json['vendorVoucherDiscount'] as num? ??
+                  json['vendorDiscountAmount'] as num?)
+              ?.toDouble() ??
+          0.0,
     );
   }
 
@@ -1888,8 +1922,10 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
 
     return PayoutRequestModel(
       id: json['id']?.toString() ?? '',
+      payoutCode: json['payoutCode']?.toString(),
       vendorId: json['vendorId']?.toString() ?? '',
       settlementId: json['settlementId']?.toString(),
+      settlementCode: json['settlementCode']?.toString(),
       amount: amount,
       status: status,
       processedBy: json['processedBy']?.toString(),
@@ -2085,8 +2121,11 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
 
     return DisputeModel(
       id: json['id']?.toString() ?? '',
+      disputeCode: json['disputeCode']?.toString(),
       subOrderId: json['subOrderId']?.toString() ?? '',
+      serverSubOrderCode: json['subOrderCode']?.toString(),
       raisedBy: json['raisedBy']?.toString() ?? 'CUSTOMER',
+      customerCode: json['customerCode']?.toString(),
       customerName: json['customerName']?.toString() ?? 'Khách trải nghiệm',
       serviceName: json['serviceName']?.toString() ?? 'Trải nghiệm biển',
       category:
@@ -2245,6 +2284,7 @@ class VendorChatRepository implements IVendorChatRepository {
             ConversationModel(
               id: item['id']?.toString() ?? '',
               customerId: item['customerId']?.toString() ?? '',
+              customerCode: item['customerCode']?.toString(),
               customerName:
                   item['customerName']?.toString() ??
                   item['partnerName']?.toString() ??
@@ -2256,6 +2296,9 @@ class VendorChatRepository implements IVendorChatRepository {
               vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
               masterOrderId: item['masterOrderId']?.toString(),
               subOrderId: item['subOrderId']?.toString(),
+              serverSubOrderCode: item['subOrderCode']?.toString(),
+              serverMasterOrderCode:
+                  (item['masterOrderCode'] ?? item['orderCode'])?.toString(),
               serviceNameValue: item['serviceName']?.toString(),
               lastMessage:
                   item['lastMessage']?.toString() ??
@@ -2780,6 +2823,23 @@ class VendorAiRepository implements IVendorAiRepository {
     } catch (_) {
       return false;
     }
+  }
+
+  Future<List<VendorCopilotRefundModel>> getCopilotRefunds({
+    int limit = 50,
+  }) async {
+    final res = await _session.requestJson(
+      '/api/vendor/ai/copilot/refunds?limit=$limit',
+    );
+    if (res is! List) return const [];
+    return res
+        .whereType<Map>()
+        .map(
+          (m) => VendorCopilotRefundModel.fromJson(
+            Map<String, dynamic>.from(m),
+          ),
+        )
+        .toList();
   }
 
   @override

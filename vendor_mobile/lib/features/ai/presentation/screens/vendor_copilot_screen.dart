@@ -42,6 +42,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
   final List<CopilotMessageModel> _messages = [];
   String? _conversationId;
   bool _isSending = false;
+  bool _contextCleared = false;
   List<Map<String, dynamic>> _savedConversations = [];
   bool _isLoadingHistory = false;
 
@@ -231,9 +232,19 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     final clean = text.trim();
     if (clean.isEmpty || _isSending) return;
 
-    final contextType = _pinnedContextType ?? widget.contextType;
-    final contextId = _pinnedContextId ?? widget.contextId;
+    final contextType = _contextCleared
+        ? _pinnedContextType
+        : (_pinnedContextType ?? widget.contextType);
+    final contextId = _contextCleared
+        ? _pinnedContextId
+        : (_pinnedContextId ?? widget.contextId);
     final contextLabel = _pinnedContextTitle?.trim();
+    final effectiveMessage = (contextId == null &&
+            contextLabel != null &&
+            contextLabel.isNotEmpty &&
+            !text.trim().startsWith('['))
+        ? '[$contextLabel] ${text.trim()}'
+        : text.trim();
 
     _textController.clear();
     final userMsg = CopilotMessageModel(
@@ -255,7 +266,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     try {
       final aiResp = await _aiRepo.chatWithCopilot(
         conversationId: _conversationId,
-        message: clean,
+        message: effectiveMessage,
         contextType: contextType,
         contextId: contextId,
         contextLabel: contextLabel,
@@ -1254,8 +1265,13 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
 
   void _openContextPickerSheet({required String type}) {
     final isOrder = type == 'ORDER';
-    int activeTab = isOrder ? 0 : 1;
+    final isRefund = type == 'REFUND';
+    int activeTab = isOrder ? 0 : (isRefund ? 2 : 1);
     final searchCtrl = TextEditingController();
+    List<VendorCopilotRefundModel> allRefunds = [];
+    bool loadingRefunds = isRefund;
+    bool refundFetchStarted = false;
+    bool sheetDisposed = false;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1263,6 +1279,19 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            if (isRefund && !refundFetchStarted) {
+              refundFetchStarted = true;
+              _aiRepo.getCopilotRefunds(limit: 50).then((items) {
+                if (sheetDisposed) return;
+                setSheetState(() {
+                  allRefunds = items;
+                  loadingRefunds = false;
+                });
+              }).catchError((_) {
+                if (sheetDisposed) return;
+                setSheetState(() => loadingRefunds = false);
+              });
+            }
             final query = searchCtrl.text.trim().toLowerCase();
             final orders = _db.subOrders.where((o) {
               if (query.isEmpty) return true;
@@ -1277,6 +1306,14 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
               return s.name.toLowerCase().contains(query) ||
                   s.nameEn.toLowerCase().contains(query) ||
                   s.id.toLowerCase().contains(query);
+            }).toList();
+
+            final refunds = allRefunds.where((r) {
+              if (query.isEmpty) return true;
+              return (r.serviceTitle ?? '').toLowerCase().contains(query) ||
+                  (r.reason ?? '').toLowerCase().contains(query) ||
+                  r.status.toLowerCase().contains(query) ||
+                  r.id.toLowerCase().contains(query);
             }).toList();
 
             return Container(
@@ -1305,7 +1342,11 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          isOrder ? 'Ghim đơn hàng' : 'Ghim dịch vụ / Tour',
+                          isOrder
+                              ? 'Ghim đơn hàng'
+                              : (isRefund
+                                  ? 'Ghim yêu cầu hoàn tiền'
+                                  : 'Ghim dịch vụ / Tour'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -1314,7 +1355,10 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                         ),
                         IconButton(
                           icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.tertiary),
-                          onPressed: () => Navigator.pop(sheetCtx),
+                          onPressed: () {
+                            sheetDisposed = true;
+                            Navigator.pop(sheetCtx);
+                          },
                         ),
                       ],
                     ),
@@ -1339,7 +1383,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                               decoration: InputDecoration(
                                 hintText: isOrder
                                     ? 'Nhập mã đơn hoặc tìm kiếm...'
-                                    : 'Nhập mã dịch vụ hoặc tìm kiếm...',
+                                    : (isRefund
+                                        ? 'Nhập mã hoàn tiền hoặc tìm kiếm...'
+                                        : 'Nhập mã dịch vụ hoặc tìm kiếm...'),
                                 hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.outline),
                                 prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.tertiary),
                                 border: InputBorder.none,
@@ -1355,11 +1401,61 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                             onPressed: () {
                               final customId = searchCtrl.text.trim();
                               if (customId.isEmpty) return;
+                              final isRawUuid = RegExp(
+                                r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+                              ).hasMatch(customId);
+                              String? resolvedUuid = isRawUuid ? customId : null;
+                              String resolvedTitle =
+                                  '${isOrder ? 'Đơn' : (isRefund ? 'Hoàn tiền' : 'Dịch vụ')} ${formatDisplayCodeWithHash(customId, prefix: isOrder ? DisplayCodePrefix.subOrder : (isRefund ? DisplayCodePrefix.refund : DisplayCodePrefix.service))}';
+                              if (resolvedUuid == null) {
+                                if (isOrder) {
+                                  for (final o in orders) {
+                                    if (matchesDisplayCodeOrId(
+                                      customId,
+                                      o.id,
+                                      prefix: DisplayCodePrefix.subOrder,
+                                      storedCode: o.subOrderCode,
+                                    )) {
+                                      resolvedUuid = o.id;
+                                      resolvedTitle =
+                                          'Đơn ${formatDisplayCodeWithHash(o.subOrderCode, prefix: DisplayCodePrefix.subOrder)}';
+                                      break;
+                                    }
+                                  }
+                                } else if (isRefund) {
+                                  for (final r in refunds) {
+                                    if (matchesDisplayCodeOrId(
+                                      customId,
+                                      r.id,
+                                      prefix: DisplayCodePrefix.refund,
+                                    )) {
+                                      resolvedUuid = r.id;
+                                      resolvedTitle =
+                                          'Hoàn tiền ${r.amount.round()} đ${r.serviceTitle != null && r.serviceTitle!.isNotEmpty ? ' – ${r.serviceTitle}' : ''}';
+                                      break;
+                                    }
+                                  }
+                                } else {
+                                  for (final s in services) {
+                                    if (matchesDisplayCodeOrId(
+                                      customId,
+                                      s.id,
+                                      prefix: DisplayCodePrefix.service,
+                                    )) {
+                                      resolvedUuid = s.id;
+                                      resolvedTitle = 'Dịch vụ: ${s.name}';
+                                      break;
+                                    }
+                                  }
+                                }
+                              }
                               Navigator.pop(sheetCtx);
                               setState(() {
-                                _pinnedContextType = type;
-                                _pinnedContextId = customId;
-                                _pinnedContextTitle = '${isOrder ? 'Đơn' : 'Dịch vụ'} #${_formatShortCode(customId, prefix: isOrder ? 'SUB' : 'SRV')}';
+                                _contextCleared = false;
+                                _pinnedContextType =
+                                    resolvedUuid != null ? type : null;
+                                _pinnedContextId = resolvedUuid;
+                                _pinnedContextTitle = resolvedTitle;
                               });
                             },
                             style: ElevatedButton.styleFrom(
@@ -1380,7 +1476,81 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
 
                   // List items
                   Expanded(
-                    child: activeTab == 0
+                    child: activeTab == 2
+                        ? (loadingRefunds
+                            ? const Center(child: CircularProgressIndicator())
+                            : refunds.isEmpty
+                                ? const Center(
+                                    child: Text(
+                                      'Không có yêu cầu hoàn tiền nào',
+                                      style: TextStyle(fontSize: 13, color: AppColors.tertiary),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                                    itemCount: refunds.length,
+                                    separatorBuilder: (context, index) => const SizedBox(height: 8),
+                                    itemBuilder: (context, idx) {
+                                      final rf = refunds[idx];
+                                      final isCurrent = _pinnedContextId == rf.id;
+                                      return InkWell(
+                                        onTap: () {
+                                          sheetDisposed = true;
+                                          Navigator.pop(sheetCtx);
+                                          setState(() {
+                                            _contextCleared = false;
+                                            _pinnedContextType = 'REFUND';
+                                            _pinnedContextId = rf.id;
+                                            _pinnedContextTitle =
+                                                'Hoàn tiền ${rf.amount.round()} đ${rf.serviceTitle != null && rf.serviceTitle!.isNotEmpty ? ' – ${rf.serviceTitle}' : ''}';
+                                          });
+                                        },
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: isCurrent ? const Color(0xFFE6F4F1) : AppColors.surfaceContainerLow,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: isCurrent ? const Color(0xFF004D56) : const Color(0xFFE2E8F0),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.all(8),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius: BorderRadius.circular(8),
+                                                ),
+                                                child: const Icon(Icons.currency_exchange, size: 20, color: Color(0xFF004D56)),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      'Hoàn tiền ${rf.amount.round()} đ${rf.serviceTitle != null && rf.serviceTitle!.isNotEmpty ? ' – ${rf.serviceTitle}' : ''}',
+                                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.onSurface),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      '#${_formatShortCode(rf.id, prefix: 'REF')} • ${rf.status}',
+                                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.navyAnchor),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ))
+                        : activeTab == 0
                         ? (orders.isEmpty
                             ? const Center(
                                 child: Text(
@@ -1399,9 +1569,11 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                     onTap: () {
                                       Navigator.pop(sheetCtx);
                                       setState(() {
+                                        _contextCleared = false;
                                         _pinnedContextType = 'ORDER';
-                                        _pinnedContextId = o.subOrderCode.isNotEmpty ? o.subOrderCode : o.id;
-                                        _pinnedContextTitle = 'Đơn #${_formatShortCode(o.subOrderCode.isNotEmpty ? o.subOrderCode : o.id, prefix: 'SUB')}';
+                                        _pinnedContextId = o.id;
+                                        _pinnedContextTitle =
+                                            'Đơn ${formatDisplayCodeWithHash(o.subOrderCode, prefix: DisplayCodePrefix.subOrder)}';
                                       });
                                     },
                                     borderRadius: BorderRadius.circular(12),
@@ -1481,6 +1653,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                     onTap: () {
                                       Navigator.pop(sheetCtx);
                                       setState(() {
+                                        _contextCleared = false;
                                         _pinnedContextType = 'SERVICE';
                                         _pinnedContextId = s.id;
                                         _pinnedContextTitle = 'Dịch vụ: ${s.name}';
@@ -1616,6 +1789,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                     const SizedBox(width: 6),
                     InkWell(
                       onTap: () => setState(() {
+                        _contextCleared = true;
                         _pinnedContextType = null;
                         _pinnedContextId = null;
                         _pinnedContextTitle = null;
@@ -1899,6 +2073,14 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                 _openContextPickerSheet(type: 'SERVICE');
               },
             ),
+            const Divider(color: Color(0xFFF1F5F9), height: 1),
+            _buildMessengerMenuItem(
+              title: 'Yêu cầu hoàn tiền',
+              onTap: () {
+                setState(() => _showAttachMenu = false);
+                _openContextPickerSheet(type: 'REFUND');
+              },
+            ),
             if (_pinnedContextId != null) ...[
               const Divider(color: Color(0xFFF1F5F9), height: 1),
               _buildMessengerMenuItem(
@@ -1907,6 +2089,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                 onTap: () {
                   setState(() {
                     _showAttachMenu = false;
+                    _contextCleared = true;
                     _pinnedContextType = null;
                     _pinnedContextId = null;
                     _pinnedContextTitle = null;

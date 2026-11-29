@@ -711,6 +711,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                                     conversationId: convId,
                                     customerName: _order.customerName,
                                     subOrderCode: _order.subOrderCode,
+                                    subOrderId: _order.id,
                                   ),
                                 ),
                               );

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import '../auth/auth_session.dart';
 import '../models/danasea_models.dart';
+import '../utils/display_code.dart';
 
 class DisputePage {
   const DisputePage({
@@ -29,9 +30,6 @@ class DisputeRepository {
   static final Uint8List sampleValidPngBytes = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   );
-
-  static String _shortId(String id) =>
-      id.length > 8 ? id.substring(0, 8).toUpperCase() : id.toUpperCase();
 
   static DisputeStatus mapDisputeStatus(String? raw) {
     switch (raw) {
@@ -106,11 +104,17 @@ class DisputeRepository {
 
     return DisputeModel(
       id: id,
+      disputeCode: json['disputeCode']?.toString(),
       orderId: json['orderId']?.toString(),
       subOrderId: subOrderId,
-      subOrderCode: _shortId(subOrderId),
+      subOrderCode: resolveEntityDisplayCode(
+        json['subOrderCode']?.toString(),
+        subOrderId,
+        prefix: DisplayCodePrefix.subOrder,
+      ),
       serviceName:
-          fallbackServiceName ?? 'Dịch vụ đơn #${_shortId(subOrderId)}',
+          fallbackServiceName ??
+          'Dịch vụ đơn ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
       vendorName: fallbackVendorName ?? 'Đối tác DANASEA',
       raisedBy: json['customerId']?.toString() ?? '',
       category: reasonLabelFromBackend(rawReason),

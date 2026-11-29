@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/order_repository.dart';
 import '../../../../core/data/booking_repository.dart';
+import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/data/payment_repository.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
 import 'payment_result_screen.dart';
@@ -205,10 +207,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'quantity': item.quantity,
             'participantsCount': item.quantity,
             'allowSplit': item.allowSplit,
+            if (item.flashSaleId != null && item.flashSaleId!.isNotEmpty)
+              'flashSaleId': item.flashSaleId,
           };
         }).toList();
         try {
-          _cartHold = await _bookingRepository.holdItems(items);
+          _cartHold = await _bookingRepository.holdItems(
+            items,
+            idempotencyKey: 'hold_${_cartOrderKey}',
+          );
         } on AuthFailure catch (e) {
           _cartHoldUncertain = e.status == 0 || e.status >= 500;
           rethrow;
@@ -238,9 +245,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  int get _flashSaleSavings {
+    return widget.selectedItems.fold(0, (sum, item) {
+      return sum +
+          ServicePromotionHelper.computeItemFlashSaleSavings(
+            service: item.service,
+            effectiveUnitPrice: item.effectiveUnitPrice,
+            quantity: item.quantity,
+            optionId: item.optionId,
+            flashSaleId: item.flashSaleId,
+            originalUnitPrice: item.originalUnitPrice,
+          );
+    });
+  }
+
   int get _subtotal {
     if (_discountPreview?.valid == true) {
       return _discountPreview!.originalTotalAmount.round();
+    }
+    if (_cartHold != null) {
+      return _cartHold!.totalAmount.round();
     }
     if (_order != null) {
       return _order!.subtotalAmount;
@@ -280,6 +304,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     }
     return '${buffer.toString().split('').reversed.join()} đ';
+  }
+
+  Future<List<PublicVendorPromotionModel>> _loadOrderVendorPromotions() async {
+    final seen = <String>{};
+    final promos = <PublicVendorPromotionModel>[];
+    for (final item in widget.selectedItems) {
+      for (final p in item.service.vendorPromotions) {
+        if (seen.add(p.code.toUpperCase())) {
+          promos.add(p);
+        }
+      }
+    }
+    if (promos.isEmpty && _order != null) {
+      final catalog = CatalogRepository();
+      final serviceIds = _order!.subOrders.map((s) => s.serviceId).toSet();
+      for (final sid in serviceIds) {
+        try {
+          final srv = await catalog.detail(sid);
+          for (final p in srv.vendorPromotions) {
+            if (seen.add(p.code.toUpperCase())) {
+              promos.add(p);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    return promos;
   }
 
   Future<void> _openVoucherWalletSheet() async {
@@ -327,12 +378,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
               const SizedBox(height: 6),
               LocalizedText(
-                'Chọn mã ưu đãi hoặc voucher đền bù có sẵn trong tài khoản để áp dụng.',
+                'Chọn mã giảm giá từ nhà cung cấp hoặc voucher cá nhân có sẵn để áp dụng.',
                 style: AppTypography.bodySm(color: AppColors.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
-              FutureBuilder<List<CustomerDiscountCode>>(
-                future: _orderRepository.getMyDiscountCodes(),
+              FutureBuilder<List<dynamic>>(
+                future: Future.wait<dynamic>([
+                  _loadOrderVendorPromotions(),
+                  _orderRepository.getMyDiscountCodes(),
+                ]),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
@@ -342,8 +396,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     );
                   }
-                  final list = snapshot.data ?? const [];
-                  if (list.isEmpty) {
+                  final shopPromos = (snapshot.data?[0]
+                          as List<PublicVendorPromotionModel>?) ??
+                      const [];
+                  final personalList =
+                      (snapshot.data?[1] as List<CustomerDiscountCode>?) ??
+                          const [];
+                  if (shopPromos.isEmpty && personalList.isEmpty) {
                     return Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
@@ -365,78 +424,177 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   }
                   return ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.45,
+                      maxHeight: MediaQuery.of(context).size.height * 0.55,
                     ),
-                    child: ListView.separated(
+                    child: ListView(
                       shrinkWrap: true,
-                      itemCount: list.length,
-                      separatorBuilder: (_, index) => const SizedBox(height: 10),
-                      itemBuilder: (context, idx) {
-                        final item = list[idx];
-                        return InkWell(
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _discountController.text = item.code;
-                            _applyDiscount();
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLowest,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.secondary.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(Icons.discount_rounded, color: AppColors.secondary, size: 22),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.code,
-                                        style: AppTypography.labelMd(
-                                          color: AppColors.onSurface,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        item.discountType == 'PERCENTAGE'
-                                            ? 'Giảm ${item.discountValue}% (tối đa ${_formatPrice(item.maxDiscountAmount)})'
-                                            : 'Giảm ${_formatPrice(item.discountValue)}',
-                                        style: AppTypography.bodySm(
-                                          color: AppColors.primary,
-                                        ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.secondary,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    'Dùng ngay',
-                                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                              ],
+                      children: [
+                        if (shopPromos.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: LocalizedText(
+                              'Mã giảm giá từ Nhà cung cấp',
+                              style: AppTypography.labelMd(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        );
-                      },
+                          for (final promo in shopPromos) ...[
+                            InkWell(
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                _discountController.text = promo.code;
+                                _applyDiscount();
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceContainerLowest,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.primary.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.storefront_rounded, color: AppColors.primary, size: 22),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            promo.code,
+                                            style: AppTypography.labelMd(
+                                              color: AppColors.onSurface,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            promo.discountType == 'PERCENTAGE'
+                                                ? 'Giảm ${promo.discountValue.toInt()}%${promo.maxDiscountAmount != null ? ' (tối đa ${_formatPrice(promo.maxDiscountAmount!)})' : ''}'
+                                                : 'Giảm ${_formatPrice(promo.discountValue)}',
+                                            style: AppTypography.bodySm(
+                                              color: AppColors.primary,
+                                            ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
+                                          ),
+                                          if (promo.minOrderAmount != null && promo.minOrderAmount! > 0)
+                                            Text(
+                                              'Đơn tối thiểu ${_formatPrice(promo.minOrderAmount!)}',
+                                              style: AppTypography.bodySm(
+                                                color: AppColors.onSurfaceVariant,
+                                              ).copyWith(fontSize: 10.5),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        'Dùng ngay',
+                                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                        ],
+                        if (personalList.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: LocalizedText(
+                              'Voucher cá nhân',
+                              style: AppTypography.labelMd(
+                                color: AppColors.secondary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          for (final item in personalList)
+                            InkWell(
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                _discountController.text = item.code;
+                                _applyDiscount();
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceContainerLowest,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.secondary.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.discount_rounded, color: AppColors.secondary, size: 22),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.code,
+                                            style: AppTypography.labelMd(
+                                              color: AppColors.onSurface,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            item.discountType == 'PERCENTAGE'
+                                                ? 'Giảm ${item.discountValue}% (tối đa ${_formatPrice(item.maxDiscountAmount)})'
+                                                : 'Giảm ${_formatPrice(item.discountValue)}',
+                                            style: AppTypography.bodySm(
+                                              color: AppColors.primary,
+                                            ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.secondary,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        'Dùng ngay',
+                                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ],
                     ),
                   );
                 },
@@ -446,6 +604,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         );
       },
     );
+  }
+
+  String _friendlyDiscountError(String raw) {
+    final upper = raw.toUpperCase();
+    if (upper.contains('FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED')) {
+      return 'Mã ưu đãi toàn sàn không áp dụng cộng dồn với Flash Sale. Bạn có thể dùng mã giảm giá của nhà cung cấp hoặc voucher đền bù.';
+    }
+    if (upper.contains('DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE')) {
+      return 'Giá trị mã giảm giá vượt quá giới hạn áp dụng của nhà cung cấp cho đơn Flash Sale này.';
+    }
+    if (upper.contains('DISCOUNT_ZERO_PAYABLE_UNSUPPORTED')) {
+      return 'Mã giảm giá không thể giảm 100% giá trị đơn hàng về 0 đ.';
+    }
+    return raw;
   }
 
   Future<void> _applyDiscount() async {
@@ -499,7 +671,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: LocalizedText(
-              preview.message ?? 'Mã giảm giá không hợp lệ hoặc đã hết hạn.',
+              _friendlyDiscountError(
+                preview.message ?? 'Mã giảm giá không hợp lệ hoặc đã hết hạn.',
+              ),
             ),
             backgroundColor: AppColors.error,
           ),
@@ -509,7 +683,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: LocalizedText(e.message),
+          content: LocalizedText(_friendlyDiscountError(e.message)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -1447,13 +1621,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             ),
                           ],
                         ),
+                        if (_flashSaleSavings > 0) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              LocalizedText(
+                                'Sàn trợ giá Flash Sale:',
+                                style: AppTypography.bodySm(
+                                  color: const Color(0xFFB91C1C),
+                                ),
+                              ),
+                              LocalizedText(
+                                '- ${_formatPrice(_flashSaleSavings)} (đã trừ)',
+                                style: AppTypography.labelMd(
+                                  color: const Color(0xFFB91C1C),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         if (_discountAmount > 0) ...[
                           const SizedBox(height: 6),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               LocalizedText(
-                                'Giảm giá (${_discountPreview?.valid == true ? _discountPreview!.code : (order?.discountCode ?? 'DISCOUNT')}):',
+                                'Giảm thêm (${_discountPreview?.valid == true ? _discountPreview!.code : (order?.discountCode ?? 'DISCOUNT')}):',
                                 style: AppTypography.bodySm(
                                   color: AppColors.secondary,
                                 ),

@@ -97,7 +97,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
       }
     }
 
-    // Handle JSON format e.g. {"master_order_code":"DNS-8924"} or {"code":"DNS-8924-1"}
+    // Handle JSON format e.g. {"master_order_code":"ORD-00010036"} or {"code":"SUB-00020036"}
     if (code.startsWith('{') && code.endsWith('}')) {
       try {
         final Map<String, dynamic> json = jsonDecode(code);
@@ -117,7 +117,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
       } catch (_) {}
     }
 
-    // Handle URL containing code e.g. https://danasea.vn/tickets/DNS-8924-1
+    // Handle URL containing code e.g. https://danasea.vn/tickets/SUB-00020036
     if (code.contains('/')) {
       final segments = Uri.tryParse(code)?.pathSegments;
       if (segments != null && segments.isNotEmpty) {
@@ -232,30 +232,34 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
     if (_db.subOrders.isEmpty) {
       await VendorOrderRepository().getSubOrders().catchError((_) => <SubOrderModel>[]);
     }
-    final cleaned = _extractCode(rawInput).toLowerCase();
+    final cleaned = _extractCode(rawInput).replaceFirst(RegExp(r'^#'), '').toLowerCase();
     final currentVendorId = _db.currentVendor.id.toLowerCase();
 
-    // 1. Tìm tất cả các hoạt động liên quan đến mã quét được (bằng masterOrderId, id, subOrderCode, masterOrderCode, hoặc 4-5 số cuối)
-    final allRelatedOrders = _db.subOrders.where((o) {
+    // 1. Ưu tiên khớp chính xác toàn bộ mã (bao gồm hậu tố -2, -3) hoặc UUID
+    final exactMatches = _db.subOrders.where((o) {
       final subCode = o.subOrderCode.toLowerCase();
       final masterCode = o.masterOrderCode.toLowerCase();
       final id = o.id.toLowerCase();
       final masterId = o.masterOrderId.toLowerCase();
 
-      final exactMatch = id == cleaned ||
+      return id == cleaned ||
           subCode == cleaned ||
           masterCode == cleaned ||
           masterId == cleaned;
-
-      // Hỗ trợ gõ 4-5 ký tự cuối (ví dụ '8924', '8924-1') khi trời nắng chói
-      final suffixMatch = cleaned.length >= 4 && (
-        subCode.endsWith(cleaned) ||
-        masterCode.endsWith(cleaned) ||
-        id.endsWith(cleaned)
-      );
-
-      return exactMatch || suffixMatch;
     }).toList();
+
+    final allRelatedOrders = exactMatches.isNotEmpty
+        ? exactMatches
+        : (cleaned.length >= 4
+              ? _db.subOrders.where((o) {
+                  final subCode = o.subOrderCode.toLowerCase();
+                  final masterCode = o.masterOrderCode.toLowerCase();
+                  final id = o.id.toLowerCase();
+                  return subCode.endsWith(cleaned) ||
+                      masterCode.endsWith(cleaned) ||
+                      id.endsWith(cleaned);
+                }).toList()
+              : <SubOrderModel>[]);
 
     // 2. Lọc các hoạt động thuộc cơ sở của Vendor hiện tại (Multi-tenant Isolation)
     final vendorMatches = allRelatedOrders.where((o) {
@@ -841,7 +845,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Nhập mã đơn con (DNS-8924-1) hoặc chỉ cần gõ 4–5 số cuối (ví dụ: 8924, 8924-1) khi trời chói nắng.',
+                  'Nhập mã đơn con (SUB-00020036) hoặc chỉ cần gõ 4–8 ký tự cuối (ví dụ: 0036, 0036-2) khi trời chói nắng.',
                   style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
@@ -850,7 +854,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   autofocus: true,
                   textCapitalization: TextCapitalization.characters,
                   decoration: InputDecoration(
-                    hintText: 'DNS-8924-1 hoặc 4-5 số cuối (VD: 8924)...',
+                    hintText: 'SUB-00020036 hoặc 4-8 ký tự cuối (VD: 0036)...',
                     prefixIcon: const Icon(Icons.pin, color: AppColors.secondary),
                     filled: true,
                     fillColor: AppColors.surfaceContainerLow,

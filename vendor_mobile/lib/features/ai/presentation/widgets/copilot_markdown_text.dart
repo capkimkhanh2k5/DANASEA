@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/utils/display_code.dart';
 
 class CopilotMarkdownText extends StatelessWidget {
   final String content;
@@ -14,9 +15,10 @@ class CopilotMarkdownText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (content.trim().isEmpty) return const SizedBox.shrink();
+    final cleanedContent = formatTextWithDisplayCodes(content);
+    if (cleanedContent.trim().isEmpty) return const SizedBox.shrink();
 
-    final lines = content.split('\n');
+    final lines = cleanedContent.split('\n');
     final widgets = <Widget>[];
 
     for (int i = 0; i < lines.length; i++) {

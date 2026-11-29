@@ -12,6 +12,9 @@ class SlotConfigScreen extends StatefulWidget {
   final String serviceId;
   final String? initialDate;
   final int initialMode;
+  final VendorSlotRepository? slotRepository;
+  final VendorEquipmentRepository? equipmentRepository;
+  final VendorServiceRepository? serviceRepository;
 
   const SlotConfigScreen({
     super.key,
@@ -19,6 +22,9 @@ class SlotConfigScreen extends StatefulWidget {
     this.serviceId = 'srv-001',
     this.initialDate,
     this.initialMode = 0,
+    this.slotRepository,
+    this.equipmentRepository,
+    this.serviceRepository,
   });
 
   @override
@@ -27,8 +33,12 @@ class SlotConfigScreen extends StatefulWidget {
 
 class _SlotConfigScreenState extends State<SlotConfigScreen> {
   final _db = VendorStore.instance;
-  final _slotRepo = VendorSlotRepository();
-  final _equipmentRepo = VendorEquipmentRepository();
+  late final VendorSlotRepository _slotRepo =
+      widget.slotRepository ?? VendorSlotRepository();
+  late final VendorEquipmentRepository _equipmentRepo =
+      widget.equipmentRepository ?? VendorEquipmentRepository();
+  late final VendorServiceRepository _serviceRepo =
+      widget.serviceRepository ?? VendorServiceRepository();
   bool _isSaving = false;
   String _inventoryType = 'PERSON_LIMIT';
 
@@ -36,6 +46,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   bool _isLoadingOptions = false;
   String? _optionsLoadError;
   bool _userManuallySelectedInventoryType = false;
+  final Set<String> _selectedOptionIds = {};
+  bool _hasInitializedOptionSelection = false;
+  ServiceSlotModel? _pendingSingleCreatedSlot;
+  List<ServiceSlotModel>? _pendingBatchCreatedSlots;
+  String? _equipmentLinkWarning;
 
   List<VendorServiceOptionModel> get _activeOptions =>
       _serviceOptions.where((o) => o.status == 'ACTIVE').toList();
@@ -208,6 +223,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     if (_isEdit) {
       final s = widget.slot!;
       _inventoryType = s.inventoryType;
+      if (s.optionIds.isNotEmpty) {
+        _selectedOptionIds.addAll(s.optionIds);
+        _hasInitializedOptionSelection = true;
+      }
       _editingUnits = s.units.map((u) => Map<String, dynamic>.from(u)).toList();
       if (_editingUnits.isEmpty &&
           _inventoryType == 'SHARED_CAPACITY_UNITS' &&
@@ -303,6 +322,30 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
   }
 
+  bool get _hasPendingEquipmentAttachment =>
+      _pendingSingleCreatedSlot != null ||
+      (_pendingBatchCreatedSlots != null &&
+          _pendingBatchCreatedSlots!.isNotEmpty);
+
+  void _syncSelectedOptionsWithCompatibility({bool initializeIfEmpty = false}) {
+    final compatIds = _activeOptions
+        .where((o) => _evaluateOptionCompatibility(o).isCompatible)
+        .map((o) => o.id)
+        .toSet();
+    if (initializeIfEmpty && !_hasInitializedOptionSelection) {
+      if (compatIds.isEmpty) {
+        return;
+      }
+      _selectedOptionIds.clear();
+      if (compatIds.length == 1) {
+        _selectedOptionIds.addAll(compatIds);
+      }
+      _hasInitializedOptionSelection = true;
+      return;
+    }
+    _selectedOptionIds.retainAll(compatIds);
+  }
+
   Future<void> _detectServicePackageMode() async {
     setState(() {
       _isLoadingOptions = true;
@@ -310,7 +353,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     });
 
     try {
-      final opts = await VendorServiceRepository().getServiceOptions(
+      final opts = await _serviceRepo.getServiceOptions(
         widget.serviceId,
       );
       if (!mounted) return;
@@ -338,6 +381,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
             // Dịch vụ chỉ có gói ghép (hoặc chưa có gói): mặc định PERSON_LIMIT nếu user chưa tự chọn
             _inventoryType = 'PERSON_LIMIT';
           }
+          _syncSelectedOptionsWithCompatibility(initializeIfEmpty: true);
+        } else {
+          _syncSelectedOptionsWithCompatibility(initializeIfEmpty: true);
         }
       });
     } catch (e) {
@@ -361,6 +407,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
               _assignedEquipment.isEmpty &&
               !_isEdit) {
             _autoAssignEquipmentForService();
+          }
+          if (!_isEdit && _serviceOptions.isNotEmpty) {
+            _syncSelectedOptionsWithCompatibility(initializeIfEmpty: true);
           }
           if (_isEdit && _editingUnits.isNotEmpty) {
             for (final u in _editingUnits) {
@@ -601,6 +650,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                                 (s, e) => s + e.capacity,
                               );
                             }
+                            _syncSelectedOptionsWithCompatibility(
+                              initializeIfEmpty: true,
+                            );
                           });
                           Navigator.of(ctx).pop();
                         },
@@ -1007,6 +1059,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     if (newCap < 1) return;
     setState(() {
       _capacity = newCap;
+      _syncSelectedOptionsWithCompatibility();
     });
   }
 
@@ -1057,7 +1110,147 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
   }
 
+  List<String>? _validateAndResolveSelectedOptionIds() {
+    _syncSelectedOptionsWithCompatibility();
+    final activeOpts = _activeOptions;
+    if (activeOpts.isEmpty) return const [];
+    final compatibleIds = activeOpts
+        .where((o) => _evaluateOptionCompatibility(o).isCompatible)
+        .map((o) => o.id)
+        .toSet();
+    if (compatibleIds.isEmpty) {
+      ToastNotification.showError(
+        context,
+        'Cấu hình ca hiện tại không phù hợp với bất kỳ gói bán nào của dịch vụ. Vui lòng điều chỉnh lại sức chứa hoặc phương tiện.',
+      );
+      return null;
+    }
+    final selected = activeOpts
+        .where((o) => _selectedOptionIds.contains(o.id))
+        .map((o) => o.id)
+        .toList();
+    if (selected.isEmpty) {
+      ToastNotification.showError(
+        context,
+        'Vui lòng chọn ít nhất 1 gói bán tương thích cho ca này.',
+      );
+      return null;
+    }
+    return selected;
+  }
+
+  List<({ServiceSlotModel slot, int unitNumber, VendorEquipmentModel equipment})>
+      _findMissingEquipmentLinks(List<ServiceSlotModel> slots) {
+    if (_inventoryType != 'SHARED_CAPACITY_UNITS' ||
+        _assignedEquipment.isEmpty) {
+      return const [];
+    }
+    final missing = <({
+      ServiceSlotModel slot,
+      int unitNumber,
+      VendorEquipmentModel equipment,
+    })>[];
+    for (final s in slots) {
+      for (int i = 0; i < _assignedEquipment.length; i++) {
+        final unitNumber = i + 1;
+        final eq = _assignedEquipment[i];
+        final alreadyLinked = s.units.any(
+          (u) =>
+              ((u['unitNumber'] as num?)?.toInt() == unitNumber) &&
+              (u['equipmentId']?.toString() == eq.id),
+        );
+        if (!alreadyLinked) {
+          missing.add((slot: s, unitNumber: unitNumber, equipment: eq));
+        }
+      }
+    }
+    return missing;
+  }
+
+  Future<List<String>> _attachMissingEquipmentLinks(
+    List<ServiceSlotModel> slots,
+  ) async {
+    final missing = _findMissingEquipmentLinks(slots);
+    if (missing.isEmpty) return const [];
+
+    final failures = <String>[];
+    for (final entry in missing) {
+      try {
+        await _equipmentRepo.attachEquipmentToSlot(
+          equipmentId: entry.equipment.id,
+          slotId: entry.slot.id,
+          unitNumber: entry.unitNumber,
+        );
+        final idx = entry.slot.units.indexWhere(
+          (u) => (u['unitNumber'] as num?)?.toInt() == entry.unitNumber,
+        );
+        if (idx != -1) {
+          entry.slot.units[idx] = {
+            ...entry.slot.units[idx],
+            'equipmentId': entry.equipment.id,
+          };
+        } else {
+          entry.slot.units.add({
+            'unitNumber': entry.unitNumber,
+            'capacity': entry.equipment.capacity,
+            'equipmentId': entry.equipment.id,
+          });
+        }
+      } catch (e) {
+        failures.add(
+          'Ca ${entry.slot.slotDate} ${entry.slot.startTime} - Đơn vị #${entry.unitNumber} (${entry.equipment.name}): $e',
+        );
+      }
+    }
+    return failures;
+  }
+
+  Future<void> _retryPendingEquipmentAttachments() async {
+    final slots = _pendingBatchCreatedSlots ??
+        (_pendingSingleCreatedSlot != null
+            ? [_pendingSingleCreatedSlot!]
+            : const <ServiceSlotModel>[]);
+    if (slots.isEmpty) return;
+
+    setState(() {
+      _isSaving = true;
+      _equipmentLinkWarning = null;
+    });
+    try {
+      final failures = await _attachMissingEquipmentLinks(slots);
+      if (failures.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _equipmentLinkWarning =
+                'Đã tạo ${slots.length} ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
+          });
+          ToastNotification.showError(
+            context,
+            'Còn ${failures.length} đơn vị chưa gắn được thiết bị. Vui lòng thử gắn lại.',
+          );
+        }
+        return;
+      }
+      _pendingSingleCreatedSlot = null;
+      _pendingBatchCreatedSlots = null;
+      _equipmentLinkWarning = null;
+      if (mounted) {
+        ToastNotification.showSuccess(
+          context,
+          'Đã gắn đủ thiết bị cho ${slots.length} ca chạy.',
+        );
+        Navigator.of(context).maybePop();
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
   Future<void> _saveSlot() async {
+    if (_hasPendingEquipmentAttachment) {
+      await _retryPendingEquipmentAttachments();
+      return;
+    }
     final date = _dateController.text.trim();
     final start = _startTimeController.text.trim();
     final end = _endTimeController.text.trim();
@@ -1097,6 +1290,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         units.add({
           'unitNumber': i + 1,
           'capacity': _assignedEquipment[i].capacity,
+          'equipmentId': _assignedEquipment[i].id,
         });
       }
       totalEffectiveCap = _assignedEquipment.fold<int>(
@@ -1113,22 +1307,13 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       return;
     }
 
-    // Kiểm tra tính phù hợp: nếu có gói hoạt động nhưng không gói nào phù hợp thì chặn lưu
-    final activeOpts = _activeOptions;
-    if (activeOpts.isNotEmpty) {
-      final compatibleCount = activeOpts
-          .where((o) => _evaluateOptionCompatibility(o).isCompatible)
-          .length;
-      if (compatibleCount == 0) {
-        ToastNotification.showError(
-          context,
-          'Cấu hình ca hiện tại không phù hợp với bất kỳ gói bán nào của dịch vụ. Vui lòng điều chỉnh lại sức chứa hoặc phương tiện.',
-        );
-        return;
-      }
-    }
+    final selectedOptionIds = _validateAndResolveSelectedOptionIds();
+    if (selectedOptionIds == null) return;
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _equipmentLinkWarning = null;
+    });
 
     DateTime parsedDate = DateTime.tryParse(date) ?? DateTime.now();
 
@@ -1143,6 +1328,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       endTime: end.length == 5 ? '$end:00' : end,
       inventoryType: _inventoryType,
       units: units,
+      optionIds: selectedOptionIds,
       capacity: totalEffectiveCap,
       bookedCount: _bookedCount,
       heldCount: _heldCount,
@@ -1152,18 +1338,26 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     );
 
     try {
-      final saved = await _slotRepo.saveSlot(newSlot);
+      final saved = _pendingSingleCreatedSlot ?? await _slotRepo.saveSlot(newSlot);
       if (!_isEdit && _inventoryType == 'SHARED_CAPACITY_UNITS') {
-        for (int i = 0; i < _assignedEquipment.length; i++) {
-          try {
-            await _equipmentRepo.attachEquipmentToSlot(
-              equipmentId: _assignedEquipment[i].id,
-              slotId: saved.id,
-              unitNumber: i + 1,
+        final failures = await _attachMissingEquipmentLinks([saved]);
+        if (failures.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              _pendingSingleCreatedSlot = saved;
+              _equipmentLinkWarning =
+                  'Đã tạo ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
+            });
+            ToastNotification.showError(
+              context,
+              'Đã tạo ca nhưng chưa gắn đủ thiết bị (${failures.length} đơn vị lỗi). Bấm Lưu lại để chỉ gắn tiếp phần còn thiếu.',
             );
-          } catch (_) {}
+          }
+          return;
         }
       }
+      _pendingSingleCreatedSlot = null;
+      _equipmentLinkWarning = null;
       if (mounted) {
         ToastNotification.showSuccess(context, 'Đã lưu ca chạy thành công');
         Navigator.of(context).maybePop();
@@ -1178,6 +1372,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   }
 
   Future<void> _saveBatchSlots() async {
+    if (_hasPendingEquipmentAttachment) {
+      await _retryPendingEquipmentAttachments();
+      return;
+    }
     final start = _startTimeController.text.trim();
     final end = _endTimeController.text.trim();
 
@@ -1208,7 +1406,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     final startDate = DateTime.now();
     final endDate = startDate.add(Duration(days: _batchWeeks * 7));
 
-    final units = <Map<String, int>>[];
+    final units = <Map<String, dynamic>>[];
     int totalEffectiveCap = _capacity;
     if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
       if (_assignedEquipment.isEmpty) {
@@ -1222,6 +1420,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         units.add({
           'unitNumber': i + 1,
           'capacity': _assignedEquipment[i].capacity,
+          'equipmentId': _assignedEquipment[i].id,
         });
       }
       totalEffectiveCap = _assignedEquipment.fold<int>(
@@ -1230,51 +1429,53 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       );
     }
 
-    final activeOpts = _activeOptions;
-    if (activeOpts.isNotEmpty) {
-      final compatibleCount = activeOpts
-          .where((o) => _evaluateOptionCompatibility(o).isCompatible)
-          .length;
-      if (compatibleCount == 0) {
-        ToastNotification.showError(
-          context,
-          'Cấu hình ca hiện tại không phù hợp với bất kỳ gói bán nào của dịch vụ. Vui lòng điều chỉnh lại sức chứa hoặc phương tiện.',
-        );
-        return;
-      }
-    }
+    final selectedOptionIds = _validateAndResolveSelectedOptionIds();
+    if (selectedOptionIds == null) return;
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _equipmentLinkWarning = null;
+    });
     try {
-      final created = await _slotRepo.batchCreateSlots(
-        serviceId: widget.serviceId,
-        startDate: startDate,
-        endDate: endDate,
-        daysOfWeek: _selectedBatchDays.toList(),
-        slotTemplates: [
-          {
-            'startTime': start.length == 5 ? '$start:00' : start,
-            'endTime': end.length == 5 ? '$end:00' : end,
-            'inventoryType': _inventoryType,
-            'capacity': totalEffectiveCap,
-            'units': units,
-          },
-        ],
-      );
+      final created =
+          _pendingBatchCreatedSlots ??
+          await _slotRepo.batchCreateSlots(
+            serviceId: widget.serviceId,
+            startDate: startDate,
+            endDate: endDate,
+            daysOfWeek: _selectedBatchDays.toList(),
+            slotTemplates: [
+              {
+                'startTime': start.length == 5 ? '$start:00' : start,
+                'endTime': end.length == 5 ? '$end:00' : end,
+                'inventoryType': _inventoryType,
+                'capacity': totalEffectiveCap,
+                'units': units,
+                if (selectedOptionIds.isNotEmpty)
+                  'optionIds': selectedOptionIds,
+              },
+            ],
+          );
 
       if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
-        for (final s in created) {
-          for (int i = 0; i < _assignedEquipment.length; i++) {
-            try {
-              await _equipmentRepo.attachEquipmentToSlot(
-                equipmentId: _assignedEquipment[i].id,
-                slotId: s.id,
-                unitNumber: i + 1,
-              );
-            } catch (_) {}
+        final failures = await _attachMissingEquipmentLinks(created);
+        if (failures.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              _pendingBatchCreatedSlots = created;
+              _equipmentLinkWarning =
+                  'Đã tạo ${created.length} ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
+            });
+            ToastNotification.showError(
+              context,
+              'Đã tạo ${created.length} ca nhưng còn ${failures.length} đơn vị chưa gắn được thiết bị. Bấm Tạo ca lại để chỉ gắn tiếp phần còn thiếu.',
+            );
           }
+          return;
         }
       }
+      _pendingBatchCreatedSlots = null;
+      _equipmentLinkWarning = null;
       if (mounted) {
         ToastNotification.showSuccess(
           context,
@@ -2144,9 +2345,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                         );
                         return;
                       }
+                      if (_hasPendingEquipmentAttachment) return;
                       setState(() {
                         _userManuallySelectedInventoryType = true;
                         _inventoryType = 'PERSON_LIMIT';
+                        _syncSelectedOptionsWithCompatibility();
                       });
                     },
                     borderRadius: BorderRadius.circular(10),
@@ -2206,12 +2409,14 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                         );
                         return;
                       }
+                      if (_hasPendingEquipmentAttachment) return;
                       setState(() {
                         _userManuallySelectedInventoryType = true;
                         _inventoryType = 'SHARED_CAPACITY_UNITS';
                         if (_assignedEquipment.isEmpty) {
                           _autoAssignEquipmentForService();
                         }
+                        _syncSelectedOptionsWithCompatibility();
                       });
                     },
                     borderRadius: BorderRadius.circular(10),
@@ -2386,7 +2591,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                     ),
                     const SizedBox(height: 14),
                     FilledButton.icon(
-                      onPressed: _openAssignEquipmentSheet,
+                      onPressed: _hasPendingEquipmentAttachment
+                          ? null
+                          : _openAssignEquipmentSheet,
                       icon: const Icon(Icons.add, size: 16),
                       label: const LocalizedText('Gán phương tiện từ kho'),
                       style: FilledButton.styleFrom(
@@ -2494,8 +2701,18 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                           size: 18,
                           color: AppColors.error,
                         ),
-                        onPressed: () =>
-                            setState(() => _assignedEquipment.removeAt(idx)),
+                        onPressed: _hasPendingEquipmentAttachment
+                            ? null
+                            : () => setState(() {
+                                  _assignedEquipment.removeAt(idx);
+                                  if (_assignedEquipment.isNotEmpty) {
+                                    _capacity = _assignedEquipment.fold<int>(
+                                      0,
+                                      (s, e) => s + e.capacity,
+                                    );
+                                  }
+                                  _syncSelectedOptionsWithCompatibility();
+                                }),
                         tooltip: 'Gỡ thiết bị',
                       ),
                     ],
@@ -2504,7 +2721,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
               }),
               const SizedBox(height: 6),
               OutlinedButton.icon(
-                onPressed: _openAssignEquipmentSheet,
+                onPressed: _hasPendingEquipmentAttachment
+                    ? null
+                    : _openAssignEquipmentSheet,
                 icon: const Icon(Icons.add, size: 16),
                 label: const LocalizedText(
                   'Gán thêm phương tiện từ kho',
@@ -2651,92 +2870,198 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
             ..._activeOptions.map((opt) {
               final eval = _evaluateOptionCompatibility(opt);
               final isCompat = eval.isCompatible;
+              final isSelected = isCompat && _selectedOptionIds.contains(opt.id);
 
-              return Container(
+              final canToggleOption =
+                  isCompat && !_hasPendingEquipmentAttachment;
+
+              void toggleOption(bool? next) {
+                if (!canToggleOption) return;
+                setState(() {
+                  if (next ?? !isSelected) {
+                    _selectedOptionIds.add(opt.id);
+                  } else {
+                    _selectedOptionIds.remove(opt.id);
+                  }
+                });
+              }
+
+              return InkWell(
+                onTap: canToggleOption ? () => toggleOption(!isSelected) : null,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isCompat
+                        ? (isSelected
+                            ? const Color(0xFFF0FDF4)
+                            : Colors.white)
+                        : const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isCompat
+                          ? (isSelected
+                              ? const Color(0xFF16A34A)
+                              : const Color(0xFFBBF7D0))
+                          : const Color(0xFFFDE68A),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          key: Key('option-checkbox-${opt.id}'),
+                          value: isSelected,
+                          onChanged: canToggleOption ? toggleOption : null,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    opt.name,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.onSurface,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isCompat
+                                        ? const Color(0xFFDCFCE7)
+                                        : const Color(0xFFFEF3C7),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    isCompat ? 'Phù hợp' : 'Chưa phù hợp',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: isCompat
+                                          ? const Color(0xFF15803D)
+                                          : const Color(0xFFB45309),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              eval.reason,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isCompat
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFFB45309),
+                                height: 1.25,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            if (_selectedOptionIds.isEmpty)
+              Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: isCompat
-                      ? const Color(0xFFF0FDF4)
-                      : const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isCompat
-                        ? const Color(0xFFBBF7D0)
-                        : const Color(0xFFFDE68A),
-                  ),
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFECACA)),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: const Row(
                   children: [
                     Icon(
-                      isCompat
-                          ? Icons.check_circle
-                          : Icons.warning_amber_rounded,
+                      Icons.error_outline,
                       size: 16,
-                      color: isCompat
-                          ? const Color(0xFF16A34A)
-                          : const Color(0xFFD97706),
+                      color: Color(0xFFDC2626),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  opt.name,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.onSurface,
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isCompat
-                                      ? const Color(0xFFDCFCE7)
-                                      : const Color(0xFFFEF3C7),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  isCompat ? 'Phù hợp' : 'Chưa phù hợp',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: isCompat
-                                        ? const Color(0xFF15803D)
-                                        : const Color(0xFFB45309),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            eval.reason,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: isCompat
-                                  ? const Color(0xFF15803D)
-                                  : const Color(0xFFB45309),
-                              height: 1.25,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'Vui lòng chọn ít nhất 1 gói bán tương thích cho ca này.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF991B1B),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              );
-            }),
+              ),
+            if (_equipmentLinkWarning != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: Color(0xFFD97706),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _equipmentLinkWarning!,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF92400E),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const Key('retry-attach-equipment-btn'),
+                        onPressed:
+                            _isSaving ? null : _retryPendingEquipmentAttachments,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Thử gắn lại thiết bị'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF92400E),
+                          side: const BorderSide(color: Color(0xFFD97706)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 4),
             const Row(
               children: [

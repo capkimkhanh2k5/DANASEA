@@ -17,6 +17,9 @@ class CartItemData {
   bool isSelected;
   String? optionId;
   bool allowSplit;
+  String? flashSaleId;
+  int? unitPrice;
+  int? originalUnitPrice;
 
   CartItemData({
     required this.id,
@@ -26,9 +29,13 @@ class CartItemData {
     this.isSelected = true,
     this.optionId,
     this.allowSplit = false,
+    this.flashSaleId,
+    this.unitPrice,
+    this.originalUnitPrice,
   });
 
-  int get subtotal => service.price * quantity;
+  int get effectiveUnitPrice => unitPrice ?? service.price;
+  int get subtotal => effectiveUnitPrice * quantity;
 }
 
 class CartScreen extends StatefulWidget {
@@ -449,12 +456,50 @@ class _CartScreenState extends State<CartScreen> {
                             ),
                           ),
                         ),
-                        LocalizedText(
-                          _formatPrice(item.subtotal),
-                          textAlign: TextAlign.right,
-                          style: AppTypography.headlineSm(
-                            color: AppColors.primary,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (item.flashSaleId != null &&
+                                item.flashSaleId!.isNotEmpty)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFB91C1C),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const LocalizedText(
+                                  '⚡ Flash Sale',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            LocalizedText(
+                              _formatPrice(item.subtotal),
+                              textAlign: TextAlign.right,
+                              style: AppTypography.headlineSm(
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            if (item.flashSaleId != null &&
+                                item.service.basePrice > item.effectiveUnitPrice)
+                              Text(
+                                _formatPrice(
+                                    item.service.basePrice * item.quantity),
+                                style: AppTypography.bodySm(
+                                  color: AppColors.outline,
+                                ).copyWith(
+                                  fontSize: 11,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),

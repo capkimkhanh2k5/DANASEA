@@ -974,24 +974,56 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                   color: const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
                   children: [
-                    Text(
-                      'Doanh thu: ${_formatVnd(item.grossAmount)}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.onSurfaceVariant,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Doanh thu: ${_formatVnd(item.grossAmount)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          'Phí sàn: -${_formatVnd(item.commissionAmount)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      'Phí sàn: -${_formatVnd(item.commissionAmount)}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                    if (item.platformFlashSaleSubsidy > 0 ||
+                        item.vendorVoucherDiscount > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          if (item.platformFlashSaleSubsidy > 0)
+                            Text(
+                              'Sàn trợ giá FS: +${_formatVnd(item.platformFlashSaleSubsidy)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          else
+                            const SizedBox.shrink(),
+                          if (item.vendorVoucherDiscount > 0)
+                            Text(
+                              'Shop giảm giá: -${_formatVnd(item.vendorVoucherDiscount)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

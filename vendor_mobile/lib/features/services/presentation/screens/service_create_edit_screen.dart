@@ -1276,7 +1276,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                 Icon(_showEnglishName ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 13, color: AppColors.secondary),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _showEnglishName ? 'Ẩn tên tiếng Anh' : '+ Thêm tên tiếng Anh',
+                                  _showEnglishName ? 'Ẩn tên tiếng Anh' : 'Thêm tên tiếng Anh',
                                   style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.secondary),
                                 ),
                               ],
@@ -1606,7 +1606,13 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
 
-                                    decoration: const InputDecoration(border: InputBorder.none, contentPadding: EdgeInsets.zero, isDense: true),
+                                    decoration: const InputDecoration(
+                                      border: InputBorder.none,
+                                      filled: false,
+                                      fillColor: Colors.transparent,
+                                      contentPadding: EdgeInsets.zero,
+                                      isDense: true,
+                                    ),
 
                                   ),
 

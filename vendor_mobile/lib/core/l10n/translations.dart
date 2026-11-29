@@ -154,8 +154,8 @@ const englishTranslations = <String, String>{
   "Chuẩn vị thế": "Get ready",
   "Chào bạn An! Bạn có thể gửi xe tại bãi tắm số 2 đối diện khách sạn Mường Thanh nhé, có nhân viên trực 24/24.":
       "Hi An! You can park at beach entrance 2, opposite Mường Thanh Hotel. Staff are available 24/7.",
-  "Chào bạn An! Danang Ocean Club đã nhận đơn #DNS-8924-1 của bạn. Bạn nhớ mang theo đồ bơi gọn nhẹ nhé!":
-      "Hi An! Danang Ocean Club has received your order #DNS-8924-1. Remember to bring swimwear!",
+  "Chào bạn An! Danang Ocean Club đã nhận đơn #SUB-00020036 của bạn. Bạn nhớ mang theo đồ bơi gọn nhẹ nhé!":
+      "Hi An! Danang Ocean Club has received your order #SUB-00020036. Remember to bring swimwear!",
   "Chào bạn An, sáng mai đội ngũ sẵn sàng đón bạn lúc 04:50 tại điểm tập kết Mỹ Khê nhé!":
       "Hi An, our team will welcome you at the Mỹ Khê meeting point at 04:50 tomorrow!",
   "Chào bạn! Gợi ý hoàn hảo nhất là buổi ":
@@ -461,8 +461,8 @@ const englishTranslations = <String, String>{
   "Hệ thống trực tuyến": "System online",
   "Hệ thống xác minh độc quyền dành cho các đơn vị lướt ván, chèo SUP và lặn biển tại bờ biển Đà Nẵng.":
       "A dedicated verification system for surfing, paddleboarding and diving operators on Da Nang's coast.",
-  "Hệ thống đang chuyển 560.000đ về phương thức thanh toán ban đầu của đơn #DNS-8924-1.":
-      "The system is returning 560,000 VND to the original payment method for order #DNS-8924-1.",
+  "Hệ thống đang chuyển 560.000đ về phương thức thanh toán ban đầu của đơn #SUB-00020036.":
+      "The system is returning 560,000 VND to the original payment method for order #SUB-00020036.",
   "Họ và tên": "Full name",
   "Họ và tên của bạn": "Your full name",
   "Họ và tên người đại diện": "Representative's full name",
@@ -639,7 +639,7 @@ const englishTranslations = <String, String>{
   "Lượng mưa": "Rainfall",
   "Lượt đã dùng: {0} (Không được giảm số lượt tối đa dưới số này)":
       "Used: {0} (Maximum uses cannot be set below this)",
-  "Lượt đặt mới: #DNS-8924-1": "New booking: #DNS-8924-1",
+  "Lượt đặt mới: #SUB-00020036": "New booking: #SUB-00020036",
   "Lần chuyển gần nhất: 16/10": "Last transfer: Oct 16",
   "Lặn biển": "Diving",
   "Lặn biển Sơn Trà": "Sơn Trà diving",
@@ -745,7 +745,7 @@ const englishTranslations = <String, String>{
   "Mở nhận khách": "Open for bookings",
   "Mở rộng kinh doanh tour ca nô, lướt sóng, lặn ngắm san hô & thuyền buồm.":
       "Grow your speedboat, surfing, snorkeling and sailing business.",
-  "Mở vé QR đơn #DNS-8924": "Open QR ticket for #DNS-8924",
+  "Mở vé QR đơn #ORD-00010036": "Open QR ticket for #ORD-00010036",
   "Mức giá": "Price range",
   "Mỹ Khê & Sơn Trà: Sóng 0.4m • Nắng dịu • Lý tưởng":
       "Mỹ Khê & Sơn Trà: Waves 0.4 m • Mild sunshine • Ideal",
@@ -781,8 +781,8 @@ const englishTranslations = <String, String>{
   "Nhập lại mật khẩu": "Confirm password",
   "Nhập lại mật khẩu mới": "Confirm new password",
   "Nhập mã xác thực OTP": "Enter OTP verification code",
-  "Nhập mã đơn con (vd: DNS-8924-1)...":
-      "Enter sub-order ID (e.g. DNS-8924-1)...",
+  "Nhập mã đơn con (vd: SUB-00020036)...":
+      "Enter sub-order ID (e.g. SUB-00020036)...",
   "Nhập mật khẩu": "Enter password",
   "Nhập mật khẩu mới": "Enter new password",
   "Nhập mật khẩu đang dùng": "Enter current password",
