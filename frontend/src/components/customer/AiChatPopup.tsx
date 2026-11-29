@@ -224,12 +224,22 @@ export const AiChatPopup: React.FC = () => {
                 className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
               />
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
-                {pinnedContext.type === 'ORDER' ? <ShoppingBag className="w-4 h-4" /> : <Compass className="w-4 h-4" />}
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                  pinnedContext.type === 'ORDER'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-slate-100 text-slate-800 border-slate-200/80'
+                }`}
+              >
+                {pinnedContext.type === 'ORDER' ? (
+                  <ShoppingBag className="w-4 h-4 text-white" strokeWidth={1.75} />
+                ) : (
+                  <Compass className="w-4 h-4 text-slate-800" strokeWidth={1.75} />
+                )}
               </div>
             )}
             <div className="min-w-0">
-              <span className="text-[11px] font-semibold text-sky-800 block">
+              <span className="text-[11px] font-bold text-slate-900 block">
                 {pinnedContext.type === 'ORDER'
                   ? isEn ? 'Attached Order' : 'Đính kèm đơn hàng'
                   : isEn ? 'Attached Activity' : 'Đính kèm hoạt động'}

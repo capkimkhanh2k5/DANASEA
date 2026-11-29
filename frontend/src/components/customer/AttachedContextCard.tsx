@@ -39,11 +39,15 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
           <div
             className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 border ${
               isOrder
-                ? 'bg-amber-50 text-amber-700 border-amber-200/80'
-                : 'bg-sky-50 text-sky-700 border-sky-200/80'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                : 'bg-slate-100 text-slate-800 border-slate-200/80'
             }`}
           >
-            {isOrder ? <ShoppingBag className="w-6 h-6" /> : <Compass className="w-6 h-6" />}
+            {isOrder ? (
+              <ShoppingBag className="w-6 h-6 text-white" strokeWidth={1.75} />
+            ) : (
+              <Compass className="w-6 h-6 text-slate-800" strokeWidth={1.75} />
+            )}
           </div>
         )}
 
@@ -51,10 +55,10 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
           {/* Eyebrow badge */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border tabular-nums ${
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border tabular-nums ${
                 isOrder
-                  ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                  : 'bg-sky-50 text-sky-800 border-sky-200/80'
+                  ? 'bg-slate-100 text-slate-900 border-slate-200/90'
+                  : 'bg-slate-100 text-slate-800 border-slate-200/90'
               }`}
             >
               {isOrder ? (isEn ? 'Order' : 'Đơn hàng') : (isEn ? 'Activity' : 'Hoạt động')}
@@ -87,10 +91,10 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
           </span>
           <Link
             to={detailUrl}
-            className="text-[11px] font-semibold text-sky-700 hover:text-sky-800 inline-flex items-center gap-1 cursor-pointer"
+            className="text-[11px] font-semibold text-slate-900 hover:text-sky-700 inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <span>{isEn ? 'View detail' : 'Xem chi tiết'}</span>
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3 h-3 text-slate-400" />
           </Link>
         </div>
       )}
