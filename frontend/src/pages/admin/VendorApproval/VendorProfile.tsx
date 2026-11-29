@@ -142,7 +142,7 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
           <AdminBadge tone={getBadgeTierTone(vendor.badgeTier)}>{getBadgeTierLabel(vendor.badgeTier)}</AdminBadge>
         </div>
         <p className="admin-detail-note" style={{ marginTop: '6px' }}>
-          Huy hiệu được hệ thống tự động tính từ đánh giá hiển thị của khách hàng: Chưa xếp hạng (0 đánh giá hoặc &lt; 3.5★), Đã xác minh (≥ 1 đánh giá và ≥ 3.5★), Đối tác hàng đầu (≥ 5 đánh giá và điểm trung bình ≥ 4.5★).
+          Huy hiệu được hệ thống tự động tính từ đánh giá hiển thị của khách hàng: Chưa xếp hạng (0 đánh giá hoặc &lt; 3.5 sao), Đã xác minh (≥ 1 đánh giá và ≥ 3.5 sao), Đối tác hàng đầu (≥ 5 đánh giá và điểm trung bình ≥ 4.5 sao).
         </p>
       </div>
       <div className="admin-vendors-supplement"><AdminButton disabled aria-describedby="vendor-supplement-note">Yêu cầu bổ sung</AdminButton>

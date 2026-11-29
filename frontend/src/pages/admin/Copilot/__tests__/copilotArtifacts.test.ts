@@ -269,7 +269,7 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
       const mod = extractContentAssessmentData({
         status: 'NEEDS_REVIEW',
         reasonCodes: ['EXTERNAL_CONTACT_OR_LINK'],
-        contactMatches: ['https://example.com'],
+        contactMatches: ['https://phuotdanang.vn/dat-tour'],
         publicationAuthorized: false,
         evidenceType: 'TEXT_ONLY',
         negatedWarningOnly: false,
