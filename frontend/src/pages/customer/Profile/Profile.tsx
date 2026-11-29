@@ -1,10 +1,11 @@
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
-import { useNavigate, Navigate } from "react-router-dom";
+import { useNavigate, useLocation, Navigate } from "react-router-dom";
 import { useState, useEffect, useCallback } from "react";
 import { authService } from "../../../services/authService";
 import { logoutSession } from "../../../services/sessionService";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
 import { customerPartnerService } from "../../../services/customerPartnerService";
 import type { PartnerApplicationResponse } from "../../../types/partnerApplication";
@@ -30,6 +31,7 @@ type SettingsTab = "personal" | "security" | "orders" | "wishlist" | "partner";
 
 export function Profile() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const { user } = useAuthStore();
@@ -160,7 +162,7 @@ export function Profile() {
 
   // Redirect unauthenticated user directly to login
   if (!user) {
-    return <Navigate to="/auth" replace state={{ returnTo: "/profile" }} />;
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
   }
 
   // Redirect vendor / admin to their respective dedicated portals

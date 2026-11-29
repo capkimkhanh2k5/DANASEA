@@ -3,6 +3,7 @@ import { LogOut, Settings2 } from 'lucide-react';
 import type { User } from '../../types';
 import { useAuthStore } from '../../store/useAuthStore';
 import { logoutSession } from '../../services/sessionService';
+import { markManualLogout } from '../../services/sessionEvents';
 
 interface AdminAccountProps {
   user: Pick<User, 'fullName' | 'role'> | null;
@@ -34,6 +35,7 @@ export function AdminAccount({
 
   const handleLogout = async () => {
     if (demo) {
+      markManualLogout();
       useAuthStore.getState().logout();
     } else {
       await logoutSession();

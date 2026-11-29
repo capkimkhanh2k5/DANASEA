@@ -1,5 +1,6 @@
 import { useAuthStore } from '../store/useAuthStore';
 import { authService } from './authService';
+import { markManualLogout } from './sessionEvents';
 
 const DEFAULT_AVATARS = {
   ADMIN: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
@@ -22,6 +23,7 @@ export async function logoutSession(): Promise<void> {
       await authService.logout();
     }
   } finally {
+    markManualLogout();
     useAuthStore.getState().logout();
   }
 }
