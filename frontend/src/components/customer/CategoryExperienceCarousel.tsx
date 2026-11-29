@@ -267,11 +267,17 @@ export function CategoryExperienceCarousel({
                           </div>
 
                           {/* Pro-grade Rating Badge */}
-                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200/60 text-amber-900 text-[12px] font-bold tabular-nums shrink-0">
-                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                            <span>{item.rating.toFixed(2)}</span>
-                            <span className="text-amber-950 font-medium text-[12px]">({item.reviewCount})</span>
-                          </div>
+                          {item.reviewCount > 0 ? (
+                            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200/60 text-amber-900 text-[12px] font-bold tabular-nums shrink-0">
+                              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                              <span>{item.rating.toFixed(1)}</span>
+                              <span className="text-amber-950 font-medium text-[12px]">({item.reviewCount})</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-500 text-[12px] font-medium shrink-0">
+                              {language === 'vi' ? 'Chưa có đánh giá' : 'No reviews yet'}
+                            </span>
+                          )}
                         </div>
 
                         {/* Tasteful Shop Voucher ticket pill */}

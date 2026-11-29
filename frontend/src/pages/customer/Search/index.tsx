@@ -19,11 +19,11 @@ import {
   ChevronRight,
   LifeBuoy,
   X,
-  Zap,
   Tag,
   Gift,
   Copy,
   Check,
+  Sparkles,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -470,8 +470,8 @@ export function Search() {
                 flashSalePercent: promo.flashSalePercent,
                 bestVendorVoucher: promo.bestVendorVoucher,
                 hasAnyPromotion: promo.hasAnyPromotion,
-                rating: item.averageRating || 4.9,
-                reviewCount: item.reviewCount || 128,
+                rating: item.averageRating || 0,
+                reviewCount: item.reviewCount || 0,
                 location: item.address ? item.address.split(',')[0].trim() : formatAreaLocation(determinedArea, language === 'en'),
                 area: determinedArea,
                 imageUrl: getCardThumbnailUrl(item.primaryImageUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?auto=format&fit=crop&w=800&q=80'),
@@ -596,13 +596,23 @@ export function Search() {
       result = result.filter((s) => s.rating >= minRating);
     }
 
-    // Sorting (price sort uses effectivePrice; default 'popular' preserves backend Composite Recommended order)
+    // Deals & Flash Sale filter
+    if (onlyOnSale) {
+      result = result.filter((s) => s.hasFlashSale);
+    }
+
+    // Sorting (price sort uses effectivePrice; default 'popular' prioritizes deals to top)
     if (sortBy === 'price_asc') {
       result.sort((a, b) => a.effectivePrice - b.effectivePrice);
     } else if (sortBy === 'price_desc') {
       result.sort((a, b) => b.effectivePrice - a.effectivePrice);
     } else if (sortBy === 'rating_desc') {
       result.sort((a, b) => b.rating - a.rating);
+    } else if (sortBy === 'newest') {
+      // Retain newest
+    } else {
+      // Default 'popular': prioritize deals / flash sale items to the top
+      result.sort((a, b) => (b.hasFlashSale ? 1 : 0) - (a.hasFlashSale ? 1 : 0));
     }
     return result;
   }, [
@@ -618,6 +628,7 @@ export function Search() {
     categories,
     priceMax,
     minRating,
+    onlyOnSale,
     sortBy,
   ]);
 
@@ -775,6 +786,52 @@ export function Search() {
                   </button>
                 )}
               </div>
+
+              {/* SPECIAL DEALS & FLASH SALE FILTER (Standout styling with watermark icon & highlight border) */}
+              <label
+                className={`relative flex items-center justify-between p-3 rounded-xl border transition-colors duration-150 cursor-pointer select-none overflow-hidden ${
+                  onlyOnSale
+                    ? 'bg-amber-50 border-amber-400'
+                    : 'bg-amber-50/60 border-amber-200/90 hover:border-amber-300 hover:bg-amber-100/50'
+                }`}
+              >
+                {/* Watermark accent icon behind */}
+                <div className="absolute -right-1 -bottom-2 opacity-15 pointer-events-none select-none">
+                  <Sparkles className="w-16 h-16 text-amber-600" />
+                </div>
+
+                <div className="flex items-center gap-2.5 z-10 min-w-0 pr-2">
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      onlyOnSale ? 'bg-amber-500 text-white' : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4 fill-current" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="font-bold text-[13px] text-slate-900 block leading-tight">
+                      {isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}
+                    </span>
+                    <span className="text-[11px] text-amber-800 font-medium block truncate">
+                      {isEn ? 'Only show discounted tours' : 'Chỉ xem tour đang giảm giá'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 z-10">
+                  {dealsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-200/80 text-amber-900 tabular-nums">
+                      {dealsCount}
+                    </span>
+                  )}
+                  <input
+                    type="checkbox"
+                    checked={onlyOnSale}
+                    onChange={(e) => setOnlyOnSale(e.target.checked)}
+                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-amber-300 cursor-pointer"
+                  />
+                </div>
+              </label>
 
               {/* SECTION 1: AREA / KHU VỰC BIỂN (Traveloka Area Filter) */}
               <div className="space-y-3">
@@ -1009,30 +1066,8 @@ export function Search() {
                   </h1>
                 </div>
 
-                {/* Top-Right Controls: Clean Airbnb-Style Deals & Sort Controls */}
+                {/* Top-Right Controls: Clean Sort Dropdown without prefix */}
                 <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setOnlyOnSale((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer border min-h-[32px] ${
-                      onlyOnSale
-                        ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
-                        : 'bg-white border-slate-200/90 text-slate-700 hover:border-slate-400 shadow-2xs hover:bg-slate-50'
-                    }`}
-                  >
-                    <Zap className={`w-3.5 h-3.5 ${onlyOnSale ? 'fill-amber-400 text-amber-400' : 'text-slate-500'}`} />
-                    <span>{onlyOnSale ? (isEn ? 'Viewing Deals' : 'Đang xem ưu đãi') : (isEn ? 'Deals' : 'Xem ưu đãi')}</span>
-                    {dealsCount > 0 && (
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums font-bold ${
-                          onlyOnSale ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {dealsCount}
-                      </span>
-                    )}
-                  </button>
-
                   <div className="relative" ref={sortDropdownRef}>
                     <button
                       type="button"
@@ -1041,7 +1076,6 @@ export function Search() {
                       aria-expanded={isSortOpen}
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 cursor-pointer border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-colors focus:outline-hidden min-h-[32px]"
                     >
-                      <span className="text-slate-500 font-normal">{isEn ? 'Sort:' : 'Sắp xếp:'}</span>
                       <span className="text-slate-900 font-semibold">{currentSortLabel}</span>
                       <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isSortOpen ? 'rotate-180 text-slate-600' : ''}`} />
                     </button>
@@ -1121,12 +1155,11 @@ export function Search() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                         />
                         
-                        {/* Status / Single Clean Promo Badge Overlay on Image (Airbnb Guest-Favorite geometry) */}
+                        {/* Status / Discount Badge (Klook Orange Style) */}
                         {service.hasFlashSale && (
-                          <div className="absolute top-2.5 left-2.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs text-rose-700 text-[11px] font-bold border border-rose-200/80 shadow-2xs">
-                              <Zap className="w-3 h-3 fill-rose-600 text-rose-600 shrink-0" />
-                              <span>Flash Sale -{service.flashSalePercent}%</span>
+                          <div className="absolute bottom-2.5 right-2.5 z-10">
+                            <span className="px-2 py-0.5 rounded-md bg-orange-700 text-white text-[12px] font-bold shadow-sm tracking-tight">
+                              {isEn ? `Save ${service.flashSalePercent}%` : `Giảm ${service.flashSalePercent}%`}
                             </span>
                           </div>
                         )}
@@ -1154,14 +1187,22 @@ export function Search() {
                             {(language === 'en' && service.nameEn) ? service.nameEn : service.name}
                           </h2>
 
-                          {/* Rating & Review Count (Traveloka Score Pill Style) */}
+                          {/* Rating & Review Count (Honest state: hides fake 5.0 when 0 reviews) */}
                           <div className="flex flex-wrap items-center gap-2 mt-2">
-                            <div className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md font-bold text-[13px] tabular-nums">
-                              <Star className="w-3.5 h-3.5 fill-sky-700 text-sky-700" />
-                              <span>{service.rating.toFixed(1)} / 5</span>
-                            </div>
-                            <span className="text-[13px] font-semibold text-slate-700">{getRatingTierLabel(service.rating, isEn)}</span>
-                            <span className="text-[13px] text-slate-600 tabular-nums font-medium">({service.reviewCount} {t.reviewsCount})</span>
+                            {service.reviewCount > 0 ? (
+                              <>
+                                <div className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md font-bold text-[13px] tabular-nums">
+                                  <Star className="w-3.5 h-3.5 fill-sky-700 text-sky-700" />
+                                  <span>{service.rating.toFixed(1)} / 5</span>
+                                </div>
+                                <span className="text-[13px] font-semibold text-slate-700">{getRatingTierLabel(service.rating, isEn)}</span>
+                                <span className="text-[13px] text-slate-600 tabular-nums font-medium">({service.reviewCount} {t.reviewsCount})</span>
+                              </>
+                            ) : (
+                              <span className="text-slate-500 text-[12px] font-medium">
+                                {isEn ? 'No reviews yet' : 'Chưa có đánh giá'}
+                              </span>
+                            )}
                             {isPublicBadgeVisible(service.vendorBadgeTier) && (
                               <span
                                 className={`inline-flex items-center px-2 py-0.5 rounded-md text-[12px] font-semibold border ${
