@@ -23,7 +23,6 @@ import {
   Gift,
   Copy,
   Check,
-  Sparkles,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -668,7 +667,6 @@ export function Search() {
 
   const currentSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
   const currentSortLabel = isEn ? currentSortOption.labelEn : currentSortOption.labelVi;
-  const dealsCount = useMemo(() => services.filter((s) => s.hasFlashSale).length, [services]);
 
   const hasActiveFilters = Boolean(
     sortBy !== 'popular' ||
@@ -787,49 +785,25 @@ export function Search() {
                 )}
               </div>
 
-              {/* SPECIAL DEALS & FLASH SALE FILTER (Standout styling with watermark icon & highlight border) */}
+              {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}
               <label
-                className={`relative flex items-center justify-between p-3 rounded-xl border transition-colors duration-150 cursor-pointer select-none overflow-hidden ${
+                className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors duration-150 cursor-pointer select-none ${
                   onlyOnSale
-                    ? 'bg-amber-50 border-amber-400'
-                    : 'bg-amber-50/60 border-amber-200/90 hover:border-amber-300 hover:bg-amber-100/50'
+                    ? 'bg-orange-50/80 border-orange-300'
+                    : 'bg-white border-slate-200/80 hover:border-orange-300 hover:bg-orange-50/40'
                 }`}
               >
-                {/* Watermark accent icon behind */}
-                <div className="absolute -right-1 -bottom-2 opacity-15 pointer-events-none select-none">
-                  <Sparkles className="w-16 h-16 text-amber-600" />
-                </div>
-
-                <div className="flex items-center gap-2.5 z-10 min-w-0 pr-2">
-                  <div
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                      onlyOnSale ? 'bg-amber-500 text-white' : 'bg-amber-100 text-amber-700'
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4 fill-current" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-bold text-[13px] text-slate-900 block leading-tight">
-                      {isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}
-                    </span>
-                    <span className="text-[11px] text-amber-800 font-medium block truncate">
-                      {isEn ? 'Only show discounted tours' : 'Chỉ xem tour đang giảm giá'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 z-10">
-                  {dealsCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-200/80 text-amber-900 tabular-nums">
-                      {dealsCount}
-                    </span>
-                  )}
+                <div className="flex items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={onlyOnSale}
                     onChange={(e) => setOnlyOnSale(e.target.checked)}
-                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-amber-300 cursor-pointer"
+                    className="w-4 h-4 rounded text-orange-600 accent-orange-600 focus:ring-orange-500 border-slate-300 cursor-pointer"
                   />
+                  <span className={`text-[13px] font-bold flex items-center gap-1.5 ${onlyOnSale ? 'text-orange-800' : 'text-slate-800'}`}>
+                    <span>{isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}</span>
+                    <Tag className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  </span>
                 </div>
               </label>
 
