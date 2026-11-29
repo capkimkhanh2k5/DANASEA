@@ -544,15 +544,10 @@ export function Checkout() {
 
                 {/* Section 1: Customer Contact Info */}
                 <div className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between border-b pb-2 border-slate-100">
+                  <div className="border-b pb-2 border-slate-100">
                     <h2 className="text-base sm:text-lg font-bold text-slate-900">
                       {isEn ? "1. Lead Traveler Information" : "1. Thông tin người đặt vé"}
                     </h2>
-                    {isAuthenticated && (
-                      <span className="text-xs text-emerald-700 font-medium flex items-center gap-1 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> {isEn ? "Synced from account" : "Đã đồng bộ tài khoản"}
-                      </span>
-                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -868,7 +863,7 @@ export function Checkout() {
                 <>
                   {vendorVouchers.length > 0 && (
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800 px-0.5">
+                      <p className="text-xs font-semibold text-amber-900 px-0.5">
                         {isEn ? "Shop Vouchers (Stackable with Flash Sale)" : "Mã ưu đãi của Đối tác (Cộng dồn được với Flash Sale)"}
                       </p>
                       {vendorVouchers.map((voucher) => (
@@ -914,7 +909,7 @@ export function Checkout() {
 
                   {availableVouchers.length > 0 && (
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 px-0.5">
+                      <p className="text-xs font-semibold text-emerald-900 px-0.5">
                         {isEn ? "Personal & Compensation Vouchers" : "Voucher cá nhân & bồi thường"}
                       </p>
                       {availableVouchers.map((voucher) => (

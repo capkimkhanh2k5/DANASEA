@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MessageSquare, X, Smile } from 'lucide-react';
 import { useAiModalStore } from '../../store/useAiModalStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { AiChatPopup } from './AiChatPopup';
 import { MessagesPopup } from './MessagesPopup';
 import { DanaseaAiMascot } from './DanaseaAiMascot';
@@ -12,9 +13,17 @@ interface FloatingCustomerDeckProps {
 export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
   unreadMessagesCount = 0,
 }) => {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { isOpen: isAiOpen, toggleAiModal, closeAiModal } = useAiModalStore();
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
-  const [isBubbleDismissed, setIsBubbleDismissed] = useState(false);
+  const [isBubbleDismissed, setIsBubbleDismissed] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsBubbleDismissed(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleOpenAiAssistant = () => {
     if (isMessagesOpen) {
@@ -35,8 +44,10 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
       {/* Cửa sổ Pop-up Trợ lý Hải Trình */}
       <AiChatPopup />
 
-      {/* Cửa sổ Pop-up Tin nhắn & Hỗ trợ */}
-      <MessagesPopup isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
+      {/* Cửa sổ Pop-up Tin nhắn & Hỗ trợ (chỉ hiện khi đã đăng nhập) */}
+      {isAuthenticated && (
+        <MessagesPopup isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
+      )}
 
       {/* Floating Action Stack */}
       <aside
@@ -44,8 +55,9 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
         aria-label="Tiện ích hỗ trợ và tư vấn dịch vụ"
         className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3 select-none"
       >
-        {/* Nút 1 (Phía trên): Tin nhắn hỗ trợ */}
-        <div className="relative group/chat flex items-center">
+        {/* Nút 1 (Phía trên): Tin nhắn hỗ trợ (chỉ hiện khi đã đăng nhập) */}
+        {isAuthenticated && (
+          <div className="relative group/chat flex items-center">
           {/* Tooltip hover */}
           <span className="absolute right-full mr-3 px-2.5 py-1 rounded-lg bg-slate-900/90 text-white text-xs font-medium whitespace-nowrap opacity-0 group-hover/chat:opacity-100 transition-opacity duration-150 pointer-events-none shadow-md">
             Tin nhắn hỗ trợ
@@ -71,6 +83,7 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             )}
           </button>
         </div>
+        )}
 
         {/* Nút 2 (Phía dưới): Trợ lý AI DANASEA theo thiết kế mascot và hộp thoại chào mừng */}
         <div className="relative group/ai flex items-end">

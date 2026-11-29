@@ -3,7 +3,7 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { apiClient } from '../../services/apiClient';
 
 interface GuestCard {
-  imageUrl: string;
+  customerAvatar?: string;
   guestName: string;
   guestLocation: string;
   activity: string;
@@ -13,6 +13,55 @@ interface GuestCard {
   rating: number;
   isReal?: boolean;
 }
+
+const AVATAR_PALETTES = [
+  { bg: 'bg-sky-100', text: 'text-sky-800', border: 'border-sky-200' },
+  { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-200' },
+  { bg: 'bg-blue-100', text: 'text-blue-800', border: 'border-blue-200' },
+  { bg: 'bg-teal-100', text: 'text-teal-800', border: 'border-teal-200' },
+  { bg: 'bg-amber-100', text: 'text-amber-800', border: 'border-amber-200' },
+  { bg: 'bg-slate-100', text: 'text-slate-800', border: 'border-slate-200' },
+];
+
+const getAvatarPalette = (name: string) => {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % AVATAR_PALETTES.length;
+  return AVATAR_PALETTES[index];
+};
+
+const getInitials = (name: string): string => {
+  if (!name) return 'U';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
+const GuestAvatar: React.FC<{ avatarUrl?: string; name: string }> = ({ avatarUrl, name }) => {
+  const [hasError, setHasError] = useState(false);
+  const palette = getAvatarPalette(name);
+
+  if (avatarUrl && !hasError) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0"
+        onError={() => setHasError(true)}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`w-11 h-11 rounded-full ${palette.bg} ${palette.text} ${palette.border} font-bold text-sm flex items-center justify-center border shrink-0 select-none`}
+    >
+      {getInitials(name)}
+    </div>
+  );
+};
 
 export const GuestGalleryMarquee: React.FC = () => {
   const { language } = useLanguageStore();
@@ -40,7 +89,7 @@ export const GuestGalleryMarquee: React.FC = () => {
               for (const r of reviews) {
                 if (r.isVisible !== false && r.comment && r.comment.trim()) {
                   cards.push({
-                    imageUrl: r.customerAvatar || s.primaryImageUrl || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=400&q=80',
+                    customerAvatar: r.customerAvatar?.trim() || undefined,
                     guestName: r.customerName || (language === 'en' ? 'Verified Guest' : 'Du khách DANASEA'),
                     guestLocation: language === 'en' ? 'Verified Experience' : 'Đã trải nghiệm',
                     activity: s.name,
@@ -112,54 +161,22 @@ export const GuestGalleryMarquee: React.FC = () => {
   }
 
   return (
-    <div className="py-8 sm:py-12 overflow-hidden bg-transparent">
-      <style>{`
-        @keyframes marquee-left {
-          0% { transform: translate3d(0, 0, 0); }
-          100% { transform: translate3d(-50%, 0, 0); }
-        }
-        @keyframes marquee-right {
-          0% { transform: translate3d(-50%, 0, 0); }
-          100% { transform: translate3d(0, 0, 0); }
-        }
-        .animate-marquee-left {
-          display: flex;
-          width: max-content;
-          will-change: transform;
-          animation: marquee-left 45s linear infinite;
-        }
-        .animate-marquee-right {
-          display: flex;
-          width: max-content;
-          will-change: transform;
-          animation: marquee-right 45s linear infinite;
-        }
-        .animate-marquee-left:hover,
-        .animate-marquee-right:hover {
-          animation-play-state: paused;
-        }
-      `}</style>
-
-      {/* Row 1: Left */}
-      <div className="flex overflow-hidden mb-4 sm:mb-6">
-        <div className="animate-marquee-left flex gap-4 sm:gap-6 pl-4">
-          {[...row1, ...row1].map((card, idx) => (
+    <div className="py-8 sm:py-12 bg-transparent">
+      {/* Row 1 */}
+      <div className="overflow-x-auto pb-4 scrollbar-none snap-x mb-4 sm:mb-6">
+        <div className="flex gap-4 sm:gap-6 pl-4 w-max">
+          {row1.map((card, idx) => (
             <div
               key={`r1-${idx}`}
-              className="w-72 sm:w-80 shrink-0 bg-white/90 backdrop-blur-md rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all duration-300 -translate-y-0.5"
+              className="w-72 sm:w-80 shrink-0 snap-start bg-white rounded-2xl p-4 border border-slate-200 hover:border-slate-300 transition-colors duration-200"
             >
               <div className="flex items-center gap-3 mb-3">
-                <img
-                  src={card.imageUrl}
-                  alt={card.guestName}
-                  className="w-12 h-12 rounded-full object-cover border border-slate-200"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=400&q=80';
-                  }}
-                />
+                <GuestAvatar avatarUrl={card.customerAvatar} name={card.guestName} />
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-bold text-slate-900 truncate">{card.guestName}</h4>
-                  <p className="text-xs text-slate-500 truncate">{card.guestLocation}</p>
+                  <p className="text-sm font-bold text-slate-900 truncate">{card.guestName}</p>
+                  <p className="text-xs text-slate-500 truncate">
+                    {language === 'en' ? (card.activityEn || card.guestLocation) : (card.activity || card.guestLocation)}
+                  </p>
                 </div>
                 <div className="flex items-center gap-0.5 text-amber-500 font-bold text-xs">
                   <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
@@ -174,26 +191,21 @@ export const GuestGalleryMarquee: React.FC = () => {
         </div>
       </div>
 
-      {/* Row 2: Right */}
-      <div className="flex overflow-hidden">
-        <div className="animate-marquee-right flex gap-4 sm:gap-6 pl-4">
-          {[...row2, ...row2].map((card, idx) => (
+      {/* Row 2 */}
+      <div className="overflow-x-auto pb-2 scrollbar-none snap-x">
+        <div className="flex gap-4 sm:gap-6 pl-4 w-max">
+          {row2.map((card, idx) => (
             <div
               key={`r2-${idx}`}
-              className="w-72 sm:w-80 shrink-0 bg-white/90 backdrop-blur-md rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all duration-300 -translate-y-0.5"
+              className="w-72 sm:w-80 shrink-0 snap-start bg-white rounded-2xl p-4 border border-slate-200 hover:border-slate-300 transition-colors duration-200"
             >
               <div className="flex items-center gap-3 mb-3">
-                <img
-                  src={card.imageUrl}
-                  alt={card.guestName}
-                  className="w-12 h-12 rounded-full object-cover border border-slate-200"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=400&q=80';
-                  }}
-                />
+                <GuestAvatar avatarUrl={card.customerAvatar} name={card.guestName} />
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-bold text-slate-900 truncate">{card.guestName}</h4>
-                  <p className="text-xs text-slate-500 truncate">{card.guestLocation}</p>
+                  <p className="text-sm font-bold text-slate-900 truncate">{card.guestName}</p>
+                  <p className="text-xs text-slate-500 truncate">
+                    {language === 'en' ? (card.activityEn || card.guestLocation) : (card.activity || card.guestLocation)}
+                  </p>
                 </div>
                 <div className="flex items-center gap-0.5 text-amber-500 font-bold text-xs">
                   <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>

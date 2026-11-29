@@ -92,9 +92,7 @@ export function Cart() {
 
               {items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 bg-white rounded-2xl border border-slate-200/80 shadow-xs text-center px-4">
-                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 text-slate-400 flex items-center justify-center mb-4">
-                    <ShoppingCart className="w-6 h-6" />
-                  </div>
+                  <ShoppingCart className="w-10 h-10 text-slate-400 mb-3" />
                   <h2 className="text-lg font-bold text-slate-900 mb-1">
                     {isEn ? "Your cart is empty" : "Giỏ hàng của bạn đang trống"}
                   </h2>
@@ -135,7 +133,7 @@ export function Cart() {
                         <img className={`w-full h-full object-cover ${isExpired ? 'grayscale-40 opacity-90' : ''}`} alt={title} src={image} />
                         {isExpired && (
                           <div className="absolute inset-0 bg-slate-900/30 flex items-center justify-center p-2 text-center">
-                            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shadow-md flex items-center gap-1">
+                            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-bold shadow-md flex items-center gap-1">
                               <AlertCircle className="w-3.5 h-3.5" />
                               {isEn ? "Expired slot" : "Đã qua giờ"}
                             </span>
@@ -154,7 +152,7 @@ export function Cart() {
 
                             <div className="flex items-center gap-2">
                               {isExpired && (
-                                <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[11px] font-semibold border border-rose-200 flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 flex items-center gap-1">
                                   <AlertCircle className="w-3 h-3" />
                                   {isEn ? "Past departure" : "Quá giờ khởi hành"}
                                 </span>
@@ -260,7 +258,7 @@ export function Cart() {
                         <h4 className="text-xs font-bold text-slate-900 truncate">
                           {isEn ? "GoPro Hero 11 Camera" : "Máy quay GoPro Hero 11"}
                         </h4>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-600">
                           {isEn ? "Includes floating grip & 64GB card" : "Kèm phao nổi & thẻ nhớ 64GB"}
                         </p>
                       </div>
@@ -288,7 +286,7 @@ export function Cart() {
                         <h4 className="text-xs font-bold text-slate-900 truncate">
                           {isEn ? "Hotel to Pier Shuttle Bus" : "Xe đón khách sạn ra bến"}
                         </h4>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-600">
                           {isEn ? "Pick-up in Son Tra district" : "Đón trả tận nơi tại Sơn Trà"}
                         </p>
                       </div>
@@ -345,7 +343,7 @@ export function Cart() {
                 </div>
 
                 {/* Safety & Cancellation Notice */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2.5 mt-1">
+                <div className="pt-3 border-t border-slate-100 flex items-start gap-2.5 mt-1">
                   <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="flex-1 text-xs">
                     <p className="font-bold text-slate-900">
@@ -376,7 +374,7 @@ export function Cart() {
                 </button>
 
                 {hasExpiredItems && (
-                  <p className="text-[11px] text-rose-600 text-center font-medium leading-normal">
+                  <p className="text-xs text-rose-700 text-center font-medium leading-normal">
                     {isEn
                       ? "Cart has experiences with past departure times. Remove or change slot to checkout."
                       : "Giỏ hàng có trải nghiệm đã qua giờ khởi hành. Hãy xóa hoặc chọn lại ca mới để thanh toán."}

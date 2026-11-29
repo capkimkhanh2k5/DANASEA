@@ -114,9 +114,8 @@ export function AiAssistant() {
               <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                 {isEn ? "AI Trip Planner Assistant" : "Trợ lý AI Lên lịch trình"}
               </h1>
-              <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>{isEn ? "Da Nang ocean experiences & marine weather advisory" : "Tư vấn trải nghiệm biển & điều kiện sóng gió Đà Nẵng"}</span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isEn ? "Da Nang ocean experiences & marine weather advisory" : "Tư vấn trải nghiệm biển & điều kiện sóng gió Đà Nẵng"}
               </p>
             </div>
           </div>

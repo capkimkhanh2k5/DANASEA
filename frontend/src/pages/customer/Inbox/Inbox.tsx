@@ -351,7 +351,6 @@ export function Inbox() {
                             <div className="w-12 h-12 rounded-full bg-sky-50 border border-sky-200 text-sky-800 flex items-center justify-center font-bold text-sm">
                               {vendorName.slice(0, 2).toUpperCase()}
                             </div>
-                            <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-white rounded-full" />
                           </div>
 
                           <div className="flex-1 min-w-0">
@@ -411,26 +410,20 @@ export function Inbox() {
                           <div className="w-10 h-10 rounded-full bg-sky-50 border border-sky-200 text-sky-800 flex items-center justify-center font-bold text-sm">
                             {activeVendorName.slice(0, 2).toUpperCase()}
                           </div>
-                          <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full" />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">
-                              {activeVendorName}
-                            </h2>
-                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
-                              {isEn ? "Verified Operator" : "Đối tác xác minh"}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                            <span>{isEn ? "Active now" : "Đang hoạt động"}</span>
-                            {activeConversation.masterOrderId && (
-                              <span className="text-slate-400 font-mono ml-1">
-                                • {isEn ? `Order #${formatDisplayCode(activeConversation.masterOrderId, 'ORD')}` : `Đơn #${formatDisplayCode(activeConversation.masterOrderId, 'ORD')}`}
-                              </span>
-                            )}
-                          </p>
+                          <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                            {activeVendorName}
+                          </h2>
+                          {activeConversation.masterOrderId ? (
+                            <p className="text-xs text-slate-500 font-mono mt-0.5">
+                              {isEn ? `Order #${formatDisplayCode(activeConversation.masterOrderId, 'ORD')}` : `Đơn #${formatDisplayCode(activeConversation.masterOrderId, 'ORD')}`}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {isEn ? "Direct message" : "Trao đổi trực tiếp"}
+                            </p>
+                          )}
                         </div>
                       </div>
 
