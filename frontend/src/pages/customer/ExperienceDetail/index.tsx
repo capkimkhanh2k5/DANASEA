@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   CheckCircle2,
   X,
   SearchX,
@@ -914,25 +915,37 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 </div>
               </section>
 
-              {/* Service Options (Gói dịch vụ) - Shown in overview only when multiple options exist */}
-              {service.options && service.options.length > 1 && (
+              {/* Service Options (Gói dịch vụ) */}
+              {service.options && service.options.length > 0 && (
                 <section data-ui="experience-options" className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-slate-900">Chi tiết các gói dịch vụ</h2>
-                    <span className="text-xs text-slate-500 font-medium">{service.options.length} lựa chọn</span>
+                    <h2 className="text-xl font-bold text-slate-900">Lựa chọn gói dịch vụ</h2>
+                    {service.options.length > 1 && (
+                      <span className="text-xs text-slate-500 font-medium">{service.options.length} lựa chọn</span>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 gap-2.5">
                     {service.options.map((opt) => {
                       const isSelected = selectedOptionId === opt.id;
                       const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
                       const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
+                      const optDiscountPct = optFlashSale
+                        ? Math.max(
+                            1,
+                            Math.round(
+                              optFlashSale.actualDiscountPercent > 0
+                                ? optFlashSale.actualDiscountPercent
+                                : ((optFlashSale.originalPrice - optFlashSale.salePrice) / optFlashSale.originalPrice) * 100
+                            )
+                          )
+                        : 0;
                       return (
                         <div
                           key={opt.id}
                           onClick={() => setSelectedOptionId(opt.id)}
-                          className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          className={`p-3.5 rounded-xl border-2 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             isSelected
-                              ? 'bg-sky-50/60 border-sky-600 ring-1 ring-sky-600'
+                              ? 'bg-sky-50/60 border-sky-500 ring-1 ring-sky-500'
                               : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
                           }`}
                         >
@@ -942,18 +955,31 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                               <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700">
                                 {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
                               </span>
+                              {optFlashSale && optDiscountPct > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-xs font-bold shrink-0">
+                                  <Zap className="w-3 h-3 fill-white" />
+                                  <span>Flash Sale -{optDiscountPct}%</span>
+                                </span>
+                              )}
                             </div>
                             {opt.benefits && (
                               <p className="text-sm text-slate-600 leading-relaxed max-w-[60ch]">{opt.benefits}</p>
                             )}
                           </div>
-                          <div className="flex items-baseline gap-1.5 shrink-0 whitespace-nowrap">
-                            <span className="font-bold text-base text-[#991b1b] tabular-nums">
-                              {optDisplayPrice.toLocaleString('vi-VN')}₫
-                            </span>
-                            <span className="text-xs text-slate-500 font-medium">
-                              {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
-                            </span>
+                          <div className="flex flex-col sm:items-end shrink-0">
+                            {optFlashSale && optFlashSale.originalPrice > optDisplayPrice && (
+                              <span className="text-xs text-slate-500 line-through tabular-nums">
+                                {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
+                              </span>
+                            )}
+                            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                              <span className="font-bold text-base text-[#991b1b] tabular-nums">
+                                {optDisplayPrice.toLocaleString('vi-VN')}₫
+                              </span>
+                              <span className="text-xs text-slate-500 font-medium">
+                                {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1091,9 +1117,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                 : 'Chọn ngày khởi hành'}
                             </span>
                           </div>
-                          <span className="text-xs font-semibold text-sky-700 hover:text-sky-800 shrink-0 ml-2">
-                            {isDatePickerOpen ? 'Đóng lịch' : 'Đổi ngày'}
-                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-500 transition-transform duration-200 shrink-0 ml-2 ${
+                              isDatePickerOpen ? 'rotate-180 text-sky-700' : ''
+                            }`}
+                          />
                         </button>
 
                         {isDatePickerOpen && (
