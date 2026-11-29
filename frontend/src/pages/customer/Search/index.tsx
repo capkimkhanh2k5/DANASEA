@@ -688,7 +688,7 @@ export function Search() {
       {/* =========================================================================
           TOP UNIFIED SEARCH & CONTROL STRIP WITH SCENIC OCEAN BACKDROP (Full Bleed Under Header)
          ========================================================================= */}
-      <section className="relative pt-24 sm:pt-28 pb-8 sm:pb-10 px-4 sm:px-6 lg:px-8 z-20 overflow-visible">
+      <section className="relative pt-32 sm:pt-40 lg:pt-48 pb-16 sm:pb-24 lg:pb-32 px-4 sm:px-6 lg:px-8 z-20 overflow-visible">
         <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           <img
             src="/images/scenes/mykhe-danang-1.jpg"
