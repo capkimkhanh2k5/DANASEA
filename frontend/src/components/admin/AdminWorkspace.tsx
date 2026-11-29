@@ -109,6 +109,9 @@ export function AdminPagination({
 
   const isFirstPage = validCurrentPage <= 1;
   const isLastPage = validCurrentPage >= safeTotalPages;
+  const windowSize = Math.min(3, safeTotalPages);
+  const startPage = Math.max(1, Math.min(validCurrentPage, safeTotalPages - windowSize + 1));
+  const visiblePages = Array.from({ length: windowSize }, (_, idx) => startPage + idx);
 
   return (
     <nav
@@ -143,16 +146,23 @@ export function AdminPagination({
           <span>Trước</span>
         </button>
 
-        <div className="admin-pagination__pages" role="group" aria-label="Trang hiện tại">
-          <button
-            type="button"
-            className="admin-pagination__btn admin-pagination__btn--page admin-pagination__btn--active"
-            aria-current="page"
-            aria-label={`Trang hiện tại ${validCurrentPage}`}
-            disabled
-          >
-            {validCurrentPage}
-          </button>
+        <div className="admin-pagination__pages" role="group" aria-label="Danh sách số trang">
+          {visiblePages.map((pageNum) => {
+            const isCurrent = pageNum === validCurrentPage;
+            return (
+              <button
+                key={pageNum}
+                type="button"
+                className={`admin-pagination__btn admin-pagination__btn--page ${isCurrent ? 'admin-pagination__btn--active' : ''}`}
+                aria-current={isCurrent ? 'page' : undefined}
+                aria-label={isCurrent ? `Trang hiện tại ${pageNum}` : `Trang ${pageNum}`}
+                disabled={isCurrent}
+                onClick={isCurrent ? undefined : () => onPageChange(pageNum)}
+              >
+                {pageNum}
+              </button>
+            );
+          })}
         </div>
 
         <button
