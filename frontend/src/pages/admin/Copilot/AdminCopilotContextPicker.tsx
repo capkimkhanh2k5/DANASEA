@@ -131,11 +131,11 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
   // Copy helper
   const handleCopyCode = (code: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const clean = code.replace(/^#/, '');
-    navigator.clipboard.writeText(clean);
-    setCopiedCode(clean);
+    const formatted = code.trim().startsWith('#') ? code.trim() : `#${code.trim()}`;
+    navigator.clipboard?.writeText(formatted);
+    setCopiedCode(formatted);
     setTimeout(() => {
-      setCopiedCode((prev) => (prev === clean ? null : prev));
+      setCopiedCode((prev) => (prev === formatted ? null : prev));
     }, 2000);
   };
 
@@ -354,7 +354,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                 {filteredOrders.map((order) => {
                   const dispCode = formatDisplayCode(order.id, 'ORD');
                   const isSelected = selectedItem?.id === order.id && selectedItem.type === 'ORDER';
-                  const isCopied = copiedCode === dispCode;
+                  const isCopied = copiedCode === `#${dispCode}`;
 
                   return (
                     <div
@@ -449,7 +449,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                   const dispCode = formatDisplayCode(dispute.id, 'DISP');
                   const orderCode = dispute.orderId ? formatDisplayCode(dispute.orderId, 'ORD') : null;
                   const isSelected = selectedItem?.id === dispute.id && selectedItem.type === 'DISPUTE';
-                  const isCopied = copiedCode === dispCode;
+                  const isCopied = copiedCode === `#${dispCode}`;
 
                   return (
                     <div
@@ -566,7 +566,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                 className="copilot-context-preview__copy-btn"
                 onClick={(e) => handleCopyCode(selectedItem.displayCode, e)}
               >
-                {copiedCode === selectedItem.displayCode ? (
+                {copiedCode === `#${selectedItem.displayCode}` ? (
                   <>
                     <Check size={11} className="text-emerald-600" />
                     <span>Đã chép mã</span>

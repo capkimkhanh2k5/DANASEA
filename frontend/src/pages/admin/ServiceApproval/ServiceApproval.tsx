@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { FileSearch, Filter, Search } from 'lucide-react';
+import { ChevronDown, FileSearch, Filter, Search } from 'lucide-react';
 import { MOCK_ADMIN_SERVICES, MOCK_ADMIN_CATEGORIES, MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import { adminServiceApprovalService, getAdminServiceError } from '../../../services/adminServiceApprovalService';
 import { adminVendorService } from '../../../services/adminVendorService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
+import type { Category } from '../../../types';
 import type { AdminServiceResult } from '../../../types/adminServiceApproval';
 import { AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   applyServiceDecision,
+  excludeDraftServices,
   filterServices,
   type ServiceDecisionKind,
   type ServiceRecord,
@@ -23,21 +25,23 @@ import './ServiceApproval.css';
 function mapResultToRecord(
   s: AdminServiceResult,
   vendorMap?: Map<string, string>,
-  categoryMap?: Map<string, string>
+  categoryMap?: Map<string, string>,
+  demo = false
 ): ServiceRecord {
   const thumb = (s.images && s.images[0]?.url) || '';
   const vendorName =
     vendorMap?.get(s.vendorId) ||
-    MOCK_ADMIN_VENDORS.find(v => v.id === s.vendorId)?.businessName ||
+    (demo ? MOCK_ADMIN_VENDORS.find(v => v.id === s.vendorId)?.businessName : undefined) ||
     (s.vendorId ? `Đối tác #${formatDisplayCode(s.vendorId, 'VEN')}` : 'Chưa liên kết đối tác');
 
   const categoryName =
     categoryMap?.get(s.categoryId) ||
-    MOCK_ADMIN_CATEGORIES.find(c => c.id === s.categoryId)?.name ||
+    (demo ? MOCK_ADMIN_CATEGORIES.find(c => c.id === s.categoryId)?.name : undefined) ||
     'Hoạt động biển';
 
   return {
     id: s.id,
+    serviceCode: (s as AdminServiceResult & { serviceCode?: string | null }).serviceCode ?? null,
     vendorId: s.vendorId,
     vendorName,
     categoryId: s.categoryId,
@@ -72,9 +76,12 @@ export function ServiceApproval() {
   const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
 
   const [review, setReview] = useState<ServiceReviewState>(() => ({
-    services: demo ? MOCK_ADMIN_SERVICES : [],
+    services: demo ? excludeDraftServices(MOCK_ADMIN_SERVICES) : [],
     timeline: [],
   }));
+  const [categories, setCategories] = useState<Pick<Category, 'id' | 'name'>[]>(() =>
+    demo ? MOCK_ADMIN_CATEGORIES : []
+  );
   const [loading, setLoading] = useState(() => !demo);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
@@ -122,16 +129,20 @@ export function ServiceApproval() {
         }
 
         const categoryMap = new Map<string, string>();
+        let loadedCategories: Pick<Category, 'id' | 'name'>[] = [];
         if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
-          categoriesRes.value.forEach(c => {
-            if (c.id && c.name) {
-              categoryMap.set(c.id, c.name);
-            }
+          loadedCategories = [...categoriesRes.value]
+            .filter(c => Boolean(c.id && c.name))
+            .map(c => ({ id: c.id, name: c.name }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+          loadedCategories.forEach(c => {
+            categoryMap.set(c.id, c.name);
           });
         }
+        setCategories(loadedCategories);
 
-        const mapped = servicesRes.value
-          .map(s => mapResultToRecord(s, vendorMap, categoryMap))
+        const mapped = excludeDraftServices(servicesRes.value)
+          .map(s => mapResultToRecord(s, vendorMap, categoryMap, demo))
           .sort((a, b) => {
             const isPendingA = a.status === 'PENDING_APPROVAL' || (a.status as string) === 'PENDING_REVIEW';
             const isPendingB = b.status === 'PENDING_APPROVAL' || (b.status as string) === 'PENDING_REVIEW';
@@ -197,6 +208,7 @@ export function ServiceApproval() {
   };
 
   const initiateDecision = (kind: ServiceDecisionKind) => {
+    if (selected?.status === 'DRAFT') return;
     setDecisionKind(kind);
     if (kind === 'reject') {
       setRejectReason(selected?.rejectionReason || '');
@@ -302,25 +314,30 @@ export function ServiceApproval() {
             />
           </label>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="admin-services-filter-controls">
             <label className="admin-field admin-services-category-filter">
               <Filter size={16} aria-hidden="true" />
               <span>Danh mục</span>
-              <select
-                value={categoryFilter}
-                onChange={e => {
-                  setCategoryFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                aria-label="Lọc theo danh mục biển"
-              >
-                <option value="all">Tất cả danh mục biển</option>
-                {MOCK_ADMIN_CATEGORIES.map(category => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+              <div className="admin-select-wrap">
+                <select
+                  className="admin-select-input"
+                  value={categoryFilter}
+                  disabled={!demo && categories.length === 0}
+                  onChange={e => {
+                    setCategoryFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Lọc theo danh mục biển"
+                >
+                  <option value="all">Tất cả danh mục biển</option>
+                  {categories.map(category => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className="admin-select-chevron" aria-hidden="true" />
+              </div>
             </label>
 
             {(search || status !== 'all' || categoryFilter !== 'all') && (
@@ -526,6 +543,10 @@ export function ServiceApproval() {
                       Dịch vụ đang tạm ngưng mở bán
                     </span>
                   )
+                ) : selected.status === 'DRAFT' ? (
+                  <span className="text-sm font-semibold text-slate-600 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200">
+                    Bản nháp đối tác · Chưa gửi duyệt
+                  </span>
                 ) : (
                   <>
                     <AdminButton

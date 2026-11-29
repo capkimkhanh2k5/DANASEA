@@ -27,6 +27,59 @@
 .admin-shell button[aria-busy='true'] { cursor: progress; }
 .admin-shell :is(input,select,textarea) { transition: border-color var(--admin-motion-fast), box-shadow var(--admin-motion-fast); }
 .admin-shell :is(input,select,textarea):focus-visible { outline: 2px solid var(--admin-primary); outline-offset: 2px; }
+
+.admin-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.admin-select-input {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 36px 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color var(--admin-motion-fast), box-shadow var(--admin-motion-fast), background-color var(--admin-motion-fast);
+}
+
+.admin-select-input:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background-color: #f8fafc;
+}
+
+.admin-select-input:focus-visible {
+  outline: 2px solid var(--admin-primary, #0B5D6F);
+  outline-offset: 2px;
+  border-color: var(--admin-primary, #0B5D6F);
+}
+
+.admin-select-input:disabled {
+  background-color: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.admin-select-chevron {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+  color: #64748b;
+  transition: color var(--admin-motion-fast);
+}
+
+.admin-select-wrap:hover .admin-select-chevron {
+  color: #0f172a;
+}
 .admin-button--danger { border-color: #dfb8bc; color: #a53642; background: #fff8f8; }
 .admin-button--danger:hover:not(:disabled) { background: #fbecee; border-color: #c88d96; color: #8e2632; }
 .admin-button--primary:hover:not(:disabled) { box-shadow: 0 2px 8px rgba(11, 93, 111, 0.2); }

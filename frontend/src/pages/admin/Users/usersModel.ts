@@ -1,4 +1,5 @@
 import type { Role, User } from '../../../types';
+import { matchesDisplayCodeOrId } from '../../../utils/displayCode';
 
 export type UserStatusFilter = 'all' | 'active' | 'locked';
 export type UserEmailFilter = 'all' | 'verified' | 'unverified';
@@ -61,7 +62,7 @@ export function filterUsers(
       user.fullName.toLowerCase().includes(search) ||
       user.email.toLowerCase().includes(search) ||
       user.phone.includes(search) ||
-      user.id.toLowerCase().includes(search);
+      matchesDisplayCodeOrId(search, user.id, 'USR');
 
     const matchesRole = role === 'all' || user.role === role;
 

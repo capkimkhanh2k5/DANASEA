@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { AlertCircle, FileText, Maximize2, Minimize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { AlertCircle, ExternalLink, FileText, Maximize2, Minimize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { AdminDialog } from './AdminDialog';
 import {
   DEFAULT_ZOOM,
@@ -24,6 +24,8 @@ export interface AdminDocumentPreviewModalProps {
   isRetrying?: boolean;
 }
 
+const LOAD_TIMEOUT_MS = 15000;
+
 export function AdminDocumentPreviewModal({
   open,
   onClose,
@@ -37,27 +39,57 @@ export function AdminDocumentPreviewModal({
   const [position, setPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
-  const [imageLoading, setImageLoading] = useState<boolean>(true);
-  const [imageError, setImageError] = useState<boolean>(false);
   const [retryKey, setRetryKey] = useState<number>(0);
+  const [settled, setSettled] = useState<{ key: string; status: 'loaded' | 'error' } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const activeKeyRef = useRef<string>('');
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastWheelTimeRef = useRef<number>(0);
   const accumulatedDeltaRef = useRef<number>(0);
 
-  const isHttpUrl = Boolean(imageUrl && imageUrl.startsWith('http'));
+  const normalizedUrl = imageUrl?.trim() || '';
+  const isHttpUrl = Boolean(normalizedUrl && normalizedUrl.startsWith('http'));
+  const isPdfUrl = Boolean(isHttpUrl && /\.pdf(?:$|[?#])/i.test(normalizedUrl));
+  const currentDocKey = open && isHttpUrl ? `${normalizedUrl}::${retryKey}` : '';
 
-  // Reset zoom, position, loading & error states when modal opens or document changes
+  const isSettled = Boolean(currentDocKey) && settled?.key === currentDocKey;
+  const imageError = isPdfUrl ? false : (isSettled && settled?.status === 'error');
+  const imageLoading = isPdfUrl ? false : (Boolean(currentDocKey) && !isSettled);
+
+  // Reset zoom and pan when modal opens or switches document
   useEffect(() => {
     if (open) {
       setZoom(DEFAULT_ZOOM);
       setPosition({ x: 0, y: 0 });
       setIsDragging(false);
-      setImageError(false);
-      setImageLoading(Boolean(imageUrl && imageUrl.startsWith('http')));
     }
-  }, [open, imageUrl, retryKey]);
+  }, [open, normalizedUrl, retryKey]);
+
+  // Synchronize active key & already-cached images (where onLoad may complete synchronously or already be complete)
+  useLayoutEffect(() => {
+    activeKeyRef.current = currentDocKey;
+    if (!open || !currentDocKey || isPdfUrl) return;
+    const img = imgRef.current;
+    if (img && img.complete) {
+      setSettled({
+        key: currentDocKey,
+        status: img.naturalWidth > 0 ? 'loaded' : 'error',
+      });
+    }
+  }, [open, currentDocKey, isPdfUrl]);
+
+  // Safety timeout so broken/stalled third-party streams fail cleanly instead of spinning forever
+  useEffect(() => {
+    if (!open || !currentDocKey || isPdfUrl || isSettled) return;
+    const timer = window.setTimeout(() => {
+      if (activeKeyRef.current === currentDocKey) {
+        setSettled(prev => (prev?.key === currentDocKey ? prev : { key: currentDocKey, status: 'error' }));
+      }
+    }, LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, currentDocKey, isPdfUrl, isSettled]);
 
   // Zoom handlers for toolbar buttons
   const handleZoomIn = useCallback(() => {
@@ -209,16 +241,14 @@ export function AdminDocumentPreviewModal({
 
   // Retry handler
   const handleInternalRetry = () => {
+    setSettled(null);
+    setRetryKey(k => k + 1);
     if (onRetry) {
       onRetry();
-    } else {
-      setImageError(false);
-      setImageLoading(true);
-      setRetryKey(k => k + 1);
     }
   };
 
-  const resetDisabled = isResetDisabled(zoom, position, imageLoading, imageError, isHttpUrl);
+  const resetDisabled = isPdfUrl || isResetDisabled(zoom, position, imageLoading, imageError, isHttpUrl);
 
   return (
     <AdminDialog
@@ -236,7 +266,7 @@ export function AdminDocumentPreviewModal({
               type="button"
               className="admin-doc-viewer-btn"
               onClick={handleZoomOut}
-              disabled={isZoomOutDisabled(zoom) || imageLoading || imageError || !isHttpUrl}
+              disabled={isZoomOutDisabled(zoom) || isPdfUrl || imageLoading || imageError || !isHttpUrl}
               title="Thu nhỏ (-25%)"
               aria-label="Thu nhỏ 25%"
             >
@@ -251,7 +281,7 @@ export function AdminDocumentPreviewModal({
               type="button"
               className="admin-doc-viewer-btn"
               onClick={handleZoomIn}
-              disabled={isZoomInDisabled(zoom) || imageLoading || imageError || !isHttpUrl}
+              disabled={isZoomInDisabled(zoom) || isPdfUrl || imageLoading || imageError || !isHttpUrl}
               title="Phóng to (+25%)"
               aria-label="Phóng to 25%"
             >
@@ -301,16 +331,36 @@ export function AdminDocumentPreviewModal({
         {/* Viewport Area */}
         <div
           ref={viewportRef}
-          className={`admin-doc-viewer-viewport ${isHttpUrl && !imageLoading && !imageError ? 'is-draggable' : ''} ${isDragging ? 'is-dragging' : ''}`}
-          onMouseDown={handleMouseDown}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
+          className={`admin-doc-viewer-viewport ${isHttpUrl && !isPdfUrl && !imageLoading && !imageError ? 'is-draggable' : ''} ${isDragging ? 'is-dragging' : ''}`}
+          onMouseDown={isPdfUrl ? undefined : handleMouseDown}
+          onTouchStart={isPdfUrl ? undefined : handleTouchStart}
+          onTouchMove={isPdfUrl ? undefined : handleTouchMove}
+          onTouchEnd={isPdfUrl ? undefined : handleTouchEnd}
           style={{
-            cursor: !isHttpUrl || imageLoading || imageError ? 'default' : isDragging ? 'grabbing' : zoom > 100 ? 'grab' : 'default',
+            cursor: !isHttpUrl || isPdfUrl || imageLoading || imageError ? 'default' : isDragging ? 'grabbing' : zoom > 100 ? 'grab' : 'default',
           }}
         >
-          {isHttpUrl ? (
+          {open && isHttpUrl ? (
+            isPdfUrl ? (
+              <div className="admin-doc-viewer-pdf-wrap">
+                <iframe
+                  key={currentDocKey}
+                  src={normalizedUrl}
+                  title={title}
+                  className="admin-doc-viewer-pdf-frame"
+                />
+                <a
+                  href={normalizedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="admin-doc-viewer-action-btn"
+                  style={{ position: 'absolute', bottom: 12, right: 12, background: '#fff' }}
+                >
+                  <ExternalLink size={13} aria-hidden="true" />
+                  <span>Mở PDF trong tab mới</span>
+                </a>
+              </div>
+            ) : (
             <>
               {imageLoading && (
                 <div className="admin-doc-viewer-loading">
@@ -342,17 +392,21 @@ export function AdminDocumentPreviewModal({
                 </div>
               ) : (
                 <img
-                  key={`${imageUrl}-${retryKey}`}
-                  src={imageUrl ?? undefined}
+                  ref={imgRef}
+                  key={currentDocKey}
+                  src={normalizedUrl}
                   alt={title}
                   draggable={false}
+                  decoding="async"
                   onLoad={() => {
-                    setImageLoading(false);
-                    setImageError(false);
+                    if (activeKeyRef.current === currentDocKey) {
+                      setSettled({ key: currentDocKey, status: 'loaded' });
+                    }
                   }}
                   onError={() => {
-                    setImageLoading(false);
-                    setImageError(true);
+                    if (activeKeyRef.current === currentDocKey) {
+                      setSettled({ key: currentDocKey, status: 'error' });
+                    }
                   }}
                   className="admin-doc-viewer-img"
                   style={{
@@ -364,7 +418,8 @@ export function AdminDocumentPreviewModal({
                 />
               )}
             </>
-          ) : (
+            )
+          ) : !isHttpUrl ? (
             <div className="admin-doc-viewer-empty">
               <FileText size={36} className="text-slate-400" aria-hidden="true" />
               <h3>Khung xem trước minh họa</h3>
@@ -373,7 +428,7 @@ export function AdminDocumentPreviewModal({
                 Đây là tài liệu minh họa trong dữ liệu mẫu. Chưa có tệp hình ảnh trực tuyến được tải lên từ hồ sơ.
               </p>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </AdminDialog>

@@ -573,6 +573,7 @@
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
+  overflow: visible;
 }
 
 .admin-donut-wrapper {
@@ -595,6 +596,19 @@
   overflow: visible;
 }
 
+.admin-donut-segment {
+  outline: none;
+}
+
+.admin-donut-segment:focus {
+  outline: none;
+}
+
+.admin-donut-segment:focus-visible {
+  outline: none;
+  filter: drop-shadow(0 0 5px rgba(11, 93, 111, 0.5));
+}
+
 .admin-donut-center-value {
   font-size: 26px;
   font-weight: 800;
@@ -611,32 +625,242 @@
 
 .admin-donut-tooltip {
   position: absolute;
-  top: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  background-color: rgba(15, 23, 42, 0.94);
-  color: white;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 11px;
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.35;
   pointer-events: none;
-  z-index: 20;
+  z-index: 30;
   white-space: nowrap;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  align-items: flex-start;
+  gap: 2px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.admin-donut-tooltip--left {
+  right: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.admin-donut-tooltip--right {
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.admin-donut-tooltip--top {
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.admin-donut-tooltip--bottom {
+  top: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .admin-donut-tooltip-title {
-  color: #94a3b8;
-  font-size: 10px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.admin-donut-tooltip-metric {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-donut-tooltip-metric strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-donut-tooltip-pct {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0B5D6F;
+  background-color: #f0fdfa;
+  border: 1px solid #ccfbf1;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-donut-tooltip small {
-  font-size: 9px;
-  color: #38bdf8;
-  margin-top: 1px;
+  font-size: 11px;
+  color: #0B5D6F;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+/* Badge Quality Card */
+.admin-badge-card-header {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.admin-badge-card-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-badge-manage-link {
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-inline: 8px;
+}
+
+.admin-badge-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-badge-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-badge-tier-box {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-badge-tier-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.admin-badge-tier-metric strong {
+  font-size: 20px;
+  line-height: 1.1;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-badge-tier-metric span {
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-badge-risk-section {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}
+
+.admin-badge-risk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.admin-badge-risk-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-badge-risk-rule {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.admin-badge-status-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.admin-badge-status-box--ok {
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.admin-badge-status-box--neutral {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+}
+
+.admin-badge-status-box--error {
+  background-color: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #9f1239;
+}
+
+.admin-badge-risk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-badge-risk-item {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.admin-badge-risk-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-badge-risk-item-top strong {
+  font-size: 13px;
+  color: #92400e;
+}
+
+.admin-badge-risk-item > span {
+  font-size: 12px;
+  color: #78350f;
+}
+
+@media (max-width: 640px) {
+  .admin-badge-tier-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Single Vertical Column Legend */

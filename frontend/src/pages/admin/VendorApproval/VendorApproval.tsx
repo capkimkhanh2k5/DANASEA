@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Eye, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Eye, Search, SlidersHorizontal } from 'lucide-react';
 import { MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import { adminVendorService, getAdminVendorError } from '../../../services/adminVendorService';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
@@ -16,6 +16,7 @@ import './VendorApproval.css';
 function mapVendorResponseToRecord(v: AdminVendorResponse): VendorRecord {
   return {
     id: v.id,
+    vendorCode: (v as AdminVendorResponse & { vendorCode?: string | null }).vendorCode ?? null,
     userId: v.userId,
     businessName: v.businessName,
     taxCode: v.taxCode || '',
@@ -59,6 +60,7 @@ export function VendorApproval() {
   const [isRetrying, setIsRetrying] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const profileReqIdRef = useRef(0);
 
   useEffect(() => {
     if (demo) return;
@@ -104,15 +106,18 @@ export function VendorApproval() {
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, activePage]);
   const openProfile = async (vendor: VendorRecord) => {
+    const reqId = ++profileReqIdRef.current;
     setSelectedId(vendor.id);
     setNote('');
     setNotice(null);
+    setDocumentOpen(false);
+    setPreviewUrl('');
     setDrawerOpen(true);
 
     if (!demo) {
       try {
         const full = await adminVendorService.getVendor(vendor.id);
-        if (full) {
+        if (full && profileReqIdRef.current === reqId) {
           setReview(prev => ({
             ...prev,
             vendors: prev.vendors.map(v => v.id === vendor.id ? {
@@ -219,6 +224,7 @@ export function VendorApproval() {
 
   const handleCloseDocument = () => {
     setDocumentOpen(false);
+    setPreviewUrl('');
     setIsRetrying(false);
   };
 
@@ -275,12 +281,20 @@ export function VendorApproval() {
           <label className="admin-field admin-vendors-tier-filter">
             <SlidersHorizontal size={16} aria-hidden="true" />
             <span>Huy hiệu</span>
-            <select value={tierFilter} onChange={event => { setTierFilter(event.target.value); setCurrentPage(1); }}>
-              <option value="all">Tất cả hạng</option>
-              {BADGE_TIER_VALUES.map(value => (
-                <option key={value} value={value}>{getBadgeTierLabel(value)}</option>
-              ))}
-            </select>
+            <div className="admin-select-wrap">
+              <select
+                className="admin-select-input"
+                value={tierFilter}
+                onChange={event => { setTierFilter(event.target.value); setCurrentPage(1); }}
+                aria-label="Lọc theo huy hiệu đối tác"
+              >
+                <option value="all">Tất cả hạng</option>
+                {BADGE_TIER_VALUES.map(value => (
+                  <option key={value} value={value}>{getBadgeTierLabel(value)}</option>
+                ))}
+              </select>
+              <ChevronDown size={15} className="admin-select-chevron" aria-hidden="true" />
+            </div>
           </label>
           {(search || status !== 'all' || tierFilter !== 'all') && <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>}
         </div>
