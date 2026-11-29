@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search as SearchIcon,
   MapPin,
@@ -286,7 +286,6 @@ export function Search() {
     };
   }, []);
   // Accordion toggle states for sidebar
-  const [collapsePop, setCollapsePop] = useState(false);
   const [collapseArea, setCollapseArea] = useState(false);
   const [collapsePrice, setCollapsePrice] = useState(false);
   const [collapseCat, setCollapseCat] = useState(false);
@@ -658,6 +657,7 @@ export function Search() {
 
   const currentSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
   const currentSortLabel = isEn ? currentSortOption.labelEn : currentSortOption.labelVi;
+  const dealsCount = useMemo(() => services.filter((s) => s.hasFlashSale).length, [services]);
 
   const hasActiveFilters = Boolean(
     sortBy !== 'popular' ||
@@ -704,27 +704,6 @@ export function Search() {
           }
           canonicalUrl="/search"
         />
-
-        {/* Subtle Breadcrumb (Ergonomic Click Targets) */}
-        <nav aria-label="Breadcrumb" className="mb-3">
-          <ol className="flex items-center gap-2 text-xs text-slate-500 font-medium">
-            <li>
-              <Link to="/" className="inline-flex items-center py-1.5 px-1 hover:text-slate-900 transition-colors">
-                {language === 'en' ? 'Home' : 'Trang chủ'}
-              </Link>
-            </li>
-            <li className="text-slate-400">/</li>
-            <li>
-              <Link to="/explore" className="inline-flex items-center py-1.5 px-1 hover:text-slate-900 transition-colors">
-                {language === 'en' ? 'Explore' : 'Khám phá'}
-              </Link>
-            </li>
-            <li className="text-slate-400">/</li>
-            <li className="text-slate-900 font-semibold truncate py-1.5 px-1">
-              {language === 'en' ? 'Experiences' : 'Trải nghiệm'}
-            </li>
-          </ol>
-        </nav>
         
         {/* Mobile Filter Toggle Button */}
         <div className="lg:hidden mb-4 flex justify-end">
@@ -797,45 +776,7 @@ export function Search() {
                 )}
               </div>
 
-              {/* SECTION 1: POPULAR FILTERS (Airbnb Standard: Unified Clean List) */}
-              <div className="space-y-3">
-                <div 
-                  className="flex items-center justify-between cursor-pointer select-none"
-                  onClick={() => setCollapsePop(!collapsePop)}
-                >
-                  <span className="font-bold text-[13px] sm:text-sm text-slate-900">
-                    {t.popularFilters}
-                  </span>
-                  {collapsePop ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronUp className="w-4 h-4 text-slate-400" />}
-                </div>
-
-                {!collapsePop && (
-                  <div className="space-y-2.5 pt-1 text-[13px] text-slate-700">
-                    {SORT_OPTIONS.map((opt) => {
-                      const isChecked = sortBy === opt.value;
-                      const label = isEn ? opt.labelEn : opt.labelVi;
-                      return (
-                        <label
-                          key={opt.value}
-                          className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors select-none"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => setSortBy(isChecked ? 'popular' : opt.value)}
-                            className="w-4 h-4 rounded border-slate-300 text-sky-600 accent-sky-600 cursor-pointer"
-                          />
-                          <span className={isChecked ? 'font-semibold text-slate-900' : 'text-slate-700'}>
-                            {label}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* SECTION 2: AREA / KHU VỰC BIỂN (Traveloka Area Filter) */}
+              {/* SECTION 1: AREA / KHU VỰC BIỂN (Traveloka Area Filter) */}
               <div className="space-y-3">
                 <div 
                   className="flex items-center justify-between cursor-pointer select-none"
@@ -1066,13 +1007,32 @@ export function Search() {
                         }[a] || a)).join(', ')}`
                       : t.pageTitle}
                   </h1>
-                  <p className="text-[13px] text-slate-600 mt-1">
-                    {t.foundCount} <strong className="text-sky-700 tabular-nums font-bold">{filteredServices.length}</strong> {t.availableCount}
-                  </p>
                 </div>
 
-                {/* Top-Right Controls: Clean Airbnb-Style Sort */}
+                {/* Top-Right Controls: Clean Airbnb-Style Deals & Sort Controls */}
                 <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyOnSale((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer border min-h-[32px] ${
+                      onlyOnSale
+                        ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
+                        : 'bg-white border-slate-200/90 text-slate-700 hover:border-slate-400 shadow-2xs hover:bg-slate-50'
+                    }`}
+                  >
+                    <Zap className={`w-3.5 h-3.5 ${onlyOnSale ? 'fill-amber-400 text-amber-400' : 'text-slate-500'}`} />
+                    <span>{onlyOnSale ? (isEn ? 'Viewing Deals' : 'Đang xem ưu đãi') : (isEn ? 'Deals' : 'Xem ưu đãi')}</span>
+                    {dealsCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums font-bold ${
+                          onlyOnSale ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {dealsCount}
+                      </span>
+                    )}
+                  </button>
+
                   <div className="relative" ref={sortDropdownRef}>
                     <button
                       type="button"
