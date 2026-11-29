@@ -206,14 +206,7 @@ export function Search() {
   const [activeDropdown, setActiveDropdown] = useState<'date' | 'guests' | null>(null);
   const quickQueryRef = useRef<HTMLDivElement>(null);
 
-  const { todayStr, tomorrowStr } = useMemo(() => {
-    const today = new Date();
-    const tomorrow = new Date(today.getTime() + 86400000);
-    return {
-      todayStr: today.toISOString().split('T')[0],
-      tomorrowStr: tomorrow.toISOString().split('T')[0],
-    };
-  }, []);
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -760,31 +753,9 @@ export function Search() {
 
               {activeDropdown === 'date' && (
                 <div data-ui="date-popover" className="absolute top-full left-0 mt-2 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                  <p className="text-[13px] font-bold text-slate-800 mb-2.5">
+                  <p className="text-[13px] font-bold text-slate-800 mb-2 pb-1.5 border-b border-slate-100">
                     {language === 'en' ? 'Select Departure Date' : 'Chọn ngày khởi hành'}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 mb-3">
-                    {[
-                      { label: language === 'en' ? 'Today' : 'Hôm nay', val: todayStr },
-                      { label: language === 'en' ? 'Tomorrow' : 'Ngày mai', val: tomorrowStr },
-                    ].map((d) => (
-                      <button
-                        key={d.val}
-                        type="button"
-                        onClick={() => {
-                          setSelectedDate(d.val);
-                          setActiveDropdown(null);
-                        }}
-                        className={`py-2 px-2 rounded-xl text-[13px] font-semibold border transition-colors cursor-pointer text-center ${
-                          selectedDate === d.val
-                            ? 'bg-sky-700 text-white border-sky-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
                   <CalendarDatePicker
                     value={selectedDate}
                     minDate={todayStr}
