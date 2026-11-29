@@ -1,4 +1,4 @@
-import { Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet } from 'lucide-react';
+import { Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Zap } from 'lucide-react';
 
 export const adminNavigation = [
   {
@@ -20,6 +20,7 @@ export const adminNavigation = [
       { to: '/admin/orders', label: 'Đơn hàng & thanh toán', pageTitle: 'Đơn hàng & thanh toán', icon: ShoppingBag },
       { to: '/admin/users', label: 'Người dùng & vai trò', pageTitle: 'Người dùng & vai trò', icon: Users },
       { to: '/admin/promotions', label: 'Khuyến mãi', pageTitle: 'Khuyến mãi', icon: TicketPercent },
+      { to: '/admin/flash-sales', label: 'Flash Sale', pageTitle: 'Quản lý Flash Sale', icon: Zap },
     ]
   },
   {
