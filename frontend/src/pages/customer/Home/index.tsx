@@ -216,27 +216,35 @@ export function Home() {
   }, []);
 
   const flashSaleList: FlashSaleExperience[] = useMemo(() => {
-    return activeFlashSales.map((fs) => ({
-      id: fs.serviceId || fs.id,
-      title: fs.serviceName,
-      titleEn: fs.serviceName,
-      category: 'Ưu đãi biển',
-      categoryEn: 'Marine Special',
-      location: fs.location || 'Đà Nẵng',
-      locationEn: fs.location || 'Da Nang',
-      duration: '2 giờ',
-      durationEn: '2 hours',
-      originalPrice: fs.originalPrice,
-      salePrice: fs.salePrice,
-      discountPercent: fs.discountPercentage,
-      rating: 5.0,
-      reviewCount: 0,
-      slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
-      totalSlots: fs.stockAllocated || 10,
-      imageUrl: getCardThumbnailUrl(fs.imageUrl || FALLBACK_CARD_IMAGE),
-      endTime: fs.endTime,
-    }));
-  }, [activeFlashSales]);
+    return activeFlashSales.map((fs) => {
+      const matchedSvc = liveServices.find((s) => s.id === fs.serviceId);
+      const rating = matchedSvc ? Number(matchedSvc.averageRating) || 5.0 : 5.0;
+      const reviewCount = matchedSvc ? (matchedSvc.reviewCount ?? 0) : 0;
+      const durationMin = matchedSvc ? getServiceDurationMinutes(matchedSvc.id) : 15;
+      const location = matchedSvc?.address || fs.location || 'Đà Nẵng';
+
+      return {
+        id: fs.serviceId || fs.id,
+        title: fs.serviceName,
+        titleEn: (matchedSvc && matchedSvc.nameEn) ? matchedSvc.nameEn : fs.serviceName,
+        category: 'Ưu đãi biển',
+        categoryEn: 'Marine Special',
+        location,
+        locationEn: location,
+        duration: formatServiceDuration(durationMin, false),
+        durationEn: formatServiceDuration(durationMin, true),
+        originalPrice: fs.originalPrice,
+        salePrice: fs.salePrice,
+        discountPercent: fs.discountPercentage,
+        rating,
+        reviewCount,
+        slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
+        totalSlots: fs.stockAllocated || 10,
+        imageUrl: getCardThumbnailUrl(fs.imageUrl || matchedSvc?.primaryImageUrl || FALLBACK_CARD_IMAGE),
+        endTime: fs.endTime,
+      };
+    });
+  }, [activeFlashSales, liveServices]);
 
   const baseMessage = activeCustomPrompt ? CUSTOM_PROMPT_DATA[activeCustomPrompt] : AI_BEACH_DATA[activeAIBeach];
   const displayMessages = useMemo(() => [baseMessage, ...chatHistory], [baseMessage, chatHistory]);
