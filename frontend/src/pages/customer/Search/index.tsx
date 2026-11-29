@@ -31,7 +31,6 @@ import { useLanguageStore } from '../../../store/useLanguageStore';
 import { TRANSLATIONS } from '../../../i18n/translations';
 
 import { serviceCatalogService, type ServiceQueryParams } from '../../../services/serviceCatalogService';
-import { flashSaleService, type ActiveFlashSaleItem } from '../../../services/flashSaleService';
 import { customerDiscountService } from '../../../services/customerDiscountService';
 import { categoryService } from '../../../services/categoryService';
 import type { BadgeTier } from '../../../types';
@@ -199,7 +198,6 @@ export function Search() {
   // Data states
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [services, setServices] = useState<DisplayExperience[]>([]);
-  const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
   const [personalVouchers, setPersonalVouchers] = useState<DiscountCodeResponse[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -338,21 +336,7 @@ export function Search() {
     return () => { isMounted = false; };
   }, []);
 
-  // 1b. Fetch active Flash Sales for top Merchandising Strip
-  useEffect(() => {
-    let isMounted = true;
-    flashSaleService
-      .getActiveFlashSales()
-      .then((items) => {
-        if (isMounted) setActiveFlashSales(items || []);
-      })
-      .catch(() => {
-        if (isMounted) setActiveFlashSales([]);
-      });
-    return () => { isMounted = false; };
-  }, []);
-
-  // 1c. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
+  // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {
     if (!isAuthenticated) {
       setPersonalVouchers([]);
@@ -654,6 +638,7 @@ export function Search() {
   }, [services]);
 
   const handleResetFilters = () => {
+    setSortBy('popular');
     setPopFreeCancel(false);
     setPopTopRated(false);
     setOnlyTopRatedVendors(false);
@@ -675,6 +660,7 @@ export function Search() {
   const currentSortLabel = isEn ? currentSortOption.labelEn : currentSortOption.labelVi;
 
   const hasActiveFilters = Boolean(
+    sortBy !== 'popular' ||
     popFreeCancel ||
     popTopRated ||
     onlyTopRatedVendors ||
@@ -825,85 +811,26 @@ export function Search() {
 
                 {!collapsePop && (
                   <div className="space-y-2.5 pt-1 text-[13px] text-slate-700">
-                    {/* Deals & Flash Sale Filter */}
-                    <label className="flex items-center justify-between cursor-pointer hover:text-slate-900 transition-colors group select-none">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={onlyOnSale}
-                          onChange={(e) => setOnlyOnSale(e.target.checked)}
-                          className="w-4 h-4 rounded text-sky-700 accent-sky-700 cursor-pointer"
-                        />
-                        <span className="font-medium text-slate-800 group-hover:text-slate-900 transition-colors">
-                          {isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}
-                        </span>
-                      </div>
-                      {activeFlashSales.length > 0 && (
-                        <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 rounded-full tabular-nums">
-                          {activeFlashSales.length}
-                        </span>
-                      )}
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={onlyTopRatedVendors}
-                        onChange={(e) => setOnlyTopRatedVendors(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{isEn ? 'Top Partner only' : 'Đối tác hàng đầu'}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popFreeCancel}
-                        onChange={(e) => setPopFreeCancel(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.freeCancel}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popTopRated}
-                        onChange={(e) => setPopTopRated(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.topRated}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popUnder500k}
-                        onChange={(e) => setPopUnder500k(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.under500k}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popHasCoach}
-                        onChange={(e) => setPopHasCoach(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.hasCoach}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popHasPhotos}
-                        onChange={(e) => setPopHasPhotos(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.hasPhotos}</span>
-                    </label>
+                    {SORT_OPTIONS.map((opt) => {
+                      const isChecked = sortBy === opt.value;
+                      const label = isEn ? opt.labelEn : opt.labelVi;
+                      return (
+                        <label
+                          key={opt.value}
+                          className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors select-none"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => setSortBy(isChecked ? 'popular' : opt.value)}
+                            className="w-4 h-4 rounded border-slate-300 text-sky-600 accent-sky-600 cursor-pointer"
+                          />
+                          <span className={isChecked ? 'font-semibold text-slate-900' : 'text-slate-700'}>
+                            {label}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 )}
               </div>
