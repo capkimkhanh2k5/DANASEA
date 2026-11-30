@@ -440,12 +440,10 @@
   transition: background-color 180ms var(--admin-ease),
               border-color 180ms var(--admin-ease),
               box-shadow 180ms var(--admin-ease),
-              transform 180ms var(--admin-ease),
-              border-left-width 180ms var(--admin-ease);
+              transform 180ms var(--admin-ease);
 }
 .admin-queue-row:hover {
   background: #f2f8f9 !important;
-  border-left-width: 5px !important;
   box-shadow: 0 4px 14px rgba(0, 100, 111, 0.08);
   transform: translateX(4px);
 }

@@ -12,6 +12,9 @@ export interface CustomerPinnedContext {
   label: string;
   title?: string;
   subtitle?: string;
+  imageUrl?: string;
+  price?: number;
+  code?: string;
 }
 
 interface CustomerContextPinButtonProps {
@@ -76,6 +79,9 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
               label: `${title} (${codeStr})`,
               title,
               subtitle,
+              imageUrl: firstItem?.serviceThumbnail,
+              price: o.totalAmount,
+              code: formatDisplayCode(o.id, 'ORD'),
             };
           })
         );
@@ -89,6 +95,9 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
             label: isEn && s.nameEn ? s.nameEn : s.name,
             title: isEn && s.nameEn ? s.nameEn : s.name,
             subtitle: s.address || (s.price ? `${s.price.toLocaleString('vi-VN')} đ` : undefined),
+            imageUrl: s.primaryImageUrl,
+            price: s.price,
+            code: formatDisplayCode(s.id, 'SRV'),
           }))
         );
       }

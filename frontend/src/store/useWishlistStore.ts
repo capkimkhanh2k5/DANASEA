@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { wishlistService } from '../services/wishlistService';
 import { useAuthStore } from './useAuthStore';
+import { useLanguageStore } from './useLanguageStore';
 import type { WishlistItemDto } from '../types/wishlist';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,6 +68,7 @@ export const useWishlistStore = create<WishlistState>()(
         const current = get().wishlistIds;
         const exists = current.includes(serviceId);
         const { isAuthenticated } = useAuthStore.getState();
+        const isEn = useLanguageStore.getState().language === 'en';
         const isUuid = UUID_REGEX.test(serviceId);
 
         if (exists) {
@@ -74,7 +76,9 @@ export const useWishlistStore = create<WishlistState>()(
           set({
             wishlistIds: current.filter((id) => id !== serviceId),
             serverItems: get().serverItems.filter((item) => item.serviceId !== serviceId),
-            toastMessage: serviceName ? `Đã bỏ lưu "${serviceName}" khỏi yêu thích` : 'Đã bỏ lưu khỏi danh sách yêu thích!',
+            toastMessage: isEn
+              ? (serviceName ? `Removed "${serviceName}" from wishlist` : 'Removed from wishlist!')
+              : (serviceName ? `Đã bỏ lưu "${serviceName}" khỏi yêu thích` : 'Đã bỏ lưu khỏi danh sách yêu thích!'),
             toastTimestamp: Date.now(),
           });
 
@@ -89,7 +93,9 @@ export const useWishlistStore = create<WishlistState>()(
           // Optimistic add
           set({
             wishlistIds: [...current, serviceId],
-            toastMessage: serviceName ? `Đã lưu "${serviceName}" vào yêu thích` : 'Đã lưu vào danh sách yêu thích!',
+            toastMessage: isEn
+              ? (serviceName ? `Saved "${serviceName}" to wishlist` : 'Saved to wishlist!')
+              : (serviceName ? `Đã lưu "${serviceName}" vào yêu thích` : 'Đã lưu vào danh sách yêu thích!'),
             toastTimestamp: Date.now(),
           });
 
@@ -106,12 +112,15 @@ export const useWishlistStore = create<WishlistState>()(
       removeFromWishlist: (serviceId: string, serviceName?: string) => {
         const current = get().wishlistIds;
         const { isAuthenticated } = useAuthStore.getState();
+        const isEn = useLanguageStore.getState().language === 'en';
         const isUuid = UUID_REGEX.test(serviceId);
 
         set({
           wishlistIds: current.filter((id) => id !== serviceId),
           serverItems: get().serverItems.filter((item) => item.serviceId !== serviceId),
-          toastMessage: serviceName ? `Đã bỏ lưu "${serviceName}" khỏi yêu thích` : 'Đã bỏ lưu khỏi danh sách yêu thích!',
+          toastMessage: isEn
+            ? (serviceName ? `Removed "${serviceName}" from wishlist` : 'Removed from wishlist!')
+            : (serviceName ? `Đã bỏ lưu "${serviceName}" khỏi yêu thích` : 'Đã bỏ lưu khỏi danh sách yêu thích!'),
           toastTimestamp: Date.now(),
         });
 

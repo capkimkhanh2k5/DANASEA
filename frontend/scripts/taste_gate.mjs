@@ -410,7 +410,10 @@ try {
       const appViolations = findings.filter((f) => {
         if (f.advisory || f.severity === 'advisory') return false;
         const sel = f.selector || '';
-        return !sel.includes('nsm7Bb') && !sel.includes('google') && !sel.includes('gsi');
+        if (sel.includes('nsm7Bb') || sel.includes('google') || sel.includes('gsi')) return false;
+        // Ignore Google One Tap SDK attaching dynamic SVG clip-paths to document body
+        if (f.antipattern === 'organic-clip-path' && (sel === 'body' || sel === 'html')) return false;
+        return true;
       });
 
       if (appViolations.length > 0) {

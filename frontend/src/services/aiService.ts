@@ -111,10 +111,17 @@ export const aiService = {
   /**
    * POST /api/assistant/chat — Chat tư vấn dịch vụ và giải đáp hải văn
    */
-  async chat(message: string, conversationId?: string): Promise<AssistantChatResponse> {
+  async chat(
+    message: string,
+    conversationId?: string,
+    context?: { type: string; id: string } | null
+  ): Promise<AssistantChatResponse> {
     const res = await apiClient.post<AssistantChatResponse>('/assistant/chat', {
       message: translateDisplayCodesToUuids(message),
       conversationId: conversationId || undefined,
+      ...(context?.type && context?.id
+        ? { contextType: context.type, contextId: context.id }
+        : {}),
     }, { timeout: 130_000 });
     return res.data;
   },

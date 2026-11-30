@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import type { GoogleCredentialResponse } from '../../types/google';
+import { useLanguageStore } from '../../store/useLanguageStore';
 
 interface GoogleLoginButtonProps {
   onSuccess: (credential: string) => void;
@@ -23,10 +24,13 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
   disabled = false,
   mode = 'login',
 }) => {
+  const { language } = useLanguageStore();
+  const isEn = language === 'en';
+
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const successRef = useRef(onSuccess);
   const errorRef = useRef(onError);
-  const renderedModeRef = useRef<string | null>(null);
+  const renderedConfigRef = useRef<string | null>(null);
 
   useEffect(() => {
     successRef.current = onSuccess;
@@ -73,8 +77,9 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
   useEffect(() => {
     if (!isGsiLoaded || !googleClientId || !buttonContainerRef.current) return;
 
-    // Avoid wiping and re-rendering if already rendered for this mode
-    if (renderedModeRef.current === mode && buttonContainerRef.current.hasChildNodes()) {
+    const currentConfigKey = `${mode}-${language}`;
+    // Avoid wiping and re-rendering if already rendered for this mode and language
+    if (renderedConfigRef.current === currentConfigKey && buttonContainerRef.current.hasChildNodes()) {
       return;
     }
 
@@ -88,7 +93,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
               successRef.current(response.credential);
             } else {
               console.warn('[GoogleLoginButton] No credential in Google response');
-              errorRef.current?.('Không nhận được thông tin xác thực từ Google.');
+              errorRef.current?.(isEn ? 'Google authentication failed: no credential received.' : 'Không nhận được thông tin xác thực từ Google.');
             }
           },
           auto_select: false,
@@ -98,7 +103,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
         window.__danasea_gsi_initialized = true;
       }
 
-      // Render button once and remember mode
+      // Render button once and remember mode and language
       buttonContainerRef.current.innerHTML = '';
       window.google!.accounts.id.renderButton(buttonContainerRef.current, {
         type: 'standard',
@@ -108,13 +113,13 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
         shape: 'rectangular',
         logo_alignment: 'left',
         width: 384,
-        locale: 'vi',
+        locale: isEn ? 'en' : 'vi',
       });
-      renderedModeRef.current = mode;
+      renderedConfigRef.current = currentConfigKey;
     } catch (err: unknown) {
       console.error('[GoogleLoginButton] Failed to initialize Google button:', err);
     }
-  }, [isGsiLoaded, googleClientId, mode]);
+  }, [isGsiLoaded, googleClientId, mode, language, isEn]);
 
   const handleCustomButtonClick = () => {
     if (disabled || isLoading) return;
@@ -122,16 +127,26 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
     if (!googleClientId) {
       console.warn('[GoogleLoginButton] VITE_GOOGLE_CLIENT_ID is not configured in .env');
       setClientIdNotice(
-        'Chưa cấu hình VITE_GOOGLE_CLIENT_ID trong file .env. Vui lòng thiết lập Google OAuth Client ID từ Google Cloud Console để đăng nhập thực tế.'
+        isEn
+          ? 'VITE_GOOGLE_CLIENT_ID is not configured in .env. Please set up a Google OAuth Client ID in Google Cloud Console for live authentication.'
+          : 'Chưa cấu hình VITE_GOOGLE_CLIENT_ID trong file .env. Vui lòng thiết lập Google OAuth Client ID từ Google Cloud Console để đăng nhập thực tế.'
       );
-      errorRef.current?.('Vui lòng cấu hình VITE_GOOGLE_CLIENT_ID trong .env để kết nối Google OAuth.');
+      errorRef.current?.(
+        isEn
+          ? 'Please configure VITE_GOOGLE_CLIENT_ID in .env to connect Google OAuth.'
+          : 'Vui lòng cấu hình VITE_GOOGLE_CLIENT_ID trong .env để kết nối Google OAuth.'
+      );
       return;
     }
 
     if (window.google?.accounts?.id) {
       window.google.accounts.id.prompt();
     } else {
-      errorRef.current?.('Thư viện Google Identity Services chưa tải xong. Vui lòng thử lại sau giây lát.');
+      errorRef.current?.(
+        isEn
+          ? 'Google Identity Services library is not loaded yet. Please try again shortly.'
+          : 'Thư viện Google Identity Services chưa tải xong. Vui lòng thử lại sau giây lát.'
+      );
     }
   };
 
@@ -145,7 +160,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
             {!isGsiLoaded && (
               <div className="w-full h-[44px] rounded-xl bg-slate-50 border border-slate-200/80 animate-pulse flex items-center justify-center gap-2 text-xs font-medium text-slate-400">
                 <span className="w-4 h-4 rounded-full bg-slate-200 shrink-0" />
-                <span>Đang kết nối Google...</span>
+                <span>{isEn ? 'Connecting Google...' : 'Đang kết nối Google...'}</span>
               </div>
             )}
             <div
@@ -179,7 +194,15 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
               />
             </svg>
-            <span>{mode === 'register' ? 'Đăng ký nhanh với Google' : 'Tiếp tục với Google'}</span>
+            <span>
+              {mode === 'register'
+                ? isEn
+                  ? 'Sign up with Google'
+                  : 'Đăng ký nhanh với Google'
+                : isEn
+                ? 'Continue with Google'
+                : 'Tiếp tục với Google'}
+            </span>
           </button>
         )}
       </div>

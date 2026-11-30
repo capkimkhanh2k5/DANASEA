@@ -13,7 +13,7 @@ interface AuthState {
   updateUser: (patch: Partial<User>) => void;
   login: (userData: User, token?: string) => void;
   logout: () => void;
-  switchRole: (roleKey: 'customer' | 'vendor' | 'admin') => User;
+  switchRole: (roleKey: 'customer' | 'vendor' | 'admin') => Promise<User | null>;
 }
 
 // Authoritative demo accounts from demo_data_handoff/base/users.json
@@ -126,29 +126,42 @@ export const useAuthStore = create<AuthState>()(
         set({ user: null, accessToken: null, isAuthenticated: false });
       },
 
-      switchRole: (roleKey) => {
+      switchRole: async (roleKey) => {
         const targetUser = OFFICIAL_SEED_ACCOUNTS[roleKey];
-        console.log('[useAuthStore] switchRole() to:', roleKey, targetUser.email);
+        if (import.meta.env?.DEV) {
+          console.log('[useAuthStore] switchRole() authenticating:', roleKey, targetUser.email);
+        }
 
-        // Optimistically set authentic user
-        set({ user: targetUser, accessToken: null, isAuthenticated: true });
-
-        // Authenticate directly with Backend API to obtain real JWT Bearer token
-        apiClient
-          .post<{ accessToken: string }>('/auth/login', {
+        try {
+          const res = await apiClient.post<{
+            accessToken: string;
+            userId?: string;
+            email?: string;
+            role?: User['role'];
+          }>('/auth/login', {
             email: targetUser.email,
             password: targetUser.password,
-          })
-          .then((res) => {
-            if (res.data?.accessToken) {
-              console.log('[useAuthStore] Real JWT token received from Backend for:', roleKey);
-              set({ accessToken: res.data.accessToken, isAuthenticated: true });
-            }
-          })
-          .catch((err) => {
-            console.warn('[useAuthStore] Could not auto-authenticate demo account:', err);
           });
-        return targetUser;
+          if (!res.data?.accessToken) {
+            return null;
+          }
+          const authenticatedUser: User = {
+            ...targetUser,
+            id: res.data.userId || targetUser.id,
+            email: res.data.email || targetUser.email,
+            role: res.data.role || targetUser.role,
+          };
+          authEpoch += 1;
+          set({
+            user: authenticatedUser,
+            accessToken: res.data.accessToken,
+            isAuthenticated: true,
+          });
+          return authenticatedUser;
+        } catch (err) {
+          console.warn('[useAuthStore] Could not authenticate demo account:', err);
+          return null;
+        }
       },
     }),
     {
