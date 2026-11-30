@@ -223,9 +223,13 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
 
     try {
       const effectivePrompt = context
-        ? `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: #${context.code || context.id})]\n${prompt.trim()}`
+        ? `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
         : prompt.trim();
-      const response = await aiService.chat(effectivePrompt, activeConversationId);
+      const response = await aiService.chat(
+        effectivePrompt,
+        activeConversationId,
+        context ? { type: context.type, id: context.id } : null
+      );
       let nextGuestRemaining = get().guestRemainingTurns;
       if (isGuest) {
         if (typeof response.guestRemainingTurns === 'number') {

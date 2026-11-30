@@ -2,7 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, ShoppingBag, ExternalLink } from 'lucide-react';
 import type { CustomerPinnedContext } from './CustomerContextPinButton';
-import type { ParsedAttachment } from '../../utils/messageAttachment';
+import { resolveAttachmentDetailUrl, type ParsedAttachment } from '../../utils/messageAttachment';
+import { formatDisplayCode } from '../../utils/displayCode';
 
 interface AttachedContextCardProps {
   attachment: CustomerPinnedContext | ParsedAttachment;
@@ -15,9 +16,15 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
 }) => {
   const isEn = language === 'en';
   const isOrder = attachment.type === 'ORDER';
-  const displayCode = attachment.code || (attachment.id ? `#${attachment.id}` : '');
-  const rawId = (attachment.id || '').replace(/^#/, '');
-  const detailUrl = !isOrder && rawId ? `/tour/${rawId}` : (isOrder ? '/customer/orders' : undefined);
+  const rawCode = attachment.code
+    ? attachment.code.startsWith('#')
+      ? attachment.code
+      : `#${attachment.code}`
+    : attachment.id
+    ? `#${formatDisplayCode(attachment.id, isOrder ? 'ORD' : 'SRV')}`
+    : '';
+  const displayCode = rawCode;
+  const detailUrl = resolveAttachmentDetailUrl(attachment);
 
   return (
     <div

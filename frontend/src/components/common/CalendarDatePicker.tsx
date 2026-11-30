@@ -14,6 +14,23 @@ interface CalendarDatePickerProps {
 
 const pad = (n: number) => n.toString().padStart(2, '0');
 
+function parseLocalDate(dateStr?: string): Date | null {
+  if (!dateStr) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (match) {
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    const local = new Date(y, m - 1, d);
+    if (!isNaN(local.getTime()) && local.getFullYear() === y && local.getMonth() === m - 1 && local.getDate() === d) {
+      return local;
+    }
+    return null;
+  }
+  const fallback = new Date(dateStr);
+  return isNaN(fallback.getTime()) ? null : fallback;
+}
+
 export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
   value,
   onChange,
@@ -25,13 +42,11 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
   className = '',
 }) => {
   const [viewDate, setViewDate] = useState<Date>(() => {
-    if (value) {
-      const parsed = new Date(value);
-      if (!isNaN(parsed.getTime())) return parsed;
-    }
+    const parsedValue = parseLocalDate(value);
+    if (parsedValue) return parsedValue;
     if (availableDates && availableDates.length > 0) {
-      const first = new Date(availableDates[0]);
-      if (!isNaN(first.getTime())) return first;
+      const first = parseLocalDate(availableDates[0]);
+      if (first) return first;
     }
     return new Date();
   });

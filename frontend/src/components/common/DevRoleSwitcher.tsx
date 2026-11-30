@@ -2,13 +2,17 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { User, Ship, ShieldAlert, ArrowLeftRight, X, ChevronUp, LogOut } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
-import { authService } from '../../services/authService';
-import { logoutSession } from '../../services/sessionService';
+import { useLanguageStore } from '../../store/useLanguageStore';
+import { logoutSession, syncProfile } from '../../services/sessionService';
+import { toast } from '../../store/useToastStore';
 import type { Role } from '../../types';
 
 export function DevRoleSwitcher() {
   const [isOpen, setIsOpen] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
   const { user, switchRole } = useAuthStore();
+  const { language } = useLanguageStore();
+  const isEn = language === 'en';
   const navigate = useNavigate();
   const location = useLocation();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -40,65 +44,59 @@ export function DevRoleSwitcher() {
     desc: string;
   }> = {
     CUSTOMER: {
-      label: 'Khách hàng',
-      shortLabel: 'Du khách',
+      label: isEn ? 'Customer' : 'Khách hàng',
+      shortLabel: isEn ? 'Guest' : 'Du khách',
       accountKey: 'customer',
       targetPath: '/',
       color: 'bg-primary text-on-primary',
       badge: 'bg-emerald-500 text-white',
-      desc: 'Đặt tour, giỏ hàng, QR vé, wishlist, hồ sơ du khách',
+      desc: isEn
+        ? 'Book tours, cart, QR tickets, wishlist, customer profile'
+        : 'Đặt tour, giỏ hàng, QR vé, wishlist, hồ sơ du khách',
     },
     VENDOR: {
-      label: 'Đối tác Vendor',
+      label: isEn ? 'Vendor Partner' : 'Đối tác Vendor',
       shortLabel: 'Vendor',
       accountKey: 'vendor',
       targetPath: '/vendor',
       color: 'bg-secondary text-on-secondary',
       badge: 'bg-amber-500 text-white',
-      desc: 'Quản lý tour lặn & cano, kiểm soát vé QR, doanh thu, lịch trình',
+      desc: isEn
+        ? 'Manage marine tours, QR check-in, revenue, departure schedule'
+        : 'Quản lý tour lặn & cano, kiểm soát vé QR, doanh thu, lịch trình',
     },
     ADMIN: {
-      label: 'Quản trị viên',
+      label: isEn ? 'Administrator' : 'Quản trị viên',
       shortLabel: 'Admin',
       accountKey: 'admin',
       targetPath: '/admin',
       color: 'bg-primary-container text-on-primary',
       badge: 'bg-sky-600 text-white',
-      desc: 'Duyệt hồ sơ vendor, duyệt tour mới, quản lý hoàn tiền, hệ thống',
+      desc: isEn
+        ? 'Approve vendors & services, manage refunds and platform settings'
+        : 'Duyệt hồ sơ vendor, duyệt tour mới, quản lý hoàn tiền, hệ thống',
     },
   };
 
   const handleSelectRole = async (key: 'customer' | 'vendor' | 'admin', path: string) => {
-    const creds = {
-      customer: { email: 'customer_1@danasea.test', password: 'password123' },
-      vendor: { email: 'vender_1@danasea.test', password: 'password123' },
-      admin: { email: 'admin_demo@danasea.test', password: 'password123' },
-    }[key];
-
+    if (isSwitching) return;
+    setIsSwitching(true);
     try {
-      const res = await authService.login(creds);
-      useAuthStore.getState().setAuth(
-        {
-          id: res.userId,
-          email: res.email,
-          fullName: res.role === 'ADMIN' ? 'DANASEA DEMO Admin' : res.role === 'VENDOR' ? 'Danabeach Club' : 'Customer Number 1',
-          role: res.role,
-          avatarUrl: '',
-          isEmailVerified: true,
-          isLocked: false,
-          passwordHash: '',
-          phone: '',
-          locale: 'vi',
-        },
-        res.accessToken
-      );
-    } catch (err) {
-      console.warn('[DevRoleSwitcher] Không thể đăng nhập API thật, fallback mock:', err);
-      switchRole(key);
+      const switchedUser = await switchRole(key);
+      if (!switchedUser) {
+        toast.error(
+          isEn
+            ? 'Unable to sign in to the demo account. Please check that Backend is running.'
+            : 'Không thể đăng nhập tài khoản demo. Hãy kiểm tra Backend đang chạy.'
+        );
+        return;
+      }
+      await syncProfile();
+      setIsOpen(false);
+      navigate(path, { replace: true });
+    } finally {
+      setIsSwitching(false);
     }
-
-    setIsOpen(false);
-    navigate(path);
   };
 
   const handleLogout = async () => {
@@ -116,7 +114,7 @@ export function DevRoleSwitcher() {
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="group flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/95 border border-slate-300 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer text-left"
-        title="Chuyển đổi phân hệ kiểm tra (Dev Role Switcher)"
+        title={isEn ? 'Switch portal for testing (Dev Role Switcher)' : 'Chuyển đổi phân hệ kiểm tra (Dev Role Switcher)'}
       >
         <span className={`w-2.5 h-2.5 rounded-full ${
           currentRole === 'ADMIN' ? 'bg-sky-600' : currentRole === 'VENDOR' ? 'bg-amber-500' : 'bg-emerald-500'
@@ -134,7 +132,7 @@ export function DevRoleSwitcher() {
         </div>
 
         <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-xs font-medium text-slate-600">
-          Phân hệ
+          {isEn ? 'Portal' : 'Phân hệ'}
         </span>
 
         <ChevronUp className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
@@ -151,10 +149,11 @@ export function DevRoleSwitcher() {
               </div>
               <div>
                 <h4 className="text-xs font-bold text-slate-900">
-                  Chuyển nhanh phân hệ
+                  {isEn ? 'Quick Portal Switch' : 'Chuyển nhanh phân hệ'}
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  Mật khẩu mặc định: <span className="font-semibold text-slate-800">password123</span>
+                  {isEn ? 'Default password: ' : 'Mật khẩu mặc định: '}
+                  <span className="font-semibold text-slate-800">Danasea@2026</span>
                 </p>
               </div>
             </div>
@@ -168,9 +167,9 @@ export function DevRoleSwitcher() {
 
           {/* Current Active Info */}
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-50 text-xs">
-            <span className="text-slate-500">Đang đăng nhập:</span>
+            <span className="text-slate-500">{isEn ? 'Signed in as:' : 'Đang đăng nhập:'}</span>
             <span className="font-bold text-slate-800 truncate max-w-[180px]">
-              {user?.email || 'Chưa đăng nhập'}
+              {user?.email || (isEn ? 'Not signed in' : 'Chưa đăng nhập')}
             </span>
           </div>
 
@@ -180,7 +179,8 @@ export function DevRoleSwitcher() {
             <button
               type="button"
               onClick={() => handleSelectRole('customer', '/')}
-              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group ${
+              disabled={isSwitching}
+              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group disabled:opacity-60 ${
                 currentRole === 'CUSTOMER'
                   ? 'bg-emerald-50 border-emerald-500'
                   : 'bg-white hover:bg-slate-50 border-slate-200'
@@ -191,14 +191,16 @@ export function DevRoleSwitcher() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-slate-900">1. Khách hàng (Du khách)</span>
+                  <span className="font-bold text-xs text-slate-900">
+                    {isEn ? '1. Customer (Guest)' : '1. Khách hàng (Du khách)'}
+                  </span>
                   {currentRole === 'CUSTOMER' && (
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white">
-                      Đang chọn
+                      {isEn ? 'Active' : 'Đang chọn'}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">customer@danasea.vn</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">customer_1@danasea.test</p>
                 <p className="text-[11px] text-slate-600 truncate mt-1">
                   {roleConfig.CUSTOMER.desc}
                 </p>
@@ -209,7 +211,8 @@ export function DevRoleSwitcher() {
             <button
               type="button"
               onClick={() => handleSelectRole('vendor', '/vendor')}
-              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group ${
+              disabled={isSwitching}
+              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group disabled:opacity-60 ${
                 currentRole === 'VENDOR'
                   ? 'bg-amber-50 border-amber-500'
                   : 'bg-white hover:bg-slate-50 border-slate-200'
@@ -220,14 +223,16 @@ export function DevRoleSwitcher() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-slate-900">2. Đối tác (Vendor Portal)</span>
+                  <span className="font-bold text-xs text-slate-900">
+                    {isEn ? '2. Partner (Vendor Portal)' : '2. Đối tác (Vendor Portal)'}
+                  </span>
                   {currentRole === 'VENDOR' && (
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-600 text-white">
-                      Đang chọn
+                      {isEn ? 'Active' : 'Đang chọn'}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">vendor@danasea.vn</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">vender_1@danasea.test</p>
                 <p className="text-[11px] text-slate-600 truncate mt-1">
                   {roleConfig.VENDOR.desc}
                 </p>
@@ -238,7 +243,8 @@ export function DevRoleSwitcher() {
             <button
               type="button"
               onClick={() => handleSelectRole('admin', '/admin')}
-              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group ${
+              disabled={isSwitching}
+              className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 group disabled:opacity-60 ${
                 currentRole === 'ADMIN'
                   ? 'bg-sky-50 border-sky-500'
                   : 'bg-white hover:bg-slate-50 border-slate-200'
@@ -249,14 +255,16 @@ export function DevRoleSwitcher() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-slate-900">3. Quản trị viên (Admin Hub)</span>
+                  <span className="font-bold text-xs text-slate-900">
+                    {isEn ? '3. Administrator (Admin Hub)' : '3. Quản trị viên (Admin Hub)'}
+                  </span>
                   {currentRole === 'ADMIN' && (
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-600 text-white">
-                      Đang chọn
+                      {isEn ? 'Active' : 'Đang chọn'}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">admin@danasea.vn</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">admin_demo@danasea.test</p>
                 <p className="text-[11px] text-slate-600 truncate mt-1">
                   {roleConfig.ADMIN.desc}
                 </p>
@@ -267,7 +275,8 @@ export function DevRoleSwitcher() {
           {/* Footer Actions */}
           <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
             <span className="text-[11px] text-slate-500">
-              Đường dẫn hiện tại: <span className="font-medium text-slate-800">{location.pathname}</span>
+              {isEn ? 'Current path: ' : 'Đường dẫn hiện tại: '}
+              <span className="font-medium text-slate-800">{location.pathname}</span>
             </span>
             <button
               type="button"
@@ -275,7 +284,7 @@ export function DevRoleSwitcher() {
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Đăng xuất
+              {isEn ? 'Sign out' : 'Đăng xuất'}
             </button>
           </div>
         </div>

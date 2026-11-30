@@ -1,4 +1,4 @@
-import { formatDisplayCode } from './displayCode';
+import { formatDisplayCode, resolveDisplayCodeToUuid } from './displayCode';
 
 export interface ParsedAttachment {
   type: 'SERVICE' | 'ORDER';
@@ -10,6 +10,36 @@ export interface ParsedAttachment {
   price?: number;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value?: string | null): boolean {
+  return Boolean(value && UUID_PATTERN.test(value.trim()));
+}
+
+/**
+ * Resolves a safe internal detail URL for an attached context card:
+ * - ORDER -> /profile/orders (customer orders route in App.tsx)
+ * - SERVICE -> /tour/<uuid> only when a real UUID is available (never emits broken /tour/SRV-... links)
+ */
+export function resolveAttachmentDetailUrl(attachment: {
+  type: 'SERVICE' | 'ORDER';
+  id?: string;
+}): string | undefined {
+  if (attachment.type === 'ORDER') {
+    return '/profile/orders';
+  }
+  const rawId = (attachment.id || '').trim().replace(/^#/, '');
+  if (!rawId) return undefined;
+  if (isValidUuid(rawId)) {
+    return `/tour/${rawId}`;
+  }
+  const reconstructed = resolveDisplayCodeToUuid(rawId);
+  if (isValidUuid(reconstructed)) {
+    return `/tour/${reconstructed}`;
+  }
+  return undefined;
+}
+
 export function parseMessageAttachment(content: string): {
   attachment: ParsedAttachment | null;
   text: string;
@@ -18,8 +48,8 @@ export function parseMessageAttachment(content: string): {
 
   // Match bracketed context prefixes:
   // Examples:
-  // [Về Dịch vụ: Câu mực đêm có bữa tối – DaNaFi (ID: #SRV-DAB42F5F)] Giới thiệu dịch vụ này
-  // [Đính kèm Dịch vụ: Chèo SUP Mỹ Khê]\nTư vấn tour này
+  // [Về Dịch vụ: Câu mực đêm có bữa tối – DaNaFi (ID: dab42f5f-...)] Giới thiệu dịch vụ này
+  // [Đính kèm Dịch vụ: Chèo SUP Mỹ Khê (ID: 160e67fc-...)]\nTư vấn tour này
   // [Về Đơn hàng: Tour lặn biển (ID: #ORD-98B2)]\nKiểm tra trạng thái
   const regex = /^\[(?:Về|Đính kèm|About|Attached)\s+(Dịch vụ|Đơn hàng|Service|Order):\s*([^(\]\n]+?)(?:\s*\((?:ID:\s*)?([^)]+)\))?\](?:\n|\s*)([\s\S]*)$/i;
   const match = content.trim().match(regex);
@@ -35,17 +65,20 @@ export function parseMessageAttachment(content: string): {
 
   const isOrder = rawType.includes('đơn') || rawType.includes('order');
   const type: 'SERVICE' | 'ORDER' = isOrder ? 'ORDER' : 'SERVICE';
+  const prefix = isOrder ? 'ORD' : 'SRV';
 
-  let code = rawIdOrCode;
-  let id = rawIdOrCode;
+  let code: string | undefined;
+  let id: string | undefined;
 
   if (rawIdOrCode) {
-    if (rawIdOrCode.startsWith('#')) {
-      code = rawIdOrCode;
-      id = rawIdOrCode.replace(/^#/, '');
+    const cleaned = rawIdOrCode.replace(/^#/, '').trim();
+    if (isValidUuid(cleaned)) {
+      code = `#${formatDisplayCode(cleaned, prefix)}`;
+      id = cleaned;
     } else {
-      code = `#${formatDisplayCode(rawIdOrCode, isOrder ? 'ORD' : 'SRV')}`;
-      id = rawIdOrCode;
+      code = `#${formatDisplayCode(cleaned, prefix)}`;
+      const reconstructed = resolveDisplayCodeToUuid(cleaned);
+      id = isValidUuid(reconstructed) ? reconstructed : cleaned;
     }
   }
 

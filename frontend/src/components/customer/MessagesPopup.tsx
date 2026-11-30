@@ -148,7 +148,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     const content = pinnedContext
-      ? `[Đính kèm ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.label}]\n${inputMessage.trim()}`
+      ? `[Đính kèm ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.title || pinnedContext.label} (ID: ${pinnedContext.id})]\n${inputMessage.trim()}`
       : inputMessage;
     setPinnedContext(null);
     executeSend(content);

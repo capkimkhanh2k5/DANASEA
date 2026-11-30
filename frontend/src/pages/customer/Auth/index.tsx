@@ -2,6 +2,7 @@ import type { HttpRequestError } from "../../../types/http";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams, Navigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
@@ -122,22 +123,17 @@ export function Auth() {
   const isAuthenticated = useAuthStore(state => state.isAuthenticated);
   const user = useAuthStore(state => state.user);
   const accessToken = useAuthStore(state => state.accessToken);
+  const hydrated = useAuthHydrated();
+  const [isAuthFlowActive, setIsAuthFlowActive] = useState(false);
   const setAuth = useAuthStore(state => state.setAuth);
   const setPendingToken = useAuthStore(state => state.setPendingToken);
 
-  // Auto-cleanup inconsistent session if marked authenticated but without accessToken
+  // Auto-cleanup inconsistent session if marked authenticated without an accessToken
   useEffect(() => {
-    if (isAuthenticated && !accessToken) {
+    if (hydrated && isAuthenticated && !accessToken && !isAuthFlowActive) {
       useAuthStore.getState().logout();
     }
-  }, [isAuthenticated, accessToken]);
-
-  useEffect(() => {
-    if (isAuthenticated && user?.role && accessToken) {
-      const destination = getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id);
-      navigate(destination, { replace: true });
-    }
-  }, [isAuthenticated, user?.role, accessToken, paymentReturnTo, returnTo, returnToUserId, user?.id, navigate]);
+  }, [hydrated, isAuthenticated, accessToken, isAuthFlowActive]);
 
   // 60-second Registration OTP cooldown ticker
   useEffect(() => {
@@ -170,12 +166,16 @@ export function Auth() {
         setOtpSessionExpiresAt(null);
         useAuthStore.getState().logout();
         setBanner('custom_error');
-        setErrorMessage('Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.');
+        setErrorMessage(
+          isEn
+            ? 'Verification session expired after 15 minutes. Please register again.'
+            : 'Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.'
+        );
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [regStep, otpSessionExpiresAt]);
+  }, [regStep, otpSessionExpiresAt, isEn]);
 
   // Password criteria checking for forgot password
   const forgotHasMinLength = forgotNewPass.length >= 8;
@@ -191,7 +191,11 @@ export function Auth() {
     const trimmedEmail = emailInput.trim();
     if (!trimmedEmail || !passwordInput) {
       setBanner('wrong_creds');
-      setErrorMessage('Vui lòng nhập đầy đủ email và mật khẩu.');
+      setErrorMessage(
+        isEn
+          ? 'Please enter both your email and password.'
+          : 'Vui lòng nhập đầy đủ email và mật khẩu.'
+      );
       return;
     }
 
@@ -203,14 +207,20 @@ export function Auth() {
       const lower = trimmedEmail.toLowerCase();
       if (lockedMap[lower]) {
         isLocallyLocked = true;
-        lockReasonText = lockedMap[lower].reason || 'Tài khoản đang bị tạm ngưng bởi Ban Quản trị DANASEA';
+        lockReasonText =
+          lockedMap[lower].reason ||
+          (isEn
+            ? 'Your account has been suspended by DANASEA Administration'
+            : 'Tài khoản đang bị tạm ngưng bởi Ban Quản trị DANASEA');
       }
     } catch (err) { console.debug("[Auth] Local storage check ignored:", err); }
 
     if (isLocallyLocked) {
       setBanner('locked');
       setErrorMessage(
-        `Tài khoản (${trimmedEmail}) hiện đang bị KHÓA bởi Ban Quản trị DANASEA. Lý do: ${lockReasonText}. Vui lòng liên hệ bộ phận hỗ trợ (hotline: 0905 112 233) để được giải quyết.`
+        isEn
+          ? `Account (${trimmedEmail}) is currently LOCKED by DANASEA Administration. Reason: ${lockReasonText}. Please contact support (hotline: 0905 112 233) for assistance.`
+          : `Tài khoản (${trimmedEmail}) hiện đang bị KHÓA bởi Ban Quản trị DANASEA. Lý do: ${lockReasonText}. Vui lòng liên hệ bộ phận hỗ trợ (hotline: 0905 112 233) để được giải quyết.`
       );
       return;
     }
@@ -238,9 +248,10 @@ export function Auth() {
         isLocked: false,
         phone: '',
         passwordHash: '',
-        locale: 'vi',
+        locale: language,
       };
 
+      setIsAuthFlowActive(true);
       setAuth(userModel, authRes.accessToken);
       // Replace the guessed profile (hardcoded names / email prefix) with the real one.
       await syncProfile();
@@ -258,22 +269,28 @@ export function Auth() {
 
       navigate(destination, { replace: true });
     } catch (caught: unknown) {
+      setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
       console.error('[Auth Flow] Lỗi đăng nhập thất bại:', err);
 
       const status = err.response?.status;
-      const serverMessage = err.response?.data?.message || err.message;
+      const serverMessage = err.response?.data?.message;
 
       if (status === 401) {
         if (isLocallyLocked) {
           setBanner('locked');
           setErrorMessage(
-            `Tài khoản (${trimmedEmail}) đã bị khóa bởi Quản trị viên. Hệ thống từ chối đăng nhập cho đến khi tài khoản được mở khóa.`
+            isEn
+              ? `Account (${trimmedEmail}) has been locked by an Administrator. Sign-in is blocked until unlocked.`
+              : `Tài khoản (${trimmedEmail}) đã bị khóa bởi Quản trị viên. Hệ thống từ chối đăng nhập cho đến khi tài khoản được mở khóa.`
           );
         } else {
           setBanner('wrong_creds');
           setErrorMessage(
-            'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại thông tin.'
+            serverMessage ||
+              (isEn
+                ? 'Incorrect email or password. Please check your credentials.'
+                : 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại thông tin.')
           );
         }
       } else if (status === 403) {
@@ -294,7 +311,7 @@ export function Auth() {
             isLocked: false,
             phone: '',
             passwordHash: '',
-            locale: 'vi',
+            locale: language,
           };
           setPendingUser(userModel);
           setRegEmail(resData?.email || trimmedEmail);
@@ -315,20 +332,32 @@ export function Auth() {
         if (isLocked) {
           setBanner('locked');
           setErrorMessage(
-            `Tài khoản (${trimmedEmail}) đã bị khóa bởi Quản trị viên. Hệ thống từ chối đăng nhập cho đến khi tài khoản được mở khóa.`
+            isEn
+              ? `Account (${trimmedEmail}) has been locked by an Administrator. Sign-in is blocked until unlocked.`
+              : `Tài khoản (${trimmedEmail}) đã bị khóa bởi Quản trị viên. Hệ thống từ chối đăng nhập cho đến khi tài khoản được mở khóa.`
           );
         } else {
           setBanner('custom_error');
           setErrorMessage(
-            serverMessage || 'Tài khoản của bạn đã bị khóa hoặc không có quyền truy cập.'
+            serverMessage ||
+              (isEn
+                ? 'Your account is locked or does not have permission to access.'
+                : 'Tài khoản của bạn đã bị khóa hoặc không có quyền truy cập.')
           );
         }
       } else if (!err.response || err.code === 'ERR_NETWORK') {
         setBanner('network_error');
-        setErrorMessage('Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.');
+        setErrorMessage(
+          isEn
+            ? 'Unable to connect to the Backend server. Please verify that the server is running.'
+            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(serverMessage || 'Đăng nhập không thành công. Vui lòng thử lại.');
+        setErrorMessage(
+          serverMessage ||
+            (isEn ? 'Sign-in failed. Please try again.' : 'Đăng nhập không thành công. Vui lòng thử lại.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -369,7 +398,7 @@ export function Auth() {
           isLocked: false,
           phone: '',
           passwordHash: '',
-          locale: profile.locale || 'vi',
+          locale: profile.locale || language,
         };
       } catch {
         userModel = {
@@ -382,10 +411,11 @@ export function Auth() {
           isLocked: false,
           phone: '',
           passwordHash: '',
-          locale: 'vi',
+          locale: language,
         };
       }
 
+      setIsAuthFlowActive(true);
       setAuth(userModel, authRes.accessToken);
 
       const destination = getLoginDestination(
@@ -402,22 +432,37 @@ export function Auth() {
         navigate(destination, { replace: true });
       }, 1200);
     } catch (caught: unknown) {
+      setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
       console.error('[Google Auth] Lỗi đăng nhập Google thất bại:', err);
       const status = err.response?.status;
-      const serverMessage = err.response?.data?.message || err.message;
+      const serverMessage = err.response?.data?.message;
 
       if (status === 401) {
         setBanner('custom_error');
-        setErrorMessage('Mã xác thực Google không hợp lệ hoặc đã hết hạn.');
+        setErrorMessage(
+          serverMessage ||
+            (isEn
+              ? 'Google authentication token is invalid or expired.'
+              : 'Mã xác thực Google không hợp lệ hoặc đã hết hạn.')
+        );
       } else if (status === 403) {
         setBanner('locked');
       } else if (!err.response || err.code === 'ERR_NETWORK') {
         setBanner('network_error');
-        setErrorMessage('Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.');
+        setErrorMessage(
+          isEn
+            ? 'Unable to connect to the Backend server. Please verify that the server is running.'
+            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(serverMessage || 'Đăng nhập Google không thành công. Vui lòng thử lại.');
+        setErrorMessage(
+          serverMessage ||
+            (isEn
+              ? 'Google sign-in failed. Please try again.'
+              : 'Đăng nhập Google không thành công. Vui lòng thử lại.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -434,20 +479,32 @@ export function Auth() {
 
     if (!trimmedFullName || !trimmedEmail || !regPassword) {
       setBanner('custom_error');
-      setErrorMessage('Vui lòng điền đầy đủ Họ và tên, Email và Mật khẩu.');
+      setErrorMessage(
+        isEn
+          ? 'Please enter your full name, email, and password.'
+          : 'Vui lòng điền đầy đủ Họ và tên, Email và Mật khẩu.'
+      );
       return;
     }
 
     if (regPassword !== regConfirmPassword) {
       setBanner('custom_error');
-      setErrorMessage('Mật khẩu xác nhận không khớp với mật khẩu đã nhập.');
+      setErrorMessage(
+        isEn
+          ? 'Password confirmation does not match.'
+          : 'Mật khẩu xác nhận không khớp với mật khẩu đã nhập.'
+      );
       return;
     }
 
     const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!strongPasswordRegex.test(regPassword)) {
       setBanner('custom_error');
-      setErrorMessage('Mật khẩu tối thiểu 8 ký tự, gồm ít nhất 1 chữ thường, 1 chữ hoa, 1 số và 1 ký tự đặc biệt (@$!%*?&).');
+      setErrorMessage(
+        isEn
+          ? 'Password must be at least 8 characters and include lowercase, uppercase, a number, and a special character (@$!%*?&).'
+          : 'Mật khẩu tối thiểu 8 ký tự, gồm ít nhất 1 chữ thường, 1 chữ hoa, 1 số và 1 ký tự đặc biệt (@$!%*?&).'
+      );
       return;
     }
 
@@ -471,7 +528,7 @@ export function Auth() {
         isLocked: false,
         phone: '',
         passwordHash: '',
-        locale: 'vi',
+        locale: language,
       };
 
       setPendingUser(userModel);
@@ -497,13 +554,25 @@ export function Auth() {
         setBanner('register_error');
       } else if (status === 400) {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Dữ liệu đăng ký không hợp lệ. Vui lòng kiểm tra lại mật khẩu và email.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn
+              ? 'Invalid registration details. Please check your email and password.'
+              : 'Dữ liệu đăng ký không hợp lệ. Vui lòng kiểm tra lại mật khẩu và email.')
+        );
       } else if (!err.response || err.code === 'ERR_NETWORK') {
         setBanner('network_error');
-        setErrorMessage('Không thể kết nối đến máy chủ Backend (http://localhost:8080).');
+        setErrorMessage(
+          isEn
+            ? 'Unable to connect to the Backend server.'
+            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080).'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Đăng ký không thành công. Vui lòng thử lại.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn ? 'Registration failed. Please try again.' : 'Đăng ký không thành công. Vui lòng thử lại.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -530,12 +599,25 @@ export function Auth() {
         setOtpSessionExpiresAt(null);
         useAuthStore.getState().logout();
         setBanner('custom_error');
-        setErrorMessage('Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.');
+        setErrorMessage(
+          isEn
+            ? 'Verification session expired after 15 minutes. Please register again.'
+            : 'Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.'
+        );
       } else if (status === 429) {
-        setErrorMessage('Bạn thao tác quá nhanh. Vui lòng chờ kết thúc thời gian chờ 60 giây.');
+        setErrorMessage(
+          isEn
+            ? 'Too many requests. Please wait for the 60-second cooldown.'
+            : 'Bạn thao tác quá nhanh. Vui lòng chờ kết thúc thời gian chờ 60 giây.'
+        );
         setBanner('custom_error');
       } else {
-        setErrorMessage(err.response?.data?.message || 'Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn
+              ? 'Unable to resend OTP right now. Please try again later.'
+              : 'Không thể gửi lại mã OTP lúc này. Vui lòng thử lại sau.')
+        );
         setBanner('custom_error');
       }
     } finally {
@@ -548,7 +630,9 @@ export function Auth() {
     const cleanOtp = otpCode.trim();
     if (cleanOtp.length !== 6) {
       setBanner('custom_error');
-      setErrorMessage('Mã OTP phải bao gồm chính xác 6 chữ số.');
+      setErrorMessage(
+        isEn ? 'OTP code must be exactly 6 digits.' : 'Mã OTP phải bao gồm chính xác 6 chữ số.'
+      );
       return;
     }
 
@@ -560,6 +644,7 @@ export function Auth() {
       await authService.verifyOtp({ code: cleanOtp });
 
       if (pendingUser) {
+        setIsAuthFlowActive(true);
         setAuth({ ...pendingUser, isEmailVerified: true }, useAuthStore.getState().accessToken || '');
         await syncProfile();
       }
@@ -576,6 +661,7 @@ export function Auth() {
         navigate(destination, { replace: true });
       }, 1200);
     } catch (caught: unknown) {
+      setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
       console.error('[Auth OTP] Xác thực OTP thất bại:', err);
       const status = err.response?.status;
@@ -588,13 +674,25 @@ export function Auth() {
         setOtpSessionExpiresAt(null);
         useAuthStore.getState().logout();
         setBanner('custom_error');
-        setErrorMessage('Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.');
+        setErrorMessage(
+          isEn
+            ? 'Verification session expired after 15 minutes. Please register again.'
+            : 'Phiên xác thực đã hết hạn sau 15 phút. Vui lòng đăng ký lại.'
+        );
       } else if (status === 400 || code === 'INVALID_OTP') {
         setBanner('custom_error');
-        setErrorMessage('Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử). Vui lòng thử lại.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn
+              ? 'OTP code is incorrect or expired (max 5 attempts). Please try again.'
+              : 'Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử). Vui lòng thử lại.')
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Xác thực OTP thất bại. Vui lòng thử lại.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn ? 'OTP verification failed. Please try again.' : 'Xác thực OTP thất bại. Vui lòng thử lại.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -609,7 +707,9 @@ export function Auth() {
     const cleanEmail = forgotEmail.trim();
     if (!cleanEmail) {
       setBanner('custom_error');
-      setErrorMessage('Vui lòng nhập địa chỉ email tài khoản.');
+      setErrorMessage(
+        isEn ? 'Please enter your account email address.' : 'Vui lòng nhập địa chỉ email tài khoản.'
+      );
       return;
     }
 
@@ -627,10 +727,19 @@ export function Auth() {
       const status = err.response?.status;
       if (status === 429) {
         setBanner('custom_error');
-        setErrorMessage('Bạn đã gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.');
+        setErrorMessage(
+          isEn
+            ? 'Too many requests. Please wait 1 minute before trying again.'
+            : 'Bạn đã gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Không thể gửi yêu cầu đặt lại mật khẩu lúc này. Vui lòng thử lại sau.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn
+              ? 'Unable to send password reset request right now. Please try again later.'
+              : 'Không thể gửi yêu cầu đặt lại mật khẩu lúc này. Vui lòng thử lại sau.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -653,10 +762,19 @@ export function Auth() {
       const status = err.response?.status;
       if (status === 429) {
         setBanner('custom_error');
-        setErrorMessage('Vui lòng đợi kết thúc thời gian chờ 60 giây.');
+        setErrorMessage(
+          isEn
+            ? 'Please wait for the 60-second cooldown before resending.'
+            : 'Vui lòng đợi kết thúc thời gian chờ 60 giây.'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn
+              ? 'Unable to resend OTP code. Please try again later.'
+              : 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -671,19 +789,29 @@ export function Auth() {
     const cleanOtp = forgotOtp.trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
       setBanner('custom_error');
-      setErrorMessage('Mã OTP phải bao gồm chính xác 6 chữ số.');
+      setErrorMessage(
+        isEn ? 'OTP code must be exactly 6 digits.' : 'Mã OTP phải bao gồm chính xác 6 chữ số.'
+      );
       return;
     }
 
     if (forgotCriteriaCount < 4) {
       setBanner('custom_error');
-      setErrorMessage('Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.');
+      setErrorMessage(
+        isEn
+          ? 'New password does not meet all 4 required security criteria.'
+          : 'Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.'
+      );
       return;
     }
 
     if (forgotNewPass !== forgotConfirmPass) {
       setBanner('custom_error');
-      setErrorMessage('Mật khẩu xác nhận không khớp với mật khẩu mới.');
+      setErrorMessage(
+        isEn
+          ? 'Confirmation password does not match the new password.'
+          : 'Mật khẩu xác nhận không khớp với mật khẩu mới.'
+      );
       return;
     }
 
@@ -707,24 +835,39 @@ export function Auth() {
 
       if (status === 429) {
         setBanner('custom_error');
-        setErrorMessage('Bạn đã thao tác quá nhiều lần. Vui lòng chờ ít phút.');
+        setErrorMessage(
+          isEn
+            ? 'Too many attempts. Please wait a few minutes.'
+            : 'Bạn đã thao tác quá nhiều lần. Vui lòng chờ ít phút.'
+        );
       } else if (code === 'AUTH_008' || err.response?.data?.message?.includes('AUTH_008')) {
         setBanner('custom_error');
-        setErrorMessage('Mã OTP đã bị hủy do nhập sai quá 5 lần. Vui lòng yêu cầu mã mới.');
+        setErrorMessage(
+          isEn
+            ? 'OTP code was invalidated after 5 failed attempts. Please request a new code.'
+            : 'Mã OTP đã bị hủy do nhập sai quá 5 lần. Vui lòng yêu cầu mã mới.'
+        );
         setForgotStep('email');
       } else if (code === 'AUTH_007' || err.response?.data?.message?.includes('AUTH_007')) {
         setBanner('custom_error');
-        setErrorMessage('Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử).');
+        setErrorMessage(
+          isEn
+            ? 'OTP code is incorrect or expired (max 5 attempts).'
+            : 'Mã OTP không chính xác hoặc đã hết hạn (tối đa 5 lần thử).'
+        );
       } else {
         setBanner('custom_error');
-        setErrorMessage(err.response?.data?.message || 'Đặt lại mật khẩu thất bại. Vui lòng thử lại.');
+        setErrorMessage(
+          err.response?.data?.message ||
+            (isEn ? 'Password reset failed. Please try again.' : 'Đặt lại mật khẩu thất bại. Vui lòng thử lại.')
+        );
       }
     } finally {
       setIsLoading(false);
     }
   };
 
-  if (isAuthenticated && user?.role && accessToken) {
+  if (hydrated && isAuthenticated && user?.role && accessToken && !isAuthFlowActive) {
     const destination = getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id);
     return <Navigate to={destination} replace />;
   }
@@ -801,9 +944,14 @@ export function Auth() {
                 <div className="p-3.5 rounded-xl bg-rose-50 text-rose-900 border border-rose-200 flex items-start gap-2.5 shadow-2xs">
                   <Lock className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs font-bold text-rose-900">Tài khoản bị khóa bởi Quản trị viên</p>
+                    <p className="text-xs font-bold text-rose-900">
+                      {isEn ? 'Account locked by Administrator' : 'Tài khoản bị khóa bởi Quản trị viên'}
+                    </p>
                     <p className="text-xs text-rose-700 mt-0.5 leading-relaxed">
-                      {errorMessage || "Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 0905 112 233) để được hỗ trợ mở khóa."}
+                      {errorMessage ||
+                        (isEn
+                          ? 'Your account has been suspended. Please contact DANASEA Administration (hotline: 0905 112 233) to unlock.'
+                          : 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 0905 112 233) để được hỗ trợ mở khóa.')}
                     </p>
                   </div>
                 </div>
@@ -812,9 +960,14 @@ export function Auth() {
                 <div className="p-3.5 rounded-xl bg-rose-50 text-rose-900 border border-rose-200 flex items-start gap-2.5 shadow-2xs">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs font-bold text-rose-900">Không thể đăng nhập</p>
+                    <p className="text-xs font-bold text-rose-900">
+                      {isEn ? 'Unable to sign in' : 'Không thể đăng nhập'}
+                    </p>
                     <p className="text-xs text-rose-700 mt-0.5 leading-relaxed">
-                      {errorMessage || "Email hoặc mật khẩu không chính xác, hoặc tài khoản đã bị khóa bởi Quản trị viên. Vui lòng kiểm tra lại thông tin."}
+                      {errorMessage ||
+                        (isEn
+                          ? 'Email or password is incorrect, or your account has been locked by an Administrator. Please check your credentials.'
+                          : 'Email hoặc mật khẩu không chính xác, hoặc tài khoản đã bị khóa bởi Quản trị viên. Vui lòng kiểm tra lại thông tin.')}
                     </p>
                   </div>
                 </div>
@@ -823,8 +976,14 @@ export function Auth() {
                 <div className="p-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs font-bold">Email này đã được sử dụng</p>
-                    <p className="text-xs mt-0.5">Địa chỉ email đã tồn tại trong hệ thống DANASEA. Vui lòng đăng nhập hoặc dùng email khác.</p>
+                    <p className="text-xs font-bold">
+                      {isEn ? 'Email is already in use' : 'Email này đã được sử dụng'}
+                    </p>
+                    <p className="text-xs mt-0.5">
+                      {isEn
+                        ? 'This email address is already registered with DANASEA. Please sign in or use another email.'
+                        : 'Địa chỉ email đã tồn tại trong hệ thống DANASEA. Vui lòng đăng nhập hoặc dùng email khác.'}
+                    </p>
                   </div>
                 </div>
               )}
@@ -832,8 +991,15 @@ export function Auth() {
                 <div className="p-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 flex items-start gap-2.5">
                   <WifiOff className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-xs font-bold">Không thể kết nối đến máy chủ Backend</p>
-                    <p className="text-xs mt-0.5">{errorMessage || 'Vui lòng kiểm tra Backend Spring Boot (cổng 8080) đã được khởi động chưa.'}</p>
+                    <p className="text-xs font-bold">
+                      {isEn ? 'Unable to connect to Backend server' : 'Không thể kết nối đến máy chủ Backend'}
+                    </p>
+                    <p className="text-xs mt-0.5">
+                      {errorMessage ||
+                        (isEn
+                          ? 'Please make sure the Backend server (port 8080) is running.'
+                          : 'Vui lòng kiểm tra Backend Spring Boot (cổng 8080) đã được khởi động chưa.')}
+                    </p>
                   </div>
                 </div>
               )}

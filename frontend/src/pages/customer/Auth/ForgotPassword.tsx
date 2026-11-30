@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, Navigate } from "react-router-dom";
 import { authService } from "../../../services/authService";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import {
   KeyRound,
@@ -33,6 +34,7 @@ export function ForgotPassword() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
+  const hydrated = useAuthHydrated();
 
   // Step 1: Nhập email -> Step 2: Nhập OTP & Mật khẩu mới -> Step 3: Thành công (hoặc Step 4: OTP bị khóa / hết hạn)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -191,8 +193,8 @@ export function ForgotPassword() {
     }
   };
 
-  // If already logged in, redirect to in-app change password or home
-  if (isAuthenticated && user?.role && accessToken) {
+  // If already logged in, redirect to in-app change password or portal home
+  if (hydrated && isAuthenticated && user?.role && accessToken) {
     return <Navigate to={user.role === 'VENDOR' ? '/vendor' : user.role === 'ADMIN' ? '/admin' : '/profile/change-password'} replace />;
   }
 

@@ -23,6 +23,8 @@ import {
   Gift,
   Copy,
   Check,
+  Calendar,
+  Users,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -39,6 +41,7 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
   getServiceDurationMinutes,
@@ -71,8 +74,6 @@ interface DisplayExperience {
   categoryId?: string;
   categoryName?: string;
   hasPhotos?: boolean;
-  freeCancel?: boolean;
-  hasCoach?: boolean;
   distanceFromCenter?: string;
   lifeVestLabel?: string;
   secondaryAmenity?: { icon: 'user' | 'lifebuoy' | 'shield'; label: string } | null;
@@ -103,10 +104,8 @@ function getServiceAmenities(name: string, isEn: boolean) {
     lower.includes('cano');
 
   let secondaryAmenity: { icon: 'user' | 'lifebuoy' | 'shield'; label: string } | null = null;
-  let hasCoach = false;
 
   if (isGuidedOrLesson) {
-    hasCoach = true;
     secondaryAmenity = {
       icon: 'user',
       label: isEn ? 'Certified Instructor / Guide' : 'Có HLV / HDV hướng dẫn',
@@ -126,7 +125,6 @@ function getServiceAmenities(name: string, isEn: boolean) {
   return {
     lifeVestLabel: isEn ? 'Standard SOLAS life vest' : 'Áo phao đạt chuẩn SOLAS',
     secondaryAmenity,
-    hasCoach,
     policyLabel: isEn ? '100% refund if rough sea / storm' : 'Hoàn 100% nếu biển động / cấm xuất bến',
   };
 }
@@ -190,7 +188,10 @@ export function Search() {
   const locationParam = searchParams.get('location') || searchParams.get('area') || '';
   const keywordParam = searchParams.get('q') || '';
   const dateParam = searchParams.get('date') || '';
-  const guestsParam = parseInt(searchParams.get('guests') || searchParams.get('adults') || '2', 10);
+  const rawGuestsParam = searchParams.get('guests') || searchParams.get('adults');
+  const parsedGuestsParam = rawGuestsParam ? parseInt(rawGuestsParam, 10) : NaN;
+  const normalizedGuestsParam =
+    !isNaN(parsedGuestsParam) && parsedGuestsParam > 0 ? Math.min(20, parsedGuestsParam) : null;
   const badgeTierParam = searchParams.get('badgeTier');
   const onSaleParam = searchParams.get('onSale');
 
@@ -204,9 +205,9 @@ export function Search() {
   // Search input state
   const [keyword, setKeyword] = useState<string>(keywordParam);
   const [selectedDate, setSelectedDate] = useState<string>(dateParam);
-  const [guests, setGuests] = useState<number>(
-    isNaN(guestsParam) || guestsParam < 1 ? 2 : guestsParam
-  );
+  const [guests, setGuests] = useState<number | null>(normalizedGuestsParam);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const datePickerRef = useRef<HTMLDivElement>(null);
 
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
@@ -217,7 +218,8 @@ export function Search() {
       if (selectedDate) nextParams.set('date', selectedDate);
       else nextParams.delete('date');
 
-      nextParams.set('guests', String(guests));
+      if (guests !== null && guests > 0) nextParams.set('guests', String(guests));
+      else nextParams.delete('guests');
       nextParams.delete('adults');
       nextParams.delete('children');
 
@@ -231,50 +233,71 @@ export function Search() {
     });
   };
 
-  // Traveloka Filter States
-  // 1. Popular Filters (Bộ lọc phổ biến)
-  const [popFreeCancel, setPopFreeCancel] = useState<boolean>(false);
-  const [popTopRated, setPopTopRated] = useState<boolean>(false);
-  const [onlyTopRatedVendors, setOnlyTopRatedVendors] = useState<boolean>(
-    badgeTierParam?.toUpperCase() === 'TOP_RATED'
-  );
+  const handleDateChange = (nextDate: string) => {
+    setSelectedDate(nextDate);
+    setIsDatePickerOpen(false);
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (nextDate) nextParams.set('date', nextDate);
+      else nextParams.delete('date');
+      return nextParams;
+    });
+  };
+
+  const handleGuestsChange = (nextGuests: number | null) => {
+    const clamped = nextGuests !== null && nextGuests > 0 ? Math.min(20, nextGuests) : null;
+    setGuests(clamped);
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (clamped !== null) nextParams.set('guests', String(clamped));
+      else nextParams.delete('guests');
+      nextParams.delete('adults');
+      nextParams.delete('children');
+      return nextParams;
+    });
+  };
+
+  // Active Filter States
+  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
   const [onlyOnSale, setOnlyOnSale] = useState<boolean>(
     onSaleParam === 'true' || onSaleParam === '1'
   );
-  const [popUnder500k, setPopUnder500k] = useState<boolean>(false);
-  const [popHasCoach, setPopHasCoach] = useState<boolean>(false);
-  const [popHasPhotos, setPopHasPhotos] = useState<boolean>(false);
 
-  // 2. Area / Vùng biển Đà Nẵng
+  // Area / Vùng biển Đà Nẵng
   const [selectedAreas, setSelectedAreas] = useState<string[]>(
     locationParam ? locationParam.split(',').filter(Boolean) : []
   );
 
-  // 3. Category / Thể loại
+  // Category / Thể loại
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>(
     categoryParam ? categoryParam.split(',').filter(Boolean) : []
   );
 
-  // 4. Price Slider
+  // Price Slider
   const [priceMax, setPriceMax] = useState<number>(2500000);
 
-  // 5. Min Rating
+  // Min Rating
   const [minRating, setMinRating] = useState<number>(0);
 
-  // 6. Sort by
+  // Sort by
   const [sortBy, setSortBy] = useState<'popular' | 'newest' | 'rating_desc' | 'price_asc' | 'price_desc'>('popular');
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (sortDropdownRef.current && !sortDropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(target)) {
         setIsSortOpen(false);
+      }
+      if (datePickerRef.current && !datePickerRef.current.contains(target)) {
+        setIsDatePickerOpen(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setIsSortOpen(false);
+        setIsDatePickerOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -302,18 +325,15 @@ export function Search() {
     setCurrentPage(1);
   }, [
     keyword,
+    selectedDate,
+    guests,
     selectedAreas,
     selectedCategorySlugs,
     categories,
     priceMax,
     minRating,
-    popFreeCancel,
-    popTopRated,
     onlyTopRatedVendors,
     onlyOnSale,
-    popUnder500k,
-    popHasCoach,
-    popHasPhotos,
   ]);
 
   // 1. Fetch categories
@@ -388,6 +408,18 @@ export function Search() {
     setSelectedAreas(locationParam ? locationParam.split(',').filter(Boolean) : []);
   }
 
+  const [previousDateParam, setPreviousDateParam] = useState(dateParam);
+  if (previousDateParam !== dateParam) {
+    setPreviousDateParam(dateParam);
+    setSelectedDate(dateParam);
+  }
+
+  const [previousGuestsParam, setPreviousGuestsParam] = useState(normalizedGuestsParam);
+  if (previousGuestsParam !== normalizedGuestsParam) {
+    setPreviousGuestsParam(normalizedGuestsParam);
+    setGuests(normalizedGuestsParam);
+  }
+
   // Active human-readable category name (avoids dumping raw slugs into UI/SEO)
   const activeCategoryName = useMemo(() => {
     if (selectedCategorySlugs.length === 0) return null;
@@ -418,7 +450,7 @@ export function Search() {
           ...(onlyOnSale ? { onSale: true } : {}),
           ...(sortBy === 'newest' || sortBy === 'price_asc' || sortBy === 'price_desc' || sortBy === 'rating_desc' ? { sortBy } : {}),
           ...(selectedDate ? { date: selectedDate } : {}),
-          ...(guests > 0 ? { guests } : {}),
+          ...(guests !== null && guests > 0 ? { guests } : {}),
         };
 
         const response = await serviceCatalogService.getServices(queryParams);
@@ -478,8 +510,6 @@ export function Search() {
                 vendorBadgeTier: item.vendorBadgeTier ? normalizeBadgeTier(item.vendorBadgeTier) : undefined,
                 categoryId: ('categoryId' in item && typeof item.categoryId === 'string' ? item.categoryId : undefined) || (item.name.toLowerCase().includes('sup') ? 'cheo-sup-kayak' : item.name.toLowerCase().includes('lặn') || item.name.toLowerCase().includes('san hô') ? 'lan-ngam-san-ho' : item.name.toLowerCase().includes('cano') || item.name.toLowerCase().includes('dù') ? 'cano-du-bay' : 'mo-to-nuoc-jetski'),
                 hasPhotos,
-                freeCancel: true,
-                hasCoach: amenities.hasCoach,
                 lifeVestLabel: amenities.lifeVestLabel,
                 secondaryAmenity: amenities.secondaryAmenity,
                 policyLabel: amenities.policyLabel,
@@ -544,23 +574,6 @@ export function Search() {
       );
     }
 
-    // Popular Filters
-    if (popFreeCancel) {
-      result = result.filter((s) => s.freeCancel);
-    }
-    if (popTopRated) {
-      result = result.filter((s) => s.rating >= 4.8);
-    }
-    if (popUnder500k) {
-      result = result.filter((s) => s.effectivePrice <= 500000);
-    }
-    if (popHasCoach) {
-      result = result.filter((s) => s.hasCoach);
-    }
-    if (popHasPhotos) {
-      result = result.filter((s) => s.hasPhotos);
-    }
-
     // Area filter (Multi-selection)
     if (selectedAreas.length > 0) {
       result = result.filter((s) => 
@@ -595,33 +608,23 @@ export function Search() {
       result = result.filter((s) => s.rating >= minRating);
     }
 
-    // Deals & Flash Sale filter
+    // Deals & Flash Sale filter (matches Backend ServiceRankingEngine.isOnSale: Flash Sale OR Vendor Voucher)
     if (onlyOnSale) {
-      result = result.filter((s) => s.hasFlashSale);
+      result = result.filter((s) => s.hasAnyPromotion);
     }
 
-    // Sorting (price sort uses effectivePrice; default 'popular' prioritizes deals to top)
+    // Sorting: preserve Backend order for 'popular' (ServiceRankingEngine composite score) and 'newest'.
     if (sortBy === 'price_asc') {
       result.sort((a, b) => a.effectivePrice - b.effectivePrice);
     } else if (sortBy === 'price_desc') {
       result.sort((a, b) => b.effectivePrice - a.effectivePrice);
     } else if (sortBy === 'rating_desc') {
       result.sort((a, b) => b.rating - a.rating);
-    } else if (sortBy === 'newest') {
-      // Retain newest
-    } else {
-      // Default 'popular': prioritize deals / flash sale items to the top
-      result.sort((a, b) => (b.hasFlashSale ? 1 : 0) - (a.hasFlashSale ? 1 : 0));
     }
     return result;
   }, [
     services,
     keyword,
-    popFreeCancel,
-    popTopRated,
-    popUnder500k,
-    popHasCoach,
-    popHasPhotos,
     selectedAreas,
     selectedCategorySlugs,
     categories,
@@ -648,18 +651,13 @@ export function Search() {
 
   const handleResetFilters = () => {
     setSortBy('popular');
-    setPopFreeCancel(false);
-    setPopTopRated(false);
-    setOnlyTopRatedVendors(false);
     setOnlyOnSale(false);
-    setPopUnder500k(false);
-    setPopHasCoach(false);
-    setPopHasPhotos(false);
     setSelectedAreas([]);
     setSelectedCategorySlugs([]);
     setKeyword('');
     setSelectedDate('');
-    setGuests(2);
+    setGuests(null);
+    setIsDatePickerOpen(false);
     setPriceMax(2500000);
     setMinRating(0);
     setSearchParams({});
@@ -670,18 +668,13 @@ export function Search() {
 
   const hasActiveFilters = Boolean(
     sortBy !== 'popular' ||
-    popFreeCancel ||
-    popTopRated ||
     onlyTopRatedVendors ||
     onlyOnSale ||
-    popUnder500k ||
-    popHasCoach ||
-    popHasPhotos ||
     selectedAreas.length > 0 ||
     selectedCategorySlugs.length > 0 ||
     keyword ||
     selectedDate ||
-    guests !== 2 ||
+    guests !== null ||
     priceMax < 2500000 ||
     minRating > 0
   );
@@ -785,6 +778,90 @@ export function Search() {
                 )}
               </div>
 
+              {/* Date & Guests Availability Filters */}
+              <div className="space-y-2.5">
+                <div className="relative" ref={datePickerRef}>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsDatePickerOpen((prev) => !prev)}
+                      className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                        isDatePickerOpen
+                          ? 'bg-white border-sky-500 ring-1 ring-sky-500 text-slate-900'
+                          : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200/90 text-slate-800'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Calendar className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                        <span className={`truncate tabular-nums ${selectedDate ? 'text-slate-900' : 'text-slate-500 font-medium'}`}>
+                          {selectedDate || (isEn ? 'Any departure date' : 'Chọn ngày khởi hành')}
+                        </span>
+                      </span>
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isDatePickerOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {selectedDate && (
+                      <button
+                        type="button"
+                        onClick={() => handleDateChange('')}
+                        className="w-8 h-8 rounded-xl border border-slate-200/90 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
+                        aria-label={isEn ? 'Clear date filter' : 'Xóa lọc ngày'}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {isDatePickerOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-30">
+                      <CalendarDatePicker
+                        value={selectedDate || undefined}
+                        language={isEn ? 'en' : 'vi'}
+                        onChange={handleDateChange}
+                        onClose={() => setIsDatePickerOpen(false)}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    <Users className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                    <span>{isEn ? 'Guests' : 'Số khách'}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? null : guests <= 1 ? null : guests - 1)}
+                      disabled={guests === null}
+                      aria-label={isEn ? 'Decrease guests' : 'Giảm số khách'}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
+                        guests === null
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      -
+                    </button>
+                    <span className="min-w-[44px] text-center text-xs font-bold text-slate-800 tabular-nums">
+                      {guests !== null ? guests : (isEn ? 'Any' : 'Bất kỳ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? 1 : guests + 1)}
+                      disabled={guests !== null && guests >= 20}
+                      aria-label={isEn ? 'Increase guests' : 'Tăng số khách'}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
+                        guests !== null && guests >= 20
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}
               <label
                 className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors duration-150 cursor-pointer select-none ${
@@ -797,7 +874,16 @@ export function Search() {
                   <input
                     type="checkbox"
                     checked={onlyOnSale}
-                    onChange={(e) => setOnlyOnSale(e.target.checked)}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setOnlyOnSale(next);
+                      setSearchParams((current) => {
+                        const nextParams = new URLSearchParams(current);
+                        if (next) nextParams.set('onSale', 'true');
+                        else nextParams.delete('onSale');
+                        return nextParams;
+                      });
+                    }}
                     className="w-4 h-4 rounded text-orange-600 accent-orange-600 focus:ring-orange-500 border-slate-300 cursor-pointer"
                   />
                   <span className={`text-[13px] font-bold flex items-center gap-1.5 ${onlyOnSale ? 'text-orange-800' : 'text-slate-800'}`}>

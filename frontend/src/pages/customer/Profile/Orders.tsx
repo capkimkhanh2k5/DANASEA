@@ -302,11 +302,16 @@ export function Orders() {
       });
     }).catch((err: unknown) => {
       console.error("[Orders] Lỗi khi tải danh sách đơn hàng:", err);
-      let msg = "Không thể tải danh sách đơn hàng từ máy chủ.";
+      const isEnNow = useLanguageStore.getState().language === 'en';
+      let msg = isEnNow
+        ? "Unable to load your orders from the server."
+        : "Không thể tải danh sách đơn hàng từ máy chủ.";
       if (err && typeof err === "object" && "response" in err) {
         const resp = (err as { response?: { status?: number; data?: { message?: string } } }).response;
         if (resp?.status === 401) {
-          msg = "Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập lại.";
+          msg = isEnNow
+            ? "Your session has expired or you are not signed in. Please sign in again."
+            : "Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập lại.";
         } else if (resp?.data?.message) {
           msg = resp.data.message;
         }
@@ -506,7 +511,10 @@ export function Orders() {
       setQrData(data);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi tạo mã QR Check-in:", err);
-      const msg = err instanceof Error ? err.message : "Không thể tạo mã QR cho đơn hàng này.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (isEn ? "Unable to generate a QR code for this booking." : "Không thể tạo mã QR cho đơn hàng này.");
       setQrError(msg);
     } finally {
       setQrLoading(false);
@@ -526,7 +534,10 @@ export function Orders() {
       setQrData(data);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi tạo mã QR đơn hàng:", err);
-      const msg = err instanceof Error ? err.message : "Không thể tạo mã QR cho đơn hàng này.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (isEn ? "Unable to generate a QR code for this order." : "Không thể tạo mã QR cho đơn hàng này.");
       setQrError(msg);
     } finally {
       setQrLoading(false);
@@ -567,7 +578,10 @@ export function Orders() {
       setCancellationPreview(preview);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi lấy chính sách hủy:", err);
-      const msg = err instanceof Error ? err.message : "Không thể lấy thông tin hủy đơn.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (isEn ? "Unable to load cancellation details." : "Không thể lấy thông tin hủy đơn.");
       setCancellationError(msg);
     } finally {
       setCancellationLoading(false);
@@ -581,7 +595,11 @@ export function Orders() {
       setCancellationSubmitting(true);
       setCancellationError(null);
       await orderService.requestRefund(cancellationOrder.id, "CUSTOMER_REQUEST");
-      setCancellationSuccess("Yêu cầu hủy đơn và hoàn tiền đã được gửi thành công!");
+      setCancellationSuccess(
+        isEn
+          ? "Cancellation and refund request submitted successfully!"
+          : "Yêu cầu hủy đơn và hoàn tiền đã được gửi thành công!"
+      );
       try {
         const refunds = await orderService.getOrderRefunds(cancellationOrder.id);
         if (refunds && refunds.length > 0) {
@@ -597,7 +615,10 @@ export function Orders() {
       }, 1500);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi xác nhận hủy đơn:", err);
-      const msg = err instanceof Error ? err.message : "Gửi yêu cầu hủy đơn thất bại.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (isEn ? "Failed to submit cancellation request." : "Gửi yêu cầu hủy đơn thất bại.");
       setCancellationError(msg);
     } finally {
       setCancellationSubmitting(false);
