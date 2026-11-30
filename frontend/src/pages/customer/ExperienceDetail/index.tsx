@@ -877,8 +877,178 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <span className="font-semibold text-slate-900 truncate">{service.businessName}</span>
                       </div>
                     )}
+                    {service.address && (
+                      <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
+                        <span className="text-slate-500 whitespace-nowrap shrink-0">Địa điểm tập trung:</span>
+                        <span className="font-semibold text-slate-900">{service.address}</span>
+                      </div>
+                    )}
+                    <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">Chính sách hoàn hủy:</span>
+                      <span className="font-semibold text-slate-900">
+                        {service.cancellationPolicy || service.refundPolicy || 'Hoàn 100% trước 24 giờ hoặc khi cảng vụ có lệnh cấm xuất bến.'}
+                      </span>
+                    </div>
                   </div>
                 </div>
+              </section>
+
+              {/* Customer Reviews Section (Đánh giá từ khách hàng - Đặt trong cột chính bên trái để lấp đầy không gian) */}
+              <section data-ui="experience-reviews" className="space-y-4 pt-4 border-t border-slate-200/80">
+                {/* Header: Star rating & Total review count & Verification badge */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {reviewsTotal > 0 ? (
+                      <>
+                        <div className="flex items-center gap-1.5 text-2xl font-black text-slate-900 tracking-tight">
+                          <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
+                          <span className="tabular-nums">
+                            {service.averageRating ? service.averageRating.toFixed(2) : '5.00'}
+                          </span>
+                        </div>
+                        <span className="text-slate-300 text-xl font-light">·</span>
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                          {reviewsTotal} đánh giá từ du khách
+                        </h2>
+                      </>
+                    ) : (
+                      <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                        Đánh giá từ khách hàng
+                      </h2>
+                    )}
+                  </div>
+                </div>
+
+                {/* Shimmer Skeleton Loader when fetching reviews */}
+                {isLoadingReviews ? (
+                  <div className="flex flex-col gap-4">
+                    {[1, 2].map((idx) => (
+                      <div key={idx} className="p-5 rounded-2xl border border-slate-200/80 bg-white animate-pulse space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-slate-100" />
+                          <div className="space-y-1 flex-1">
+                            <div className="h-4 bg-slate-100 rounded w-1/3" />
+                            <div className="h-3 bg-slate-100 rounded w-1/4" />
+                          </div>
+                        </div>
+                        <div className="h-3 bg-slate-100 rounded w-24" />
+                        <div className="space-y-1.5 pt-1">
+                          <div className="h-3.5 bg-slate-100 rounded w-full" />
+                          <div className="h-3.5 bg-slate-100 rounded w-4/5" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : reviews.length > 0 ? (
+                  /* Review Cards List (1 column) */
+                  <div className="flex flex-col gap-4">
+                    {reviews.map((rev) => {
+                      const reviewDate = rev.createdAt
+                        ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric',
+                          })
+                        : '';
+
+                      return (
+                        <article
+                          key={rev.id}
+                          className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4 transition-colors hover:border-slate-300"
+                        >
+                          <div className="space-y-3">
+                            {/* Customer Info Header */}
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                {rev.customerAvatar ? (
+                                  <img
+                                    src={rev.customerAvatar}
+                                    alt={rev.customerName || 'Khách hàng'}
+                                    className="w-10 h-10 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-sky-100 text-sky-800 font-bold text-sm flex items-center justify-center border border-sky-200 shrink-0">
+                                    {rev.customerName ? rev.customerName.charAt(0).toUpperCase() : <User className="w-4 h-4 text-sky-600" />}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <h3 className="font-bold text-sm text-slate-900 truncate">
+                                    {rev.customerName || 'Du khách DANASEA'}
+                                  </h3>
+                                  <p className="text-xs text-slate-500 tabular-nums">{reviewDate}</p>
+                                </div>
+                              </div>
+
+                              {/* Star Rating */}
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <Star
+                                    key={s}
+                                    className={`w-3.5 h-3.5 ${
+                                      s <= (rev.rating || 5)
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'text-slate-200'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Comment Text */}
+                            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                              {rev.comment}
+                            </p>
+
+                            {/* Customer Uploaded Photos */}
+                            {rev.images && rev.images.length > 0 && (
+                              <div className="flex items-center gap-2 pt-1 flex-wrap">
+                                {rev.images.map((imgUrl, imgIdx) => (
+                                  <img
+                                    key={imgIdx}
+                                    src={imgUrl}
+                                    alt={`Ảnh đánh giá ${imgIdx + 1}`}
+                                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition-opacity cursor-pointer"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
+                          {rev.vendorReply && (
+                            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-sky-900 flex items-center gap-1.5">
+                                  <MessageCircle className="w-3.5 h-3.5 text-sky-600" />
+                                  <span>Phản hồi từ Nhà cung cấp</span>
+                                </span>
+                                {rev.vendorRepliedAt && (
+                                  <span className="text-[11px] text-slate-400 tabular-nums">
+                                    {new Date(rev.vendorRepliedAt).toLocaleDateString('vi-VN')}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-600 italic leading-relaxed">{rev.vendorReply}</p>
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  /* Empty State */
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 text-center flex flex-col items-center justify-center shadow-xs">
+                    <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 mb-3">
+                      <MessageSquare className="w-6 h-6 text-slate-400" />
+                    </div>
+                    <h3 className="font-bold text-base text-slate-900 mb-1">
+                      Chưa có đánh giá nào cho hoạt động này
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
+                      Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.
+                    </p>
+                  </div>
+                )}
               </section>
             </div>
 
@@ -1322,164 +1492,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               </div>
             </aside>
           </div>
-
-          {/* Customer Reviews Section (Đánh giá từ khách hàng) */}
-          <section data-ui="experience-reviews" className="mt-12 pt-10 border-t border-slate-200/80">
-            {/* Header: Star rating & Total review count & Verification badge */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-              <div className="flex items-center gap-3 flex-wrap">
-                {reviewsTotal > 0 ? (
-                  <>
-                    <div className="flex items-center gap-1.5 text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                      <Star className="w-7 h-7 fill-amber-400 text-amber-400" />
-                      <span className="tabular-nums">
-                        {service.averageRating ? service.averageRating.toFixed(2) : '5.00'}
-                      </span>
-                    </div>
-                    <span className="text-slate-300 text-2xl font-light">·</span>
-                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                      {reviewsTotal} đánh giá từ du khách
-                    </h2>
-                  </>
-                ) : (
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                    Đánh giá từ khách hàng
-                  </h2>
-                )}
-              </div>
-            </div>
-
-            {/* Shimmer Skeleton Loader when fetching reviews */}
-            {isLoadingReviews ? (
-              <div className="flex flex-col gap-4 max-w-3xl">
-                {[1, 2].map((idx) => (
-                  <div key={idx} className="p-5 rounded-2xl border border-slate-200/80 bg-white animate-pulse space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-slate-100" />
-                      <div className="space-y-1 flex-1">
-                        <div className="h-4 bg-slate-100 rounded w-1/3" />
-                        <div className="h-3 bg-slate-100 rounded w-1/4" />
-                      </div>
-                    </div>
-                    <div className="h-3 bg-slate-100 rounded w-24" />
-                    <div className="space-y-1.5 pt-1">
-                      <div className="h-3.5 bg-slate-100 rounded w-full" />
-                      <div className="h-3.5 bg-slate-100 rounded w-4/5" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : reviews.length > 0 ? (
-              /* Review Cards List (1 column) */
-              <div className="flex flex-col gap-4 max-w-3xl">
-                {reviews.map((rev) => {
-                  const reviewDate = rev.createdAt
-                    ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      })
-                    : '';
-
-                  return (
-                    <article
-                      key={rev.id}
-                      className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4 transition-all duration-200 hover:border-slate-300"
-                    >
-                      <div className="space-y-3">
-                        {/* Customer Info Header */}
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            {rev.customerAvatar ? (
-                              <img
-                                src={rev.customerAvatar}
-                                alt={rev.customerName || 'Khách hàng'}
-                                className="w-10 h-10 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-full bg-sky-100 text-sky-800 font-bold text-sm flex items-center justify-center border border-sky-200 shrink-0">
-                                {rev.customerName ? rev.customerName.charAt(0).toUpperCase() : <User className="w-4 h-4 text-sky-600" />}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <h3 className="font-bold text-sm text-slate-900 truncate">
-                                {rev.customerName || 'Du khách DANASEA'}
-                              </h3>
-                              <p className="text-xs text-slate-500 tabular-nums">{reviewDate}</p>
-                            </div>
-                          </div>
-
-                          {/* Star Rating */}
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                              <Star
-                                key={s}
-                                className={`w-3.5 h-3.5 ${
-                                  s <= (rev.rating || 5)
-                                    ? 'fill-amber-400 text-amber-400'
-                                    : 'text-slate-200'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Comment Text */}
-                        <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                          {rev.comment}
-                        </p>
-
-                        {/* Customer Uploaded Photos */}
-                        {rev.images && rev.images.length > 0 && (
-                          <div className="flex items-center gap-2 pt-1 flex-wrap">
-                            {rev.images.map((imgUrl, imgIdx) => (
-                              <img
-                                key={imgIdx}
-                                src={imgUrl}
-                                alt={`Ảnh đánh giá ${imgIdx + 1}`}
-                                className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition-opacity cursor-pointer"
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
-                      {rev.vendorReply && (
-                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sky-900 flex items-center gap-1.5">
-                              <MessageCircle className="w-3.5 h-3.5 text-sky-600" />
-                              <span>Phản hồi từ Nhà cung cấp</span>
-                            </span>
-                            {rev.vendorRepliedAt && (
-                              <span className="text-[11px] text-slate-400 tabular-nums">
-                                {new Date(rev.vendorRepliedAt).toLocaleDateString('vi-VN')}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-slate-600 italic leading-relaxed">{rev.vendorReply}</p>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              /* Empty State */
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 text-center flex flex-col items-center justify-center shadow-xs">
-                <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 mb-3">
-                  <MessageSquare className="w-6 h-6 text-slate-400" />
-                </div>
-                <h3 className="font-bold text-base text-slate-900 mb-1">
-                  Chưa có đánh giá nào cho hoạt động này
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
-                  Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.
-                </p>
-              </div>
-            )}
-          </section>
         </div>
       </div>
 
