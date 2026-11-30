@@ -743,15 +743,6 @@ export function Search() {
     return filteredServices.slice(start, start + pageSize);
   }, [filteredServices, currentPage, pageSize]);
 
-  // Counts calculation for Traveloka Badges
-  const areaCounts = useMemo(() => {
-    const counts: Record<string, number> = { 'Sơn Trà': 0, 'Mỹ Khê': 0, 'Bãi Rạng': 0, 'Non Nước': 0 };
-    services.forEach((s) => {
-      if (counts[s.area] !== undefined) counts[s.area]++;
-    });
-    return counts;
-  }, [services]);
-
   const handleResetFilters = () => {
     setSortBy('popular');
     setOnlyOnSale(false);
@@ -1146,32 +1137,27 @@ export function Search() {
                 {!collapseArea && (
                   <div className="space-y-2.5 pt-1 text-[13px] text-slate-700">
                     {[
-                      { id: 'Sơn Trà', label: t.areas.sonTra, note: t.areas.sonTraNote },
-                      { id: 'Mỹ Khê', label: t.areas.myKhe, note: t.areas.myKheNote },
-                      { id: 'Bãi Rạng', label: t.areas.baiRang, note: t.areas.baiRangNote },
-                      { id: 'Non Nước', label: t.areas.nonNuoc, note: t.areas.nonNuocNote },
+                      { id: 'Sơn Trà', label: t.areas.sonTra },
+                      { id: 'Mỹ Khê', label: t.areas.myKhe },
+                      { id: 'Bãi Rạng', label: t.areas.baiRang },
+                      { id: 'Non Nước', label: t.areas.nonNuoc },
                     ].map((areaItem) => {
                       const isChecked = selectedAreas.includes(areaItem.id);
                       return (
                         <label 
                           key={areaItem.id}
-                          className="flex items-start justify-between gap-2 cursor-pointer hover:text-slate-900 transition-colors"
+                          className="flex items-center justify-between gap-2 cursor-pointer hover:text-slate-900 transition-colors"
                         >
-                          <div className="flex items-start gap-2.5">
+                          <div className="flex items-center gap-2.5">
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleArea(areaItem.id)}
-                              className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer mt-0.5"
+                              className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
                             />
-                            <div>
-                              <p className="font-semibold text-slate-800 text-[13px]">{areaItem.label}</p>
-                              <p className="text-slate-500 text-[13px]">{areaItem.note}</p>
-                            </div>
+                            <span className="font-semibold text-slate-800 text-[13px]">{areaItem.label}</span>
                           </div>
-                          <span className="text-slate-600 text-[13px] tabular-nums font-semibold">
-                            ({areaCounts[areaItem.id] || 0})
-                          </span>
+                          {isChecked && <CheckCircle2 className="w-4 h-4 text-sky-700" />}
                         </label>
                       );
                     })}

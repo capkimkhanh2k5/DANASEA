@@ -273,7 +273,7 @@ export const TRANSLATIONS = {
       under500k: 'Dưới 500.000 ₫ / khách',
       hasCoach: 'Có HLV / HDV hướng dẫn',
       hasPhotos: 'Hỗ trợ chụp ảnh / quay video',
-      areaTitle: 'Khu vực biển (Area)',
+      areaTitle: 'Khu vực biển',
       areas: {
         sonTra: 'Bán đảo Sơn Trà',
         sonTraNote: 'Lặn ngắm san hô & Kayak',
