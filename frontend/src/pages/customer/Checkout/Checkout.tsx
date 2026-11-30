@@ -717,7 +717,7 @@ export function Checkout() {
                     <button
                       type="button"
                       onClick={() => setIsVoucherModalOpen(true)}
-                      className="text-xs text-[#0284c7] hover:text-[#0369a1] font-semibold underline underline-offset-4 cursor-pointer transition-colors"
+                      className="text-xs text-[#0284c7] hover:text-[#0369a1] font-semibold cursor-pointer transition-colors"
                     >
                       {isEn ? "View Available Vouchers" : "Xem mã ưu đãi"}
                     </button>
