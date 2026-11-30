@@ -36,7 +36,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.presentation.dtos.RefundWebhookResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class PayPalRefundWebhookDispatchTest {
 
@@ -207,7 +208,7 @@ class PayPalRefundWebhookDispatchTest {
         return new OrderPaymentService(mock(JpaBookingRepository.class), mock(JpaMasterOrderRepository.class),
                 mock(JpaSubOrderRepository.class), payments, refunds, mock(JpaServiceSlotRepository.class),
                 mock(VendorInternalApi.class), new RefundPolicyEngine(), internalSigner, confirmation,
-                new ObjectMapper(), mock(CreatePaymentIntentUseCase.class), refundProcessor, gateway);
+                JsonMapper.builder().build(), mock(CreatePaymentIntentUseCase.class), refundProcessor, gateway);
     }
 
     private static String refundEvent(String eventType) {

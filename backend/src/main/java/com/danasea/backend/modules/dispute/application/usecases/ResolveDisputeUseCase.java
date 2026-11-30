@@ -16,7 +16,8 @@ import com.danasea.backend.modules.communication.application.email.Transactional
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -52,7 +53,7 @@ public class ResolveDisputeUseCase {
     private final JpaRefundRepository refundRepository;
     private final RefundProcessingService refundProcessingService;
     private final AuditLogInternalApi auditLogInternalApi;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Autowired(required = false)
     private TransactionalEmailPort transactionalEmailPort;

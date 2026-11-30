@@ -11,7 +11,8 @@ import com.danasea.backend.modules.operation.infrastructure.persistence.entities
 import com.danasea.backend.modules.operation.infrastructure.persistence.mappers.ReviewMapper;
 import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaReviewRepository;
 import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
@@ -68,7 +69,7 @@ class GetAdminReviewsUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new GetAdminReviewsUseCase(reviewRepository, new ReviewMapper(new ObjectMapper(), userRepository));
+        useCase = new GetAdminReviewsUseCase(reviewRepository, new ReviewMapper(JsonMapper.builder().build(), userRepository));
     }
 
     @ParameterizedTest

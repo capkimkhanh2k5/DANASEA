@@ -13,8 +13,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +48,7 @@ public class AdminSystemConfigController {
     private final JpaCommissionRuleRepository commissionRuleRepository;
     private final JpaCategoryRepository categoryRepository;
     private final AuditLogInternalApi auditLogInternalApi;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Autowired
     public AdminSystemConfigController(
@@ -305,7 +306,7 @@ public class AdminSystemConfigController {
             }
             meta.put("updatedBy", actorId.toString());
             return objectMapper.writeValueAsString(meta);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             log.warn("Could not serialize system config audit metadata as JSON: {}", ex.getMessage());
             return String.format("key=%s,updatedBy=%s", key, actorId);
         }
@@ -344,7 +345,7 @@ public class AdminSystemConfigController {
             }
             meta.put("updatedBy", actorId.toString());
             return objectMapper.writeValueAsString(meta);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             log.warn("Could not serialize commission rule audit metadata as JSON: {}", ex.getMessage());
             return String.format("ruleId=%s,ruleCode=%s,updatedBy=%s", rule.getId(), rule.getRuleCode(), actorId);
         }

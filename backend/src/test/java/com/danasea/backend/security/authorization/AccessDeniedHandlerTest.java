@@ -8,7 +8,7 @@ import com.danasea.backend.security.authorization.application.ports.Authorizatio
 import com.danasea.backend.security.authorization.domain.models.AuthorizationSubject;
 import com.danasea.backend.security.authorization.infrastructure.security.CustomAccessDeniedHandler;
 import com.danasea.backend.shared.presentation.ErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;

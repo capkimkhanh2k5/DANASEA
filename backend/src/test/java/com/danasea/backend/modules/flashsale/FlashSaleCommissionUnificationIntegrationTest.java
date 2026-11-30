@@ -40,7 +40,8 @@ import com.danasea.backend.modules.settlement.domain.services.SettlementCalculat
 import com.danasea.backend.modules.systemconfig.infrastructure.persistence.repositories.JpaSystemConfigRepository;
 import com.danasea.backend.security.authentication.domain.models.Authentication;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtTokenProvider;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import java.sql.Date;
 import java.sql.Time;
@@ -90,7 +91,7 @@ class FlashSaleCommissionUnificationIntegrationTest extends BaseFlashSaleIntegra
     @MockitoBean
     JavaMailSender mail;
 
-    final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper json = JsonMapper.builder().findAndAddModules().build();
     final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     UUID adminId, customerId, vendorUserId, vendorId, serviceId, optionId, slotId;

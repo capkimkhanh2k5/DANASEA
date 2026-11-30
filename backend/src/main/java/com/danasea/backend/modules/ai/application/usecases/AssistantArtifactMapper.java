@@ -8,12 +8,12 @@ import java.util.UUID;
 
 import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.StringNode;
 
 final class AssistantArtifactMapper {
     private final ObjectMapper mapper;
@@ -32,8 +32,8 @@ final class AssistantArtifactMapper {
     }
 
     private JsonNode reduce(JsonNode node, int depth) {
-        if (depth > 8) return TextNode.valueOf("See structured backend card");
-        if (node.isTextual()) return TextNode.valueOf(node.asText().length() > 900 ? node.asText().substring(0, 900) : node.asText());
+        if (depth > 8) return StringNode.valueOf("See structured backend card");
+        if (node.isTextual()) return StringNode.valueOf(node.asText().length() > 900 ? node.asText().substring(0, 900) : node.asText());
         if (node instanceof ArrayNode array) {
             ArrayNode result = mapper.createArrayNode();
             for (int index = 0; index < Math.min(8, array.size()); index++) result.add(reduce(array.get(index), depth + 1));
@@ -41,7 +41,7 @@ final class AssistantArtifactMapper {
         }
         if (node instanceof ObjectNode object) {
             ObjectNode result = mapper.createObjectNode();
-            object.fields().forEachRemaining(field -> result.set(field.getKey(), reduce(field.getValue(), depth + 1)));
+            object.properties().forEach(field -> result.set(field.getKey(), reduce(field.getValue(), depth + 1)));
             return result;
         }
         return node;

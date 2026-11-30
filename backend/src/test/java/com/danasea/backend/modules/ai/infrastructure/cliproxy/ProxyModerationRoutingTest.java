@@ -23,15 +23,16 @@ import org.springframework.web.client.RestClient;
 import com.danasea.backend.configs.properties.HttpClientProperties;
 import com.danasea.backend.modules.ai.domain.exceptions.AiModerationUnavailableException;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 
 class ProxyModerationRoutingTest {
     @ParameterizedTest
     @ValueSource(ints = {429, 503})
     void unavailablePrimaryUsesFallbackWithoutSkippingModeration(int primaryStatus) throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JsonMapper.builder().build();
         List<JsonNode> requests = new ArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
@@ -67,7 +68,7 @@ class ProxyModerationRoutingTest {
         AtomicReference<String> authorization = new AtomicReference<>();
         AtomicReference<String> body = new AtomicReference<>();
         AtomicInteger requestCount = new AtomicInteger();
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JsonMapper.builder().build();
         server.createContext("/", exchange -> {
             requestCount.incrementAndGet();
             path.set(exchange.getRequestURI().getPath());
@@ -103,12 +104,8 @@ class ProxyModerationRoutingTest {
                         assertThat(requestCount.get()).isEqualTo(1);
                         assertThat(body.get()).contains("gateway-model", "system", "BENIGN", "Xin chào",
                                 "#ORD-", "#SUB-", "36-character UUIDs");
-                        try {
-                            assertThat(mapper.readTree(body.get()).path("reasoning_effort").asText()).isEqualTo("low");
-                            assertThat(mapper.readTree(body.get()).path("messages").path(1).path("content").asText()).hasSize(2000);
-                        } catch (IOException exception) {
-                            throw new AssertionError(exception);
-                        }
+                        assertThat(mapper.readTree(body.get()).path("reasoning_effort").asText()).isEqualTo("low");
+                        assertThat(mapper.readTree(body.get()).path("messages").path(1).path("content").asText()).hasSize(2000);
                     });
         } finally {
             server.stop(0);
@@ -130,7 +127,7 @@ class ProxyModerationRoutingTest {
         try {
             var client = new CliProxyModerationClient(RestClient.builder(), new CliProxyProperties(true,
                     "http://127.0.0.1:" + server.getAddress().getPort(), "gateway-key", "model", "fallback"),
-                    new HttpClientProperties(Duration.ofSeconds(2), Duration.ofSeconds(2)), new ObjectMapper());
+                    new HttpClientProperties(Duration.ofSeconds(2), Duration.ofSeconds(2)), JsonMapper.builder().build());
             assertThatThrownBy(() -> client.isSafe("ordinary input")).isInstanceOf(AiModerationUnavailableException.class);
         } finally {
             server.stop(0);
@@ -141,7 +138,7 @@ class ProxyModerationRoutingTest {
     void disabledGatewayRejectsInputWithoutCallingTransport() {
         var client = new CliProxyModerationClient(RestClient.builder(), new CliProxyProperties(false,
                 "http://127.0.0.1:1", "gateway-key", "model", "fallback"),
-                new HttpClientProperties(Duration.ofMillis(50), Duration.ofMillis(50)), new ObjectMapper());
+                new HttpClientProperties(Duration.ofMillis(50), Duration.ofMillis(50)), JsonMapper.builder().build());
         assertThatThrownBy(() -> client.isSafe("input")).isInstanceOf(AiModerationUnavailableException.class);
         assertThat(client.isSafe(null)).isTrue();
         assertThat(client.isSafe(" ")).isTrue();

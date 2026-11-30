@@ -3,7 +3,8 @@ package com.danasea.backend.modules.ai;
 import com.danasea.backend.modules.ai.application.tools.GetSafetyAlertTool;
 import com.danasea.backend.modules.ai.application.tools.GetWeatherForecastTool;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,7 +13,7 @@ import static org.mockito.Mockito.when;
 
 class WeatherAiToolsFailClosedTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void safetyToolDoesNotClaimSafeConditionsWhenProviderHasNoData() throws Exception {

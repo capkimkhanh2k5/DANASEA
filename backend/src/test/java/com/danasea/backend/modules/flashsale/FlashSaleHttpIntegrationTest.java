@@ -14,7 +14,8 @@ import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.ports.OrderEventPublisherPort;
 import com.danasea.backend.security.authentication.domain.models.Authentication;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtTokenProvider;
-import com.fasterxml.jackson.databind.*;
+import tools.jackson.databind.*;
+import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
@@ -54,7 +55,7 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
     @MockitoBean RabbitTemplate rabbit;
     @MockitoBean JavaMailSender mail;
     @MockitoSpyBean RedisInventoryLockAdapter inventory;
-    final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper json=JsonMapper.builder().findAndAddModules().build();
     final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     UUID admin,customer,vendorUser,vendor,service,shared,privateOption,slot,privateSlot;
     String adminToken,customerToken,vendorToken;

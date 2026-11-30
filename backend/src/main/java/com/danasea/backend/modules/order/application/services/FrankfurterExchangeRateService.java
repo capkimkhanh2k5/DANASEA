@@ -19,8 +19,8 @@ import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.order.domain.exceptions.ExchangeRateUnavailableException;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.ExchangeRateJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaExchangeRateRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 

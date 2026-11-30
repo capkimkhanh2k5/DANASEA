@@ -2,12 +2,13 @@ package com.danasea.backend.modules.ai.infrastructure.cliproxy;
 
 import java.util.List;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 final class CliProxyToolContextCompactor {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
     private static final List<String> REFERENCES = List.of("id", "serviceId", "optionId", "slotId", "cardId",
             "status", "errorCode", "source", "provider");
 

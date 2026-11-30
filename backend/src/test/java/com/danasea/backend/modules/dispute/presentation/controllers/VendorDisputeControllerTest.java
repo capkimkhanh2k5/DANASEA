@@ -11,8 +11,8 @@ import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.presentation.dtos.DisputeResponse;
 import com.danasea.backend.modules.dispute.presentation.dtos.SubmitVendorResponseRequest;
 import com.danasea.backend.modules.dispute.presentation.handlers.DisputeExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,8 +71,7 @@ class VendorDisputeControllerTest {
         subOrderId = UUID.randomUUID();
         customerId = UUID.randomUUID();
 
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
 
         DisputeExceptionHandler exceptionHandler = new DisputeExceptionHandler();
         mockMvc = MockMvcBuilders.standaloneSetup(vendorDisputeController)

@@ -10,7 +10,8 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.order.application.services.PaymentProviderAvailability;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -27,11 +28,11 @@ public class GetPaymentProvidersTool implements ToolExecutor {
             ObjectMapper objectMapper
     ) {
         this.availability = availability;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
     }
 
     public GetPaymentProvidersTool(PaymentProviderAvailability availability) {
-        this(availability, new ObjectMapper());
+        this(availability, JsonMapper.builder().build());
     }
 
     @Override

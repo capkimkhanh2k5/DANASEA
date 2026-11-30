@@ -31,7 +31,8 @@ import com.danasea.backend.modules.order.domain.exceptions.PaymentGatewayExcepti
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundRequest;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundStatus;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class PayPalPaymentAdapterTest {
@@ -50,7 +51,7 @@ class PayPalPaymentAdapterTest {
         server = MockRestServiceServer.bindTo(builder).build();
         adapter = new PayPalPaymentAdapter(builder,
                 new PayPalProperties("sandbox", "test-id", "test-secret", "WH-CONFIGURED", BASE, null, null),
-                new ObjectMapper(), vnPayPaymentAdapter);
+                JsonMapper.builder().build(), vnPayPaymentAdapter);
     }
 
     private void token() {

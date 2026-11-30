@@ -14,12 +14,13 @@ import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.order.application.services.PaymentProviderAvailability;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class GetPaymentProvidersToolTest {
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
 
     @Test
     void defaultsEnableVnPayAndPayPalWhileKeepingMomoSepayDisabled() throws Exception {

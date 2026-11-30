@@ -13,7 +13,7 @@ import com.danasea.backend.modules.ai.application.usecases.DiscoverServicesUseCa
 import com.danasea.backend.modules.ai.application.usecases.PlanItineraryUseCase;
 import com.danasea.backend.modules.ai.application.usecases.ReviewSummaryUseCase;
 import com.danasea.backend.modules.ai.application.usecases.WeatherAwareUseCase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 

@@ -9,7 +9,8 @@ import com.danasea.backend.modules.order.domain.ports.PaymentIntentResult;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
 import com.danasea.backend.modules.order.infrastructure.adapters.zalopay.ZaloPaySignatureHelper;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaPaymentRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,7 @@ class ZaloPayPaymentAdapterTest {
                 "https://danasea.vn/api/payments/webhook/zalopay",
                 "https://danasea.vn/payment/redirect"
         );
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
         RestClient.Builder builder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(builder).build();
         adapter = new ZaloPayPaymentAdapter(builder, properties, objectMapper);

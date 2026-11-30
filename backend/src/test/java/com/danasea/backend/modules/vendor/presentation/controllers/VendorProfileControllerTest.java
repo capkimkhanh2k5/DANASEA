@@ -55,7 +55,8 @@ import com.danasea.backend.modules.vendor.presentation.dtos.RegisterVendorProfil
 import com.danasea.backend.modules.vendor.presentation.dtos.UpdateVendorProfileRequest;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtAuthenticationFilter;
 import com.danasea.backend.security.authentication.presentation.filter.RateLimitFilter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -126,7 +127,7 @@ class VendorProfileControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    private ObjectMapper objectMapper = new ObjectMapper();
+    private ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @MockitoBean
     private RegisterVendorProfileUseCase registerVendorProfileUseCase;

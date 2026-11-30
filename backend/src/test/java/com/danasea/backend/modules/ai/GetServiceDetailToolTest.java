@@ -4,7 +4,8 @@ import com.danasea.backend.modules.ai.application.tools.GetServiceDetailTool;
 import com.danasea.backend.modules.ai.domain.services.SanitizationService;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
 import com.danasea.backend.modules.service.application.usecases.GetPublicServiceDetailUseCase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,7 +32,7 @@ class GetServiceDetailToolTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
         tool = new GetServiceDetailTool(
                 getPublicServiceDetailUseCase,
                 new SanitizationService(),

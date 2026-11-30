@@ -11,8 +11,8 @@ import com.danasea.backend.modules.communication.application.email.EmailRequest;
 import com.danasea.backend.modules.communication.application.email.TransactionalEmailPort;
 import com.danasea.backend.modules.communication.domain.models.EmailDeliveryMode;
 import com.danasea.backend.modules.communication.infrastructure.email.repositories.JpaTransactionalEmailDeliveryRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,7 +67,7 @@ public class TransactionalEmailOutboxWriter implements TransactionalEmailPort {
             if (request.payload() != null && !request.payload().isEmpty()) {
                 payloadJson = objectMapper.writeValueAsString(request.payload());
             }
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Failed to serialize transactional email payload for businessKey={}", request.businessKey(), e);
             throw new IllegalArgumentException("Invalid payload for email request", e);
         }

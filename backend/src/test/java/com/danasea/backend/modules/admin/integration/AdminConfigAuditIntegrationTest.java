@@ -31,8 +31,9 @@ import com.danasea.backend.modules.admin.presentation.AdminSystemConfigControlle
 import com.danasea.backend.modules.admin.presentation.AdminSystemConfigController.UpdateCommissionRuleRequest;
 import com.danasea.backend.modules.admin.presentation.AdminSystemConfigController.UpdateConfigRequest;
 import com.danasea.backend.modules.order.infrastructure.jobs.ExchangeRateStartupInitializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -54,7 +55,7 @@ class AdminConfigAuditIntegrationTest extends AbstractPostgresIntegrationTest {
     @MockitoBean
     private ExchangeRateStartupInitializer exchangeRateStartupInitializer;
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = JsonMapper.builder().build();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {

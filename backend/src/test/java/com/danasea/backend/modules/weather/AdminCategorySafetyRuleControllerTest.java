@@ -34,7 +34,8 @@ import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
 import com.danasea.backend.modules.weather.domain.services.CategorySafetyRuleService;
 import com.danasea.backend.modules.weather.presentation.controllers.AdminCategorySafetyRuleController;
 import com.danasea.backend.modules.weather.presentation.handlers.WeatherExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AdminCategorySafetyRuleController Tests")
@@ -58,7 +59,7 @@ class AdminCategorySafetyRuleControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new WeatherExceptionHandler())
                 .build();
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
 
         categoryId = UUID.randomUUID();
 

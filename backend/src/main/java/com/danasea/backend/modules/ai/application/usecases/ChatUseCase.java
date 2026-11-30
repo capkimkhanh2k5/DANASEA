@@ -46,11 +46,11 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMess
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -563,7 +563,7 @@ public class ChatUseCase {
                 try {
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.ASSISTANT, response.getContent(),
                             objectMapper.writeValueAsString(response.getToolCalls()));
-                } catch (JsonProcessingException exception) {
+                } catch (JacksonException exception) {
                     throw new IllegalStateException("Unable to serialize assistant tool calls", exception);
                 }
                 boolean executedNewTool = false;
@@ -799,7 +799,7 @@ public class ChatUseCase {
         try {
             chatHistoryService.saveStructuredContext(conversationId, objectMapper.writeValueAsString(state));
             if (persisted != null) chatHistoryService.saveResponsePayload(persisted.getId(), objectMapper.writeValueAsString(response));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Unable to serialize assistant context", exception);
         }
         return response;
@@ -811,6 +811,22 @@ public class ChatUseCase {
             if (stored != null && stored.length() <= 32768 && objectMapper.readTree(stored) instanceof ObjectNode object) return object;
         } catch (Exception exception) { log.warn("Unable to read structured assistant context for {}", conversationId); }
         return objectMapper.createObjectNode();
+    }
+
+    private String coerceQueryText(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return "";
+        }
+        if (node.isArray()) {
+            List<String> parts = new ArrayList<>();
+            node.forEach(item -> {
+                if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                    parts.add(item.asText().trim());
+                }
+            });
+            return String.join(" ", parts);
+        }
+        return node.isValueNode() ? node.asText("") : "";
     }
 
     private String mergeCriteria(ToolCall call, ObjectNode state, String message) {
@@ -832,9 +848,9 @@ public class ChatUseCase {
             ObjectNode supplied = arguments.get("criteria") instanceof ObjectNode sup ? sup : null;
 
             if (saved != null && message != null && !message.isBlank()) {
-                List<String> savedActivities = TravelQueryParser.includedActivities(saved.path("query").asText(""));
+                List<String> savedActivities = TravelQueryParser.includedActivities(coerceQueryText(saved.path("query")));
                 String currentQueryCandidate = (supplied != null && supplied.hasNonNull("query"))
-                        ? supplied.get("query").asText() : message;
+                        ? coerceQueryText(supplied.get("query")) : message;
                 List<String> currentActivities = TravelQueryParser.includedActivities(currentQueryCandidate);
                 boolean switchedActivity = !currentActivities.isEmpty() && !savedActivities.isEmpty()
                         && Collections.disjoint(savedActivities, currentActivities);
@@ -852,16 +868,10 @@ public class ChatUseCase {
             }
 
             if (supplied != null) {
-                supplied.fields().forEachRemaining(field -> {
+                supplied.properties().forEach(field -> {
                     if (!field.getValue().isNull()) {
                         if ("query".equals(field.getKey()) && field.getValue().isArray()) {
-                            List<String> parts = new ArrayList<>();
-                            field.getValue().forEach(item -> {
-                                if (item != null && item.isTextual() && !item.asText().isBlank()) {
-                                    parts.add(item.asText().trim());
-                                }
-                            });
-                            criteria.put("query", String.join(" ", parts));
+                            criteria.put("query", coerceQueryText(field.getValue()));
                         } else {
                             criteria.set(field.getKey(), field.getValue());
                         }
@@ -1134,7 +1144,7 @@ public class ChatUseCase {
         if (node == null || node.isNull()) return null;
         if (node.isObject()) {
             Map<String, Object> sorted = new TreeMap<>();
-            node.fields().forEachRemaining(e -> sorted.put(e.getKey(), canonicalNode(e.getValue())));
+            node.properties().forEach(e -> sorted.put(e.getKey(), canonicalNode(e.getValue())));
             return sorted;
         }
         if (node.isArray()) {

@@ -14,12 +14,13 @@ import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.CliProxyReviewHighlightAdapter;
 import com.danasea.backend.modules.operation.application.api.AiReviewReadApi.ReviewEvidence;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class ReviewHighlightSafetyTest {
     @Test void partialModelOutputCannotSelectReviewEvidenceEvenIfJsonParses() {
         var llm = mock(LlmClientPort.class);
-        var adapter = new CliProxyReviewHighlightAdapter(llm, new ObjectMapper().findAndRegisterModules());
+        var adapter = new CliProxyReviewHighlightAdapter(llm, JsonMapper.builder().findAndAddModules().build());
         var source = new ReviewEvidence(UUID.randomUUID(), UUID.randomUUID(), 5, "Good", OffsetDateTime.now());
         var response = new LlmResponse();
         response.setContent("{\"reviewIds\":[\"" + source.id() + "\"]}");
@@ -29,7 +30,7 @@ class ReviewHighlightSafetyTest {
     }
     @Test void inventedSourceIdsAreRejectedWhileVerifiedIdsAreDeduplicated() {
         var llm = mock(LlmClientPort.class);
-        var adapter = new CliProxyReviewHighlightAdapter(llm, new ObjectMapper().findAndRegisterModules());
+        var adapter = new CliProxyReviewHighlightAdapter(llm, JsonMapper.builder().findAndAddModules().build());
         var source = new ReviewEvidence(UUID.randomUUID(), UUID.randomUUID(), 5, "Good", OffsetDateTime.now());
         var response = new LlmResponse();
         response.setContent("{\"reviewIds\":[\"" + UUID.randomUUID() + "\"]}");

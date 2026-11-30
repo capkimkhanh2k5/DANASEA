@@ -29,12 +29,13 @@ import com.danasea.backend.modules.ai.domain.services.SystemPromptBuilder;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 
 class ProxyInputBudgetTest {
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
     private final List<JsonNode> generations = new CopyOnWriteArrayList<>();
     private final List<JsonNode> counted = new CopyOnWriteArrayList<>();
     private final List<JsonNode> summaries = new CopyOnWriteArrayList<>();

@@ -13,7 +13,8 @@ import com.danasea.backend.modules.operation.infrastructure.persistence.reposito
 import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,7 @@ class GetCustomerReviewsUseCaseTest {
         subOrderId = UUID.randomUUID();
         reviewId = UUID.randomUUID();
 
-        ReviewMapper reviewMapper = new ReviewMapper(new ObjectMapper(), userRepository, serviceRepository);
+        ReviewMapper reviewMapper = new ReviewMapper(JsonMapper.builder().build(), userRepository, serviceRepository);
         getCustomerReviewsUseCase = new GetCustomerReviewsUseCase(reviewRepository, reviewMapper);
     }
 

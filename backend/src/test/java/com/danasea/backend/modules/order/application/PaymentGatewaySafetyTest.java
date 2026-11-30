@@ -39,7 +39,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.*;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.*;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class PaymentGatewaySafetyTest {
     private static final String PAYPAL = "https://api-m.sandbox.paypal.com";
@@ -73,7 +74,7 @@ class PaymentGatewaySafetyTest {
         worker = new RefundProcessingService(refunds, subs, orders, payments, bookings, slots, gateway, transactions);
         service = new OrderPaymentService(bookings, orders, subs, payments, refunds, slots,
                 mock(VendorInternalApi.class), new RefundPolicyEngine(), mock(PaymentWebhookSigner.class),
-                confirmation, new ObjectMapper(), mock(CreatePaymentIntentUseCase.class), worker, gateway, transactions);
+                confirmation, JsonMapper.builder().build(), mock(CreatePaymentIntentUseCase.class), worker, gateway, transactions);
         order = new MasterOrderJpaEntity();
         order.setId(UUID.randomUUID()); order.setCustomerId(UUID.randomUUID());
         order.setBookingId(UUID.randomUUID()); order.setStatus(MasterOrderStatus.PAID); order.setTotalAmount(amount);
@@ -326,6 +327,6 @@ class PaymentGatewaySafetyTest {
         return new PaymentCaptureResult(true,"CAPTURE-NEW",new BigDecimal("19.31"),"USD","COMPLETED","completed");
     }
     private PayPalPaymentAdapter paypal(RestClient.Builder builder) {
-        return new PayPalPaymentAdapter(builder,new PayPalProperties("sandbox","audit-id","audit-secret","WH-CONFIGURED",PAYPAL,null,null),new ObjectMapper(),mock(VNPayPaymentAdapter.class));
+        return new PayPalPaymentAdapter(builder,new PayPalProperties("sandbox","audit-id","audit-secret","WH-CONFIGURED",PAYPAL,null,null),JsonMapper.builder().build(),mock(VNPayPaymentAdapter.class));
     }
 }

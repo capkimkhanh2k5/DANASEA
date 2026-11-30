@@ -44,7 +44,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.web.client.ResourceAccessException;
 
 @ExtendWith(MockitoExtension.class)
@@ -81,7 +82,7 @@ class OrderPaymentReconciliationTest {
                 new RefundPolicyEngine(),
                 signer,
                 confirmBookingUseCase,
-                new ObjectMapper(),
+                JsonMapper.builder().build(),
                 createPaymentIntentUseCase,
                 null,
                 paymentGatewayPort,

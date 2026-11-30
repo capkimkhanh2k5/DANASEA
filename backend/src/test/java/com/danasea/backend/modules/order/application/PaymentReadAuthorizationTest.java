@@ -45,7 +45,8 @@ import com.danasea.backend.modules.order.presentation.controllers.AdminPaymentCo
 import com.danasea.backend.modules.order.presentation.dtos.PaymentResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class PaymentReadAuthorizationTest {
 
@@ -71,7 +72,7 @@ class PaymentReadAuthorizationTest {
         service = new OrderPaymentService(mock(JpaBookingRepository.class), orders,
                 mock(JpaSubOrderRepository.class), payments, mock(JpaRefundRepository.class),
                 mock(JpaServiceSlotRepository.class), mock(VendorInternalApi.class), new RefundPolicyEngine(),
-                mock(PaymentWebhookSigner.class), mock(ConfirmBookingUseCase.class), new ObjectMapper(),
+                mock(PaymentWebhookSigner.class), mock(ConfirmBookingUseCase.class), JsonMapper.builder().build(),
                 mock(CreatePaymentIntentUseCase.class), mock(RefundProcessingService.class), gateway);
         order = new MasterOrderJpaEntity();
         order.setId(ORDER_ID);

@@ -48,7 +48,8 @@ import com.danasea.backend.modules.booking.domain.exceptions.UnauthorizedBooking
 import com.danasea.backend.modules.booking.domain.models.BookingStatus;
 import com.danasea.backend.modules.booking.presentation.handlers.BookingExceptionHandler;
 import com.danasea.backend.shared.presentation.GlobalExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class BookingHoldControllerTest {
@@ -67,7 +68,7 @@ class BookingHoldControllerTest {
     @InjectMocks
     private BookingHoldController bookingHoldController;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final UUID customerId = UUID.randomUUID();
 
     @BeforeEach

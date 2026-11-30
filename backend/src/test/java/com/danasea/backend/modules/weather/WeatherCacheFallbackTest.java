@@ -11,7 +11,8 @@ import com.danasea.backend.modules.weather.application.ports.output.WeatherCache
 import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
 import com.danasea.backend.modules.weather.domain.models.WeatherCache;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,8 +37,7 @@ class WeatherCacheFallbackTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        objectMapper = JsonMapper.builder().build();
         useCase =
                 new GetWeatherInfoUseCase(
                         weatherCacheRepositoryPort, objectMapper, weatherProviderPort);

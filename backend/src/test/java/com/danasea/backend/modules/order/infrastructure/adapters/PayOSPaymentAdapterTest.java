@@ -8,7 +8,8 @@ import com.danasea.backend.modules.order.domain.ports.PaymentCaptureResult;
 import com.danasea.backend.modules.order.domain.ports.PaymentIntentResult;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
 import com.danasea.backend.modules.order.infrastructure.adapters.payos.PayOSSignatureHelper;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class PayOSPaymentAdapterTest {
                 "https://danasea.vn/payment/return",
                 "https://danasea.vn/payment/cancel"
         );
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
         RestClient.Builder builder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(builder).build();
         adapter = new PayOSPaymentAdapter(builder, properties, objectMapper);

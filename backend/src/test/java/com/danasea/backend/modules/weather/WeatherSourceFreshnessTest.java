@@ -11,7 +11,8 @@ import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUs
 import com.danasea.backend.modules.weather.domain.models.WeatherCache;
 import com.danasea.backend.modules.weather.infrastructure.adapters.WeatherForecastCacheService;
 import com.danasea.backend.modules.weather.infrastructure.api.dtos.OpenMeteoWeatherResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,7 +26,7 @@ class WeatherSourceFreshnessTest {
     @Test
     void redisStaleFallbackSurvivesProcessRestartWithoutResettingSourceAge() throws Exception {
         var redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
-        var mapper = new ObjectMapper();
+        var mapper = JsonMapper.builder().build();
         var old = new OpenMeteoWeatherResponse();
         long timestamp = Instant.now().minusSeconds(5400).toEpochMilli();
         old.setSourceFetchedAtEpochMillis(timestamp);
@@ -48,7 +49,7 @@ class WeatherSourceFreshnessTest {
     @Test
     void nullUpstreamFallsBackButExpiredRedisDataIsRejected() throws Exception {
         var redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
-        var mapper = new ObjectMapper();
+        var mapper = JsonMapper.builder().build();
         var old = new OpenMeteoWeatherResponse();
         old.setSourceFetchedAtEpochMillis(Instant.now().minusSeconds(5400).toEpochMilli());
         when(redis.opsForValue().get(anyString())).thenReturn(mapper.writeValueAsString(old));
@@ -73,7 +74,7 @@ class WeatherSourceFreshnessTest {
     void publicResponsePreservesOriginalAgeFromInnerCache() {
         var provider = mock(WeatherProviderPort.class);
         var repository = mock(WeatherCacheRepositoryPort.class);
-        var mapper = new ObjectMapper().findAndRegisterModules();
+        var mapper = JsonMapper.builder().findAndAddModules().build();
         when(repository.getLatestByLocation(anyString())).thenReturn(Optional.empty());
         Instant timestamp = Instant.now().minusSeconds(5400);
         when(provider.getWeatherByCoordinates(anyDouble(), anyDouble()))

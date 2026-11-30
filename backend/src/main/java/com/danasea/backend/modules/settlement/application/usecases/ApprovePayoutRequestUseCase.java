@@ -13,7 +13,8 @@ import com.danasea.backend.modules.settlement.domain.exceptions.SettlementNotFou
 import com.danasea.backend.modules.settlement.infrastructure.persistence.entities.SettlementJpaEntity;
 import com.danasea.backend.modules.settlement.infrastructure.persistence.mappers.PayoutRequestMapper;
 import com.danasea.backend.modules.settlement.infrastructure.persistence.repositories.JpaSettlementRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -34,7 +35,7 @@ public class ApprovePayoutRequestUseCase {
     private final JpaSettlementRepository settlementRepository;
     private final PayoutRequestMapper mapper;
     private final AuditLogInternalApi auditLogInternalApi;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Autowired
     public ApprovePayoutRequestUseCase(

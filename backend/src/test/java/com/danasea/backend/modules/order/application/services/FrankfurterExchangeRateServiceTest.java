@@ -34,7 +34,8 @@ import com.danasea.backend.configs.properties.ExchangeRateProperties;
 import com.danasea.backend.modules.order.domain.exceptions.ExchangeRateUnavailableException;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.ExchangeRateJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaExchangeRateRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("FrankfurterExchangeRateService Unit Tests")
@@ -64,7 +65,7 @@ class FrankfurterExchangeRateServiceTest {
                 Duration.ofSeconds(2)
         );
 
-        service = new FrankfurterExchangeRateService(repository, properties, builder, new ObjectMapper());
+        service = new FrankfurterExchangeRateService(repository, properties, builder, JsonMapper.builder().build());
     }
 
     @Test
