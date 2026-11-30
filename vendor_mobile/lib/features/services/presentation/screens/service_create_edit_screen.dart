@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart' as latlng;
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -19,6 +23,8 @@ import '../../../../core/widgets/vendor_text_field.dart';
 import '../../../../core/widgets/toast_notification.dart';
 
 import 'service_safety_cert_screen.dart';
+
+typedef _StreetSuggestion = ({String displayName, double lat, double lng});
 
 
 
@@ -69,6 +75,109 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   final TextEditingController _latController = TextEditingController();
 
   final TextEditingController _lngController = TextEditingController();
+
+  Timer? _geocodeDebounce;
+  bool _isGeocoding = false;
+  String? _geocodeStatus;
+  List<_StreetSuggestion> _addressSuggestions = [];
+  final MapController _previewMapController = MapController();
+
+  static const Map<String, ({double lat, double lng, List<String> wards})>
+      _daNangRegions = {
+    'Sơn Trà': (
+      lat: 16.0860,
+      lng: 108.2480,
+      wards: [
+        'Phước Mỹ',
+        'An Hải Bắc',
+        'An Hải Tây',
+        'An Hải Đông',
+        'Mân Thái',
+        'Nại Hiên Đông',
+        'Thọ Quang',
+      ],
+    ),
+    'Ngũ Hành Sơn': (
+      lat: 16.0025,
+      lng: 108.2520,
+      wards: ['Mỹ An', 'Khuê Mỹ', 'Hòa Hải', 'Hòa Quý'],
+    ),
+    'Hải Châu': (
+      lat: 16.0678,
+      lng: 108.2208,
+      wards: [
+        'Thạch Thang',
+        'Hải Châu I',
+        'Hải Châu II',
+        'Phước Ninh',
+        'Thuận Phước',
+        'Thanh Bình',
+        'Bình Hiên',
+        'Bình Thuận',
+        'Hòa Thuận Đông',
+        'Hòa Thuận Tây',
+        'Nam Dương',
+        'Hòa Cường Bắc',
+        'Hòa Cường Nam',
+      ],
+    ),
+    'Thanh Khê': (
+      lat: 16.0650,
+      lng: 108.1870,
+      wards: [
+        'Tam Thuận',
+        'Thanh Khê Tây',
+        'Thanh Khê Đông',
+        'Xuân Hà',
+        'Tân Chính',
+        'Chính Gián',
+        'Thạc Gián',
+        'Vĩnh Trung',
+        'An Khê',
+        'Hòa Khê',
+      ],
+    ),
+    'Liên Chiểu': (
+      lat: 16.0880,
+      lng: 108.1450,
+      wards: [
+        'Hòa Hiệp Bắc',
+        'Hòa Hiệp Nam',
+        'Hòa Khánh Bắc',
+        'Hòa Khánh Nam',
+        'Hòa Minh',
+      ],
+    ),
+    'Cẩm Lệ': (
+      lat: 16.0130,
+      lng: 108.1980,
+      wards: [
+        'Khuê Trung',
+        'Hòa Thọ Đông',
+        'Hòa Thọ Tây',
+        'Hòa An',
+        'Hòa Phát',
+        'Hòa Xuân',
+      ],
+    ),
+    'Hòa Vang': (
+      lat: 16.0100,
+      lng: 108.1100,
+      wards: [
+        'Hòa Bắc',
+        'Hòa Liên',
+        'Hòa Ninh',
+        'Hòa Sơn',
+        'Hòa Nhơn',
+        'Hòa Phú',
+        'Hòa Phong',
+        'Hòa Châu',
+        'Hòa Tiến',
+        'Hòa Phước',
+        'Hòa Khương',
+      ],
+    ),
+  };
   bool _showEnglishName = false;
   bool _isAutoSlug = true;
 
@@ -1012,7 +1121,8 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   @override
 
   void dispose() {
-
+    _addressClient.close(force: true);
+    _previewMapController.dispose();
     _nameViController.dispose();
 
     _nameEnController.dispose();
@@ -1033,6 +1143,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
     _meetingPointAddressController.dispose();
 
+    _geocodeDebounce?.cancel();
     _latController.dispose();
 
     _lngController.dispose();
@@ -1058,19 +1169,215 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     return _category;
   }
 
+  (double, double) _resolveFallbackCoordinates(
+    String address,
+    String locationName,
+  ) {
+    final text = '$address $locationName'.toLowerCase();
+    for (final entry in _daNangRegions.entries) {
+      if (text.contains(entry.key.toLowerCase())) {
+        return (entry.value.lat, entry.value.lng);
+      }
+    }
+    if (text.contains('mỹ khê')) return (16.0598, 108.2465);
+    if (text.contains('non nước')) return (16.0025, 108.2690);
+    return (16.0598, 108.2465);
+  }
+
+  String _composeFullAddress() {
+    final street = _meetingPointAddressController.text.trim();
+    final parts = <String>[
+      if (street.isNotEmpty) street,
+      if (street.isNotEmpty &&
+          !street.toLowerCase().contains('đà nẵng') &&
+          !street.toLowerCase().contains('da nang'))
+        'Đà Nẵng',
+    ];
+    return parts.join(', ');
+  }
+
+  static const _geoapifyKey = String.fromEnvironment('GEOAPIFY_API_KEY');
+  final _addressClient = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+  final _streetCache = <String, List<_StreetSuggestion>>{};
+  int _addressRevision = 0;
+
+  void _clearStreetSuggestions() {
+    _geocodeDebounce?.cancel();
+    _addressRevision++;
+    _addressSuggestions = [];
+    _isGeocoding = false;
+  }
+
+  void _onAddressChanged(String value) {
+    _geocodeDebounce?.cancel();
+    final revision = ++_addressRevision;
+    final text = value.trim();
+    final query = text.toLowerCase();
+    final cached = _streetCache[query];
+    final matches = <_StreetSuggestion>{};
+    if (cached == null && text.length >= 3) {
+      for (final entry in _streetCache.entries) {
+          matches.addAll(entry.value.where(
+            (item) => item.displayName.toLowerCase().contains(query),
+          ));
+      }
+    }
+    setState(() {
+      _latController.clear();
+      _lngController.clear();
+      _addressSuggestions = cached ?? matches.take(10).toList();
+      _isGeocoding = false;
+      _geocodeStatus = null;
+      if (text.length >= 3 && _geoapifyKey.isEmpty) {
+        _geocodeStatus = 'Chưa cấu hình Geoapify. Bạn có thể nhập địa chỉ thủ công.';
+      }
+    });
+    if (cached != null || text.length < 3 || _geoapifyKey.isEmpty) return;
+    _geocodeDebounce = Timer(
+      const Duration(milliseconds: 250),
+      () => _fetchAddressSuggestions(text, revision),
+    );
+  }
+
+  Future<void> _fetchAddressSuggestions(
+    String text,
+    int revision,
+  ) async {
+    final uri = Uri.https('api.geoapify.com', '/v1/geocode/autocomplete', {
+      'text': '$text, Đà Nẵng',
+      'format': 'json',
+      'lang': 'vi',
+      'filter': 'rect:107.80,15.90,108.45,16.25',
+      'bias': 'proximity:108.202167,16.054407',
+      'limit': '10',
+      'apiKey': _geoapifyKey,
+    });
+    setState(() => _isGeocoding = true);
+    final suggestions = <_StreetSuggestion>[];
+    var status = 'Chưa tìm thấy địa chỉ phù hợp ở Đà Nẵng';
+    try {
+      final req = await _addressClient.getUrl(uri).timeout(const Duration(seconds: 5));
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) {
+        await res.drain<void>().timeout(const Duration(seconds: 5));
+        throw const HttpException('Autocomplete failed');
+      }
+      final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 5));
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      for (final item in (decoded['results'] as List).whereType<Map>()) {
+        final inDaNang = ['city', 'state', 'county', 'formatted'].any((field) {
+          final area = item[field]?.toString().toLowerCase() ?? '';
+          return area.contains('đà nẵng') || area.contains('da nang');
+        });
+        final name = item['formatted'];
+        final lat = item['lat'];
+        final lng = item['lon'];
+        if (item['country_code'] == 'vn' && inDaNang &&
+            name is String && name.isNotEmpty && lat is num && lng is num) {
+          suggestions.add((
+            displayName: name,
+            lat: lat.toDouble(),
+            lng: lng.toDouble(),
+          ));
+        }
+      }
+      if (suggestions.isNotEmpty) {
+        final key = text.toLowerCase();
+        _streetCache.remove(key);
+        if (_streetCache.length >= 32) _streetCache.remove(_streetCache.keys.first);
+        _streetCache[key] = suggestions;
+        status = 'Gợi ý địa chỉ từ Geoapify';
+      }
+    } catch (_) {
+      if (revision == _addressRevision) suggestions.addAll(_addressSuggestions);
+      status = 'Không tải được gợi ý. Bạn có thể nhập địa chỉ thủ công.';
+    }
+    if (!mounted || revision != _addressRevision) return;
+    setState(() {
+      _addressSuggestions = suggestions;
+      _isGeocoding = false;
+      _geocodeStatus = status;
+    });
+  }
+
+  latlng.LatLng get _currentMapCenter {
+    final lat = double.tryParse(_latController.text.trim());
+    final lng = double.tryParse(_lngController.text.trim());
+    if (lat != null && lng != null) {
+      return latlng.LatLng(lat, lng);
+    }
+    return const latlng.LatLng(16.054407, 108.202167);
+  }
+
+  void _movePreviewMap(double lat, double lng) {
+    try {
+      _previewMapController.move(latlng.LatLng(lat, lng), 17);
+    } catch (_) {}
+  }
+
+  void _applyLocationSelection({
+    required double lat,
+    required double lng,
+    String? streetAddress,
+    required String formattedAddress,
+  }) {
+    setState(() {
+      _latController.text = lat.toStringAsFixed(6);
+      _lngController.text = lng.toStringAsFixed(6);
+      final address = formattedAddress.trim().isNotEmpty
+          ? formattedAddress.trim()
+          : streetAddress?.trim() ?? '';
+      _meetingPointAddressController.text = address;
+      _clearStreetSuggestions();
+      _geocodeStatus = address.isEmpty
+          ? 'Chưa tìm được địa chỉ. Vui lòng nhập tên đường.'
+          : null;
+    });
+    _movePreviewMap(lat, lng);
+  }
+
+  Future<void> _openMapPicker() async {
+    final result = await Navigator.of(context).push<
+        ({
+          double lat,
+          double lng,
+          String? streetAddress,
+          String formatted,
+        })>(
+      MaterialPageRoute(
+        builder: (_) => _DaNangMapPickerPage(
+          initialCenter: _currentMapCenter,
+          initialAddress: double.tryParse(_latController.text) != null &&
+                  double.tryParse(_lngController.text) != null
+              ? _meetingPointAddressController.text.trim()
+              : '',
+          geoapifyKey: _geoapifyKey,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    _applyLocationSelection(
+      lat: result.lat,
+      lng: result.lng,
+      streetAddress: result.streetAddress,
+      formattedAddress: result.formatted,
+    );
+  }
+
   ServiceModel _buildServiceModel() {
     final parsedPrice = double.tryParse(_priceController.text.replaceAll('.', '').replaceAll(',', ''));
     final parsedDuration = int.tryParse(_durationController.text.trim());
     final parsedCapacity = int.tryParse(_capacityController.text.trim());
-    final parsedLat = double.tryParse(_latController.text.trim());
-    final parsedLng = double.tryParse(_lngController.text.trim());
+    final address = _composeFullAddress();
+    final locationName = _meetingPointNameController.text.trim();
+    final fallback = _resolveFallbackCoordinates(address, locationName);
+    final parsedLat = double.tryParse(_latController.text.trim()) ?? fallback.$1;
+    final parsedLng = double.tryParse(_lngController.text.trim()) ?? fallback.$2;
 
     if (parsedPrice == null ||
         parsedDuration == null ||
-        parsedCapacity == null ||
-        parsedLat == null ||
-        parsedLng == null) {
-      throw const FormatException('Vui lòng nhập đầy đủ giá, thời lượng, sức chứa và tọa độ hợp lệ.');
+        parsedCapacity == null) {
+      throw const FormatException('Vui lòng nhập đầy đủ giá, thời lượng và sức chứa hợp lệ.');
     }
     return ServiceModel(
       id: _serverServiceId ?? widget.service?.id ?? widget.service?.serviceId ?? '',
@@ -1085,7 +1392,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       durationMinutes: parsedDuration,
       capacityPerSlot: parsedCapacity,
       locationName: _meetingPointNameController.text.trim(),
-      address: _meetingPointAddressController.text.trim(),
+      address: address,
       latitude: parsedLat,
       longitude: parsedLng,
       weatherSensitive: widget.service?.weatherSensitive ?? true,
@@ -1854,83 +2161,217 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
               _buildSectionCard(
                 key: _section3Key,
                 title: 'Điểm đón khách',
-
                 icon: Icons.location_on,
-
                 child: Column(
-
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-
                     VendorTextField(
-
                       controller: _meetingPointNameController,
-
                       label: 'Tên điểm hẹn tập kết',
-
                       hint: 'Bến bãi nhà cung cấp',
-
                     ),
-
                     const SizedBox(height: 12),
-
                     VendorTextField(
-
                       controller: _meetingPointAddressController,
-
-                      label: 'Địa chỉ cụ thể',
-
-                      hint: 'Lô 12 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng',
-
+                      label: 'Địa chỉ',
+                      hint: 'VD: Lô 12 Võ Nguyên Giáp',
+                      onChanged: _onAddressChanged,
                     ),
-
-                    const SizedBox(height: 12),
-
-                    Row(
-
-                      children: [
-
-                        Expanded(
-
-                          child: VendorTextField(
-
-                            controller: _latController,
-
-                            label: 'Vĩ độ',
-
-                            hint: '16.0601',
-
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-
-                          ),
-
+                    if (_addressSuggestions.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 8,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
                         ),
-
-                        const SizedBox(width: 10),
-
-                        Expanded(
-
-                          child: VendorTextField(
-
-                            controller: _lngController,
-
-                            label: 'Kinh độ',
-
-                            hint: '108.2472',
-
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: _addressSuggestions.length,
+                          separatorBuilder: (_, _) => const Divider(
+                            height: 1,
+                            color: Color(0xFFF1F5F9),
                           ),
-
+                          itemBuilder: (_, idx) {
+                            final item = _addressSuggestions[idx];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(
+                                Icons.location_on_outlined,
+                                size: 18,
+                                color: AppColors.secondary,
+                              ),
+                              title: Text(
+                                item.displayName,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.onSurface,
+                                ),
+                              ),
+                              onTap: () {
+                                setState(() {
+                                  _meetingPointAddressController.text =
+                                      item.displayName;
+                                  _latController.text =
+                                      item.lat.toStringAsFixed(6);
+                                  _lngController.text =
+                                      item.lng.toStringAsFixed(6);
+                                  _clearStreetSuggestions();
+                                  _geocodeStatus = null;
+                                });
+                                _movePreviewMap(item.lat, item.lng);
+                              },
+                            );
+                          },
                         ),
-
-                      ],
-
+                      ),
+                    ],
+                    if (_geocodeStatus != null || _isGeocoding) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (_isGeocoding)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          else
+                            const Icon(
+                              Icons.info_outline,
+                              size: 15,
+                              color: AppColors.tertiary,
+                            ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _geocodeStatus ?? 'Đang tìm địa chỉ...',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.tertiary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    GestureDetector(
+                      onTap: _openMapPicker,
+                      child: Container(
+                        height: 140,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppColors.borderSubtle.withValues(alpha: 0.9),
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          children: [
+                            IgnorePointer(
+                              child: FlutterMap(
+                                mapController: _previewMapController,
+                                options: MapOptions(
+                                  initialCenter: _currentMapCenter,
+                                  initialZoom: 17,
+                                  interactionOptions: const InteractionOptions(
+                                    flags: InteractiveFlag.none,
+                                  ),
+                                ),
+                                children: [
+                                  _pickupTiles(_geoapifyKey),
+                                  if (_latController.text.isNotEmpty && _lngController.text.isNotEmpty)
+                                  CircleLayer(
+                                    circles: [
+                                      CircleMarker(
+                                        point: _currentMapCenter,
+                                        radius: 42,
+                                        color: const Color(0xFF16A34A)
+                                            .withValues(alpha: 0.16),
+                                        borderColor: const Color(0xFF16A34A)
+                                            .withValues(alpha: 0.35),
+                                        borderStrokeWidth: 1.5,
+                                      ),
+                                    ],
+                                  ),
+                                  if (_latController.text.isNotEmpty && _lngController.text.isNotEmpty)
+                                  MarkerLayer(
+                                    markers: [
+                                      Marker(
+                                        point: _currentMapCenter,
+                                        width: 40,
+                                        height: 40,
+                                        alignment: Alignment.topCenter,
+                                        child: const Icon(
+                                          Icons.location_on,
+                                          size: 38,
+                                          color: Color(0xFF15803D),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _pickupMapCredit(_geoapifyKey),
+                            Positioned(
+                              right: 10,
+                              bottom: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.94),
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x1A000000),
+                                      blurRadius: 6,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.touch_app_outlined,
+                                      size: 14,
+                                      color: Color(0xFF15803D),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Chạm vào bản đồ để đổi địa chỉ',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF15803D),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-
                   ],
-
                 ),
-
               ),
 
               const SizedBox(height: 16),
@@ -2400,5 +2841,325 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
   }
 
+}
+
+Future<
+    ({
+      String? streetAddress,
+      String formatted,
+    })> _reverseGeocodeCoordinates(
+  double lat,
+  double lng, {
+  required String geoapifyKey,
+}) async {
+  String? streetAddress;
+  String formatted = '';
+
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  try {
+    if (geoapifyKey.isNotEmpty) {
+      final uri = Uri.https('api.geoapify.com', '/v1/geocode/reverse', {
+        'lat': lat.toString(),
+        'lon': lng.toString(),
+        'format': 'json',
+        'lang': 'vi',
+        'apiKey': geoapifyKey,
+      });
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 5));
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final body =
+            await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 5));
+        final decoded = jsonDecode(body) as Map<String, dynamic>;
+        final results = (decoded['results'] as List?)?.whereType<Map>().toList();
+        if (results != null && results.isNotEmpty) {
+          final item = results.first;
+          final house = item['housenumber']?.toString().trim() ?? '';
+          final street = item['street']?.toString().trim() ?? '';
+          final name = item['name']?.toString().trim() ?? '';
+          final combined = [house, street].where((s) => s.isNotEmpty).join(' ');
+          streetAddress = combined.isNotEmpty ? combined : name;
+          formatted = item['formatted']?.toString().trim() ?? '';
+          return (
+            streetAddress: streetAddress,
+            formatted: formatted,
+          );
+        }
+      }
+    }
+
+    final nomUri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+      'format': 'jsonv2',
+      'lat': lat.toString(),
+      'lon': lng.toString(),
+      'accept-language': 'vi',
+    });
+    final req = await client.getUrl(nomUri).timeout(const Duration(seconds: 5));
+    req.headers.set(HttpHeaders.userAgentHeader, 'DanaseaVendorApp/1.0');
+    final res = await req.close().timeout(const Duration(seconds: 5));
+    if (res.statusCode == 200) {
+      final body =
+          await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 5));
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final addr = decoded['address'];
+      if (addr is Map) {
+        final house = addr['house_number']?.toString().trim() ?? '';
+        final road = addr['road']?.toString().trim() ?? '';
+        final combined = [house, road].where((s) => s.isNotEmpty).join(' ');
+        streetAddress = combined.isNotEmpty
+            ? combined
+            : (decoded['name']?.toString().trim() ?? '');
+      }
+      formatted = decoded['display_name']?.toString().trim() ?? '';
+    }
+  } catch (_) {
+    // Keep coordinate-only fallback if network reverse geocode fails.
+  } finally {
+    client.close(force: true);
+  }
+
+  return (
+    streetAddress: streetAddress,
+    formatted: formatted,
+  );
+}
+
+Widget _pickupMapCredit(String key) => Align(
+  alignment: Alignment.topLeft,
+  child: PopupMenuButton<void>(
+    tooltip: 'Nguồn bản đồ',
+    icon: const Icon(Icons.info_outline, size: 18),
+    itemBuilder: (_) => [
+      PopupMenuItem<void>(
+        enabled: false,
+        child: Text(key.isEmpty
+            ? '© OpenStreetMap contributors'
+            : 'Geoapify · © OpenStreetMap contributors'),
+      ),
+    ],
+  ),
+);
+
+TileLayer _pickupTiles(String key) => TileLayer(
+  urlTemplate: key.isEmpty
+      ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+      : 'https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}@2x.png?apiKey=$key',
+  userAgentPackageName: 'com.danasea.vendor_mobile',
+);
+
+class _DaNangMapPickerPage extends StatefulWidget {
+  final latlng.LatLng initialCenter;
+  final String initialAddress;
+  final String geoapifyKey;
+
+  const _DaNangMapPickerPage({
+    required this.initialCenter,
+    required this.initialAddress,
+    required this.geoapifyKey,
+  });
+
+  @override
+  State<_DaNangMapPickerPage> createState() => _DaNangMapPickerPageState();
+}
+
+class _DaNangMapPickerPageState extends State<_DaNangMapPickerPage> {
+  final MapController _mapController = MapController();
+  late latlng.LatLng _pickedCenter;
+  Timer? _reverseDebounce;
+  bool _isResolving = false;
+  int _resolveRevision = 0;
+  String? _resolvedStreet;
+  String _resolvedFormatted = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _pickedCenter = widget.initialCenter;
+    _resolvedFormatted = widget.initialAddress;
+    if (_resolvedFormatted.isEmpty) _scheduleReverseGeocode(_pickedCenter);
+  }
+
+  @override
+  void dispose() {
+    _reverseDebounce?.cancel();
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  void _selectPoint(latlng.LatLng point) {
+    const distance = latlng.Distance();
+    if (distance(_pickedCenter, point) < 1) return;
+    if (widget.initialAddress.isNotEmpty && distance(widget.initialCenter, point) < 1) {
+      _reverseDebounce?.cancel();
+      _resolveRevision++;
+      setState(() {
+        _pickedCenter = widget.initialCenter;
+        _resolvedFormatted = widget.initialAddress;
+        _resolvedStreet = null;
+        _isResolving = false;
+      });
+      return;
+    }
+    _pickedCenter = point;
+    _scheduleReverseGeocode(point);
+  }
+
+  void _scheduleReverseGeocode(latlng.LatLng point) {
+    _reverseDebounce?.cancel();
+    final rev = ++_resolveRevision;
+    setState(() => _isResolving = true);
+    _reverseDebounce = Timer(const Duration(milliseconds: 200), () async {
+      final result = await _reverseGeocodeCoordinates(
+        point.latitude,
+        point.longitude,
+        geoapifyKey: widget.geoapifyKey,
+      );
+      if (!mounted || rev != _resolveRevision) return;
+      setState(() {
+        _isResolving = false;
+        _resolvedStreet = result.streetAddress;
+        _resolvedFormatted = result.formatted;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const LocalizedText('Chọn vị trí trên bản đồ'),
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.navyAnchor,
+        elevation: 0.5,
+      ),
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _pickedCenter,
+              initialZoom: 18,
+              onTap: (_, point) {
+                _selectPoint(point);
+                _mapController.move(point, _mapController.camera.zoom);
+              },
+              onMapEvent: (event) {
+                if (event is MapEventMoveEnd) {
+                  _selectPoint(event.camera.center);
+                }
+              },
+            ),
+            children: [
+              _pickupTiles(widget.geoapifyKey),
+              CircleLayer(
+                circles: [
+                  CircleMarker(
+                    point: _pickedCenter,
+                    radius: 46,
+                    color: const Color(0xFF16A34A).withValues(alpha: 0.14),
+                    borderColor: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                    borderStrokeWidth: 1.5,
+                  ),
+                ],
+              ),
+              _pickupMapCredit(widget.geoapifyKey),
+            ],
+          ),
+          const IgnorePointer(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 36),
+                child: Icon(
+                  Icons.location_on,
+                  size: 44,
+                  color: Color(0xFF15803D),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 20,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x26000000),
+                    blurRadius: 14,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.place_rounded,
+                        size: 18,
+                        color: Color(0xFF15803D),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _isResolving
+                              ? 'Đang xác định địa chỉ...'
+                              : (_resolvedFormatted.isNotEmpty
+                                  ? _resolvedFormatted
+                                  : 'Kéo bản đồ hoặc chạm để chọn điểm đón'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyAnchor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _isResolving ? null : () {
+                        Navigator.of(context).pop((
+                          lat: _pickedCenter.latitude,
+                          lng: _pickedCenter.longitude,
+                          streetAddress: _resolvedStreet,
+                          formatted: _resolvedFormatted,
+                        ));
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF15803D),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                      child: const LocalizedText(
+                        'Xác nhận vị trí này',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
