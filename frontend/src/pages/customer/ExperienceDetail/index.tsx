@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Home,
   Clock,
   MapPin,
   ShieldCheck,
@@ -622,36 +621,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         jsonLd={jsonLd}
       />
       <div className="flex flex-col w-full">
-        {/* Breadcrumb Navigation */}
-        <div data-ui="breadcrumb" className="animate-hero-1 w-full bg-white">
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-3">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[13px] sm:text-sm text-slate-600 overflow-x-auto whitespace-nowrap py-0.5">
-              <Link
-                to="/"
-                className="hover:text-sky-600 transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-              >
-                <Home className="w-3.5 h-3.5 text-slate-500" />
-                <span>{language === 'en' ? 'Home' : 'Trang chủ'}</span>
-              </Link>
-              <span className="text-slate-300">/</span>
-              <Link
-                to="/search"
-                className="hover:text-sky-600 transition-colors cursor-pointer font-medium"
-              >
-                {language === 'en' ? 'Discovery' : 'Khám phá'}
-              </Link>
-              <span className="text-slate-300">/</span>
-              {service.categoryName && (
-                <>
-                  <span className="text-slate-600 font-medium">{service.categoryName}</span>
-                  <span className="text-slate-300">/</span>
-                </>
-              )}
-              <span className="text-slate-900 font-bold truncate max-w-[280px] sm:max-w-md">{displayTitle}</span>
-            </nav>
-          </div>
-        </div>
-
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6 pb-12 flex flex-col gap-6">
           
           {/* Title & Quick Actions Header */}
@@ -926,14 +895,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <span className="font-semibold text-slate-900">{service.address}</span>
                       </div>
                     )}
-                    <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">
-                        {language === 'en' ? 'Cancellation policy:' : 'Chính sách hoàn hủy:'}
-                      </span>
-                      <span className="font-semibold text-slate-900">
-                        {service.cancellationPolicy || service.refundPolicy || (language === 'en' ? '100% refund before 24 hours or upon harbor suspension.' : 'Hoàn 100% trước 24 giờ hoặc khi cảng vụ có lệnh cấm xuất bến.')}
-                      </span>
-                    </div>
                   </div>
                 </div>
               </section>
