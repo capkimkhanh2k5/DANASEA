@@ -865,11 +865,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     </div>
                     <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
                       <span className="text-slate-500 whitespace-nowrap shrink-0">
-                        {language === 'en' ? 'Weather status:' : 'Tình hình thời tiết:'}
+                        {language === 'en' ? 'Weather:' : 'Thời tiết:'}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
-                        <Smile className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>{language === 'en' ? 'Calm sea, ideal weather' : 'Biển êm, thời tiết lý tưởng'}</span>
+                      <span className="inline-flex items-center justify-center p-1 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-200/60" title={language === 'en' ? 'Good' : 'Tốt'}>
+                        <Smile className="w-4 h-4" />
                       </span>
                     </div>
                     {service.businessName && (
