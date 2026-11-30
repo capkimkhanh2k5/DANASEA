@@ -21,6 +21,7 @@ import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   filterMasterOrders,
   getOrderStatusMeta,
+  matchesOrderStatusTab,
   ordersToCsv,
   relatedSubOrders,
   resolveEntityDisplayCode,
@@ -28,18 +29,18 @@ import {
   formatDisplayCode,
   type AdminDisplayOrder,
   type AdminDisplaySubOrder,
+  type AdminOrderTabFilter,
 } from './ordersModel';
 import { ManualRefundPanel } from './ManualRefundPanel';
 import './AdminOrders.css';
 
-const statuses = [
+const statuses: { value: AdminOrderTabFilter; label: string }[] = [
   { value: 'all', label: 'Tất cả đơn' },
-  { value: 'PENDING', label: 'Chờ xác nhận' },
+  { value: 'PENDING_PAYMENT', label: 'Chờ thanh toán' },
   { value: 'PAID', label: 'Đã thanh toán' },
-  { value: 'CONFIRMED', label: 'Đã xác nhận' },
   { value: 'COMPLETED', label: 'Hoàn thành' },
   { value: 'CANCELLED', label: 'Đã hủy' },
-  { value: 'REFUNDED', label: 'Đã hoàn' },
+  { value: 'REFUNDED', label: 'Đã hoàn tiền' },
 ];
 
 const money = (amount: number) => `${amount.toLocaleString('vi-VN')} đ`;
@@ -507,7 +508,7 @@ export function AdminOrders() {
   const [searchParams] = useSearchParams();
   const demo = import.meta.env.DEV && searchParams.get('demo') === '1';
 
-  const [masterOrders, setMasterOrders] = useState<MasterOrder[]>(() => (demo ? MOCK_ADMIN_MASTER_ORDERS : []));
+  const [masterOrders, setMasterOrders] = useState<AdminDisplayOrder[]>(() => (demo ? MOCK_ADMIN_MASTER_ORDERS : []));
   const [subOrders, setSubOrders] = useState<SubOrder[]>(() => (demo ? MOCK_ADMIN_SUB_ORDERS : []));
   const [loading, setLoading] = useState(() => !demo);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -516,7 +517,7 @@ export function AdminOrders() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<AdminOrderTabFilter>('all');
   const [refundTarget, setRefundTarget] = useState<SubOrder | null>(null);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundQueueOpen, setRefundQueueOpen] = useState(false);
@@ -731,41 +732,6 @@ export function AdminOrders() {
 
   return (
     <main className="admin-workspace-page admin-orders">
-      <div className="admin-orders__summary-strip" aria-label="Tổng quan đơn hàng">
-        <div className="admin-orders__summary-item">
-          <span>Tổng Master Orders:</span>
-          <strong style={{ color: 'var(--admin-ink, #171717)' }}>{masterOrders.length}</strong>
-        </div>
-        <div className="admin-orders__summary-divider" />
-        <div className="admin-orders__summary-item">
-          <span>Đã xác nhận:</span>
-          <strong style={{ color: 'var(--admin-primary, #0B5D6F)' }}>
-            {masterOrders.filter(order => order.status === 'CONFIRMED').length}
-          </strong>
-        </div>
-        <div className="admin-orders__summary-divider" />
-        <div className="admin-orders__summary-item">
-          <span>Đã thanh toán:</span>
-          <strong style={{ color: '#0284c7' }}>
-            {masterOrders.filter(order => (order.status as string) === 'PAID').length}
-          </strong>
-        </div>
-        <div className="admin-orders__summary-divider" />
-        <div className="admin-orders__summary-item">
-          <span>Đã hoàn thành:</span>
-          <strong style={{ color: '#0d9488' }}>
-            {masterOrders.filter(order => order.status === 'COMPLETED').length}
-          </strong>
-        </div>
-        <div className="admin-orders__summary-divider" />
-        <div className="admin-orders__summary-item">
-          <span>Tổng dịch vụ con:</span>
-          <strong style={{ color: 'var(--admin-ink, #171717)' }}>
-            {demo ? visibleSubs.length : masterOrders.reduce((sum, o) => sum + ((o as AdminDisplayOrder).totalItems || 0), 0)}
-          </strong>
-        </div>
-      </div>
-
       <AdminNotice message={notice} onDismiss={() => setNotice(null)} />
       {exportError && (
         <AdminState
@@ -782,14 +748,12 @@ export function AdminOrders() {
           label="Lọc trạng thái Master Order"
           value={statusFilter}
           onChange={val => {
-            setStatusFilter(val);
+            setStatusFilter(val as AdminOrderTabFilter);
             setCurrentPage(1);
           }}
           items={statuses.map(status => ({
             ...status,
-            count: status.value === 'all'
-              ? masterOrders.length
-              : masterOrders.filter(order => (order.status as string) === status.value).length,
+            count: masterOrders.filter(order => matchesOrderStatusTab(order, status.value)).length,
           }))}
         />
 
@@ -807,10 +771,7 @@ export function AdminOrders() {
               aria-label="Tìm kiếm đơn hàng"
             />
           </div>
-          <p className="admin-orders-result" role="status" aria-live="polite">
-            {filteredOrders.length} / {masterOrders.length} đơn
-          </p>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             {(searchQuery || statusFilter !== 'all') && (
               <AdminButton
                 onClick={() => {

@@ -11,6 +11,22 @@ export interface AdminDisplayOrder extends MasterOrder {
   totalItems?: number;
 }
 
+export type AdminOrderTabFilter =
+  | 'all'
+  | 'PENDING_PAYMENT'
+  | 'PAID'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'REFUNDED';
+
+export function matchesOrderStatusTab(order: AdminDisplayOrder, tab: AdminOrderTabFilter): boolean {
+  if (tab === 'all') return true;
+  if (tab === 'REFUNDED') {
+    return order.paymentStatus === 'REFUNDED';
+  }
+  return (order.status as string) === tab;
+}
+
 export interface AdminDisplaySubOrder extends Omit<SubOrder, 'commissionRate' | 'commissionAmount' | 'vendorPayoutAmount'> {
   subOrderCode?: string | null;
   commissionRate: number | null;
@@ -30,12 +46,12 @@ export function formatSubOrderCommissionRate(commissionRate?: number | null): st
   return `${pct}%`;
 }
 
-export function filterMasterOrders(orders: MasterOrder[], query: string, status: string) {
+export function filterMasterOrders(orders: AdminDisplayOrder[], query: string, status: AdminOrderTabFilter) {
   const search = query.trim().toLowerCase();
   return orders.filter(order => {
-    const matchesStatus = status === 'all' || order.status === status;
-    const customerName = ((order as AdminDisplayOrder).customerName || '').toLowerCase();
-    const orderCode = (order as AdminDisplayOrder).orderCode;
+    const matchesStatus = matchesOrderStatusTab(order, status);
+    const customerName = (order.customerName || '').toLowerCase();
+    const orderCode = order.orderCode;
     const matchesSearch =
       !search ||
       matchesDisplayCodeOrId(search, order.id, 'ORD', orderCode) ||
