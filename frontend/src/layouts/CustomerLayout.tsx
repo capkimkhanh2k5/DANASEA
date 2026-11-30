@@ -91,11 +91,11 @@ export function CustomerLayout() {
     }
   }, [location.hash]);
 
-  const isHomePage = location.pathname === '/';
+  const isTransparentHeaderPage = location.pathname === '/' || location.pathname === '/search' || location.pathname === '/explore';
   const isAuthPage = location.pathname === '/auth';
 
   return (
-    <div className={`${isHomePage ? 'bg-transparent' : isAuthPage ? 'bg-slate-950' : 'bg-surface'} font-body-md text-on-surface min-h-screen flex flex-col overflow-x-hidden`}>
+    <div className={`${isTransparentHeaderPage ? 'bg-transparent' : isAuthPage ? 'bg-slate-950' : 'bg-surface'} font-body-md text-on-surface min-h-screen flex flex-col overflow-x-hidden`}>
       <Header />
       {/* Bao bọc Outlet bằng một the div chứa key={location.pathname} để ép React render lại khi đổi route */}
       <div

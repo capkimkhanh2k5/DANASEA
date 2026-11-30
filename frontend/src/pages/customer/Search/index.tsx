@@ -831,10 +831,10 @@ export function Search() {
             </p>
           </div>
 
-          {/* DESKTOP CAPSULE SEARCH BAR */}
+          {/* DESKTOP CAPSULE SEARCH BAR (Solid White Standard Deck) */}
           <div
             ref={heroSearchRef}
-            className="hidden sm:block w-full max-w-4xl mx-auto bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all relative z-30"
+            className="hidden sm:block w-full max-w-4xl mx-auto bg-white rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-2xl border border-slate-200/90 transition-all relative z-30"
           >
             <div className="flex items-center relative">
               {/* 1. Destination / Area Popover */}
@@ -844,14 +844,14 @@ export function Search() {
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'region' ? null : 'region')}
                   className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
                     activeHeroDropdown === 'region'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 block">
                     {isEn ? 'Destination' : 'Điểm đến'}
                   </span>
-                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5">
                     {selectedAreas.length > 0
                       ? selectedAreas.join(', ')
                       : (isEn ? 'All coastal bays' : 'Tất cả vịnh biển')}
@@ -908,11 +908,11 @@ export function Search() {
               </div>
 
               {/* Divider */}
-              <div className="h-8 w-px bg-white/30" />
+              <div className="h-8 w-px bg-slate-200" />
 
               {/* 2. Keyword Input */}
-              <div className="relative flex-1 px-3">
-                <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs text-left">
+              <div className="relative flex-1 px-3 py-1.5 flex flex-col justify-center hover:bg-slate-50 rounded-xl transition-colors">
+                <span className="text-[11px] font-bold text-slate-500 block text-left">
                   {isEn ? 'Experience' : 'Hoạt động'}
                 </span>
                 <input
@@ -923,12 +923,12 @@ export function Search() {
                     if (e.key === 'Enter') handleSearchSubmit();
                   }}
                   placeholder={isEn ? 'SUP, Jetski, Diving...' : 'Chèo SUP, cano, lặn biển...'}
-                  className="w-full bg-transparent text-white placeholder:text-white/70 text-xs sm:text-sm font-bold focus:outline-none truncate mt-0.5"
+                  className="w-full bg-transparent text-slate-900 placeholder:text-slate-400 placeholder:font-normal text-xs sm:text-sm font-bold focus:outline-none truncate mt-0.5"
                 />
               </div>
 
               {/* Divider */}
-              <div className="h-8 w-px bg-white/30" />
+              <div className="h-8 w-px bg-slate-200" />
 
               {/* 3. Departure Date Popover */}
               <div className="relative flex-1">
@@ -937,14 +937,14 @@ export function Search() {
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'date' ? null : 'date')}
                   className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
                     activeHeroDropdown === 'date'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 block">
                     {isEn ? 'Departure date' : 'Ngày khởi hành'}
                   </span>
-                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
                     {selectedDate || (isEn ? 'Any date' : 'Bất kỳ ngày nào')}
                   </span>
                 </button>
@@ -966,7 +966,7 @@ export function Search() {
               </div>
 
               {/* Divider */}
-              <div className="h-8 w-px bg-white/30" />
+              <div className="h-8 w-px bg-slate-200" />
 
               {/* 4. Guests Selector */}
               <div className="relative flex-1">
@@ -975,14 +975,14 @@ export function Search() {
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'guests' ? null : 'guests')}
                   className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
                     activeHeroDropdown === 'guests'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 block">
                     {isEn ? 'Guests' : 'Số khách'}
                   </span>
-                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
                     {guests !== null ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}` : (isEn ? 'Any number' : 'Bất kỳ')}
                   </span>
                 </button>
@@ -1032,7 +1032,7 @@ export function Search() {
           </div>
 
           {/* MOBILE SEARCH BAR */}
-          <div className="sm:hidden w-full flex items-center gap-2 bg-white/95 backdrop-blur-md rounded-2xl p-2 border border-white/40 shadow-lg">
+          <div className="sm:hidden w-full flex items-center gap-2 bg-white rounded-2xl p-2 border border-slate-200/90 shadow-lg">
             <SearchIcon className="w-4 h-4 text-slate-400 ml-2 shrink-0" />
             <input
               type="text"
