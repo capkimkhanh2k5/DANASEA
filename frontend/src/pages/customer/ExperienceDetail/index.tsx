@@ -1480,24 +1480,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   )}
 
                   {inCartQuantity > 0 && !editingCartItem && (
-                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-950 text-xs flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <ShoppingCart className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                        <span className="truncate">
-                          {language === 'en' ? (
-                            <>In cart: <strong className="font-bold text-sky-700">{inCartQuantity} ticket(s)</strong> for this slot</>
-                          ) : (
-                            <>Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này</>
-                          )}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/cart')}
-                        className="text-sky-700 font-bold hover:text-sky-900 underline shrink-0 cursor-pointer"
-                      >
-                        {language === 'en' ? 'View Cart' : 'Xem giỏ'}
-                      </button>
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-950 text-xs flex items-center gap-2">
+                      <ShoppingCart className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span className="truncate">
+                        {language === 'en' ? (
+                          <>In cart: <strong className="font-bold text-sky-700">{inCartQuantity} ticket(s)</strong> for this slot</>
+                        ) : (
+                          <>Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này</>
+                        )}
+                      </span>
                     </div>
                   )}
 
