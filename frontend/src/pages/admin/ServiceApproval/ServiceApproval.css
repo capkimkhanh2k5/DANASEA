@@ -484,7 +484,8 @@
 }
 
 .admin-services-waiver-box {
-  border-left: 3px solid var(--admin-primary, #0B5D6F);
+  background: #f0fdfa;
+  border-color: #ccfbf1;
 }
 
 .admin-services-waiver-box p,
@@ -508,7 +509,6 @@
   padding: 14px 16px;
   background: #fef2f2;
   border: 1px solid #fecaca;
-  border-left: 3px solid #dc2626;
   border-radius: 8px;
 }
 

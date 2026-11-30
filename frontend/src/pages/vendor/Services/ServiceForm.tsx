@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { 
   Loader2, 
   ArrowLeft,
@@ -19,7 +19,8 @@ import {
   ArrowUp,
   ArrowDown,
   X,
-  Hourglass
+  Hourglass,
+  Edit2
 } from 'lucide-react';
 import { 
   AtlasPageHeader, 
@@ -85,10 +86,31 @@ export function ServiceForm() {
 
 function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const initialTab: FormTab =
+    initialTabParam === 'IMAGES' || initialTabParam === 'OPTIONS' || initialTabParam === 'SAFETY_DOCS'
+      ? initialTabParam
+      : 'CONTENT_SAFETY';
 
-  const [activeTab, setActiveTab] = useState<FormTab>('CONTENT_SAFETY');
+  const [activeTab, setActiveTab] = useState<FormTab>(initialTab);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmText: string;
+    variant?: 'danger' | 'primary';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [isConfirmingAction, setIsConfirmingAction] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(serviceId));
   const [isSaving, setIsSaving] = useState<boolean>(false);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'IMAGES' || tabParam === 'OPTIONS' || tabParam === 'SAFETY_DOCS' || tabParam === 'CONTENT_SAFETY') {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
 
   // Categories
   const [categories, setCategories] = useState<CategoryDto[]>([]);
@@ -126,13 +148,16 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
 
   // Tab 3: Options
   const [options, setOptions] = useState<VendorServiceOptionDto[]>([]);
-  const [isAddOptionModalOpen, setIsAddOptionModalOpen] = useState<boolean>(false);
+  const [isOptionModalOpen, setIsOptionModalOpen] = useState<boolean>(false);
+  const [editingOption, setEditingOption] = useState<VendorServiceOptionDto | null>(null);
+  const [isSavingOption, setIsSavingOption] = useState<boolean>(false);
   const [optName, setOptName] = useState('');
   const [optType, setOptType] = useState<OptionType>('SHARED');
   const [optPricingUnit, setOptPricingUnit] = useState<PricingUnit>('PER_PERSON');
   const [optPrice, setOptPrice] = useState<number>(300000);
   const [optMaxPax, setOptMaxPax] = useState<number | null>(null);
   const [optBenefits, setOptBenefits] = useState('');
+  const [optStatus, setOptStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
 
   // Tab 4: Safety Documents
   const [safetyDocs, setSafetyDocs] = useState<SafetyDocumentDto[]>([]);
@@ -401,18 +426,28 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   };
 
   // Tab 2: Delete Image
-  const handleDeleteImage = async (imageId: string) => {
+  const handleDeleteImage = (imageId: string) => {
     if (!currentServiceId) return;
-    if (!window.confirm('Bạn có chắc muốn xóa ảnh này?')) return;
-    try {
-      await vendorService.deleteImage(currentServiceId, imageId);
-      setImages(prev => prev.filter(img => img.id !== imageId));
-      showToast('Đã xóa ảnh thành công.');
-    } catch (err: unknown) {
-      console.error('[ServiceForm] Lỗi xóa ảnh:', err);
-      const msg = extractErrorMessage(err, 'Không thể xóa ảnh');
-      toast.error(msg);
-    }
+    setConfirmDialog({
+      title: 'Xóa ảnh dịch vụ',
+      description: 'Bạn có chắc chắn muốn xóa hình ảnh này khỏi dịch vụ? Thao tác này không thể hoàn tác.',
+      confirmText: 'Xóa ảnh',
+      variant: 'danger',
+      onConfirm: async () => {
+        setIsConfirmingAction(true);
+        try {
+          await vendorService.deleteImage(currentServiceId, imageId);
+          setImages(prev => prev.filter(img => img.id !== imageId));
+          showToast('Đã xóa ảnh thành công.');
+          setConfirmDialog(null);
+        } catch (err: unknown) {
+          console.error('[ServiceForm] Lỗi xóa ảnh:', err);
+          toast.error(extractErrorMessage(err, 'Không thể xóa ảnh'));
+        } finally {
+          setIsConfirmingAction(false);
+        }
+      },
+    });
   };
 
   // Tab 2: Move Image
@@ -441,8 +476,32 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
     }
   };
 
-  // Tab 3: Create Option
-  const handleCreateOption = async () => {
+  // Tab 3: Create / Edit Option
+  const handleOpenCreateOption = () => {
+    setEditingOption(null);
+    setOptName('');
+    setOptType('SHARED');
+    setOptPricingUnit('PER_PERSON');
+    setOptPrice(price > 0 ? price : 300000);
+    setOptMaxPax(null);
+    setOptBenefits('');
+    setOptStatus('ACTIVE');
+    setIsOptionModalOpen(true);
+  };
+
+  const handleOpenEditOption = (opt: VendorServiceOptionDto) => {
+    setEditingOption(opt);
+    setOptName(opt.name);
+    setOptType(opt.optionType);
+    setOptPricingUnit(opt.pricingUnit);
+    setOptPrice(opt.price);
+    setOptMaxPax(opt.maxPaxPerPackage ?? null);
+    setOptBenefits(opt.benefits || '');
+    setOptStatus(opt.status);
+    setIsOptionModalOpen(true);
+  };
+
+  const handleSaveOption = async () => {
     if (!currentServiceId) {
       toast.warning('Vui lòng lưu dịch vụ trước khi tạo lựa chọn bán.');
       return;
@@ -460,27 +519,38 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       return;
     }
 
+    setIsSavingOption(true);
     try {
-      const newOption = await vendorService.createOption(currentServiceId, {
-        name: optName.trim(),
-        optionType: optType,
-        pricingUnit: optPricingUnit,
-        price: optPrice,
-        maxPaxPerPackage: optType === 'PRIVATE' ? optMaxPax : null,
-        benefits: optBenefits.trim() || null,
-      });
-      setOptions(prev => [...prev, newOption]);
-      showToast(`Đã thêm lựa chọn bán "${newOption.name}" thành công.`);
-      setIsAddOptionModalOpen(false);
-      // Reset form
-      setOptName('');
-      setOptPrice(300000);
-      setOptMaxPax(null);
-      setOptBenefits('');
+      if (editingOption) {
+        const updated = await vendorService.updateOption(currentServiceId, editingOption.id, {
+          name: optName.trim(),
+          price: optPrice,
+          maxPaxPerPackage: optType === 'PRIVATE' ? optMaxPax : null,
+          benefits: optBenefits.trim() || null,
+          status: optStatus,
+        });
+        setOptions(prev => prev.map(item => (item.id === updated.id ? updated : item)));
+        showToast(`Đã cập nhật lựa chọn bán "${updated.name}".`);
+      } else {
+        const newOption = await vendorService.createOption(currentServiceId, {
+          name: optName.trim(),
+          optionType: optType,
+          pricingUnit: optPricingUnit,
+          price: optPrice,
+          maxPaxPerPackage: optType === 'PRIVATE' ? optMaxPax : null,
+          benefits: optBenefits.trim() || null,
+        });
+        setOptions(prev => [...prev, newOption]);
+        showToast(`Đã thêm lựa chọn bán "${newOption.name}" thành công.`);
+      }
+      setIsOptionModalOpen(false);
+      setEditingOption(null);
     } catch (err: unknown) {
-      console.error('[ServiceForm] Lỗi tạo option:', err);
-      const msg = extractErrorMessage(err, 'Không thể tạo lựa chọn');
+      console.error('[ServiceForm] Lỗi lưu option:', err);
+      const msg = extractErrorMessage(err, editingOption ? 'Không thể cập nhật lựa chọn' : 'Không thể tạo lựa chọn');
       toast.error(msg);
+    } finally {
+      setIsSavingOption(false);
     }
   };
 
@@ -508,15 +578,52 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
     }
   };
 
-  const handleWithdrawDoc = async (docId: string) => {
+  const handleDeleteSafetyDoc = (documentId: string) => {
     if (!currentServiceId) return;
-    try {
-      await vendorService.withdrawSafetyDocument(currentServiceId, docId);
-      setSafetyDocs(prev => prev.filter(d => d.id !== docId));
-      showToast('Đã rút chứng từ an toàn.');
-    } catch (err: unknown) {
-      toast.error(extractErrorMessage(err, 'Không thể rút chứng từ.'));
-    }
+    setConfirmDialog({
+      title: 'Xóa chứng từ an toàn',
+      description: 'Bạn có chắc chắn muốn xóa tài liệu chứng nhận an toàn này? Thao tác này không thể hoàn tác.',
+      confirmText: 'Xóa chứng chỉ',
+      variant: 'danger',
+      onConfirm: async () => {
+        setIsConfirmingAction(true);
+        try {
+          await vendorService.deleteSafetyDocument(currentServiceId, documentId);
+          setSafetyDocs(prev => prev.filter(d => d.id !== documentId));
+          showToast('Đã xóa chứng từ an toàn.');
+          setConfirmDialog(null);
+        } catch (err: unknown) {
+          console.error('[ServiceForm] Lỗi xóa chứng từ:', err);
+          toast.error(extractErrorMessage(err, 'Không thể xóa chứng từ'));
+        } finally {
+          setIsConfirmingAction(false);
+        }
+      },
+    });
+  };
+
+  const handleWithdrawDoc = (docId: string) => {
+    if (!currentServiceId) return;
+    setConfirmDialog({
+      title: 'Rút chứng từ an toàn',
+      description: 'Bạn có chắc chắn muốn rút chứng từ này khỏi xét duyệt? Trạng thái sẽ được chuyển thành WITHDRAWN.',
+      confirmText: 'Rút chứng từ',
+      variant: 'danger',
+      onConfirm: async () => {
+        setIsConfirmingAction(true);
+        try {
+          await vendorService.withdrawSafetyDocument(currentServiceId, docId);
+          const docs = await vendorService.getSafetyDocuments(currentServiceId);
+          setSafetyDocs(docs || []);
+          showToast('Đã rút chứng từ an toàn.');
+          setConfirmDialog(null);
+        } catch (err: unknown) {
+          toast.error(extractErrorMessage(err, 'Không thể rút chứng từ.'));
+        } finally {
+          setIsConfirmingAction(false);
+        }
+      },
+    });
   };
 
   const handleReplaceDoc = async (docId: string, e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1056,7 +1163,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                   <AtlasButton
                     variant="primary"
                     size="sm"
-                    onClick={() => setIsAddOptionModalOpen(true)}
+                    onClick={handleOpenCreateOption}
                     icon={<Plus className="w-4 h-4" />}
                   >
                     Thêm lựa chọn bán
@@ -1085,6 +1192,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                           <th className="py-3 px-4 uppercase tracking-wider text-[11px] text-center">Tối đa khách</th>
                           <th className="py-3 px-4 uppercase tracking-wider text-[11px]">Quyền lợi</th>
                           <th className="py-3 px-4 uppercase tracking-wider text-[11px] text-center">Trạng thái</th>
+                          <th className="py-3 px-4 uppercase tracking-wider text-[11px] text-right">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1115,6 +1223,17 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                                 label={opt.status === 'ACTIVE' ? 'Đang mở bán' : 'Ngưng bán'}
                                 variant={opt.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditOption(opt)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer"
+                                title="Chỉnh sửa lựa chọn bán"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                                <span>Sửa</span>
+                              </button>
                             </td>
                           </tr>
                         ))}
@@ -1161,55 +1280,72 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                 ) : (
                   <div className="space-y-3">
                     {safetyDocs.map(doc => (
-                      <div key={doc.id} className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/70 flex items-center justify-between gap-4 text-xs hover:border-slate-300 transition-colors">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shrink-0 text-slate-500">
-                            <FileText className="w-5 h-5 text-sky-600" />
+                      <div key={doc.id} className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/70 text-xs hover:border-slate-300 transition-colors space-y-2">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shrink-0 text-slate-500">
+                              <FileText className="w-5 h-5 text-sky-600" />
+                            </div>
+                            <div className="min-w-0">
+                              <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="font-bold text-slate-900 hover:text-sky-600 transition-colors block truncate">
+                                Xem chứng từ đã tải lên
+                              </a>
+                              <p className="text-[11px] text-slate-500 font-mono mt-0.5">Ngày nộp: {new Date(doc.createdAt).toLocaleDateString('vi-VN')}</p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="font-bold text-slate-900 hover:text-sky-600 transition-colors block truncate">
-                              Xem chứng từ đã tải lên
-                            </a>
-                            <p className="text-[11px] text-slate-500 font-mono mt-0.5">Ngày nộp: {new Date(doc.createdAt).toLocaleDateString('vi-VN')}</p>
-                          </div>
-                        </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                              doc.status === 'APPROVED'
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
-                                : doc.status === 'PENDING'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                                : 'bg-rose-50 text-rose-800 border-rose-200/80'
-                            }`}
-                          >
-                            {doc.status === 'APPROVED' ? 'Đã duyệt' : doc.status === 'PENDING' ? 'Chờ kiểm tra' : 'Bị từ chối'}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {doc.status === 'APPROVED' && <AtlasBadge label="Đã duyệt" variant="success" />}
+                            {doc.status === 'PENDING' && <AtlasBadge label="Chờ duyệt" variant="warning" />}
+                            {doc.status === 'REJECTED' && <AtlasBadge label="Bị từ chối" variant="danger" />}
+                            {doc.status === 'SUPERSEDED' && <AtlasBadge label="Đã thay thế" variant="neutral" />}
+                            {doc.status === 'WITHDRAWN' && <AtlasBadge label="Đã thu hồi" variant="neutral" />}
 
-                          {(doc.status === 'PENDING' || doc.status === 'REJECTED') && (
-                            <>
-                              <label className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium cursor-pointer transition-colors">
-                                Thay thế
-                                <input
-                                  type="file"
-                                  accept="application/pdf,image/jpeg,image/png"
-                                  onChange={(e) => handleReplaceDoc(doc.id, e)}
+                            {(doc.status === 'PENDING' || doc.status === 'REJECTED') && (
+                              <>
+                                <label className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium cursor-pointer transition-colors">
+                                  Thay thế
+                                  <input
+                                    type="file"
+                                    accept="application/pdf,image/jpeg,image/png"
+                                    onChange={(e) => handleReplaceDoc(doc.id, e)}
+                                    disabled={isUploadingDoc}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => handleWithdrawDoc(doc.id)}
                                   disabled={isUploadingDoc}
-                                  className="hidden"
-                                />
-                              </label>
+                                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-medium cursor-pointer transition-colors disabled:opacity-50"
+                                >
+                                  Rút
+                                </button>
+                              </>
+                            )}
+
+                            {(doc.status === 'PENDING' || doc.status === 'REJECTED' || doc.status === 'WITHDRAWN') && (
                               <button
                                 type="button"
-                                onClick={() => handleWithdrawDoc(doc.id)}
-                                disabled={isUploadingDoc}
-                                className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-medium cursor-pointer transition-colors disabled:opacity-50"
+                                onClick={() => handleDeleteSafetyDoc(doc.id)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Xóa chứng từ này"
                               >
-                                Rút
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                            </>
-                          )}
+                            )}
+                          </div>
                         </div>
+
+                        {doc.status === 'REJECTED' && doc.rejectionReason && (
+                          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-start gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold">Lý do từ chối:</span> {doc.rejectionReason}.{' '}
+                              <span className="text-rose-700">Vui lòng bấm &quot;Thay thế&quot; ở trên để gửi lại tài liệu chuẩn.</span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1220,15 +1356,20 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
         )}
       </div>
 
-      {/* Modal: Add Option */}
-      {isAddOptionModalOpen && createPortal(
+      {/* Modal: Create / Edit Option */}
+      {isOptionModalOpen && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200/80 w-full max-w-md p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-base text-slate-900 font-display">Thêm gói dịch vụ</h3>
+              <h3 className="font-bold text-base text-slate-900 font-display">
+                {editingOption ? 'Chỉnh sửa lựa chọn bán' : 'Thêm gói dịch vụ'}
+              </h3>
               <button 
                 type="button"
-                onClick={() => setIsAddOptionModalOpen(false)} 
+                onClick={() => {
+                  setIsOptionModalOpen(false);
+                  setEditingOption(null);
+                }} 
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1252,6 +1393,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">Hình thức:</label>
                   <select
                     value={optType}
+                    disabled={Boolean(editingOption)}
                     onChange={(e) => {
                       const newType = e.target.value as OptionType;
                       setOptType(newType);
@@ -1263,7 +1405,9 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                         setOptMaxPax(null);
                       }
                     }}
-                    className="w-full px-3 py-2.5 border border-slate-200/90 rounded-xl text-xs font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none bg-white cursor-pointer"
+                    className={`w-full px-3 py-2.5 border border-slate-200/90 rounded-xl text-xs font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none bg-white cursor-pointer ${
+                      editingOption ? 'bg-slate-100 opacity-70 cursor-not-allowed' : ''
+                    }`}
                   >
                     <option value="SHARED">Ghép đoàn</option>
                     <option value="PRIVATE">Bao trọn gói</option>
@@ -1283,7 +1427,9 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Đơn giá (VNĐ): <span className="text-rose-500">*</span></label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {optPricingUnit === 'PER_PACKAGE' ? 'Đơn giá trọn gói (VNĐ):' : 'Đơn giá theo người (VNĐ):'} <span className="text-rose-500">*</span>
+                  </label>
                   <input 
                     type="number"
                     min={1000}
@@ -1308,6 +1454,20 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                 )}
               </div>
 
+              {editingOption && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Trạng thái gói:</label>
+                  <select
+                    value={optStatus}
+                    onChange={(e) => setOptStatus(e.target.value as 'ACTIVE' | 'INACTIVE')}
+                    className="w-full px-3 py-2.5 border border-slate-200/90 rounded-xl text-xs font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none bg-white cursor-pointer"
+                  >
+                    <option value="ACTIVE">Đang mở bán (ACTIVE)</option>
+                    <option value="INACTIVE">Ngưng bán (INACTIVE)</option>
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Quyền lợi bổ sung:</label>
                 <textarea 
@@ -1324,16 +1484,64 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
               <AtlasButton
                 variant="outline"
                 size="sm"
-                onClick={() => setIsAddOptionModalOpen(false)}
+                onClick={() => {
+                  setIsOptionModalOpen(false);
+                  setEditingOption(null);
+                }}
+                disabled={isSavingOption}
               >
                 Hủy
               </AtlasButton>
               <AtlasButton
                 variant="primary"
                 size="sm"
-                onClick={handleCreateOption}
+                onClick={handleSaveOption}
+                disabled={isSavingOption}
               >
-                Lưu lựa chọn
+                {isSavingOption ? 'Đang lưu...' : editingOption ? 'Cập nhật lựa chọn' : 'Lưu lựa chọn'}
+              </AtlasButton>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal: Atlas Confirm Dialog */}
+      {confirmDialog && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200/90 w-full max-w-[440px] p-5 space-y-4 animate-in fade-in duration-150">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-base text-slate-900">{confirmDialog.title}</h3>
+              <button
+                type="button"
+                onClick={() => !isConfirmingAction && setConfirmDialog(null)}
+                disabled={isConfirmingAction}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-sm text-slate-600 leading-relaxed">
+              <p>{confirmDialog.description}</p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <AtlasButton
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmDialog(null)}
+                disabled={isConfirmingAction}
+              >
+                Hủy
+              </AtlasButton>
+              <AtlasButton
+                variant={confirmDialog.variant || 'primary'}
+                size="sm"
+                onClick={() => confirmDialog.onConfirm()}
+                disabled={isConfirmingAction}
+              >
+                {isConfirmingAction ? 'Đang xử lý...' : confirmDialog.confirmText}
               </AtlasButton>
             </div>
           </div>

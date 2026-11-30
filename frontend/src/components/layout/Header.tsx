@@ -5,6 +5,7 @@ import { useCartStore } from "../../store/useCartStore";
 import { useWishlistStore } from "../../store/useWishlistStore";
 import { useLanguageStore } from "../../store/useLanguageStore";
 import { notificationService } from "../../services/notificationService";
+import { authService } from "../../services/authService";
 import { logoutSession } from "../../services/sessionService";
 import { localizeNotificationTitle, localizeNotificationBody } from "../../utils/notificationLocalization";
 import {
@@ -52,6 +53,7 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
   if (
     normTitle.includes('danh gia') ||
     normTitle.includes('phan hoi') ||
+    normTitle.includes('review') ||
     t.includes('REVIEW')
   ) {
     return {
@@ -67,6 +69,8 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('yeu cau hoan') ||
     normTitle.includes('huy don') ||
     normTitle.includes('da huy') ||
+    normTitle.includes('refund') ||
+    normTitle.includes('cancel') ||
     t.includes('REFUND') ||
     t.includes('CANCEL')
   ) {
@@ -82,6 +86,8 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('hoac hoan') ||
     normTitle.includes('su co') ||
     normTitle.includes('can xu ly') ||
+    normTitle.includes('disruption') ||
+    normTitle.includes('action required') ||
     t.includes('INCIDENT') ||
     t.includes('ACTION_REQUIRED')
   ) {
@@ -97,6 +103,7 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('de xuat doi') ||
     normTitle.includes('doi gio') ||
     normTitle.includes('doi ngay') ||
+    normTitle.includes('reschedule') ||
     t.includes('RESCHEDULE') ||
     t.includes('SHIFT')
   ) {
@@ -113,6 +120,9 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('sap toi') ||
     normTitle.includes('khoi hanh') ||
     normTitle.includes('gio tap trung') ||
+    normTitle.includes('reminder') ||
+    normTitle.includes('briefing') ||
+    normTitle.includes('check-in') ||
     t.includes('REMINDER') ||
     t.includes('UPCOMING')
   ) {
@@ -126,6 +136,7 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
   if (
     normTitle.includes('doi tac') ||
     normTitle.includes('phe duyet') ||
+    normTitle.includes('partner') ||
     t.includes('PARTNER') ||
     r === 'PARTNER_APPLICATION'
   ) {
@@ -141,6 +152,8 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('xac nhan dat ve') ||
     normTitle.includes('dat ve thanh cong') ||
     normTitle.includes('thanh toan') ||
+    normTitle.includes('payment') ||
+    normTitle.includes('booking') ||
     t.includes('CONFIRMED') ||
     t.includes('PAYMENT_SUCCESS') ||
     t.includes('PAYMENT')
@@ -159,6 +172,8 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
     normTitle.includes('an toan bien') ||
     normTitle.includes('cang vu') ||
     normTitle.includes('hai van') ||
+    normTitle.includes('weather') ||
+    normTitle.includes('safety') ||
     t.includes('WEATHER') ||
     t.includes('SAFETY') ||
     t.includes('PORT')
@@ -207,10 +222,20 @@ export function Header() {
   const location = useLocation();
 
   
-  const { user, isAuthenticated } = useAuthStore();
+  const { user, isAuthenticated, accessToken, updateUser } = useAuthStore();
   const cartItemCount = useCartStore((state) => state.getTotalItems());
   const wishlistCount = useWishlistStore((state) => state.wishlistIds.length);
   const { language, setLanguage, t } = useLanguageStore();
+
+  const handleSelectLanguage = (nextLang: 'vi' | 'en') => {
+    setLanguage(nextLang);
+    if (isAuthenticated && accessToken && !accessToken.startsWith('mock_jwt_token_')) {
+      updateUser({ locale: nextLang });
+      void authService.updateProfile({ locale: nextLang }).catch(() => {
+        // Non-fatal: local UI language still switches immediately
+      });
+    }
+  };
 
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [notifList, setNotifList] = useState<NotificationResponse[]>([]);
@@ -444,7 +469,7 @@ export function Header() {
             type="button"
             onClick={handleToggleAccountMenu}
             aria-expanded={showAccountMenu}
-            aria-label="Khách hàng và điều hướng cá nhân"
+            aria-label={language === 'en' ? 'Customer menu and navigation' : 'Khách hàng và điều hướng cá nhân'}
             className={`flex items-center gap-2.5 px-3 py-1.5 rounded-2xl border transition-all cursor-pointer relative ${
               isTransparent
                 ? showAccountMenu
@@ -662,7 +687,7 @@ export function Header() {
                     <div className="flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
                       <button
                         type="button"
-                        onClick={() => setLanguage('vi')}
+                        onClick={() => handleSelectLanguage('vi')}
                         className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
                           language === 'vi'
                             ? 'bg-white text-slate-900 shadow-xs'
@@ -673,7 +698,7 @@ export function Header() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setLanguage('en')}
+                        onClick={() => handleSelectLanguage('en')}
                         className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
                           language === 'en'
                             ? 'bg-white text-slate-900 shadow-xs'

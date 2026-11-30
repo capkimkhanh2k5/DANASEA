@@ -140,7 +140,7 @@ export function Home() {
   });
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
   const [selectedTime, setSelectedTime] = useState<string>('05:30');
-  const [guests, setGuests] = useState({ adults: 2, children: 0 });
+  const [guests, setGuests] = useState<number>(2);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [mobileSearchTab, setMobileSearchTab] = useState<'region' | 'date' | 'time' | 'guests'>('region');
   const searchRef = useRef<HTMLDivElement>(null);
@@ -216,27 +216,35 @@ export function Home() {
   }, []);
 
   const flashSaleList: FlashSaleExperience[] = useMemo(() => {
-    return activeFlashSales.map((fs) => ({
-      id: fs.serviceId || fs.id,
-      title: fs.serviceName,
-      titleEn: fs.serviceName,
-      category: 'Ưu đãi biển',
-      categoryEn: 'Marine Special',
-      location: fs.location || 'Đà Nẵng',
-      locationEn: fs.location || 'Da Nang',
-      duration: '2 giờ',
-      durationEn: '2 hours',
-      originalPrice: fs.originalPrice,
-      salePrice: fs.salePrice,
-      discountPercent: fs.discountPercentage,
-      rating: 5.0,
-      reviewCount: 0,
-      slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
-      totalSlots: fs.stockAllocated || 10,
-      imageUrl: getCardThumbnailUrl(fs.imageUrl || FALLBACK_CARD_IMAGE),
-      endTime: fs.endTime,
-    }));
-  }, [activeFlashSales]);
+    return activeFlashSales.map((fs) => {
+      const matchedSvc = liveServices.find((s) => s.id === fs.serviceId);
+      const rating = matchedSvc ? Number(matchedSvc.averageRating) || 5.0 : 5.0;
+      const reviewCount = matchedSvc ? (matchedSvc.reviewCount ?? 0) : 0;
+      const durationMin = matchedSvc ? getServiceDurationMinutes(matchedSvc.id) : 15;
+      const location = matchedSvc?.address || fs.location || 'Đà Nẵng';
+
+      return {
+        id: fs.serviceId || fs.id,
+        title: fs.serviceName,
+        titleEn: (matchedSvc && matchedSvc.nameEn) ? matchedSvc.nameEn : fs.serviceName,
+        category: 'Ưu đãi biển',
+        categoryEn: 'Marine Special',
+        location,
+        locationEn: location,
+        duration: formatServiceDuration(durationMin, false),
+        durationEn: formatServiceDuration(durationMin, true),
+        originalPrice: fs.originalPrice,
+        salePrice: fs.salePrice,
+        discountPercent: fs.discountPercentage,
+        rating,
+        reviewCount,
+        slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
+        totalSlots: fs.stockAllocated || 10,
+        imageUrl: getCardThumbnailUrl(fs.imageUrl || matchedSvc?.primaryImageUrl || FALLBACK_CARD_IMAGE),
+        endTime: fs.endTime,
+      };
+    });
+  }, [activeFlashSales, liveServices]);
 
   const baseMessage = activeCustomPrompt ? CUSTOM_PROMPT_DATA[activeCustomPrompt] : AI_BEACH_DATA[activeAIBeach];
   const displayMessages = useMemo(() => [baseMessage, ...chatHistory], [baseMessage, chatHistory]);
@@ -284,7 +292,7 @@ export function Home() {
   const handleSearchExecute = () => {
     const locParam = selectedRegions.join(',');
     setIsMobileSearchOpen(false);
-    navigate(`/search?location=${encodeURIComponent(locParam)}&q=${encodeURIComponent(locParam)}&date=${encodeURIComponent(selectedDate)}&time=${encodeURIComponent(selectedTime)}&guests=${guests.adults + guests.children}&adults=${guests.adults}&children=${guests.children}`);
+    navigate(`/search?location=${encodeURIComponent(locParam)}&q=${encodeURIComponent(locParam)}&date=${encodeURIComponent(selectedDate)}&time=${encodeURIComponent(selectedTime)}&guests=${guests}`);
   };
 
   const BEACH_OPTIONS = [
@@ -327,74 +335,10 @@ export function Home() {
   ];
 
   const TIME_OPTIONS = [
-    {
-      val: '05:30',
-      title: '05:30 • Bình Minh',
-      titleEn: '05:30 • Dawn',
-      desc: 'Mặt biển phẳng lặng, nắng mai êm',
-      descEn: 'Mirror sea, golden dawn',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 2v6" />
-          <path d="m4.93 10.93 4.24-4.24" />
-          <path d="m19.07 10.93-4.24-4.24" />
-          <path d="M2 18h20" />
-          <path d="M20 22H4" />
-          <path d="M16 18a4 4 0 0 0-8 0" />
-        </svg>
-      ),
-    },
-    {
-      val: '08:30',
-      title: '08:30 • San Hô',
-      titleEn: '08:30 • Coral',
-      desc: 'Nắng chiếu sâu, nước trong vắt',
-      descEn: 'High clarity, radiant sun',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2" />
-          <path d="M12 20v2" />
-          <path d="m4.93 4.93 1.41 1.41" />
-          <path d="m17.66 17.66 1.41 1.41" />
-          <path d="M2 12h2" />
-          <path d="M20 12h2" />
-          <path d="m6.34 17.66-1.41 1.41" />
-          <path d="m19.07 4.93-1.41 1.41" />
-        </svg>
-      ),
-    },
-    {
-      val: '14:30',
-      title: '14:30 • Gió Biển',
-      titleEn: '14:30 • Breeze',
-      desc: 'Gió lộng, lướt ván cano sôi động',
-      descEn: 'Strong winds, thrill sports',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
-          <path d="M9.6 4.6A2 2 0 1 1 11 8H2" />
-          <path d="M12.6 19.4A2 2 0 1 0 14 16H2" />
-        </svg>
-      ),
-    },
-    {
-      val: '16:30',
-      title: '16:30 • Hoàng Hôn',
-      titleEn: '16:30 • Sunset',
-      desc: 'Ráng chiều đỏ, chèo SUP chill',
-      descEn: 'Crimson skies, dusk chill',
-      iconSvg: (
-        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 10V2" />
-          <path d="m4.93 6.93 4.24 4.24" />
-          <path d="m19.07 6.93-4.24 4.24" />
-          <path d="M2 18h20" />
-          <path d="M20 22H4" />
-          <path d="M16 18a4 4 0 0 0-8 0" />
-        </svg>
-      ),
-    },
+    { val: '05:30', label: '05:30' },
+    { val: '08:30', label: '08:30' },
+    { val: '14:30', label: '14:30' },
+    { val: '16:30', label: '16:30' },
   ];
 
   const calendarYear = calendarViewDate.getFullYear();
@@ -437,7 +381,6 @@ export function Home() {
     return today.getFullYear() === calendarYear && today.getMonth() === calendarMonth && today.getDate() === day;
   };
 
-  const selectedTimeObj = TIME_OPTIONS.find((t) => t.val === selectedTime);
 
   return (
     <main className="w-full text-slate-900 min-h-screen relative overflow-x-clip bg-transparent">
@@ -694,59 +637,38 @@ export function Home() {
                   }`}
                 >
                   <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
-                    {language === 'en' ? 'Time Slot' : 'Khung giờ'}
+                    {language === 'en' ? 'Time' : 'Khung giờ'}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
-                    {selectedTimeObj
-                      ? (language === 'en' ? selectedTimeObj.titleEn : selectedTimeObj.title)
-                      : '05:30 • Bình Minh'}
+                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                    {selectedTime}
                   </span>
                 </button>
 
-                {/* Popover: 4 Maritime Time Slots */}
+                {/* Popover: Functional Time Slots */}
                 {activeDropdown === 'time' && (
-                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-80 p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                    <div className="pb-2 mb-2 border-b border-slate-100">
-                      <span className="text-xs font-bold text-slate-800 block">
-                        {language === 'en' ? 'Select Marine Time Window' : 'Khung giờ vàng lướt sóng'}
-                      </span>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {language === 'en' ? 'Optimized for tides & wind safety' : 'Dựa trên dự báo hải văn & thủy triều'}
-                      </p>
-                    </div>
-                    <div className="space-y-1.5">
+                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-52 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                    <p className="text-xs font-bold text-slate-800 mb-2 pb-1.5 border-b border-slate-100">
+                      {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
                       {TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
-                          <div
+                          <button
                             key={slot.val}
+                            type="button"
                             onClick={() => {
                               setSelectedTime(slot.val);
                               setActiveDropdown(null);
                             }}
-                            className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer transition-all border ${
+                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-sky-50/80 border-sky-300 ring-1 ring-sky-500/20'
-                                : 'bg-white border-slate-100 hover:bg-slate-50'
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
                             }`}
                           >
-                            <div className={`p-1.5 rounded-lg shrink-0 ${
-                              isSelected ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {slot.iconSvg}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <span className="text-xs font-bold text-slate-900 block truncate">
-                                {language === 'en' ? slot.titleEn : slot.title}
-                              </span>
-                              <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                                {language === 'en' ? slot.descEn : slot.desc}
-                              </p>
-                            </div>
-                            {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
-                            )}
-                          </div>
+                            <span className="tabular-nums font-semibold">{slot.label}</span>
+                          </button>
                         );
                       })}
                     </div>
@@ -775,8 +697,8 @@ export function Home() {
                     {t.hero.search.guests}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
-                    {guests.adults + guests.children}{' '}
-                    {language === 'en' ? 'guests' : 'khách'}
+                    {guests}{' '}
+                    {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}
                   </span>
                 </button>
 
@@ -785,86 +707,51 @@ export function Home() {
                   <div className="animate-popover-in absolute top-full right-0 mt-3 w-64 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <div className="pb-2 mb-3 border-b border-slate-100">
                       <span className="text-xs font-bold text-slate-800 block">
-                        {language === 'en' ? 'Number of Guests' : 'Số lượng thành viên'}
+                        {language === 'en' ? 'Number of Guests' : 'Số lượng khách'}
                       </span>
                     </div>
 
-                    <div className="space-y-3 mb-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 block">
-                            {language === 'en' ? 'Adults' : 'Người lớn'}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {language === 'en' ? 'Age 13+' : 'Từ 13 tuổi trở lên'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                            disabled={guests.adults <= 1}
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                              guests.adults <= 1
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                            }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-xs font-bold text-slate-800 w-4 text-center">
-                            {guests.adults}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                            className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 block">
-                            {language === 'en' ? 'Children' : 'Trẻ em'}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {language === 'en' ? 'Age 2-12' : 'Từ 2 - 12 tuổi'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                            disabled={guests.children <= 0}
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                              guests.children <= 0
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                            }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-xs font-bold text-slate-800 w-4 text-center">
-                            {guests.children}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                            className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
+                    <div className="flex items-center justify-between mb-3 py-1">
+                      <span className="text-xs font-bold text-slate-800">
+                        {language === 'en' ? 'Guests' : 'Số khách'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                          disabled={guests <= 1}
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                            guests <= 1
+                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                          }`}
+                        >
+                          -
+                        </button>
+                        <span className="text-xs font-bold text-slate-800 w-5 text-center tabular-nums">
+                          {guests}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setGuests((g) => Math.min(20, g + 1))}
+                          disabled={guests >= 20}
+                          className={`w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer ${
+                            guests >= 20 ? 'border-slate-200 text-slate-300 cursor-not-allowed' : ''
+                          }`}
+                        >
+                          +
+                        </button>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 text-center">
-                      {language === 'en'
-                        ? 'Children under 2 travel free with adult'
-                        : 'Trẻ dưới 2 tuổi miễn phí vé & đi cùng phụ huynh'}
+                    <div className="pt-2 border-t border-slate-100 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveDropdown(null)}
+                        className="px-3 py-1 rounded-lg bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 transition-colors cursor-pointer"
+                      >
+                        {language === 'en' ? 'Done' : 'Xong'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -905,7 +792,7 @@ export function Home() {
                     <span>•</span>
                     <span>{selectedDate.split('-').reverse().slice(0, 2).join('/')}</span>
                     <span>•</span>
-                    <span>{guests.adults + guests.children} {language === 'en' ? 'guests' : 'khách'}</span>
+                    <span>{guests} {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}</span>
                   </div>
                 </div>
               </div>
@@ -1101,39 +988,28 @@ export function Home() {
                   )}
 
                   {mobileSearchTab === 'time' && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-500 px-1">
-                        {language === 'en' ? 'Select Preferred Time Slot' : 'Khung giờ trải nghiệm biển:'}
+                    <div className="space-y-1.5 p-1">
+                      <div className="text-xs font-semibold text-slate-500 mb-2">
+                        {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
                       </div>
                       {TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
-                          <div
+                          <button
                             key={slot.val}
+                            type="button"
                             onClick={() => setSelectedTime(slot.val)}
-                            className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-sky-50/90 border-sky-300 ring-1 ring-sky-500/20'
-                                : 'bg-white border-slate-100 hover:bg-slate-50'
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
                             }`}
                           >
-                            <div className={`p-2 rounded-lg shrink-0 ${
-                              isSelected ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {slot.iconSvg}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <span className="text-xs font-bold text-slate-900 block truncate">
-                                {language === 'en' ? slot.titleEn : slot.title}
-                              </span>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                {language === 'en' ? slot.descEn : slot.desc}
-                              </p>
-                            </div>
+                            <span className="tabular-nums font-semibold">{slot.label}</span>
                             {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 text-sky-700 shrink-0" />
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -1141,70 +1017,38 @@ export function Home() {
 
                   {mobileSearchTab === 'guests' && (
                     <div className="p-2 space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                      <div className="flex items-center justify-between py-2 border-b border-slate-100">
                         <div>
                           <span className="text-sm font-bold text-slate-800 block">
-                            {language === 'en' ? 'Adults' : 'Người lớn'}
+                            {language === 'en' ? 'Guests' : 'Số khách'}
                           </span>
                           <span className="text-xs text-slate-400">
-                            {language === 'en' ? 'Age 13 and above' : 'Từ 13 tuổi trở lên'}
+                            {language === 'en' ? 'Total participants' : 'Số lượng người tham gia'}
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                            disabled={guests.adults <= 1}
+                            onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                            disabled={guests <= 1}
                             className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold text-base transition-colors ${
-                              guests.adults <= 1
+                              guests <= 1
                                 ? 'border-slate-200 text-slate-300 cursor-not-allowed'
                                 : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
                             }`}
                           >
                             -
                           </button>
-                          <span className="text-sm font-bold text-slate-800 w-5 text-center">
-                            {guests.adults}
+                          <span className="text-sm font-bold text-slate-800 w-5 text-center tabular-nums">
+                            {guests}
                           </span>
                           <button
                             type="button"
-                            onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                            className="w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-sm font-bold text-slate-800 block">
-                            {language === 'en' ? 'Children' : 'Trẻ em'}
-                          </span>
-                          <span className="text-xs text-slate-400">
-                            {language === 'en' ? 'Age 2 - 12' : 'Từ 2 đến 12 tuổi'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                            disabled={guests.children <= 0}
-                            className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold text-base transition-colors ${
-                              guests.children <= 0
-                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                            onClick={() => setGuests((g) => Math.min(20, g + 1))}
+                            disabled={guests >= 20}
+                            className={`w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer ${
+                              guests >= 20 ? 'border-slate-200 text-slate-300 cursor-not-allowed' : ''
                             }`}
-                          >
-                            -
-                          </button>
-                          <span className="text-sm font-bold text-slate-800 w-5 text-center">
-                            {guests.children}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                            className="w-9 h-9 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold text-base transition-colors cursor-pointer"
                           >
                             +
                           </button>
@@ -1221,7 +1065,7 @@ export function Home() {
                     onClick={() => {
                       setSelectedRegions(['Mỹ Khê']);
                       setSelectedTime('05:30');
-                      setGuests({ adults: 2, children: 0 });
+                      setGuests(2);
                     }}
                     className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline px-2 cursor-pointer"
                   >
@@ -1235,8 +1079,8 @@ export function Home() {
                     <Search className="w-4 h-4 shrink-0" />
                     <span>
                       {language === 'en'
-                        ? `Search (${guests.adults + guests.children} guests)`
-                        : `Tìm kiếm (${guests.adults + guests.children} khách)`}
+                        ? `Search (${guests} ${guests === 1 ? 'guest' : 'guests'})`
+                        : `Tìm kiếm (${guests} khách)`}
                     </span>
                   </button>
                 </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import axios from "axios";
 import { vendorService, type OperatingScheduleExceptionDto } from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
@@ -36,6 +36,7 @@ import {
   Check,
   CalendarOff,
   Trash2,
+  ExternalLink,
 } from "lucide-react";
 import {
   AtlasPageHeader,
@@ -198,7 +199,6 @@ export function Schedule() {
         if (!isMounted) return;
         setServices(data || []);
         if (data && data.length > 0) {
-          loadAllVendorSlots(data);
           if (queryServiceId && data.some((s) => s.id === queryServiceId)) {
             setSelectedServiceId(queryServiceId);
           } else {
@@ -229,7 +229,14 @@ export function Schedule() {
     return () => {
       isMounted = false;
     };
-  }, [queryServiceId, loadAllVendorSlots]);
+  }, [queryServiceId]);
+
+  // Lazy-load all vendor slots on demand when drawer or modal opens (eliminates N+1 requests on page load)
+  useEffect(() => {
+    if ((isCreateDrawerOpen || editingSlot !== null) && services.length > 0) {
+      loadAllVendorSlots(services);
+    }
+  }, [isCreateDrawerOpen, editingSlot, services, loadAllVendorSlots]);
 
   // Load ACTIVE Options for selected service
   const loadOptions = useCallback((serviceId: string) => {
@@ -477,7 +484,6 @@ export function Schedule() {
     } catch (err: unknown) {
       if (selectedServiceId) {
         await loadSlots(selectedServiceId);
-      loadAllVendorSlots(services);
       }
       console.error("[Schedule] Lỗi sửa ca:", err);
       let msg = extractErrorMessage(err, "Cập nhật ca thất bại");
@@ -1496,11 +1502,24 @@ export function Schedule() {
                 {isLoadingOptions ? (
                   <p className="text-xs text-slate-400">Đang tải danh sách gói...</p>
                 ) : serviceOptions.length === 0 ? (
-                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5">
-                    <p className="font-semibold">Dịch vụ chưa có gói bán nào đang mở (ACTIVE).</p>
-                    <p className="text-[11px] text-amber-800">
-                      Vui lòng kích hoạt gói bán của dịch vụ trước khi tạo ca.
-                    </p>
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2.5">
+                    <div>
+                      <p className="font-semibold text-amber-900">Dịch vụ chưa có gói bán nào đang mở (ACTIVE).</p>
+                      <p className="text-[11px] text-amber-800 mt-0.5">
+                        Vui lòng kích hoạt hoặc thêm gói bán của dịch vụ trước khi tạo ca vận hành.
+                      </p>
+                    </div>
+                    {selectedServiceId && (
+                      <div>
+                        <Link
+                          to={`/vendor/services/${selectedServiceId}/edit?tab=OPTIONS`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors shadow-xs"
+                        >
+                          <span>Mở cấu hình gói bán</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2">

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
     "test": "node scripts/run_tests.mjs",
-    "audit:slop": "node scripts/anti_slop_audit.mjs",
+    "audit:slop": "node scripts/full_slop_audit.mjs",
     "audit:taste": "node scripts/full_slop_audit.mjs && node scripts/taste_gate.mjs",
     "verify": "npm run lint && npm run audit:taste && npm run build",
     "preview": "vite preview"
@@ -18,18 +18,18 @@
     "axios": "^1.21.1",
     "embla-carousel-react": "^8.6.0",
     "gsap": "^3.15.1",
-    "lucide-react": "^1.76.0",
+    "lucide-react": "^1.81.0",
     "motion": "^14.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.6",
+    "react-router-dom": "^7.18.7",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "^24.19.2",
-    "@types/react": "^19.3.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.7.0",
@@ -40,8 +40,8 @@
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
-    "typescript-eslint": "^8.73.0",
-    "vite": "^8.3.8"
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0"
   },
   "overrides": {
     "minimatch": "11.0.1"
