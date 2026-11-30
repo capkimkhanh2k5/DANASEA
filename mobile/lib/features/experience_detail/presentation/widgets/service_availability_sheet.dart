@@ -9,6 +9,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../cart/data/cart_manager.dart';
 
@@ -51,6 +52,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   bool _refreshing = false;
   bool _holding = false;
   String? _errorMessage;
+  String? _holdIdempotencyKey;
+  String? _holdAttemptSignature;
 
   @override
   void initState() {
@@ -213,6 +216,18 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     });
 
     try {
+      final promo = ServicePromotionHelper.summarize(
+        widget.service,
+        optionId: optId,
+        overrideBasePrice: slot.price?.round(),
+      );
+      final flashSaleId = promo.bestFlashSale?.flashSaleId;
+      final attemptSignature = '${slot.id}|$optId|$_quantity|$_allowSplit|$flashSaleId';
+      if (_holdAttemptSignature != attemptSignature || _holdIdempotencyKey == null) {
+        _holdAttemptSignature = attemptSignature;
+        _holdIdempotencyKey = OrderRepository.generateIdempotencyKey('hold');
+      }
+
       // 1. Giữ chỗ (Hold Slot)
       final hold = await _bookingRepository.hold(
         slotId: slot.id,
@@ -220,6 +235,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         quantity: _quantity,
         participantsCount: _quantity,
         allowSplit: _allowSplit,
+        flashSaleId: flashSaleId,
+        idempotencyKey: _holdIdempotencyKey,
       );
 
       // 2. Tạo đơn hàng (Create Master Order)
@@ -268,12 +285,22 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     final slot = _selectedSlot;
     if (slot == null || _holding) return;
 
+    final optId = slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
+    final promo = ServicePromotionHelper.summarize(
+      widget.service,
+      optionId: optId,
+      overrideBasePrice: slot.price?.round(),
+    );
+
     CartManager.instance.addItem(
       service: widget.service,
       slot: slot,
       quantity: _quantity,
-      optionId: slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id,
+      optionId: optId,
       allowSplit: _allowSplit,
+      flashSaleId: promo.bestFlashSale?.flashSaleId,
+      unitPrice: promo.effectivePrice,
+      originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
     );
 
     _showAddToCartToast();
@@ -1050,7 +1077,13 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   Widget _buildBottomBar() {
     final hasSelection = _selectedSlot != null;
     final slot = _selectedSlot;
-    final totalPrice = (slot?.price ?? 0) * _quantity;
+    final optId = slot?.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
+    final promo = ServicePromotionHelper.summarize(
+      widget.service,
+      optionId: optId,
+      overrideBasePrice: slot?.price?.round(),
+    );
+    final totalPrice = promo.effectivePrice * _quantity;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
@@ -1076,12 +1109,46 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
           children: [
             Expanded(
               child: hasSelection && slot != null
-                  ? Text(
-                      _formatPrice(totalPrice),
-                      style: AppTypography.headlineSm(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w800,
-                      ).copyWith(fontSize: 20),
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              _formatPrice(totalPrice),
+                              style: AppTypography.headlineSm(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w800,
+                              ).copyWith(fontSize: 20),
+                            ),
+                            if (promo.strikethroughPrice != null) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                _formatPrice(promo.strikethroughPrice! * _quantity),
+                                style: AppTypography.bodySm(
+                                  color: AppColors.outline,
+                                ).copyWith(
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (promo.hasFlashSale)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: LocalizedText(
+                              '⚡ Flash Sale -${promo.discountPercent}% • Còn ${promo.bestFlashSale!.remainingQuota} suất',
+                              style: AppTypography.labelSm(
+                                color: const Color(0xFFB91C1C),
+                                fontWeight: FontWeight.w700,
+                              ).copyWith(fontSize: 10.5),
+                            ),
+                          ),
+                      ],
                     )
                   : LocalizedText(
                       'Chưa chọn khung giờ',

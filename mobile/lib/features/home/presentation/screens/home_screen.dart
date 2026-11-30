@@ -3,6 +3,7 @@ import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/data/library_store.dart';
 import '../../../../core/models/danasea_models.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -75,8 +76,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _flashSales = apiFlashSales;
         _experiences = apiServices
             .take(7)
-            .map(
-              (s) => ExperienceItem(
+            .map((s) {
+              final promo = ServicePromotionHelper.summarize(s);
+              return ExperienceItem(
                 id: s.id,
                 title: s.name,
                 location: s.locationName.isNotEmpty
@@ -85,14 +87,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 duration: _formatDuration(s.durationMinutes),
                 rating: s.avgRating,
                 reviewCount: s.ratingCount,
-                price: s.price,
+                price: promo.effectivePrice,
+                strikethroughPrice: promo.strikethroughPrice,
+                flashSaleDiscountPercent:
+                    promo.hasFlashSale ? promo.discountPercent : null,
+                voucherBadgeLabel: promo.voucherBadgeLabel,
+                voucherConditionLabel: promo.voucherConditionLabel,
+                estimatedAfterVoucherPrice: promo.estimatedAfterVoucherPrice,
                 imageUrl: s.imageUrls.isEmpty
                     ? 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80'
                     : s.imageUrls.first,
                 vendorBadge: s.vendorBadge,
                 isVerified: s.vendorBadge != VendorBadgeTier.none,
-              ),
-            )
+              );
+            })
             .toList();
       });
     } catch (e) {

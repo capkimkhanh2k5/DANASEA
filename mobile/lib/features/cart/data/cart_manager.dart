@@ -17,12 +17,16 @@ class CartManager extends ChangeNotifier {
     required int quantity,
     String? optionId,
     bool allowSplit = false,
+    String? flashSaleId,
+    int? unitPrice,
+    int? originalUnitPrice,
   }) {
     final selectedOption = optionId ?? slot.optionId ??
         (service.options.length == 1 ? service.options.first.id : null);
     final existingIndex = _items.indexWhere(
       (item) => item.service.id == service.id && item.slot.id == slot.id &&
-          item.optionId == selectedOption && item.allowSplit == allowSplit,
+          item.optionId == selectedOption && item.allowSplit == allowSplit &&
+          item.flashSaleId == flashSaleId,
     );
     if (existingIndex >= 0) {
       _items[existingIndex].quantity += quantity;
@@ -43,6 +47,9 @@ class CartManager extends ChangeNotifier {
           quantity: quantity,
           optionId: selectedOption,
           allowSplit: allowSplit,
+          flashSaleId: flashSaleId,
+          unitPrice: unitPrice,
+          originalUnitPrice: originalUnitPrice,
           isSelected: true,
         ),
       );

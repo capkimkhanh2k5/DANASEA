@@ -2,6 +2,7 @@
 // Strictly aligned with DATABASE_REFERENCE.txt & SCHEMA_MAP.md
 
 import 'dart:math';
+import '../utils/display_code.dart';
 export 'vendor_ai_models.dart';
 
 // ==========================================
@@ -646,6 +647,7 @@ enum SlotStatus {
 class ServiceSlotModel {
   final String inventoryType;
   final List<Map<String, dynamic>> units;
+  final List<String> optionIds;
   final String id;
   final String serviceId;
   final DateTime date;
@@ -659,6 +661,7 @@ class ServiceSlotModel {
   ServiceSlotModel({
     this.inventoryType = 'PERSON_LIMIT',
     this.units = const [],
+    this.optionIds = const [],
     String? id,
     String? slotId,
     required this.serviceId,
@@ -700,6 +703,7 @@ class ServiceSlotModel {
     return ServiceSlotModel(
       inventoryType: inventoryType,
       units: units,
+      optionIds: optionIds,
       id: id,
       serviceId: serviceId,
       date: date,
@@ -761,8 +765,13 @@ enum SubOrderStatus {
 }
 
 class SubOrderModel {
-  final String id;               // e.g. "DNS-8924-1"
-  final String masterOrderId;     // e.g. "DNS-8924"
+  final String id;               // Raw UUID
+  final String masterOrderId;     // Raw UUID
+  final String? serverSubOrderCode;
+  final String? serverMasterOrderCode;
+  final String? serviceCode;
+  final String? slotCode;
+  final String? customerCode;
   final String vendorId;
   final String serviceId;
   final String slotId;
@@ -796,6 +805,11 @@ class SubOrderModel {
   const SubOrderModel({
     required this.id,
     required this.masterOrderId,
+    this.serverSubOrderCode,
+    this.serverMasterOrderCode,
+    this.serviceCode,
+    this.slotCode,
+    this.customerCode,
     required this.vendorId,
     required this.serviceId,
     required this.slotId,
@@ -828,9 +842,17 @@ class SubOrderModel {
   });
 
   bool get isCheckedIn => checkedInAt != null;
-  String get subOrderCode => id;
+  String get subOrderCode => resolveEntityDisplayCode(
+        serverSubOrderCode,
+        id,
+        prefix: DisplayCodePrefix.subOrder,
+      );
   String get subOrderId => id;
-  String get masterOrderCode => masterOrderId;
+  String get masterOrderCode => resolveEntityDisplayCode(
+        serverMasterOrderCode,
+        masterOrderId,
+        prefix: DisplayCodePrefix.order,
+      );
   double get totalPrice => subtotalAmount;
   double get payoutAmount => vendorPayoutAmount;
   DateTime? get waiverSignedAt => waiverAcceptedAt;
@@ -855,6 +877,11 @@ class SubOrderModel {
     return SubOrderModel(
       id: id,
       masterOrderId: masterOrderId,
+      serverSubOrderCode: serverSubOrderCode,
+      serverMasterOrderCode: serverMasterOrderCode,
+      serviceCode: serviceCode,
+      slotCode: slotCode,
+      customerCode: customerCode,
       vendorId: vendorId,
       serviceId: serviceId,
       slotId: slotId,
@@ -1160,7 +1187,8 @@ enum SettlementStatus {
 }
 
 class SettlementModel {
-  final String id; // e.g. "DNS-SETTLE-2024-10A"
+  final String id; // Raw UUID
+  final String? settlementCode;
   final String vendorId;
   final DateTime periodStart;
   final DateTime periodEnd;
@@ -1173,9 +1201,12 @@ class SettlementModel {
   final bool safetyRebateQualified;
   final double safetyRebateAmount;
   final String? safetyRebateNote;
+  final double platformFlashSaleSubsidy;
+  final double vendorVoucherDiscount;
 
   const SettlementModel({
     required this.id,
+    this.settlementCode,
     required this.vendorId,
     required this.periodStart,
     required this.periodEnd,
@@ -1188,7 +1219,15 @@ class SettlementModel {
     this.safetyRebateQualified = false,
     this.safetyRebateAmount = 0.0,
     this.safetyRebateNote,
+    this.platformFlashSaleSubsidy = 0.0,
+    this.vendorVoucherDiscount = 0.0,
   });
+
+  String get displayCode => resolveEntityDisplayCodeWithHash(
+        settlementCode,
+        id,
+        prefix: DisplayCodePrefix.settlement,
+      );
 }
 
 enum PayoutRequestStatus {
@@ -1226,8 +1265,10 @@ enum PayoutRequestStatus {
 
 class PayoutRequestModel {
   final String id;
+  final String? payoutCode;
   final String vendorId;
   final String? settlementId; // NULLABLE when combined across periods (UI preview)
+  final String? settlementCode;
   final double amount;
   final PayoutRequestStatus status;
   final String? processedBy;
@@ -1243,8 +1284,10 @@ class PayoutRequestModel {
 
   const PayoutRequestModel({
     required this.id,
+    this.payoutCode,
     required this.vendorId,
     this.settlementId,
+    this.settlementCode,
     required this.amount,
     required this.status,
     this.processedBy,
@@ -1299,8 +1342,11 @@ enum DisputeStatus {
 
 class DisputeModel {
   final String id;
+  final String? disputeCode;
   final String subOrderId;
+  final String? serverSubOrderCode;
   final String raisedBy;
+  final String? customerCode;
   final String customerName;
   final String serviceName;
   final String category;
@@ -1315,8 +1361,11 @@ class DisputeModel {
 
   const DisputeModel({
     required this.id,
+    this.disputeCode,
     required this.subOrderId,
+    this.serverSubOrderCode,
     required this.raisedBy,
+    this.customerCode,
     required this.customerName,
     required this.serviceName,
     required this.category,
@@ -1330,14 +1379,23 @@ class DisputeModel {
     this.vendorAttachments = const [],
   });
 
+  String get subOrderDisplayCode => resolveEntityDisplayCode(
+        serverSubOrderCode,
+        subOrderId,
+        prefix: DisplayCodePrefix.subOrder,
+      );
+
   DisputeModel copyWith({
     List<String>? vendorAttachments,
     DisputeStatus? status,
   }) {
     return DisputeModel(
       id: id,
+      disputeCode: disputeCode,
       subOrderId: subOrderId,
+      serverSubOrderCode: serverSubOrderCode,
       raisedBy: raisedBy,
+      customerCode: customerCode,
       customerName: customerName,
       serviceName: serviceName,
       category: category,
@@ -1360,11 +1418,14 @@ class DisputeModel {
 class ConversationModel {
   final String id;
   final String customerId;
+  final String? customerCode;
   final String customerName;
   final String? customerAvatar;
   final String vendorId;
   final String? masterOrderId;
   final String? subOrderId;
+  final String? serverSubOrderCode;
+  final String? serverMasterOrderCode;
   final String? serviceNameValue;
   final String lastMessage;
   final DateTime lastMessageTime;
@@ -1373,11 +1434,14 @@ class ConversationModel {
   const ConversationModel({
     required this.id,
     required this.customerId,
+    this.customerCode,
     required this.customerName,
     this.customerAvatar,
     required this.vendorId,
     this.masterOrderId,
     this.subOrderId,
+    this.serverSubOrderCode,
+    this.serverMasterOrderCode,
     this.serviceNameValue,
     required this.lastMessage,
     required this.lastMessageTime,
@@ -1385,8 +1449,30 @@ class ConversationModel {
   });
 
   String get conversationId => id;
-  String? get subOrderCode => subOrderId;
-  String? get masterOrderCode => masterOrderId;
+  String? get subOrderCode =>
+      (subOrderId != null && subOrderId!.isNotEmpty) ||
+              (serverSubOrderCode != null && serverSubOrderCode!.isNotEmpty)
+          ? resolveEntityDisplayCode(
+              serverSubOrderCode,
+              subOrderId,
+              prefix: DisplayCodePrefix.subOrder,
+            )
+          : null;
+  String? get masterOrderCode =>
+      (masterOrderId != null && masterOrderId!.isNotEmpty) ||
+              (serverMasterOrderCode != null &&
+                  serverMasterOrderCode!.isNotEmpty)
+          ? resolveEntityDisplayCode(
+              serverMasterOrderCode,
+              masterOrderId,
+              prefix: DisplayCodePrefix.order,
+            )
+          : null;
+  String get customerDisplayCode => resolveEntityDisplayCodeWithHash(
+        customerCode,
+        customerId,
+        prefix: DisplayCodePrefix.user,
+      );
   String get serviceName => serviceNameValue ?? '';
 
   ConversationModel copyWith({
@@ -1397,11 +1483,14 @@ class ConversationModel {
     return ConversationModel(
       id: id,
       customerId: customerId,
+      customerCode: customerCode,
       customerName: customerName,
       customerAvatar: customerAvatar,
       vendorId: vendorId,
       masterOrderId: masterOrderId,
       subOrderId: subOrderId,
+      serverSubOrderCode: serverSubOrderCode,
+      serverMasterOrderCode: serverMasterOrderCode,
       serviceNameValue: serviceNameValue,
       lastMessage: lastMessage ?? this.lastMessage,
       lastMessageTime: lastMessageTime ?? this.lastMessageTime,
@@ -1597,20 +1686,29 @@ class OperatingScheduleExceptionModel {
 
 class VendorEquipmentModel {
   final String id;
+  final String? equipmentCode;
   final String name;
   final String compatibilityGroup;
   final int capacity;
 
   const VendorEquipmentModel({
     required this.id,
+    this.equipmentCode,
     required this.name,
     required this.compatibilityGroup,
     required this.capacity,
   });
 
+  String get displayCode => resolveEntityDisplayCodeWithHash(
+        equipmentCode,
+        id,
+        prefix: DisplayCodePrefix.equipment,
+      );
+
   factory VendorEquipmentModel.fromJson(Map<String, dynamic> json) {
     return VendorEquipmentModel(
       id: json['id']?.toString() ?? '',
+      equipmentCode: json['equipmentCode']?.toString(),
       name: json['name']?.toString() ?? '',
       compatibilityGroup: json['compatibilityGroup']?.toString() ?? 'WATER_SPORTS',
       capacity: (json['capacity'] as num?)?.toInt() ?? 1,
@@ -1648,6 +1746,47 @@ class EquipmentMaintenanceResultModel {
       affectedSlotsCount: (json['affectedSlots'] is List)
           ? (json['affectedSlots'] as List).length
           : ((json['affectedSlotsCount'] as num?)?.toInt() ?? 0),
+    );
+  }
+}
+
+class VendorCopilotRefundModel {
+  final String id;
+  final String subOrderId;
+  final String? serviceTitle;
+  final num amount;
+  final num? refundPercentage;
+  final String? reason;
+  final String status;
+  final String? provider;
+  final String? createdAt;
+  final String? processedAt;
+
+  const VendorCopilotRefundModel({
+    required this.id,
+    required this.subOrderId,
+    this.serviceTitle,
+    required this.amount,
+    this.refundPercentage,
+    this.reason,
+    required this.status,
+    this.provider,
+    this.createdAt,
+    this.processedAt,
+  });
+
+  factory VendorCopilotRefundModel.fromJson(Map<String, dynamic> json) {
+    return VendorCopilotRefundModel(
+      id: json['id']?.toString() ?? '',
+      subOrderId: json['subOrderId']?.toString() ?? '',
+      serviceTitle: json['serviceTitle']?.toString(),
+      amount: (json['amount'] as num?) ?? 0,
+      refundPercentage: json['refundPercentage'] as num?,
+      reason: json['reason']?.toString(),
+      status: json['status']?.toString() ?? '',
+      provider: json['provider']?.toString(),
+      createdAt: json['createdAt']?.toString(),
+      processedAt: json['processedAt']?.toString(),
     );
   }
 }

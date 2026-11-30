@@ -10,6 +10,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/display_code.dart';
 import '../../../chat/presentation/screens/vendor_chat_screen.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../checkout/presentation/screens/e_ticket_qr_screen.dart';
@@ -520,7 +521,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
               ),
             ),
             Text(
-              '#${_targetOrderId.length > 8 ? _targetOrderId.substring(0, 8).toUpperCase() : _targetOrderId}',
+              resolveEntityDisplayCodeWithHash(
+                _order?.orderCode,
+                _targetOrderId,
+                prefix: DisplayCodePrefix.order,
+              ),
               style: const TextStyle(
                 color: AppColors.onSurfaceVariant,
                 fontSize: 11.5,
@@ -943,7 +948,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                         ),
                                         const SizedBox(width: 8),
                                         Text(
-                                          'Cổng ${_payments.first.provider.toUpperCase()}',
+                                          '${_payments.first.displayCode} • ${_payments.first.provider.toUpperCase()}',
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,

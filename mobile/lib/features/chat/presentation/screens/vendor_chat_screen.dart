@@ -6,6 +6,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/display_code.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
 
 class VendorChatScreen extends StatefulWidget {
@@ -229,10 +230,12 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
         conv.vendorName.trim().isNotEmpty
             ? conv.vendorName.trim()[0].toUpperCase()
             : 'V';
-    final shortOrderCode =
-        conv.masterOrderId != null && conv.masterOrderId!.length > 8
-            ? conv.masterOrderId!.substring(0, 8).toUpperCase()
-            : (conv.masterOrderId ?? 'DNS');
+    final shortOrderCode = conv.masterOrderId != null
+        ? formatDisplayCodeWithHash(
+            conv.masterOrderId!,
+            prefix: DisplayCodePrefix.order,
+          )
+        : '';
 
     return Scaffold(
       backgroundColor: AppColors.surface,

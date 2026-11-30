@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import '../auth/auth_session.dart';
 import '../models/danasea_models.dart';
+import '../utils/display_code.dart';
 import 'catalog_repository.dart';
 
 class OrderPage {
@@ -23,6 +24,7 @@ class OrderPage {
 class OrderPaymentRecord {
   const OrderPaymentRecord({
     required this.id,
+    this.paymentCode,
     required this.masterOrderId,
     required this.provider,
     this.providerTransactionId,
@@ -43,7 +45,14 @@ class OrderPaymentRecord {
   });
 
   final String id;
+  final String? paymentCode;
   final String masterOrderId;
+
+  String get displayCode => resolveEntityDisplayCodeWithHash(
+        paymentCode,
+        id,
+        prefix: DisplayCodePrefix.payment,
+      );
   final String provider;
   final String? providerTransactionId;
   final num amount;
@@ -71,6 +80,7 @@ class OrderPaymentRecord {
     }
     return OrderPaymentRecord(
       id: json['id'] as String,
+      paymentCode: json['paymentCode']?.toString(),
       masterOrderId: json['masterOrderId'] as String,
       provider: json['provider'] as String,
       providerTransactionId: json['providerTransactionId']?.toString(),
@@ -272,9 +282,6 @@ class OrderRepository {
     return '$prefix-${DateTime.now().millisecondsSinceEpoch}-$suffix';
   }
 
-  static String _shortId(String id) =>
-      id.length > 8 ? id.substring(0, 8).toUpperCase() : id.toUpperCase();
-
   Future<ServiceModel?> _lookupService(String serviceId) async {
     if (serviceId.isEmpty) return null;
     final cached = _serviceCache[serviceId];
@@ -353,7 +360,7 @@ class OrderRepository {
           : (rawSlotStart.isNotEmpty && rawSlotEnd.isNotEmpty
               ? '$rawSlotStart - $rawSlotEnd'
               : (slotId.isNotEmpty
-                  ? 'Slot #${_shortId(slotId)}'
+                  ? formatDisplayCodeWithHash(slotId, prefix: DisplayCodePrefix.slot)
                   : 'Theo lịch đặt'));
 
       final rawStatus = item['status']?.toString() ?? 'PENDING';
@@ -364,15 +371,20 @@ class OrderRepository {
 
       return SubOrderModel(
         id: subId,
+        subOrderCode: item['subOrderCode']?.toString(),
         masterOrderId: orderId,
+        masterOrderCode:
+            (item['masterOrderCode'] ?? json['orderCode'])?.toString(),
         vendorId: vendorId,
         vendorName: (service != null && service.vendorName.isNotEmpty)
             ? service.vendorName
-            : 'Đối tác #${_shortId(vendorId)}',
+            : 'Đối tác ${formatDisplayCodeWithHash(vendorId, prefix: DisplayCodePrefix.vendor)}',
         serviceId: serviceId,
+        serviceCode:
+            item['serviceCode']?.toString() ?? service?.serviceCode,
         serviceName: (service != null && service.name.isNotEmpty)
             ? service.name
-            : 'Dịch vụ #${_shortId(serviceId)}',
+            : 'Dịch vụ ${formatDisplayCodeWithHash(serviceId, prefix: DisplayCodePrefix.service)}',
         serviceImageUrl: (service != null && service.imageUrls.isNotEmpty)
             ? service.imageUrls.first
             : '',
@@ -408,6 +420,7 @@ class OrderRepository {
 
     return MasterOrderModel(
       id: orderId,
+      orderCode: json['orderCode']?.toString(),
       bookingId: json['bookingId']?.toString(),
       customerId: json['customerId'] as String,
       status: _mapMasterOrderStatus(json['status'] as String),
@@ -576,12 +589,17 @@ class OrderRepository {
           DateTime.now();
       return RefundModel(
         id: item['id']?.toString() ?? '',
+        refundCode: item['refundCode']?.toString(),
         subOrderId: subOrderId,
-        subOrderCode: '#${_shortId(subOrderId)}',
+        subOrderCode: resolveEntityDisplayCodeWithHash(
+          item['subOrderCode']?.toString(),
+          subOrderId,
+          prefix: DisplayCodePrefix.subOrder,
+        ),
         masterOrderId: masterOrderId,
         serviceName:
             subOrderServiceNames?[subOrderId] ??
-            'Dịch vụ #${_shortId(subOrderId)}',
+            'Dịch vụ ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
         amount: ((item['amount'] as num?) ?? 0).round(),
         refundPercentage: ((item['percentage'] as num?) ?? 0).toDouble(),
         reason: _mapRefundReason(rawReason),
@@ -628,12 +646,17 @@ class OrderRepository {
       )?.toLocal();
       return RefundModel(
         id: item['id']?.toString() ?? '',
+        refundCode: item['refundCode']?.toString(),
         subOrderId: subOrderId,
-        subOrderCode: '#${_shortId(subOrderId)}',
+        subOrderCode: resolveEntityDisplayCodeWithHash(
+          item['subOrderCode']?.toString(),
+          subOrderId,
+          prefix: DisplayCodePrefix.subOrder,
+        ),
         masterOrderId: orderId,
         serviceName:
             subOrderServiceNames?[subOrderId] ??
-            'Dịch vụ #${_shortId(subOrderId)}',
+            'Dịch vụ ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
         amount: ((item['amount'] as num?) ?? 0).round(),
         refundPercentage: ((item['percentage'] as num?) ?? 0).toDouble(),
         reason: _mapRefundReason(rawReason),

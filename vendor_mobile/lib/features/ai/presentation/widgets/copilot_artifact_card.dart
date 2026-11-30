@@ -1,4 +1,5 @@
 import '../../../../core/models/vendor_models.dart';
+import '../../../../core/utils/display_code.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -700,7 +701,7 @@ class CopilotArtifactCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
-                    'Dịch vụ: ${data['serviceId']}',
+                    'Dịch vụ: ${resolveEntityDisplayCodeWithHash(data['serviceCode']?.toString(), data['serviceId']?.toString(), prefix: DisplayCodePrefix.service)}',
                     style: const TextStyle(fontSize: 10, color: Color(0xFF475569)),
                   ),
                 ),

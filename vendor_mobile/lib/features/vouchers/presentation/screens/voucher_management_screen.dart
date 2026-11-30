@@ -735,7 +735,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
             LocalizedText('Tạo mã giảm giá mới', style: AppTypography.headlineSm.copyWith(color: AppColors.onSurface)),
             const SizedBox(height: 4),
             LocalizedText(
-              'Mã áp dụng tự động cho toàn bộ dịch vụ của nhà cung cấp',
+              'Mã áp dụng tự động cho toàn bộ dịch vụ của nhà cung cấp. Mã giảm giá của bạn có thể áp dụng cộng dồn cùng Flash Sale do DanaSea trợ giá.',
               style: AppTypography.bodySm.copyWith(color: AppColors.tertiary),
             ),
             const SizedBox(height: 18),

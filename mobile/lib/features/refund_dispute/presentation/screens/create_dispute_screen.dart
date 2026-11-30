@@ -8,6 +8,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/display_code.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
 
 class CreateDisputeScreen extends StatefulWidget {
@@ -89,11 +90,12 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
     super.dispose();
   }
 
-  String _formatShortId(String rawId) {
-    if (rawId.isEmpty) return '';
-    return rawId.length > 8
-        ? rawId.substring(0, 8).toUpperCase()
-        : rawId.toUpperCase();
+  String _formatShortId(String rawId, {String? serverCode}) {
+    return resolveEntityDisplayCode(
+      serverCode,
+      rawId,
+      prefix: DisplayCodePrefix.subOrder,
+    );
   }
 
   IconData _getCategoryIcon(String category) {
@@ -658,7 +660,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                             return DropdownMenuItem<SubOrderModel>(
                               value: sub,
                               child: Text(
-                                '${sub.serviceName} (#${_formatShortId(sub.id)})',
+                                '${sub.serviceName} (#${_formatShortId(sub.id, serverCode: sub.subOrderCode)})',
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.bodySm(
                                   color: AppColors.onSurface,
@@ -704,7 +706,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                                   ),
                                 ),
                                 Text(
-                                  '${selectedSub.vendorName} • Mã đơn: #${_formatShortId(selectedSub.id)}',
+                                  '${selectedSub.vendorName} • Mã đơn: #${_formatShortId(selectedSub.id, serverCode: selectedSub.subOrderCode)}',
                                   style: AppTypography.bodySm(
                                     color: AppColors.onSurfaceVariant,
                                   ).copyWith(fontSize: 11),

@@ -5,18 +5,21 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/models/vendor_models.dart';
+import '../../../../core/utils/display_code.dart';
 import '../../../orders/presentation/screens/sub_order_detail_screen.dart';
 
 class ChatConversationScreen extends StatefulWidget {
   final String conversationId;
   final String customerName;
   final String subOrderCode;
+  final String? subOrderId;
 
   const ChatConversationScreen({
     super.key,
     required this.conversationId,
     required this.customerName,
     required this.subOrderCode,
+    this.subOrderId,
   });
 
   @override
@@ -83,7 +86,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   Widget build(BuildContext context) {
     final messages = _db.messages[widget.conversationId] ?? [];
     final subOrder = _db.subOrders.firstWhere(
-      (o) => o.subOrderCode == widget.subOrderCode,
+      (o) =>
+          (widget.subOrderId != null &&
+              widget.subOrderId!.isNotEmpty &&
+              o.id == widget.subOrderId) ||
+          o.subOrderCode == widget.subOrderCode ||
+          o.id == widget.subOrderCode,
       orElse: () => _db.subOrders.first,
     );
 

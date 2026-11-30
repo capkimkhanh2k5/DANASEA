@@ -13,6 +13,11 @@ class ExperienceItem {
   final bool isVerified;
   final bool isFavorite;
   final VendorBadgeTier vendorBadge;
+  final int? strikethroughPrice;
+  final int? flashSaleDiscountPercent;
+  final String? voucherBadgeLabel;
+  final String? voucherConditionLabel;
+  final int? estimatedAfterVoucherPrice;
 
   const ExperienceItem({
     required this.id,
@@ -26,6 +31,11 @@ class ExperienceItem {
     this.isVerified = true,
     this.isFavorite = false,
     this.vendorBadge = VendorBadgeTier.none,
+    this.strikethroughPrice,
+    this.flashSaleDiscountPercent,
+    this.voucherBadgeLabel,
+    this.voucherConditionLabel,
+    this.estimatedAfterVoucherPrice,
   });
 
   ExperienceItem copyWith({
@@ -40,6 +50,11 @@ class ExperienceItem {
     bool? isVerified,
     bool? isFavorite,
     VendorBadgeTier? vendorBadge,
+    int? strikethroughPrice,
+    int? flashSaleDiscountPercent,
+    String? voucherBadgeLabel,
+    String? voucherConditionLabel,
+    int? estimatedAfterVoucherPrice,
   }) {
     return ExperienceItem(
       id: id ?? this.id,
@@ -53,6 +68,14 @@ class ExperienceItem {
       isVerified: isVerified ?? this.isVerified,
       isFavorite: isFavorite ?? this.isFavorite,
       vendorBadge: vendorBadge ?? this.vendorBadge,
+      strikethroughPrice: strikethroughPrice ?? this.strikethroughPrice,
+      flashSaleDiscountPercent:
+          flashSaleDiscountPercent ?? this.flashSaleDiscountPercent,
+      voucherBadgeLabel: voucherBadgeLabel ?? this.voucherBadgeLabel,
+      voucherConditionLabel:
+          voucherConditionLabel ?? this.voucherConditionLabel,
+      estimatedAfterVoucherPrice:
+          estimatedAfterVoucherPrice ?? this.estimatedAfterVoucherPrice,
     );
   }
 }

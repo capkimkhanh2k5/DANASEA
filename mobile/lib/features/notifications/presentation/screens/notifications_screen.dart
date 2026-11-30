@@ -6,6 +6,7 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/display_code.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
 import '../../../refund_dispute/presentation/screens/refund_tracking_screen.dart';
 
@@ -324,10 +325,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       iconBg = AppColors.secondaryFixed.withValues(alpha: 0.3);
     }
 
-    final shortEntityCode =
-        notif.relatedEntityId != null && notif.relatedEntityId!.length > 8
-            ? notif.relatedEntityId!.substring(0, 8).toUpperCase()
-            : notif.relatedEntityId;
+    final String? shortEntityCode;
+    if (notif.relatedEntityId != null && notif.relatedEntityId!.isNotEmpty) {
+      final typeUpper = (notif.relatedEntityType ?? '').toUpperCase();
+      final prefix = switch (typeUpper) {
+        'SUB_ORDER' || 'SUBORDER' => DisplayCodePrefix.subOrder,
+        'DISPUTE' => DisplayCodePrefix.dispute,
+        'REFUND' => DisplayCodePrefix.refund,
+        'SERVICE' => DisplayCodePrefix.service,
+        'PAYMENT' => DisplayCodePrefix.payment,
+        'ITINERARY' => DisplayCodePrefix.itinerary,
+        _ => DisplayCodePrefix.order,
+      };
+      shortEntityCode = formatDisplayCode(notif.relatedEntityId!, prefix: prefix);
+    } else {
+      shortEntityCode = null;
+    }
 
     return InkWell(
       onTap: () => _markAsRead(notif),
