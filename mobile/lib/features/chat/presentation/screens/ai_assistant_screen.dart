@@ -264,6 +264,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                       context,
                       'Đã phân tích yêu cầu của bạn. Xem gợi ý chi tiết bên dưới.',
                     ),
+            cards: reply.cards,
             recommendedService: reply.recommendedService,
             createdAt: DateTime.now(),
           ),
@@ -1136,17 +1137,21 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                     ? null
                     : Border.all(color: AppColors.borderSubtle.withValues(alpha: 0.6)),
               ),
-              child: LocalizedText(
-                msg.content,
-                style: AppTypography.bodyMd(
-                  color: isUser ? Colors.white : AppColors.onSurface,
-                ),
-              ),
+              child: isUser
+                  ? LocalizedText(
+                      formatTextWithDisplayCodes(msg.content),
+                      style: AppTypography.bodyMd(color: Colors.white),
+                    )
+                  : _buildMarkdownMessage(
+                      formatTextWithDisplayCodes(
+                        msg.content,
+                        knownUuidToCode: _buildKnownUuidMap(msg),
+                      ),
+                    ),
             ),
 
-            // Embedded Recommendation Card (if AI suggests a service)
-            if (msg.recommendedService != null)
-              _buildRecommendedCard(msg.recommendedService!),
+            // Embedded AI Cards (supports all backend card types + history)
+            ..._buildAssistantCards(msg),
 
             const SizedBox(height: 10),
           ],
@@ -1197,14 +1202,33 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             final query = searchCtrl.text.trim().toLowerCase();
             final filteredOrders = orders.where((o) {
               if (query.isEmpty) return true;
-              return o.id.toLowerCase().contains(query) ||
-                  o.subOrders.any((s) => s.serviceName.toLowerCase().contains(query));
+              return matchesDisplayCodeOrId(
+                    query,
+                    o.id,
+                    prefix: DisplayCodePrefix.order,
+                    storedCode: o.orderCode,
+                  ) ||
+                  o.subOrders.any(
+                    (s) =>
+                        s.serviceName.toLowerCase().contains(query) ||
+                        matchesDisplayCodeOrId(
+                          query,
+                          s.id,
+                          prefix: DisplayCodePrefix.subOrder,
+                          storedCode: s.subOrderCode,
+                        ),
+                  );
             }).toList();
 
             final filteredServices = services.where((s) {
               if (query.isEmpty) return true;
               return s.name.toLowerCase().contains(query) ||
-                  s.id.toLowerCase().contains(query);
+                  matchesDisplayCodeOrId(
+                    query,
+                    s.id,
+                    prefix: DisplayCodePrefix.service,
+                    storedCode: s.serviceCode,
+                  );
             }).toList();
 
             return Container(
@@ -1283,11 +1307,49 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                             onPressed: () {
                               final customId = searchCtrl.text.trim();
                               if (customId.isEmpty) return;
+                              final isRawUuid = RegExp(
+                                r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+                              ).hasMatch(customId);
+                              String? resolvedUuid = isRawUuid ? customId : null;
+                              String resolvedTitle =
+                                  '${isOrder ? 'Đơn' : 'Tour'} ${formatDisplayCodeWithHash(customId, prefix: isOrder ? DisplayCodePrefix.order : DisplayCodePrefix.service)}';
+                              if (resolvedUuid == null) {
+                                if (isOrder) {
+                                  for (final o in orders) {
+                                    if (matchesDisplayCodeOrId(
+                                      customId,
+                                      o.id,
+                                      prefix: DisplayCodePrefix.order,
+                                      storedCode: o.orderCode,
+                                    )) {
+                                      resolvedUuid = o.id;
+                                      resolvedTitle =
+                                          'Đơn ${resolveEntityDisplayCodeWithHash(o.orderCode, o.id, prefix: DisplayCodePrefix.order)}';
+                                      break;
+                                    }
+                                  }
+                                } else {
+                                  for (final s in services) {
+                                    if (matchesDisplayCodeOrId(
+                                      customId,
+                                      s.id,
+                                      prefix: DisplayCodePrefix.service,
+                                      storedCode: s.serviceCode,
+                                    )) {
+                                      resolvedUuid = s.id;
+                                      resolvedTitle =
+                                          'Tour ${resolveEntityDisplayCodeWithHash(s.serviceCode, s.id, prefix: DisplayCodePrefix.service)}';
+                                      break;
+                                    }
+                                  }
+                                }
+                              }
                               Navigator.pop(sheetCtx);
                               setState(() {
-                                _pinnedContextType = type;
-                                _pinnedContextId = customId;
-                                _pinnedContextTitle = '${isOrder ? 'Đơn' : 'Tour'} #${_formatShortCode(customId, prefix: isOrder ? 'ORD' : 'SRV')}';
+                                _pinnedContextType =
+                                    resolvedUuid != null ? type : null;
+                                _pinnedContextId = resolvedUuid;
+                                _pinnedContextTitle = resolvedTitle;
                               });
                             },
                             style: ElevatedButton.styleFrom(
@@ -1332,7 +1394,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                           setState(() {
                                             _pinnedContextType = 'ORDER';
                                             _pinnedContextId = o.id;
-                                            _pinnedContextTitle = 'Đơn #${_formatShortCode(o.id, prefix: 'ORD')}';
+                                            _pinnedContextTitle =
+                                                'Đơn ${resolveEntityDisplayCodeWithHash(o.orderCode, o.id, prefix: DisplayCodePrefix.order)}';
                                           });
                                         },
                                         borderRadius: BorderRadius.circular(12),
@@ -1368,7 +1431,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                                     ),
                                                     const SizedBox(height: 3),
                                                     Text(
-                                                      '#${_formatShortCode(o.id, prefix: 'ORD')}',
+                                                      resolveEntityDisplayCodeWithHash(
+                                                        o.orderCode,
+                                                        o.id,
+                                                        prefix: DisplayCodePrefix.order,
+                                                      ),
                                                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.navyAnchor),
                                                     ),
                                                     const SizedBox(height: 2),
@@ -1863,6 +1930,342 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     );
   }
 
+  Map<String, String> _buildKnownUuidMap(AiMessageModel msg) {
+    final map = <String, String>{};
+    if (msg.recommendedService != null &&
+        msg.recommendedService!.id.isNotEmpty) {
+      map[msg.recommendedService!.id.toLowerCase()] =
+          resolveEntityDisplayCode(
+        msg.recommendedService!.serviceCode,
+        msg.recommendedService!.id,
+        prefix: DisplayCodePrefix.service,
+      );
+    }
+    for (final rawCard in msg.cards) {
+      if (rawCard is! AssistantCardModel) continue;
+      final sid = rawCard.serviceId ?? rawCard.raw['serviceId']?.toString();
+      if (sid != null && sid.isNotEmpty) {
+        map[sid.toLowerCase()] = resolveEntityDisplayCode(
+          rawCard.raw['serviceCode']?.toString(),
+          sid,
+          prefix: DisplayCodePrefix.service,
+        );
+      }
+      final itinId = rawCard.raw['itineraryId']?.toString();
+      if (itinId != null && itinId.isNotEmpty) {
+        map[itinId.toLowerCase()] = resolveEntityDisplayCode(
+          rawCard.raw['itineraryCode']?.toString(),
+          itinId,
+          prefix: DisplayCodePrefix.itinerary,
+        );
+      }
+      final orderId = rawCard.raw['orderId']?.toString() ??
+          rawCard.raw['masterOrderId']?.toString();
+      if (orderId != null && orderId.isNotEmpty) {
+        map[orderId.toLowerCase()] = resolveEntityDisplayCode(
+          rawCard.raw['orderCode']?.toString(),
+          orderId,
+          prefix: DisplayCodePrefix.order,
+        );
+      }
+    }
+    return map;
+  }
+
+  Widget _buildMarkdownMessage(String rawText) {
+    final lines = rawText.split('\n');
+    final children = <Widget>[];
+    for (final rawLine in lines) {
+      final line = rawLine.trimRight();
+      if (line.trim().isEmpty) {
+        children.add(const SizedBox(height: 6));
+        continue;
+      }
+      final headingMatch = RegExp(r'^(#{1,3})\s+(.+)$').firstMatch(line.trim());
+      if (headingMatch != null) {
+        final level = headingMatch.group(1)!.length;
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 2),
+            child: Text(
+              headingMatch.group(2)!,
+              style: AppTypography.labelLg(
+                color: AppColors.onSurface,
+                fontWeight: FontWeight.w800,
+              ).copyWith(fontSize: level == 1 ? 15.5 : 14),
+            ),
+          ),
+        );
+        continue;
+      }
+      final bulletMatch =
+          RegExp(r'^(?:[-*•]|\d+\.)\s+(.+)$').firstMatch(line.trim());
+      if (bulletMatch != null) {
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 2, bottom: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '• ',
+                  style: AppTypography.bodyMd(color: AppColors.primary)
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                Expanded(child: _buildInlineBoldText(bulletMatch.group(1)!)),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: _buildInlineBoldText(line),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+
+  Widget _buildInlineBoldText(String text) {
+    final spans = <TextSpan>[];
+    final pattern = RegExp(r'\*\*(.+?)\*\*');
+    int lastEnd = 0;
+    for (final match in pattern.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: match.group(1),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      );
+      lastEnd = match.end;
+    }
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd)));
+    }
+    return RichText(
+      text: TextSpan(
+        style: AppTypography.bodyMd(color: AppColors.onSurface),
+        children: spans.isEmpty ? [TextSpan(text: text)] : spans,
+      ),
+    );
+  }
+
+  List<Widget> _buildAssistantCards(AiMessageModel msg) {
+    final cards = msg.cards.whereType<AssistantCardModel>().toList();
+    if (cards.isEmpty) {
+      if (msg.recommendedService != null) {
+        return [_buildRecommendedCard(msg.recommendedService!)];
+      }
+      return const [];
+    }
+    final uuidMap = _buildKnownUuidMap(msg);
+    final widgets = <Widget>[];
+    for (final card in cards) {
+      final type = card.type.toUpperCase();
+      final raw = card.raw;
+      if (type.contains('COMPARE') || raw['matrix'] is List) {
+        final rows = (raw['matrix'] as List? ?? raw['items'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        widgets.add(
+          _buildGenericAiCard(
+            icon: Icons.compare_arrows_rounded,
+            accent: AppColors.secondary,
+            title: card.title.isNotEmpty ? card.title : 'So sánh dịch vụ',
+            subtitle: card.subtitle.isNotEmpty
+                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
+                : null,
+            lines: [
+              if (raw['partialData'] == true)
+                '⚠️ Một phần dữ liệu đang được cập nhật.',
+              for (final r in rows.take(4))
+                '• ${r['serviceName'] ?? r['name'] ?? 'Dịch vụ'}: ${r['price'] != null ? '${r['price']} đ' : 'Chưa có giá'}${r['rating'] != null ? ' • ★ ${r['rating']}' : ''}',
+            ],
+          ),
+        );
+      } else if (type.contains('WEATHER') ||
+          raw['waveHeight'] != null ||
+          raw['slots'] is List) {
+        final stale = raw['isStale'] == true || raw['stale'] == true;
+        final noForecast = raw['forecastAvailable'] == false;
+        widgets.add(
+          _buildGenericAiCard(
+            icon: Icons.waves_rounded,
+            accent: AppColors.secondary,
+            title: card.title.isNotEmpty ? card.title : 'Thời tiết theo ca',
+            subtitle: card.subtitle.isNotEmpty
+                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
+                : null,
+            lines: [
+              if (stale) '⚠️ Dữ liệu thời tiết cũ — vui lòng kiểm tra lại trước giờ khởi hành.',
+              if (noForecast) 'ℹ️ Chưa có dự báo chi tiết cho khung giờ này.',
+              if (raw['waveHeight'] != null) '• Sóng: ${raw['waveHeight']}m',
+              if (raw['windSpeed'] != null) '• Gió: ${raw['windSpeed']} km/h',
+              for (final s in (raw['slots'] as List? ?? []).whereType<Map>().take(4))
+                '• ${s['startTime'] ?? s['time'] ?? 'Ca'}: ${s['safetyStatus'] ?? s['status'] ?? 'Theo dõi'}',
+            ],
+          ),
+        );
+      } else if (type.contains('ITINERARY') || raw['itineraryId'] != null) {
+        final itinId = raw['itineraryId']?.toString() ?? card.id;
+        final itinCode = resolveEntityDisplayCodeWithHash(
+          raw['itineraryCode']?.toString(),
+          itinId,
+          prefix: DisplayCodePrefix.itinerary,
+        );
+        widgets.add(
+          _buildGenericAiCard(
+            icon: Icons.route_rounded,
+            accent: AppColors.primary,
+            title: '${card.title.isNotEmpty ? card.title : 'Lịch trình AI'} • $itinCode',
+            subtitle: card.subtitle.isNotEmpty
+                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
+                : null,
+            lines: [
+              for (final item in (raw['items'] as List? ?? []).whereType<Map>().take(5))
+                '• ${item['serviceName'] ?? item['name'] ?? 'Hoạt động'}',
+            ],
+          ),
+        );
+      } else if (type.contains('REVIEW')) {
+        widgets.add(
+          _buildGenericAiCard(
+            icon: Icons.reviews_rounded,
+            accent: AppColors.starRating,
+            title: card.title.isNotEmpty ? card.title : 'Tóm tắt đánh giá',
+            subtitle: card.subtitle.isNotEmpty
+                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
+                : null,
+            lines: [
+              if (raw['averageRating'] != null)
+                '• Điểm trung bình: ★ ${raw['averageRating']}',
+              if (raw['reviewCount'] != null)
+                '• Tổng đánh giá: ${raw['reviewCount']}',
+            ],
+          ),
+        );
+      } else if (type.contains('ORDER') || raw['orderId'] != null) {
+        final ordId = raw['orderId']?.toString() ?? card.id;
+        final ordCode = resolveEntityDisplayCodeWithHash(
+          raw['orderCode']?.toString(),
+          ordId,
+          prefix: DisplayCodePrefix.order,
+        );
+        widgets.add(
+          _buildGenericAiCard(
+            icon: Icons.receipt_long_rounded,
+            accent: AppColors.primary,
+            title: '${card.title.isNotEmpty ? card.title : 'Hỗ trợ đơn hàng'} • $ordCode',
+            subtitle: card.subtitle.isNotEmpty
+                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
+                : null,
+            lines: [
+              if (raw['status'] != null) '• Trạng thái: ${raw['status']}',
+            ],
+          ),
+        );
+      } else if (card.serviceId != null && card.serviceId!.isNotEmpty) {
+        final srvCode = resolveEntityDisplayCodeWithHash(
+          raw['serviceCode']?.toString(),
+          card.serviceId!,
+          prefix: DisplayCodePrefix.service,
+        );
+        widgets.add(
+          _buildRecommendedCard(
+            ServiceModel(
+              id: card.serviceId!,
+              serviceCode: srvCode,
+              vendorId: raw['vendorId']?.toString() ?? '',
+              vendorName: raw['vendorName']?.toString() ?? '',
+              categoryId: '',
+              categoryName: '',
+              name: card.title.isNotEmpty ? card.title : 'Dịch vụ biển',
+              slug: '',
+              description: card.subtitle,
+              price: card.price ?? 0,
+              durationMinutes: 0,
+              capacityPerSlot: 0,
+              locationName: raw['locationName']?.toString() ?? 'Đà Nẵng',
+              address: raw['address']?.toString() ?? 'Đà Nẵng',
+              latitude: 0,
+              longitude: 0,
+              waiverContent: '',
+              avgRating: (raw['rating'] as num?)?.toDouble() ?? 5.0,
+              imageUrls: card.imageUrl != null && card.imageUrl!.isNotEmpty
+                  ? [card.imageUrl!]
+                  : const [],
+            ),
+          ),
+        );
+      }
+    }
+    return widgets;
+  }
+
+  Widget _buildGenericAiCard({
+    required IconData icon,
+    required Color accent,
+    required String title,
+    String? subtitle,
+    List<String> lines = const [],
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 8),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
+        boxShadow: AppShapes.shadowLevel1,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 17, color: accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTypography.labelMd(
+                    color: AppColors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (subtitle != null && subtitle.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: AppTypography.bodySm(color: AppColors.onSurfaceVariant),
+            ),
+          ],
+          for (final l in lines) ...[
+            const SizedBox(height: 3),
+            Text(
+              l,
+              style: AppTypography.bodySm(color: AppColors.onSurface),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildRecommendedCard(ServiceModel service) {
     return Container(
       margin: const EdgeInsets.only(top: 4, bottom: 8),
@@ -2236,11 +2639,13 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        '${item.lifecycle} • v${item.version}',
-                                        style: AppTypography.labelMd(
-                                          color: AppColors.secondary,
-                                          fontWeight: FontWeight.w700,
+                                      Expanded(
+                                        child: Text(
+                                          '${resolveEntityDisplayCodeWithHash(item.itineraryCode, item.id, prefix: DisplayCodePrefix.itinerary)} • ${item.lifecycle} • v${item.version}',
+                                          style: AppTypography.labelMd(
+                                            color: AppColors.secondary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
                                       Text(
@@ -2707,7 +3112,7 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                               (o) => DropdownMenuItem(
                                 value: o.id,
                                 child: Text(
-                                  '#${o.id.length > 8 ? o.id.substring(0, 8).toUpperCase() : o.id} (${o.totalAmount} đ)',
+                                  '${resolveEntityDisplayCodeWithHash(o.orderCode, o.id, prefix: DisplayCodePrefix.order)} (${o.totalAmount} đ)',
                                 ),
                               ),
                             )

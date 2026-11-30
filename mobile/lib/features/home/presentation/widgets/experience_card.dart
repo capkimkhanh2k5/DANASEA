@@ -128,6 +128,29 @@ class ExperienceCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (item.flashSaleDiscountPercent != null &&
+                      item.flashSaleDiscountPercent! > 0)
+                    Positioned(
+                      bottom: 10,
+                      left: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFB91C1C),
+                          borderRadius: AppShapes.radiusFull,
+                        ),
+                        child: LocalizedText(
+                          '⚡ Flash Sale -${item.flashSaleDiscountPercent}%',
+                          style: AppTypography.labelSm(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -217,6 +240,17 @@ class ExperienceCard extends StatelessWidget {
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
+                                  if (item.strikethroughPrice != null) ...[
+                                    const TextSpan(text: '  '),
+                                    TextSpan(
+                                      text: _formatPrice(item.strikethroughPrice!),
+                                      style: AppTypography.bodySm(
+                                        color: AppColors.outline,
+                                      ).copyWith(
+                                        decoration: TextDecoration.lineThrough,
+                                      ),
+                                    ),
+                                  ],
                                   TextSpan(
                                     text: tr(context, '/người'),
                                     style: AppTypography.bodySm(
@@ -226,6 +260,46 @@ class ExperienceCard extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            if (item.voucherBadgeLabel != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.08),
+                                  borderRadius: AppShapes.radiusFull,
+                                  border: Border.all(
+                                    color: AppColors.primary.withValues(alpha: 0.28),
+                                  ),
+                                ),
+                                child: LocalizedText(
+                                  item.voucherConditionLabel != null
+                                      ? '🎟️ ${item.voucherBadgeLabel} • ${item.voucherConditionLabel}'
+                                      : '🎟️ ${item.voucherBadgeLabel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.labelSm(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ).copyWith(fontSize: 10.5),
+                                ),
+                              ),
+                              if (item.estimatedAfterVoucherPrice != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: LocalizedText(
+                                    'Còn ~${_formatPrice(item.estimatedAfterVoucherPrice!)} khi áp mã',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.bodySm(
+                                      color: AppColors.secondary,
+                                      fontWeight: FontWeight.w600,
+                                    ).copyWith(fontSize: 11),
+                                  ),
+                                ),
+                            ],
                           ],
                         ),
                       ),

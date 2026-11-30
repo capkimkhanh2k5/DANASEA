@@ -63,7 +63,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
     return '${buffer.toString().split('').reversed.join()} đ';
   }
 
-  String _formatShortCode(String raw, {String prefix = 'PAY'}) {
+  String _formatShortCode(String raw, {String prefix = DisplayCodePrefix.payout}) {
     return formatDisplayCodeWithHash(raw, prefix: prefix);
   }
 
@@ -440,7 +440,11 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    _formatShortCode(p.id, prefix: 'PAY'),
+                                    resolveEntityDisplayCodeWithHash(
+                                      p.payoutCode,
+                                      p.id,
+                                      prefix: DisplayCodePrefix.payout,
+                                    ),
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.onSurface),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,

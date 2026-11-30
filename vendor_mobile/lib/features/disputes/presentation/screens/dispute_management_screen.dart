@@ -527,13 +527,20 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () {
-                    final subOrder = _db.subOrders.firstWhere(
-                      (o) => o.subOrderId == dispute.subOrderId || o.subOrderCode == dispute.subOrderId,
-                      orElse: () => _db.subOrders.first,
-                    );
+                    final matched = _db.subOrders
+                        .where((o) => o.subOrderId == dispute.subOrderId)
+                        .toList();
+                    if (matched.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Không tìm thấy đơn hàng liên quan.'),
+                        ),
+                      );
+                      return;
+                    }
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => SubOrderDetailScreen(subOrder: subOrder),
+                        builder: (_) => SubOrderDetailScreen(subOrder: matched.first),
                       ),
                     );
                   },

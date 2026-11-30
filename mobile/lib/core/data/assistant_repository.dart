@@ -72,6 +72,7 @@ class AiItineraryItemModel {
 
 class AiSavedItineraryModel {
   final String id;
+  final String? itineraryCode;
   final int version;
   final String status;
   final String lifecycle;
@@ -81,6 +82,7 @@ class AiSavedItineraryModel {
 
   const AiSavedItineraryModel({
     required this.id,
+    this.itineraryCode,
     required this.version,
     required this.status,
     required this.lifecycle,
@@ -308,12 +310,26 @@ class AssistantRepository {
               : roleRaw == 'tool'
               ? AiRole.tool
               : AiRole.assistant;
+      final cardsRaw = map['cards'];
+      final cards = <AssistantCardModel>[];
+      ServiceModel? firstRecommended;
+      if (cardsRaw is List) {
+        for (final cardRaw in cardsRaw.whereType<Map>()) {
+          final card = _mapCard(Map<String, dynamic>.from(cardRaw));
+          cards.add(card);
+          if (firstRecommended == null && card.serviceId != null) {
+            firstRecommended = _cardToServiceModel(card);
+          }
+        }
+      }
       return AiMessageModel(
         id:
             _asString(map['id']) ??
             'ai-${DateTime.now().microsecondsSinceEpoch}',
         role: role,
         content: _asString(map['content']) ?? '',
+        cards: cards,
+        recommendedService: firstRecommended,
         createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
       );
     }).toList();
@@ -909,6 +925,7 @@ class AssistantRepository {
 
     return AiSavedItineraryModel(
       id: _asString(map['id']) ?? '',
+      itineraryCode: _asString(map['itineraryCode']),
       version: _asInt(map['version']) ?? 0,
       status: _asString(planMap['status']) ?? 'READY',
       lifecycle: _asString(map['lifecycle']) ?? 'DRAFT',

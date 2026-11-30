@@ -96,13 +96,32 @@ class DanaSeaVendorApp extends StatelessWidget {
             );
           }
           if (settings.name == '/order-detail') {
-            final subOrderId = settings.arguments as String? ?? 'DNS-8924-1';
-            final subOrder = VendorStore.instance.subOrders.firstWhere(
-              (o) => o.id == subOrderId,
-              orElse: () => VendorStore.instance.subOrders.first,
-            );
+            final subOrderId = (settings.arguments as String?)?.trim();
+            if (subOrderId == null || subOrderId.isEmpty) {
+              return MaterialPageRoute(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: const Text('Chi tiết đơn hàng')),
+                  body: const Center(
+                    child: Text('Không tìm thấy mã đơn hàng để mở chi tiết.'),
+                  ),
+                ),
+              );
+            }
+            final matched = VendorStore.instance.subOrders
+                .where((o) => o.id == subOrderId || o.subOrderCode == subOrderId)
+                .toList();
+            if (matched.isEmpty) {
+              return MaterialPageRoute(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: const Text('Chi tiết đơn hàng')),
+                  body: const Center(
+                    child: Text('Không tìm thấy đơn hàng tương ứng.'),
+                  ),
+                ),
+              );
+            }
             return MaterialPageRoute(
-              builder: (context) => SubOrderDetailScreen(subOrder: subOrder),
+              builder: (context) => SubOrderDetailScreen(subOrder: matched.first),
             );
           }
           return null;

@@ -6,6 +6,7 @@ import '../../../../core/data/booking_repository.dart';
 import '../../../../core/data/order_repository.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
 
@@ -38,6 +39,8 @@ class _BookingHoldScreenState extends State<BookingHoldScreen> {
   bool _uncertain = false, _orderUncertain = false, _allowExit = false;
   bool _closing = false;
   String? _error;
+  late final String _holdIdempotencyKey =
+      OrderRepository.generateIdempotencyKey('hold');
   late final String _orderIdempotencyKey =
       OrderRepository.generateIdempotencyKey('ord');
 
@@ -95,14 +98,21 @@ class _BookingHoldScreenState extends State<BookingHoldScreen> {
   Future<void> _create() async {
     if (_hold != null || _uncertain || !_form.currentState!.validate()) return;
     await _run(() async {
+      final optionId = widget.slot.optionId!;
+      final promo = ServicePromotionHelper.summarize(
+        widget.service,
+        optionId: optionId,
+      );
       final hold = await _repository.hold(
         slotId: widget.slot.id,
-        optionId: widget.slot.optionId!,
+        optionId: optionId,
         quantity: int.parse(_quantity.text.trim()),
         participantsCount: _package
             ? int.parse(_participants.text.trim())
             : null,
         allowSplit: !_package && _allowSplit,
+        flashSaleId: promo.bestFlashSale?.flashSaleId,
+        idempotencyKey: _holdIdempotencyKey,
       );
       if (!mounted) return;
       setState(() => _hold = hold);
