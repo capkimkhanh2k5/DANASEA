@@ -47,8 +47,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
 import com.danasea.backend.modules.order.presentation.dtos.RefundWebhookResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class RefundProcessingService {
@@ -254,7 +254,7 @@ public class RefundProcessingService {
                             "paymentId", context.payment().getId(), "provider", context.payment().getProvider(),
                             "providerTransactionId", context.payment().getProviderTransactionId(), "providerRefundId", reference,
                             "providerAmount", providerAmount, "providerCurrency", providerCurrency)));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Manual refund audit could not be serialized.", ex);
         }
         return refund;

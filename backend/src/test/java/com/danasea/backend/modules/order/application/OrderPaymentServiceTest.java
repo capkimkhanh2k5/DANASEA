@@ -60,7 +60,8 @@ import com.danasea.backend.modules.order.presentation.dtos.PaymentWebhookRespons
 import com.danasea.backend.modules.order.presentation.dtos.RefundWebhookResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class OrderPaymentServiceTest {
@@ -94,7 +95,7 @@ class OrderPaymentServiceTest {
                 new RefundPolicyEngine(),
                 signer,
                 confirmBookingUseCase,
-                new ObjectMapper(),
+                JsonMapper.builder().build(),
                 createPaymentIntentUseCase);
         service.setConfiguredCommission(commissionPolicy);
         lenient().when(commissionPolicy.getCommissionRate(any())).thenReturn(new BigDecimal("0.10"));
@@ -665,7 +666,7 @@ class OrderPaymentServiceTest {
                 .thenAnswer(invocation -> new SimpleTransactionStatus());
         service = new OrderPaymentService(bookingRepository, masterOrderRepository, subOrderRepository,
                 paymentRepository, refundRepository, serviceSlotRepository, vendorInternalApi,
-                new RefundPolicyEngine(), signer, confirmBookingUseCase, new ObjectMapper(),
+                new RefundPolicyEngine(), signer, confirmBookingUseCase, JsonMapper.builder().build(),
                 createPaymentIntentUseCase, null, null, transactionManager);
 
         payment.setProvider(PaymentProvider.ZALOPAY);

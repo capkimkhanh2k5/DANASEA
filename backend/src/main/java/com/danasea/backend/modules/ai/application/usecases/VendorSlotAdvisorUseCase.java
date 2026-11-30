@@ -16,7 +16,7 @@ import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorS
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

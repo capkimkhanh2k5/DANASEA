@@ -30,7 +30,7 @@ import com.danasea.backend.modules.ai.application.ports.ReviewHighlightPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 
 @AutoConfigureMockMvc

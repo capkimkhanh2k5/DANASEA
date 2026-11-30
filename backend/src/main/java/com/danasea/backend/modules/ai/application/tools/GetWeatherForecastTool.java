@@ -5,8 +5,9 @@ import com.danasea.backend.modules.weather.application.ports.output.WeatherProvi
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -59,7 +60,7 @@ public class GetWeatherForecastTool implements ToolExecutor {
     }
 
     public GetWeatherForecastTool() {
-        this(null, null, new ObjectMapper(), null);
+        this(null, null, JsonMapper.builder().build(), null);
     }
 
     @Override

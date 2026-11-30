@@ -18,8 +18,8 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiReco
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiCustomerPreferenceRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiRecommendationFeedbackRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiRecommendationRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 

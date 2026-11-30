@@ -11,8 +11,8 @@ import com.danasea.backend.modules.settlement.domain.exceptions.SettlementAlread
 import com.danasea.backend.modules.settlement.domain.exceptions.SettlementNotFoundException;
 import com.danasea.backend.modules.settlement.domain.models.SettlementStatus;
 import com.danasea.backend.modules.settlement.presentation.handlers.SettlementExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,8 +68,7 @@ class SettlementControllerTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
 
         mockMvcAdmin = MockMvcBuilders.standaloneSetup(adminSettlementController)
                 .setControllerAdvice(new SettlementExceptionHandler())

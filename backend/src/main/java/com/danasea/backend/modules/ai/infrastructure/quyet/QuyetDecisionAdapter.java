@@ -20,8 +20,8 @@ import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult.Answer;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class QuyetDecisionAdapter implements DecisionModelPort {
@@ -71,9 +71,7 @@ public class QuyetDecisionAdapter implements DecisionModelPort {
             }
             JsonNode nodes = root.path("answers");
             Map<String, Answer> answers = new LinkedHashMap<>();
-            var fields = nodes.fields();
-            while (fields.hasNext()) {
-                var field = fields.next();
+            for (var field : nodes.properties()) {
                 answers.put(field.getKey(), parse(task, field.getKey(), field.getValue()));
             }
             if (!answers.keySet().equals(task.answerKeys()) || root.path("warnings").size() > 0) {
@@ -103,7 +101,7 @@ public class QuyetDecisionAdapter implements DecisionModelPort {
             return new Answer(type, null, confidence, probability, null, Map.of());
         }
         Map<String, Double> probabilities = new LinkedHashMap<>();
-        node.path("probabilities").fields().forEachRemaining(entry -> {
+        node.path("probabilities").properties().forEach(entry -> {
             double value = entry.getValue().asDouble(Double.NaN);
             if (!Double.isFinite(value) || value < 0 || value > 1) throw new IllegalArgumentException("Invalid distribution");
             probabilities.put(entry.getKey(), value);

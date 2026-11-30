@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 final class CopilotReportAnswer {
     private static final DateTimeFormatter VI_DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu");
@@ -202,7 +202,7 @@ final class CopilotReportAnswer {
         Map<String, Long> byReason = new LinkedHashMap<>();
         JsonNode reasonNode = data.path("cancellationsByReason");
         if (reasonNode.isObject()) {
-            reasonNode.fields().forEachRemaining(entry -> byReason.put(entry.getKey(), entry.getValue().asLong(0)));
+            reasonNode.properties().forEach(entry -> byReason.put(entry.getKey(), entry.getValue().asLong(0)));
         }
 
         for (var entry : byReason.entrySet()) {

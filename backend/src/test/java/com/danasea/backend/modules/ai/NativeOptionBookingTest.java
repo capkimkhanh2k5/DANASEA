@@ -28,7 +28,8 @@ import com.danasea.backend.modules.booking.application.usecases.CreateBookingHol
 import com.danasea.backend.modules.booking.domain.models.BookingStatus;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.security.access.AccessDeniedException;
 
 class NativeOptionBookingTest {
@@ -57,8 +58,8 @@ class NativeOptionBookingTest {
         when(store.tryAcquireProcessingLock(anyString(), any())).thenReturn(Optional.of("lock"));
     }
     @Test void confirmationCardUsesLiveOptionPriceAndPackageCountWithoutCreatingHold() throws Exception {
-        var tool = new RequestBookingConfirmationTool(new ObjectMapper(), store, null, null, catalog);
-        var output = new ObjectMapper().readTree(tool.execute("""
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        var output = JsonMapper.builder().build().readTree(tool.execute("""
                 {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":3}
                 """.formatted(serviceId, optionId, slotId, date), conversation));
         assertThat(output.path("quantity").asInt()).isEqualTo(2);

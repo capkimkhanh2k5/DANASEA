@@ -4,8 +4,8 @@ import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.ports.output.WeatherCacheRepositoryPort;
 import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.domain.models.WeatherCache;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -131,7 +131,7 @@ public class GetWeatherInfoUseCase {
             }
             weatherCacheRepositoryPort.save(cache);
             return response;
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Unable to serialize weather response.", ex);
         }
     }
@@ -164,7 +164,7 @@ public class GetWeatherInfoUseCase {
     private WeatherInfoDto deserialize(WeatherCache cache) {
         try {
             return objectMapper.readValue(cache.getRawPayload(), WeatherInfoDto.class);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Unable to parse cached weather data.", ex);
         }
     }

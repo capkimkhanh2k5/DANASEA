@@ -46,7 +46,8 @@ import com.danasea.backend.modules.weather.infrastructure.persistence.entities.C
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaCategorySafetyRuleRepository;
 import com.danasea.backend.modules.weather.presentation.controllers.AdminCategorySafetyRuleController;
 import com.danasea.backend.modules.weather.presentation.handlers.WeatherExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("CategorySafetyRuleStressTest — Adversarial Hardening Suite for Milestone 1")
@@ -70,7 +71,7 @@ class CategorySafetyRuleStressTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new WeatherExceptionHandler())
                 .build();
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
 
         sampleCategoryId = UUID.randomUUID();
         baseEntity = CategorySafetyRuleJpaEntity.builder()

@@ -2,9 +2,9 @@ package com.danasea.backend.modules.service.infrastructure.persistence.adapters;
 
 import com.danasea.backend.modules.service.domain.models.OperatingSchedule;
 import com.danasea.backend.modules.service.domain.models.OperatingScheduleException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -181,7 +181,7 @@ public class OperatingScheduleStore {
     private List<OperatingSchedule.WeeklyRule> readRules(String rules) {
         try {
             return json.readValue(rules, new TypeReference<List<OperatingSchedule.WeeklyRule>>() {});
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not decode operating schedule rules", e);
         }
     }
@@ -189,7 +189,7 @@ public class OperatingScheduleStore {
     private String writeRules(List<OperatingSchedule.WeeklyRule> rules) {
         try {
             return json.writeValueAsString(rules);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not encode operating schedule rules", e);
         }
     }

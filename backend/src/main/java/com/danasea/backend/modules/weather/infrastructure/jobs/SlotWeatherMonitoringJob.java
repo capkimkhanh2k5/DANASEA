@@ -32,7 +32,8 @@ import com.danasea.backend.modules.weather.infrastructure.persistence.entities.S
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
 import com.danasea.backend.shared.i18n.LocalizedContentValue;
 import com.danasea.backend.shared.i18n.LocalizedMessageRef;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -58,7 +59,7 @@ import java.util.UUID;
 @Component
 public class SlotWeatherMonitoringJob {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     @Autowired private Clock clock;
 

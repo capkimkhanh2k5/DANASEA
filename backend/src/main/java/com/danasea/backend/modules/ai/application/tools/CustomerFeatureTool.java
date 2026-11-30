@@ -40,9 +40,9 @@ import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Saved;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Slf4j
 public class CustomerFeatureTool implements ToolExecutor {

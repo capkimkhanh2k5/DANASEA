@@ -27,8 +27,8 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -215,7 +215,7 @@ public class CustomerMarineBriefingUseCase {
                 String json = mapper.writeValueAsString(briefing);
                 insightStore.saveMarineBriefing(masterOrderId, subOrder.getId(), customerId,
                         subOrder.getSlotId(), weatherStatus.name(), json);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new IllegalStateException("Unable to serialize marine briefing", e);
             }
         }

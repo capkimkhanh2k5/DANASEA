@@ -18,7 +18,8 @@ import com.danasea.backend.modules.vendor.domain.exceptions.VendorNotFoundExcept
 import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.VendorJpaEntity;
 import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorRepository;
 import com.danasea.backend.security.authorization.domain.models.AuthorizationSubject;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,7 @@ class GetVendorReviewsUseCaseTest {
     void setUp() {
         SecurityContextHolder.clearContext();
         useCase = new GetVendorReviewsUseCase(reviewRepository, vendorRepository,
-                new ReviewMapper(new ObjectMapper(), userRepository));
+                new ReviewMapper(JsonMapper.builder().build(), userRepository));
         controller = new VendorReviewController(useCase, mock(ReplyVendorReviewUseCase.class));
     }
 

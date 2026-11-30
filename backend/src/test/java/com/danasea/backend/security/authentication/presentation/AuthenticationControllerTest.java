@@ -21,7 +21,8 @@ import com.danasea.backend.security.authentication.presentation.dtos.RegisterReq
 import com.danasea.backend.security.authentication.presentation.dtos.VerifyOtpRequest;
 import com.danasea.backend.security.authentication.presentation.dtos.ForgotPasswordRequest;
 import com.danasea.backend.security.authentication.presentation.dtos.ResetPasswordRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,7 +76,7 @@ class AuthenticationControllerTest {
 
     private AuthenticationController authenticationController;
 
-    private ObjectMapper objectMapper = new ObjectMapper();
+    private ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @BeforeEach
     void setUp() {

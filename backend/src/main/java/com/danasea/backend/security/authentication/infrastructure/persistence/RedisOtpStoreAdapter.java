@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.security.authentication.application.ports.OtpStorePort;
 import com.danasea.backend.security.authentication.domain.models.OtpDetails;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -24,7 +24,7 @@ public class RedisOtpStoreAdapter implements OtpStorePort {
 
     public RedisOtpStoreAdapter(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
-        this.objectMapper = objectMapper.copy().findAndRegisterModules();
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -33,7 +33,7 @@ public class RedisOtpStoreAdapter implements OtpStorePort {
         try {
             String json = objectMapper.writeValueAsString(details);
             redisTemplate.opsForValue().set(key, json, ttl);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Error serializing OtpDetails", e);
             throw new RuntimeException("Could not save OTP", e);
         }
@@ -49,7 +49,7 @@ public class RedisOtpStoreAdapter implements OtpStorePort {
         try {
             OtpDetails details = objectMapper.readValue(json, OtpDetails.class);
             return Optional.of(details);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Error deserializing OtpDetails", e);
             return Optional.empty();
         }

@@ -16,8 +16,8 @@ import com.danasea.backend.modules.ai.application.ports.ModerationPort;
 import com.danasea.backend.modules.ai.domain.exceptions.AiModerationUnavailableException;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -90,7 +90,7 @@ public class CliProxyModerationClient implements ModerationPort {
         }
     }
 
-    private boolean classify(String text, String model) throws JsonProcessingException {
+    private boolean classify(String text, String model) throws JacksonException {
         if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) throw new AiModerationUnavailableException();
         var request = new CliProxyDto.ChatRequest(model, List.of(
                 new CliProxyDto.Message("system", MODERATION_SYSTEM_PROMPT),

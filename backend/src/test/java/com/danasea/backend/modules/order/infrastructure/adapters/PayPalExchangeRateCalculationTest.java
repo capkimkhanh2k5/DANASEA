@@ -32,7 +32,8 @@ import com.danasea.backend.modules.order.domain.exceptions.ExchangeRateUnavailab
 import com.danasea.backend.modules.order.domain.exceptions.InvalidOrderStateException;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.ports.PaymentIntentResult;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("PayPal Dynamic Exchange Rate Conversion and Boundary Tests")
@@ -57,7 +58,7 @@ class PayPalExchangeRateCalculationTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         PayPalProperties properties = new PayPalProperties("sandbox", "test-id", "test-secret", "WH-CONFIGURED", BASE, null, null);
-        adapter = new PayPalPaymentAdapter(builder, properties, new ObjectMapper(), vnPayPaymentAdapter, exchangeRateService);
+        adapter = new PayPalPaymentAdapter(builder, properties, JsonMapper.builder().build(), vnPayPaymentAdapter, exchangeRateService);
     }
 
     private void mockAuthAndOrder(UUID paymentId, String expectedUsdAmount) {

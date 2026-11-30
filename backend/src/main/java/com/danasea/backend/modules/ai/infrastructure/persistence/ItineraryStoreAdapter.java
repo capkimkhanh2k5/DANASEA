@@ -39,9 +39,9 @@ import com.danasea.backend.modules.communication.application.usecases.SendNotifi
 import com.danasea.backend.modules.communication.domain.models.NotificationChannel;
 import com.danasea.backend.shared.i18n.LocalizedMessageRef;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -322,7 +322,7 @@ public class ItineraryStoreAdapter implements ItineraryStorePort {
         try {
             List<Alternative> alternatives = mapper.readValue(entity.getAlternativesJson(), new TypeReference<>() {});
             return new Preview(entity.getId(), alternatives, entity.getCreatedAt(), entity.getExpiresAt(), false);
-        } catch (JsonProcessingException exception) { throw new IllegalStateException("Cannot read itinerary preview", exception); }
+        } catch (JacksonException exception) { throw new IllegalStateException("Cannot read itinerary preview", exception); }
     }
 
     private Proposal proposal(AiItineraryProposalJpaEntity entity) {
@@ -339,14 +339,14 @@ public class ItineraryStoreAdapter implements ItineraryStorePort {
 
     private String serialize(Object value) {
         try { return mapper.writeValueAsString(value); }
-        catch (JsonProcessingException exception) { throw new IllegalStateException("Cannot serialize itinerary", exception); }
+        catch (JacksonException exception) { throw new IllegalStateException("Cannot serialize itinerary", exception); }
     }
 
     private ItineraryPlan readPlan(String json) {
         try {
             var root = mapper.readTree(json);
             if (root != null && root.isObject() && root.path("context").isObject()) {
-                var ctx = (com.fasterxml.jackson.databind.node.ObjectNode) root.get("context");
+                var ctx = (tools.jackson.databind.node.ObjectNode) root.get("context");
                 if (!ctx.hasNonNull("limit") || ctx.path("limit").asInt(0) < 1) {
                     ctx.put("limit", 15);
                 }
@@ -359,7 +359,7 @@ public class ItineraryStoreAdapter implements ItineraryStorePort {
                 return mapper.treeToValue(root, ItineraryPlan.class);
             }
             return mapper.readValue(json, ItineraryPlan.class);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Cannot read itinerary", exception);
         }
     }

@@ -28,8 +28,8 @@ import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 
 @AutoConfigureMockMvc

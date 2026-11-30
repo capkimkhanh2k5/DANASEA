@@ -34,8 +34,9 @@ import com.danasea.backend.modules.vendor.infrastructure.persistence.entities.Ve
 import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorDocumentRepository;
 import com.danasea.backend.modules.vendor.infrastructure.persistence.repositories.JpaVendorRepository;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,7 +72,7 @@ class VendorDocumentCategoryHttpIntegrationTest extends BaseSecurityIntegrationT
     @Autowired JpaServiceRepository services;
     @Autowired PasswordEncoder encoder;
 
-    final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper json = JsonMapper.builder().findAndAddModules().build();
     final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     final Path evidence = Path.of("target/vendor-document-category-http-evidence.jsonl");
     UUID adminId;
@@ -282,7 +283,7 @@ class VendorDocumentCategoryHttpIntegrationTest extends BaseSecurityIntegrationT
         var auditResponse = get(auditPath, adminToken, 200);
         assertThat(auditResponse.path("entityId").asText()).isEqualTo(licenseId.toString());
         assertThat(auditResponse.path("metadata").asText()).contains("Rejection reason: Expired evidence");
-        assertThat(get("/api/admin/audit-logs?size=100", adminToken, 200).findValuesAsText("metadata"))
+        assertThat(get("/api/admin/audit-logs?size=100", adminToken, 200).findValuesAsString("metadata"))
                 .anySatisfy(value -> assertThat(value).contains("Rejection reason: Expired evidence"));
         get(auditPath, "", 401);
         get(auditPath, vendorToken, 403);

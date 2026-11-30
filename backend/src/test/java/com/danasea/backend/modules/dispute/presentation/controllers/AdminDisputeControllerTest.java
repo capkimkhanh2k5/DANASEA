@@ -9,8 +9,8 @@ import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.presentation.dtos.DisputeResponse;
 import com.danasea.backend.modules.dispute.presentation.dtos.ResolveDisputeRequest;
 import com.danasea.backend.modules.dispute.presentation.handlers.DisputeExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,8 +65,7 @@ class AdminDisputeControllerTest {
     void setUp() {
         disputeId = UUID.randomUUID();
 
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
 
         DisputeExceptionHandler exceptionHandler = new DisputeExceptionHandler();
         mockMvc = MockMvcBuilders.standaloneSetup(adminDisputeController)

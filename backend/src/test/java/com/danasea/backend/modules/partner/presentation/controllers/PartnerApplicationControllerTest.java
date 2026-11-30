@@ -13,7 +13,8 @@ import com.danasea.backend.modules.partner.presentation.dtos.SubmitPartnerApplic
 import com.danasea.backend.modules.partner.presentation.handlers.PartnerExceptionHandler;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtAuthenticationFilter;
 import com.danasea.backend.security.authentication.presentation.filter.RateLimitFilter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -111,7 +112,7 @@ class PartnerApplicationControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    private ObjectMapper objectMapper = new ObjectMapper();
+    private ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @MockitoBean
     private SubmitPartnerApplicationUseCase submitUseCase;

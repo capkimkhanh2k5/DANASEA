@@ -12,7 +12,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.danasea.backend.configs.properties.CorsProperties;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.presentation.ErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -36,7 +37,7 @@ public class CookieOriginValidationFilter extends OncePerRequestFilter {
         CorsProperties corsProperties = corsPropertiesProvider.getIfAvailable(
                 () -> new CorsProperties(List.of()));
         this.allowedOrigins = Set.copyOf(corsProperties.allowedOrigins());
-        this.objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        this.objectMapper = objectMapperProvider.getIfAvailable(JsonMapper::new);
         this.messages = messagesProvider.getIfAvailable(LocalizedMessageService::standalone);
     }
 

@@ -21,7 +21,8 @@ import com.danasea.backend.modules.systemconfig.infrastructure.persistence.entit
 import com.danasea.backend.modules.systemconfig.infrastructure.persistence.repositories.JpaSystemConfigRepository;
 import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -55,7 +56,7 @@ import static org.mockito.Mockito.*;
 @DisplayName("Empirical Adversarial Challenger Verification Suite")
 public class EmpiricalAdversarialChallengerTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     // =========================================================================
     // SECTION 1: POLICY KEYWORD REJECTION ADVERSARIAL TESTS

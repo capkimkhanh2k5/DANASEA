@@ -29,12 +29,13 @@ import com.danasea.backend.modules.order.domain.exceptions.PaymentGatewayExcepti
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundRequest;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundStatus;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class VNPayPaymentAdapterTest {
     private static final String API = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
     private static final String SECRET = "test-only-vnpay-signing-secret-32-chars";
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
     private VNPayPaymentAdapter adapter;
     private MockRestServiceServer server;
     private GatewayRefundRequest request;

@@ -59,9 +59,8 @@ import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.mockito.Mockito;
 
 class VendorCopilotServiceIntentTest {
@@ -86,9 +85,7 @@ class VendorCopilotServiceIntentTest {
         llmClient = mock(LlmClientPort.class);
         var moderationPort = mock(ModerationPort.class);
         var assessTextUseCase = mock(AssessTextUseCase.class);
-        var mapper = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        var mapper = JsonMapper.builder().build();
 
         var reviewCoaching = new VendorReviewCoachingUseCase(vendorAiData, insightStore, decisionModel, llmClient, assessTextUseCase, mapper);
         var listingOptimizer = new VendorListingOptimizerUseCase(vendorAiData, insightStore, decisionModel, assessTextUseCase, mapper);

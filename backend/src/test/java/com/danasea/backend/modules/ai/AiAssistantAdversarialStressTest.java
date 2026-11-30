@@ -14,7 +14,8 @@ import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.infrastructure.redis.RedisRateLimiter;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
 import com.danasea.backend.modules.service.application.usecases.GetPublicServiceDetailUseCase;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.distributed.BucketProxy;
 import io.github.bucket4j.distributed.proxy.RemoteBucketBuilder;
@@ -322,7 +323,7 @@ public class AiAssistantAdversarialStressTest {
                     moderationPort,
                     chatHistoryService,
                     Collections.emptyList(),
-                    new ObjectMapper(),
+                    JsonMapper.builder().build(),
                     auditLogService
             );
         }

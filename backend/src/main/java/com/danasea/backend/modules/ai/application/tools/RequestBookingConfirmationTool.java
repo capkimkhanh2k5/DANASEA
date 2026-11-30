@@ -21,8 +21,9 @@ import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundExce
 import com.danasea.backend.modules.service.domain.ports.ServiceAvailabilityPort;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class RequestBookingConfirmationTool implements ConversationAwareToolExecutor {
@@ -71,7 +72,7 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
     }
 
     public RequestBookingConfirmationTool() {
-        this(new ObjectMapper());
+        this(JsonMapper.builder().build());
     }
 
     @Override

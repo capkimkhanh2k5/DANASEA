@@ -21,8 +21,7 @@ import com.danasea.backend.modules.settlement.domain.exceptions.PayoutAmountExce
 import com.danasea.backend.modules.settlement.domain.exceptions.PayoutRequestNotFoundException;
 import com.danasea.backend.modules.settlement.domain.exceptions.SettlementNotFinalizedException;
 import com.danasea.backend.modules.settlement.presentation.handlers.SettlementExceptionHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +34,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -64,7 +63,7 @@ class PayoutRequestControllerTest {
 
     private MockMvc mockMvcVendor;
     private MockMvc mockMvcAdmin;
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
     @Mock
     private CreatePayoutRequestUseCase createPayoutRequestUseCase;
@@ -106,19 +105,18 @@ class PayoutRequestControllerTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
 
         mockMvcVendor = MockMvcBuilders.standaloneSetup(vendorPayoutRequestController)
                 .setControllerAdvice(new SettlementExceptionHandler())
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
                 .build();
 
         mockMvcAdmin = MockMvcBuilders.standaloneSetup(adminPayoutRequestController)
                 .setControllerAdvice(new SettlementExceptionHandler())
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
                 .build();
 
         userId = UUID.randomUUID();

@@ -26,7 +26,8 @@ import com.danasea.backend.modules.ai.domain.models.AiMessage;
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.danasea.backend.modules.ai.support.AiAcceptanceRecorder;
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
 
@@ -60,14 +61,14 @@ class ProxyLiveSmokeTest {
         long start = System.nanoTime();
         try (var budget = AiExecutionBudget.open(Duration.ofSeconds(120), 6)) {
             var prepared = window.prepare(request);
-            String serialized = new ObjectMapper().writeValueAsString(prepared.request());
+            String serialized = JsonMapper.builder().build().writeValueAsString(prepared.request());
             assertThat(prepared.removedMessages()).isPositive();
             assertThat(prepared.inputEstimate()).isLessThanOrEqualTo(15808);
             assertThat(serialized).contains("Earlier user quotations", "I cannot swim", question);
             var response = HttpRequestDeadline.execute(Duration.ofSeconds(120),
                     () -> transport.post().uri("/chat/completions").header("Authorization", "Bearer " + key)
                             .body(prepared.request()).retrieve().body(String.class));
-            var responseTree = new ObjectMapper().readTree(response);
+            var responseTree = JsonMapper.builder().build().readTree(response);
             assertThat(responseTree.path("choices").path(0).path("finish_reason").asText()).isEqualTo("stop");
             assertThat(responseTree.path("choices").path(0).path("message").path("content").asText().toLowerCase(Locale.ROOT))
                     .containsAnyOf("cannot", "can't", "not", "don't", "không");
@@ -79,7 +80,7 @@ class ProxyLiveSmokeTest {
                     "latency_ms", (System.nanoTime() - start) / 1_000_000.0));
             System.out.printf("Proxy live compaction model=%s removed=%d estimate=%d reportedInput=%d method=%s originalChars=%d compactedChars=%d seconds=%.2f%n", model,
                     prepared.removedMessages(), prepared.inputEstimate(), reportedInput, prepared.countingMethod(),
-                    new ObjectMapper().writeValueAsString(request).length(), serialized.length(), (System.nanoTime() - start) / 1_000_000_000.0);
+                    JsonMapper.builder().build().writeValueAsString(request).length(), serialized.length(), (System.nanoTime() - start) / 1_000_000_000.0);
         }
     }
 
@@ -91,7 +92,7 @@ class ProxyLiveSmokeTest {
         var client = new CliProxyLlmClient(RestClient.builder(), null, properties);
         var moderation = new CliProxyModerationClient(RestClient.builder(), properties,
                 new HttpClientProperties(Duration.ofSeconds(5), Duration.ofSeconds(10)),
-                new ObjectMapper());
+                JsonMapper.builder().build());
         var message = new AiMessage();
         message.setRole(AiMessageRole.USER);
         message.setContent("Which destination does DANASEA specialize in? Answer briefly.");

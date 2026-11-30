@@ -47,10 +47,10 @@ import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -2216,7 +2216,7 @@ public class RoleCopilotUseCase {
                 attachArtifactArgsAndPeriod(artifact, args);
                 artifact.put("data", mapper.readerFor(Object.class)
                         .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-                        .readValue(result.traverse(mapper)));
+                        .readValue(mapper.treeAsTokens(result)));
                 artifacts.add(artifact);
                 toolsUsed.add(toolName);
             } else if (result != null && result.has("error")) {
@@ -2283,7 +2283,7 @@ public class RoleCopilotUseCase {
             attachArtifactArgsAndPeriod(artifact, args);
             artifact.put("data", mapper.readerFor(Object.class)
                     .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-                    .readValue(result.traverse(mapper)));
+                    .readValue(mapper.treeAsTokens(result)));
             artifacts.add(artifact);
             toolsUsed.add(toolName);
             return result;

@@ -15,10 +15,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,7 +42,7 @@ public class AiEvalFaultInjector {
     ) {
         this.enabled = enabled;
         this.profileFile = (profileFile == null || profileFile.isBlank()) ? null : Path.of(profileFile.trim());
-        this.mapper = mapper != null ? mapper : new ObjectMapper();
+        this.mapper = mapper != null ? mapper : JsonMapper.builder().build();
     }
 
     public boolean isEnabled() {

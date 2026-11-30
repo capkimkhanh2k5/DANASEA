@@ -104,9 +104,8 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class VendorAdminAiFeaturesTest {
 
@@ -127,9 +126,7 @@ class VendorAdminAiFeaturesTest {
     private final JpaServiceRepository serviceRepo = mock(JpaServiceRepository.class);
     private final JpaServiceSlotRepository slotRepo = mock(JpaServiceSlotRepository.class);
 
-    private final ObjectMapper mapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private VendorReviewCoachingUseCase reviewCoachingUseCase;
     private VendorListingOptimizerUseCase listingOptimizerUseCase;

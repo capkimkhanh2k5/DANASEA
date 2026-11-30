@@ -18,7 +18,8 @@ import com.danasea.backend.configs.properties.HttpClientProperties;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.domain.exceptions.AiModerationUnavailableException;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -109,7 +110,7 @@ class ProxyDeadlineRoutingTest {
             respond(exchange, 200, COMPLETE.replace("OK", "BENIGN"));
         });
         var moderation = new CliProxyModerationClient(RestClient.builder(), properties(server),
-                new HttpClientProperties(Duration.ofSeconds(2), Duration.ofSeconds(10)), new ObjectMapper());
+                new HttpClientProperties(Duration.ofSeconds(2), Duration.ofSeconds(10)), JsonMapper.builder().build());
         long start = System.nanoTime();
         try (var budget = AiExecutionBudget.open(Duration.ofMillis(500), 6)) {
             assertThatThrownBy(() -> moderation.isSafe("Xin chào")).isInstanceOf(AiModerationUnavailableException.class);
