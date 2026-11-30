@@ -177,19 +177,38 @@ describe('categoriesModel - saveCategory & demo guards', () => {
     assert.equal(res.savedItem?.requiresSafetyCert, true);
   });
 
-  it('updates existing category when editing in demo mode', () => {
-    const res = saveCategory(mockCategories, {
+  it('updates existing category when editing in demo mode without overwriting omitted parentId or iconUrl', () => {
+    const customCategories: Category[] = [
+      {
+        ...mockCategories[0],
+        parentId: 'parent-root-1',
+        iconUrl: 'sports_kabaddi',
+      },
+    ];
+    const res = saveCategory(customCategories, {
       name: 'Chèo SUP Nâng Cao',
       nameEn: 'Advanced SUP',
       slug: 'cheo-sup-nang-cao',
-      parentId: '',
-      iconUrl: 'surfing',
       isActive: true,
       requiresSafetyCert: false,
     }, 'cat-1', true);
     const updated = res.updatedList.find(c => c.id === 'cat-1');
     assert.equal(updated?.name, 'Chèo SUP Nâng Cao');
     assert.equal(updated?.requiresSafetyCert, false);
+    assert.equal(updated?.parentId, 'parent-root-1');
+    assert.equal(updated?.iconUrl, 'sports_kabaddi');
+  });
+
+  it('creates new category with root parentId and empty iconUrl when omitted', () => {
+    const res = saveCategory(mockCategories, {
+      name: 'Trải nghiệm mới',
+      nameEn: 'New Experience',
+      slug: 'trai-nghiem-moi',
+      isActive: true,
+      requiresSafetyCert: null,
+    }, null, true);
+    assert.equal(res.savedItem?.parentId, '');
+    assert.equal(res.savedItem?.iconUrl, '');
   });
 });
 

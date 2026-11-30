@@ -5,10 +5,12 @@ import {
   filterMasterOrders,
   formatSubOrderCommissionRate,
   getOrderStatusMeta,
+  matchesOrderStatusTab,
   normalizeCommissionRatePercent,
   ordersToCsv,
   resolveEntityDisplayCode,
   type AdminDisplayOrder,
+  type AdminOrderTabFilter,
 } from '../ordersModel.ts';
 import type { MasterOrder } from '../../../../types/index.ts';
 
@@ -26,17 +28,25 @@ describe('ordersModel — formatDisplayCode and SUB prefix', () => {
 });
 
 describe('ordersModel — filterMasterOrders across all statuses', () => {
-  const sampleOrders: MasterOrder[] = [
-    { id: 'ord-1', customerId: 'c-1', status: 'COMPLETED' as unknown as MasterOrder['status'], totalAmount: 100, discountAmount: 0, discountCodeId: '' },
-    { id: 'ord-2', customerId: 'c-2', status: 'PAID' as unknown as MasterOrder['status'], totalAmount: 200, discountAmount: 0, discountCodeId: '' },
-    { id: 'ord-3', customerId: 'c-3', status: 'CANCELLED' as unknown as MasterOrder['status'], totalAmount: 300, discountAmount: 0, discountCodeId: '' },
+  const sampleOrders: AdminDisplayOrder[] = [
+    { id: 'ord-1', customerId: 'c-1', status: 'COMPLETED' as unknown as MasterOrder['status'], paymentStatus: 'PAID', totalAmount: 100, discountAmount: 0, discountCodeId: '' },
+    { id: 'ord-2', customerId: 'c-2', status: 'PAID' as unknown as MasterOrder['status'], paymentStatus: 'PAID', totalAmount: 200, discountAmount: 0, discountCodeId: '' },
+    { id: 'ord-3', customerId: 'c-3', status: 'CANCELLED' as unknown as MasterOrder['status'], paymentStatus: 'REFUNDED', totalAmount: 300, discountAmount: 0, discountCodeId: '' },
+    { id: 'ord-4', customerId: 'c-4', status: 'PENDING_PAYMENT' as unknown as MasterOrder['status'], paymentStatus: 'UNPAID', totalAmount: 400, discountAmount: 0, discountCodeId: '' },
+    { id: 'ord-5', customerId: 'c-5', status: 'PARTIALLY_COMPLETED' as unknown as MasterOrder['status'], paymentStatus: 'PAID', totalAmount: 500, discountAmount: 0, discountCodeId: '' },
   ];
 
   test('filters by all returns all items', () => {
-    assert.equal(filterMasterOrders(sampleOrders, '', 'all').length, 3);
+    assert.equal(filterMasterOrders(sampleOrders, '', 'all').length, 5);
   });
 
-  test('filters by PAID status accurately', () => {
+  test('filters by PENDING_PAYMENT status accurately', () => {
+    const pendingPayment = filterMasterOrders(sampleOrders, '', 'PENDING_PAYMENT');
+    assert.equal(pendingPayment.length, 1);
+    assert.equal(pendingPayment[0].id, 'ord-4');
+  });
+
+  test('filters by PAID status without merging PARTIALLY_COMPLETED', () => {
     const paid = filterMasterOrders(sampleOrders, '', 'PAID');
     assert.equal(paid.length, 1);
     assert.equal(paid[0].id, 'ord-2');
@@ -52,6 +62,20 @@ describe('ordersModel — filterMasterOrders across all statuses', () => {
     const cancelled = filterMasterOrders(sampleOrders, '', 'CANCELLED');
     assert.equal(cancelled.length, 1);
     assert.equal(cancelled[0].id, 'ord-3');
+  });
+
+  test('filters REFUNDED tab by paymentStatus === REFUNDED', () => {
+    const refunded = filterMasterOrders(sampleOrders, '', 'REFUNDED');
+    assert.equal(refunded.length, 1);
+    assert.equal(refunded[0].id, 'ord-3');
+  });
+
+  test('tab counter predicate matches filterMasterOrders for every tab', () => {
+    const tabs: AdminOrderTabFilter[] = ['all', 'PENDING_PAYMENT', 'PAID', 'COMPLETED', 'CANCELLED', 'REFUNDED'];
+    for (const tab of tabs) {
+      const count = sampleOrders.filter(o => matchesOrderStatusTab(o, tab)).length;
+      assert.equal(filterMasterOrders(sampleOrders, '', tab).length, count);
+    }
   });
 });
 

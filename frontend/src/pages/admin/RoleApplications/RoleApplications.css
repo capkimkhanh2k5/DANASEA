@@ -10,20 +10,17 @@
   overflow: hidden;
 }
 
-.admin-role-applications-header {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 20px 12px;
+.admin-role-applications .admin-filter-tabs {
+  padding: 4px 20px 0;
+  margin: 0;
   border-bottom: 1px solid #e2e8f0;
 }
 
-.admin-role-applications .admin-filter-tabs {
-  padding: 0 20px;
-  margin: 0;
-  border-bottom: 1px solid #e2e8f0;
+.admin-role-applications-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .admin-role-applications .admin-workspace-toolbar {

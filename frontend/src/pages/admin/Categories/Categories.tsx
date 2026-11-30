@@ -1,18 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  Anchor,
-  Compass,
-  FolderKanban,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
-  Ship,
-  Sun,
   Trash2,
-  Waves,
-  Wind,
 } from 'lucide-react';
 import { MOCK_ADMIN_CATEGORIES } from '../../../data/adminMockData';
 import { adminCategoryService, getAdminCategoryError } from '../../../services/adminCategoryService';
@@ -38,20 +31,6 @@ import {
 } from './categoriesModel';
 import './Categories.css';
 
-const ICON_PRESETS: { key: string; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
-  { key: 'surfing', label: 'Lướt sóng / SUP', icon: Waves },
-  { key: 'speed', label: 'Cano / Tốc độ', icon: Ship },
-  { key: 'scuba_diving', label: 'Lặn biển', icon: Anchor },
-  { key: 'kayaking', label: 'Kayak', icon: Wind },
-  { key: 'sailing', label: 'Du thuyền', icon: Compass },
-  { key: 'waves', label: 'Vui chơi biển', icon: Sun },
-];
-
-function getCategoryIcon(key: string) {
-  const preset = ICON_PRESETS.find(p => p.key === key);
-  return preset ? preset.icon : FolderKanban;
-}
-
 export function Categories() {
   const location = useLocation();
   const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
@@ -69,8 +48,6 @@ export function Categories() {
   const [formName, setFormName] = useState('');
   const [formNameEn, setFormNameEn] = useState('');
   const [formSlug, setFormSlug] = useState('');
-  const [formParentId, setFormParentId] = useState('');
-  const [formIcon, setFormIcon] = useState('surfing');
   const [formIsActive, setFormIsActive] = useState(true);
   const [formRequiresCert, setFormRequiresCert] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -150,8 +127,6 @@ export function Categories() {
     setFormName('');
     setFormNameEn('');
     setFormSlug('');
-    setFormParentId('');
-    setFormIcon('surfing');
     setFormIsActive(true);
     setFormRequiresCert(false);
     setFormError(null);
@@ -163,8 +138,6 @@ export function Categories() {
     setFormName(category.name);
     setFormNameEn(category.nameEn);
     setFormSlug(category.slug);
-    setFormParentId(category.parentId || '');
-    setFormIcon(category.iconUrl || 'surfing');
     setFormIsActive(category.isActive);
     setFormRequiresCert(category.requiresSafetyCert === true);
     setFormError(null);
@@ -185,8 +158,6 @@ export function Categories() {
       name: formName,
       nameEn: formNameEn,
       slug: formSlug,
-      parentId: formParentId,
-      iconUrl: formIcon,
       isActive: formIsActive,
       requiresSafetyCert: formRequiresCert,
     };
@@ -219,7 +190,6 @@ export function Categories() {
           name: formName.trim(),
           nameEn: formNameEn.trim() || undefined,
           slug: formSlug.trim(),
-          iconUrl: formIcon,
           isActive: formIsActive,
           requiresSafetyCert: formRequiresCert,
         });
@@ -228,7 +198,8 @@ export function Categories() {
           name: updated.name,
           nameEn: updated.nameEn || '',
           slug: updated.slug,
-          iconUrl: updated.iconUrl || 'surfing',
+          parentId: updated.parentId ?? c.parentId ?? '',
+          iconUrl: updated.iconUrl || c.iconUrl || 'surfing',
           isActive: updated.isActive,
           requiresSafetyCert: updated.requiresSafetyCert ?? c.requiresSafetyCert ?? null,
         } : c));
@@ -238,8 +209,6 @@ export function Categories() {
           name: formName.trim(),
           nameEn: formNameEn.trim() || undefined,
           slug: formSlug.trim(),
-          parentId: formParentId || undefined,
-          iconUrl: formIcon,
           requiresSafetyCert: formRequiresCert,
         });
         const newCat: Category = {
@@ -324,19 +293,7 @@ export function Categories() {
   return (
     <div className="admin-workspace-page admin-categories">
       {/* 4. Category Table Workspace */}
-      <section className="admin-categories-list" aria-labelledby="categories-list-title">
-        <div className="admin-categories-list-heading">
-          <h2 id="categories-list-title">Danh sách phân loại trải nghiệm</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span>
-              {filtered.length} / {visibleCategories.length} danh mục
-            </span>
-            <AdminButton variant="primary" onClick={openCreateDrawer}>
-              <Plus size={16} aria-hidden="true" /> Thêm danh mục
-            </AdminButton>
-          </div>
-        </div>
-
+      <section className="admin-categories-list" aria-label="Danh sách phân loại trải nghiệm">
         {/* Filter Tabs */}
         <AdminFilterTabs
           label="Lọc trạng thái danh mục"
@@ -384,9 +341,17 @@ export function Categories() {
               placeholder="Tìm theo tên danh mục hoặc slug..."
             />
           </label>
-          {(searchQuery || statusFilter !== 'all' || certFilter !== 'all') && (
-            <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
-          )}
+          <div className="admin-categories-toolbar-actions">
+            <span className="admin-categories-result-count" role="status" aria-live="polite">
+              {filtered.length} / {visibleCategories.length} danh mục
+            </span>
+            {(searchQuery || statusFilter !== 'all' || certFilter !== 'all') && (
+              <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
+            )}
+            <AdminButton variant="primary" onClick={openCreateDrawer}>
+              <Plus size={16} aria-hidden="true" /> Thêm danh mục
+            </AdminButton>
+          </div>
         </div>
 
         {/* Loading & Error States */}
@@ -414,7 +379,7 @@ export function Categories() {
             <caption className="sr-only">Danh mục trải nghiệm du lịch biển</caption>
             <thead>
               <tr>
-                <th scope="col">Biểu tượng & Tên danh mục</th>
+                <th scope="col">Tên danh mục</th>
                 <th scope="col">Đường dẫn (Slug URL)</th>
                 <th scope="col">Chứng chỉ an toàn</th>
                 <th scope="col">Hiển thị</th>
@@ -425,18 +390,12 @@ export function Categories() {
             </thead>
             <tbody>
               {paginatedCategories.map(cat => {
-                const IconComponent = getCategoryIcon(cat.iconUrl);
                 return (
                   <tr key={cat.id}>
                     <td>
                       <div className="admin-categories-identity">
-                        <div className="admin-categories-icon-badge" aria-hidden="true">
-                          <IconComponent size={22} />
-                        </div>
-                        <div>
-                          <strong>{cat.name}</strong>
-                          <span>{cat.nameEn}</span>
-                        </div>
+                        <strong>{cat.name}</strong>
+                        <span>{cat.nameEn}</span>
                       </div>
                     </td>
                     <td>
@@ -572,54 +531,16 @@ export function Categories() {
             </label>
           </div>
 
-          <div className="admin-categories-form-row">
-            <label className="admin-field">
-              <span>Mã định danh URL (slug) *</span>
-              <input
-                type="text"
-                value={formSlug}
-                onChange={e => setFormSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-                placeholder="VD: cheo-sup-kayak"
-                required
-              />
-              <small>Đường dẫn hiển thị: danasea.vn/{formSlug || 'ten-danh-muc'}</small>
-            </label>
-
-            <label className="admin-field">
-              <span>Danh mục cha (tùy chọn)</span>
-              <select value={formParentId} onChange={e => setFormParentId(e.target.value)}>
-                <option value="">Không có danh mục cha (Cấp 1)</option>
-                {categories
-                  .filter(c => !editingCategory || c.id !== editingCategory.id)
-                  .map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          </div>
-
           <label className="admin-field">
-            <span>Biểu tượng hiển thị</span>
-            <div className="admin-categories-icon-picker">
-              {ICON_PRESETS.map(preset => {
-                const Icon = preset.icon;
-                const isSelected = formIcon === preset.key;
-                return (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    className="admin-categories-icon-opt"
-                    data-selected={isSelected}
-                    onClick={() => setFormIcon(preset.key)}
-                    title={preset.label}
-                  >
-                    <Icon size={20} />
-                  </button>
-                );
-              })}
-            </div>
+            <span>Mã định danh URL (slug) *</span>
+            <input
+              type="text"
+              value={formSlug}
+              onChange={e => setFormSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+              placeholder="VD: cheo-sup-kayak"
+              required
+            />
+            <small>Đường dẫn hiển thị: danasea.vn/{formSlug || 'ten-danh-muc'}</small>
           </label>
 
           <div className="admin-categories-toggle-row">

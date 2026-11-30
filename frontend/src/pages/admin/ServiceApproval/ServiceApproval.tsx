@@ -273,14 +273,7 @@ export function ServiceApproval() {
   return (
     <div className="admin-workspace-page admin-services">
       {/* 4. Main Service List & Workspace */}
-      <section className="admin-services-list" aria-labelledby="services-list-title">
-        <div className="admin-services-list-heading">
-          <h2 id="services-list-title">Danh sách dịch vụ trải nghiệm biển</h2>
-          <span>
-            {filtered.length} / {visibleServices.length} dịch vụ
-          </span>
-        </div>
-
+      <section className="admin-services-list" aria-label="Danh sách dịch vụ trải nghiệm biển">
         {/* Status Filter Tabs */}
         <AdminFilterTabs
           label="Lọc trạng thái dịch vụ"
@@ -315,6 +308,9 @@ export function ServiceApproval() {
           </label>
 
           <div className="admin-services-filter-controls">
+            <span className="admin-services-result-count" role="status" aria-live="polite">
+              {filtered.length} / {visibleServices.length} dịch vụ
+            </span>
             <label className="admin-field admin-services-category-filter">
               <Filter size={16} aria-hidden="true" />
               <span>Danh mục</span>

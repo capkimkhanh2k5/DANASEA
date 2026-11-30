@@ -49,8 +49,8 @@ export type CategoryFormData = {
   name: string;
   nameEn: string;
   slug: string;
-  parentId: string;
-  iconUrl: string;
+  parentId?: string;
+  iconUrl?: string;
   isActive: boolean;
   requiresSafetyCert: boolean | null;
 };
@@ -86,8 +86,8 @@ export function saveCategory(
       name: data.name.trim(),
       nameEn: data.nameEn.trim(),
       slug: data.slug.trim(),
-      parentId: data.parentId || '',
-      iconUrl: data.iconUrl || 'surfing',
+      parentId: data.parentId !== undefined ? (data.parentId || '') : existing.parentId,
+      iconUrl: data.iconUrl !== undefined ? (data.iconUrl || 'surfing') : existing.iconUrl,
       isActive: data.isActive,
       requiresSafetyCert: data.requiresSafetyCert,
       updatedAt: now,
@@ -105,7 +105,7 @@ export function saveCategory(
     nameEn: data.nameEn.trim(),
     slug: data.slug.trim(),
     parentId: data.parentId || '',
-    iconUrl: data.iconUrl || 'surfing',
+    iconUrl: data.iconUrl ?? '',
     isActive: data.isActive,
     requiresSafetyCert: data.requiresSafetyCert,
     createdAt: now,
