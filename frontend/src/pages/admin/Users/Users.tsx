@@ -365,22 +365,7 @@ export function Users() {
   return (
     <div className="admin-workspace-page admin-users">
       {/* 4. Main List Section */}
-      <section className="admin-users-list" aria-labelledby="users-list-title">
-        <div className="admin-users-list-heading">
-          <h2 id="users-list-title">Danh sách tài khoản hệ thống</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>
-              {filtered.length} / {visibleUsers.length} tài khoản
-            </span>
-            <AdminButton variant="secondary" onClick={handleExportCSV}>
-              <Download size={15} aria-hidden="true" /> Xuất CSV
-            </AdminButton>
-            <AdminButton variant="primary" onClick={() => setIsAddAdminOpen(true)}>
-              <UserPlus size={16} aria-hidden="true" /> Thêm Quản trị viên
-            </AdminButton>
-          </div>
-        </div>
-
+      <section className="admin-users-list" aria-label="Danh sách tài khoản hệ thống">
         {/* Filter Tabs */}
         <AdminFilterTabs
           label="Lọc theo vai trò hoặc trạng thái"
@@ -420,26 +405,39 @@ export function Users() {
             />
           </label>
 
-          <label className="admin-field admin-users-email-filter">
-            <Mail size={16} aria-hidden="true" />
-            <span>Xác thực email</span>
-            <select
-              value={emailFilter}
-              onChange={e => {
-                setEmailFilter(e.target.value as UserEmailFilter);
-                setCurrentPage(1);
-              }}
-              aria-label="Lọc theo xác thực email"
-            >
-              <option value="all">Tất cả tình trạng</option>
-              <option value="verified">Đã xác minh</option>
-              <option value="unverified">Chưa xác minh</option>
-            </select>
-          </label>
+          <div className="admin-users-toolbar-actions">
+            <label className="admin-field admin-users-email-filter">
+              <Mail size={16} aria-hidden="true" />
+              <span>Xác thực email</span>
+              <select
+                value={emailFilter}
+                onChange={e => {
+                  setEmailFilter(e.target.value as UserEmailFilter);
+                  setCurrentPage(1);
+                }}
+                aria-label="Lọc theo xác thực email"
+              >
+                <option value="all">Tất cả tình trạng</option>
+                <option value="verified">Đã xác minh</option>
+                <option value="unverified">Chưa xác minh</option>
+              </select>
+            </label>
 
-          {(searchQuery || roleFilter !== 'all' || statusFilter !== 'all' || emailFilter !== 'all') && (
-            <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
-          )}
+            <span className="admin-users-result-count" role="status" aria-live="polite">
+              {filtered.length} / {visibleUsers.length} tài khoản
+            </span>
+
+            {(searchQuery || roleFilter !== 'all' || statusFilter !== 'all' || emailFilter !== 'all') && (
+              <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
+            )}
+
+            <AdminButton variant="secondary" onClick={handleExportCSV}>
+              <Download size={15} aria-hidden="true" /> Xuất CSV
+            </AdminButton>
+            <AdminButton variant="primary" onClick={() => setIsAddAdminOpen(true)}>
+              <UserPlus size={16} aria-hidden="true" /> Thêm Quản trị viên
+            </AdminButton>
+          </div>
         </div>
 
         {/* Loading & Error States */}
@@ -492,7 +490,7 @@ export function Users() {
                         />
                         <div>
                           <strong>{user.fullName}</strong>
-                          <span>{user.email} · <code className="font-mono text-[11px]" title={user.id}>#{formatDisplayCode(user.id, 'USR')}</code></span>
+                          <span>{user.email}</span>
                         </div>
                       </div>
                     </td>

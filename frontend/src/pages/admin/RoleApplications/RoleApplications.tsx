@@ -180,24 +180,7 @@ export function RoleApplications() {
     <div className="admin-workspace-page admin-role-applications">
       <AdminNotice message={notice} onDismiss={() => setNotice(null)} />
 
-      <section className="admin-workspace-card" aria-labelledby="role-app-heading">
-        <div className="admin-role-applications-header">
-          <div>
-            <h1 id="role-app-heading" className="text-xl font-bold text-slate-900 tracking-tight">
-              Danh sách đăng kí hợp tác
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500 tabular-nums">
-              {totalRecords} đơn
-            </span>
-            <AdminButton onClick={fetchApplications} disabled={loading} className="p-2!">
-              <RefreshCw size={15} className={loading ? 'admin-spin' : ''} aria-hidden="true" />
-              <span className="sr-only">Làm mới dữ liệu</span>
-            </AdminButton>
-          </div>
-        </div>
-
+      <section className="admin-workspace-card" aria-label="Danh sách đăng kí hợp tác">
         {/* Filter Tabs */}
         <AdminFilterTabs
           label="Lọc theo trạng thái xét duyệt"
@@ -228,9 +211,18 @@ export function RoleApplications() {
               placeholder="Tìm tên đối tác, MST, chủ tài khoản…"
             />
           </label>
-          {(search || status !== 'all') && (
-            <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
-          )}
+          <div className="admin-role-applications-toolbar-actions">
+            <span className="text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap" role="status" aria-live="polite">
+              {totalRecords} đơn
+            </span>
+            {(search || status !== 'all') && (
+              <AdminButton onClick={resetFilters}>Xóa bộ lọc</AdminButton>
+            )}
+            <AdminButton onClick={fetchApplications} disabled={loading} className="p-2!">
+              <RefreshCw size={15} className={loading ? 'admin-spin' : ''} aria-hidden="true" />
+              <span className="sr-only">Làm mới dữ liệu</span>
+            </AdminButton>
+          </div>
         </div>
 
         {/* Loading & Error States */}
