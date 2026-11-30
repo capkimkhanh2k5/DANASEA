@@ -808,7 +808,7 @@ export function Search() {
       {/* =========================================================================
           HERO SEARCH SECTION (Ocean Background + Floating Horizontal Capsule Bar)
          ========================================================================= */}
-      <section className="relative w-full min-h-[360px] md:min-h-[420px] pt-28 sm:pt-32 pb-16 flex items-center justify-center overflow-hidden">
+      <section className="relative z-30 w-full min-h-[360px] md:min-h-[420px] pt-28 sm:pt-32 pb-16 flex items-center justify-center">
         {/* Ocean Background Image + Dark Gradient Overlay */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <img
@@ -1058,7 +1058,7 @@ export function Search() {
       {/* =========================================================================
           MAIN 2-COLUMN SEARCH LAYOUT (Airbnb-Inspired: Clean Canvas + Minimalist Sidebar)
          ========================================================================= */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-6">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-6 relative z-10">
         
         {/* Mobile Filter Toggle Button */}
         <div className="lg:hidden mb-4 flex justify-end">
