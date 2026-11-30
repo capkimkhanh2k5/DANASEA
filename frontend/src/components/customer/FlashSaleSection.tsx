@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { FlashSaleExperience } from '../../data/customerHomeData';
 import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { Clock, Star, MapPin, Flame } from 'lucide-react';
+import { Clock, Star, MapPin } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
 
 interface FlashSaleSectionProps {
@@ -135,10 +135,10 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                   loading="lazy"
                 />
 
-                {/* Discount Badge */}
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[13px] font-bold">
-                    -{item.discountPercent}%
+                {/* Discount Badge (Klook Orange Style) */}
+                <div className="absolute bottom-2.5 right-2.5 z-10">
+                  <span className="px-2 py-0.5 rounded-md bg-orange-700 text-white text-[12px] font-bold shadow-sm tracking-tight">
+                    {language === 'en' ? `Save ${item.discountPercent}%` : `Giảm ${item.discountPercent}%`}
                   </span>
                 </div>
 
@@ -167,11 +167,17 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                 <div>
                   <div className="flex items-center justify-between text-[13px] text-slate-500 mb-1">
                     <span className="font-semibold text-cyan-700">{category}</span>
-                    <span className="flex items-center gap-1 text-slate-700 font-medium">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                      <span className="tabular-nums font-bold">{item.rating.toFixed(2)}</span>
-                      <span className="text-slate-600 font-medium text-[13px]">({item.reviewCount})</span>
-                    </span>
+                    {item.reviewCount > 0 ? (
+                      <span className="flex items-center gap-1 text-slate-700 font-medium">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                        <span className="tabular-nums font-bold">{item.rating.toFixed(1)}</span>
+                        <span className="text-slate-600 font-medium text-[13px]">({item.reviewCount})</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500 text-[12px] font-medium">
+                        {language === 'vi' ? 'Chưa có đánh giá' : 'No reviews yet'}
+                      </span>
+                    )}
                   </div>
 
                   <h3 className="font-bold text-slate-900 text-sm sm:text-base line-clamp-2 leading-snug group-hover:text-cyan-700 transition-colors">
@@ -184,43 +190,24 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                   </p>
                 </div>
 
-                {/* Price & Scarcity Meter */}
-                <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2">
-                  {/* Urgency Progress Bar */}
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-[13px]">
-                      <span className="font-medium text-rose-600 flex items-center gap-1">
-                        <Flame className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                        <span>{t.flashSale.seatsLeft.replace('{count}', String(item.slotsLeft))}</span>
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full bg-rose-500 rounded-full transition-all duration-500"
-                        style={{ width: `${(item.slotsLeft / item.totalSlots) * 100}%` }}
-                      />
-                    </div>
+                {/* Price and CTA */}
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                  <div>
+                    <span className="text-[13px] text-slate-500 line-through block tabular-nums">
+                      {item.originalPrice.toLocaleString('vi-VN')}₫
+                    </span>
+                    <span className="text-base font-bold text-[#991b1b] tabular-nums">
+                      {item.salePrice.toLocaleString('vi-VN')}₫
+                      <span className="text-[13px] font-normal text-slate-600"> / {t.sections.perGuest}</span>
+                    </span>
                   </div>
 
-                  {/* Price and CTA */}
-                  <div className="flex items-center justify-between pt-1">
-                    <div>
-                      <span className="text-[13px] text-slate-500 line-through block tabular-nums">
-                        {item.originalPrice.toLocaleString('vi-VN')}₫
-                      </span>
-                      <span className="text-base font-bold text-[#991b1b] tabular-nums">
-                        {item.salePrice.toLocaleString('vi-VN')}₫
-                        <span className="text-[13px] font-normal text-slate-600"> / {t.sections.perGuest}</span>
-                      </span>
-                    </div>
-
-                    <Link
-                      to={getTourUrl(item)}
-                      className="px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white text-[13px] font-semibold transition-colors"
-                    >
-                      {t.flashSale.bookNow}
-                    </Link>
-                  </div>
+                  <Link
+                    to={getTourUrl(item)}
+                    className="px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white text-[13px] font-semibold transition-colors"
+                  >
+                    {t.flashSale.bookNow}
+                  </Link>
                 </div>
               </div>
             </div>

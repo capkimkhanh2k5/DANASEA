@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { aiService, type AssistantCard } from '../services/aiService';
 import { useAuthStore } from './useAuthStore';
 import { useLanguageStore } from './useLanguageStore';
+import type { CustomerPinnedContext } from '../components/customer/CustomerContextPinButton';
 import {
   GUEST_FREE_CHAT_LIMIT,
   clearGuestAiThread,
@@ -20,6 +21,7 @@ export interface AiChatMessage {
   role: 'user' | 'ai';
   content: string;
   timestamp: number;
+  pinnedContext?: CustomerPinnedContext;
   cards?: AssistantCard[];
   responseStatus?: string;
   requiresLogin?: boolean;
@@ -36,7 +38,7 @@ interface AiModalState {
   openAiModal: (initialPrompt?: string) => void;
   closeAiModal: () => void;
   toggleAiModal: () => void;
-  sendMessage: (prompt: string) => Promise<void>;
+  sendMessage: (prompt: string, context?: CustomerPinnedContext | null) => Promise<void>;
   prepareGuestLoginRedirect: () => void;
   syncAfterLogin: () => Promise<void>;
   resetForLogout: () => void;
@@ -172,7 +174,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
     });
   },
 
-  sendMessage: async (prompt: string) => {
+  sendMessage: async (prompt: string, context?: CustomerPinnedContext | null) => {
     if (!prompt.trim() || get().isGenerating) return;
 
     const userMessage: AiChatMessage = {
@@ -180,6 +182,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       role: 'user',
       content: prompt.trim(),
       timestamp: Date.now(),
+      pinnedContext: context || undefined,
     };
 
     const { isAuthenticated, accessToken } = useAuthStore.getState();
@@ -219,7 +222,14 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
     }));
 
     try {
-      const response = await aiService.chat(prompt.trim(), activeConversationId);
+      const effectivePrompt = context
+        ? `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
+        : prompt.trim();
+      const response = await aiService.chat(
+        effectivePrompt,
+        activeConversationId,
+        context ? { type: context.type, id: context.id } : null
+      );
       let nextGuestRemaining = get().guestRemainingTurns;
       if (isGuest) {
         if (typeof response.guestRemainingTurns === 'number') {

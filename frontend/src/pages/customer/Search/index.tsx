@@ -9,8 +9,6 @@ import {
   Heart,
   RotateCcw,
   SlidersHorizontal,
-  Users,
-  Calendar,
   ArrowRight,
   UserCheck,
   Camera,
@@ -21,11 +19,12 @@ import {
   ChevronRight,
   LifeBuoy,
   X,
-  Zap,
   Tag,
   Gift,
   Copy,
   Check,
+  Calendar,
+  Users,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -33,7 +32,6 @@ import { useLanguageStore } from '../../../store/useLanguageStore';
 import { TRANSLATIONS } from '../../../i18n/translations';
 
 import { serviceCatalogService, type ServiceQueryParams } from '../../../services/serviceCatalogService';
-import { flashSaleService, type ActiveFlashSaleItem } from '../../../services/flashSaleService';
 import { customerDiscountService } from '../../../services/customerDiscountService';
 import { categoryService } from '../../../services/categoryService';
 import type { BadgeTier } from '../../../types';
@@ -43,6 +41,7 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
   getServiceDurationMinutes,
@@ -75,8 +74,6 @@ interface DisplayExperience {
   categoryId?: string;
   categoryName?: string;
   hasPhotos?: boolean;
-  freeCancel?: boolean;
-  hasCoach?: boolean;
   distanceFromCenter?: string;
   lifeVestLabel?: string;
   secondaryAmenity?: { icon: 'user' | 'lifebuoy' | 'shield'; label: string } | null;
@@ -107,10 +104,8 @@ function getServiceAmenities(name: string, isEn: boolean) {
     lower.includes('cano');
 
   let secondaryAmenity: { icon: 'user' | 'lifebuoy' | 'shield'; label: string } | null = null;
-  let hasCoach = false;
 
   if (isGuidedOrLesson) {
-    hasCoach = true;
     secondaryAmenity = {
       icon: 'user',
       label: isEn ? 'Certified Instructor / Guide' : 'Có HLV / HDV hướng dẫn',
@@ -130,7 +125,6 @@ function getServiceAmenities(name: string, isEn: boolean) {
   return {
     lifeVestLabel: isEn ? 'Standard SOLAS life vest' : 'Áo phao đạt chuẩn SOLAS',
     secondaryAmenity,
-    hasCoach,
     policyLabel: isEn ? '100% refund if rough sea / storm' : 'Hoàn 100% nếu biển động / cấm xuất bến',
   };
 }
@@ -168,6 +162,18 @@ function calculateCenterDistance(lat?: number | null, lng?: number | null): stri
   return '3.5 km';
 }
 
+const SORT_OPTIONS: {
+  value: 'popular' | 'newest' | 'rating_desc' | 'price_asc' | 'price_desc';
+  labelEn: string;
+  labelVi: string;
+}[] = [
+  { value: 'popular', labelEn: 'Recommended', labelVi: 'Đề xuất' },
+  { value: 'newest', labelEn: 'Newest', labelVi: 'Mới nhất' },
+  { value: 'rating_desc', labelEn: 'Top Rated', labelVi: 'Đánh giá cao' },
+  { value: 'price_asc', labelEn: 'Price: Low to High', labelVi: 'Giá thấp nhất' },
+  { value: 'price_desc', labelEn: 'Price: High to Low', labelVi: 'Giá cao nhất' },
+];
+
 export function Search() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -182,15 +188,16 @@ export function Search() {
   const locationParam = searchParams.get('location') || searchParams.get('area') || '';
   const keywordParam = searchParams.get('q') || '';
   const dateParam = searchParams.get('date') || '';
-  const adultsParam = parseInt(searchParams.get('adults') || '2', 10);
-  const childrenParam = parseInt(searchParams.get('children') || '0', 10);
+  const rawGuestsParam = searchParams.get('guests') || searchParams.get('adults');
+  const parsedGuestsParam = rawGuestsParam ? parseInt(rawGuestsParam, 10) : NaN;
+  const normalizedGuestsParam =
+    !isNaN(parsedGuestsParam) && parsedGuestsParam > 0 ? Math.min(20, parsedGuestsParam) : null;
   const badgeTierParam = searchParams.get('badgeTier');
   const onSaleParam = searchParams.get('onSale');
 
   // Data states
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [services, setServices] = useState<DisplayExperience[]>([]);
-  const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
   const [personalVouchers, setPersonalVouchers] = useState<DiscountCodeResponse[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -198,40 +205,9 @@ export function Search() {
   // Search input state
   const [keyword, setKeyword] = useState<string>(keywordParam);
   const [selectedDate, setSelectedDate] = useState<string>(dateParam);
-  const [guests, setGuests] = useState<{ adults: number; children: number }>({
-    adults: isNaN(adultsParam) || adultsParam < 1 ? 2 : adultsParam,
-    children: isNaN(childrenParam) || childrenParam < 0 ? 0 : childrenParam,
-  });
-  const [activeDropdown, setActiveDropdown] = useState<'date' | 'guests' | null>(null);
-  const quickQueryRef = useRef<HTMLDivElement>(null);
-
-  const { todayStr, tomorrowStr } = useMemo(() => {
-    const today = new Date();
-    const tomorrow = new Date(today.getTime() + 86400000);
-    return {
-      todayStr: today.toISOString().split('T')[0],
-      tomorrowStr: tomorrow.toISOString().split('T')[0],
-    };
-  }, []);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (quickQueryRef.current && !quickQueryRef.current.contains(event.target as Node)) {
-        setActiveDropdown(null);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setActiveDropdown(null);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
+  const [guests, setGuests] = useState<number | null>(normalizedGuestsParam);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const datePickerRef = useRef<HTMLDivElement>(null);
 
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
@@ -242,9 +218,10 @@ export function Search() {
       if (selectedDate) nextParams.set('date', selectedDate);
       else nextParams.delete('date');
 
-      nextParams.set('guests', String(guests.adults + guests.children));
-      nextParams.set('adults', String(guests.adults));
-      nextParams.set('children', String(guests.children));
+      if (guests !== null && guests > 0) nextParams.set('guests', String(guests));
+      else nextParams.delete('guests');
+      nextParams.delete('adults');
+      nextParams.delete('children');
 
       if (selectedCategorySlugs.length > 0) nextParams.set('category', selectedCategorySlugs.join(','));
       else nextParams.delete('category');
@@ -256,40 +233,81 @@ export function Search() {
     });
   };
 
-  // Traveloka Filter States
-  // 1. Popular Filters (Bộ lọc phổ biến)
-  const [popFreeCancel, setPopFreeCancel] = useState<boolean>(false);
-  const [popTopRated, setPopTopRated] = useState<boolean>(false);
-  const [onlyTopRatedVendors, setOnlyTopRatedVendors] = useState<boolean>(
-    badgeTierParam?.toUpperCase() === 'TOP_RATED'
-  );
+  const handleDateChange = (nextDate: string) => {
+    setSelectedDate(nextDate);
+    setIsDatePickerOpen(false);
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (nextDate) nextParams.set('date', nextDate);
+      else nextParams.delete('date');
+      return nextParams;
+    });
+  };
+
+  const handleGuestsChange = (nextGuests: number | null) => {
+    const clamped = nextGuests !== null && nextGuests > 0 ? Math.min(20, nextGuests) : null;
+    setGuests(clamped);
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (clamped !== null) nextParams.set('guests', String(clamped));
+      else nextParams.delete('guests');
+      nextParams.delete('adults');
+      nextParams.delete('children');
+      return nextParams;
+    });
+  };
+
+  // Active Filter States
+  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
   const [onlyOnSale, setOnlyOnSale] = useState<boolean>(
     onSaleParam === 'true' || onSaleParam === '1'
   );
-  const [popUnder500k, setPopUnder500k] = useState<boolean>(false);
-  const [popHasCoach, setPopHasCoach] = useState<boolean>(false);
-  const [popHasPhotos, setPopHasPhotos] = useState<boolean>(false);
 
-  // 2. Area / Vùng biển Đà Nẵng
+  // Area / Vùng biển Đà Nẵng
   const [selectedAreas, setSelectedAreas] = useState<string[]>(
     locationParam ? locationParam.split(',').filter(Boolean) : []
   );
 
-  // 3. Category / Thể loại
+  // Category / Thể loại
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>(
     categoryParam ? categoryParam.split(',').filter(Boolean) : []
   );
 
-  // 4. Price Slider
+  // Price Slider
   const [priceMax, setPriceMax] = useState<number>(2500000);
 
-  // 5. Min Rating
+  // Min Rating
   const [minRating, setMinRating] = useState<number>(0);
 
-  // 6. Sort by
+  // Sort by
   const [sortBy, setSortBy] = useState<'popular' | 'newest' | 'rating_desc' | 'price_asc' | 'price_desc'>('popular');
+  const [isSortOpen, setIsSortOpen] = useState(false);
+  const sortDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as Node;
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(target)) {
+        setIsSortOpen(false);
+      }
+      if (datePickerRef.current && !datePickerRef.current.contains(target)) {
+        setIsDatePickerOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsSortOpen(false);
+        setIsDatePickerOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
   // Accordion toggle states for sidebar
-  const [collapsePop, setCollapsePop] = useState(false);
   const [collapseArea, setCollapseArea] = useState(false);
   const [collapsePrice, setCollapsePrice] = useState(false);
   const [collapseCat, setCollapseCat] = useState(false);
@@ -307,18 +325,15 @@ export function Search() {
     setCurrentPage(1);
   }, [
     keyword,
+    selectedDate,
+    guests,
     selectedAreas,
     selectedCategorySlugs,
     categories,
     priceMax,
     minRating,
-    popFreeCancel,
-    popTopRated,
     onlyTopRatedVendors,
     onlyOnSale,
-    popUnder500k,
-    popHasCoach,
-    popHasPhotos,
   ]);
 
   // 1. Fetch categories
@@ -339,21 +354,7 @@ export function Search() {
     return () => { isMounted = false; };
   }, []);
 
-  // 1b. Fetch active Flash Sales for top Merchandising Strip
-  useEffect(() => {
-    let isMounted = true;
-    flashSaleService
-      .getActiveFlashSales()
-      .then((items) => {
-        if (isMounted) setActiveFlashSales(items || []);
-      })
-      .catch(() => {
-        if (isMounted) setActiveFlashSales([]);
-      });
-    return () => { isMounted = false; };
-  }, []);
-
-  // 1c. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
+  // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {
     if (!isAuthenticated) {
       setPersonalVouchers([]);
@@ -407,6 +408,18 @@ export function Search() {
     setSelectedAreas(locationParam ? locationParam.split(',').filter(Boolean) : []);
   }
 
+  const [previousDateParam, setPreviousDateParam] = useState(dateParam);
+  if (previousDateParam !== dateParam) {
+    setPreviousDateParam(dateParam);
+    setSelectedDate(dateParam);
+  }
+
+  const [previousGuestsParam, setPreviousGuestsParam] = useState(normalizedGuestsParam);
+  if (previousGuestsParam !== normalizedGuestsParam) {
+    setPreviousGuestsParam(normalizedGuestsParam);
+    setGuests(normalizedGuestsParam);
+  }
+
   // Active human-readable category name (avoids dumping raw slugs into UI/SEO)
   const activeCategoryName = useMemo(() => {
     if (selectedCategorySlugs.length === 0) return null;
@@ -436,6 +449,8 @@ export function Search() {
           ...(onlyTopRatedVendors ? { badgeTier: 'TOP_RATED' } : {}),
           ...(onlyOnSale ? { onSale: true } : {}),
           ...(sortBy === 'newest' || sortBy === 'price_asc' || sortBy === 'price_desc' || sortBy === 'rating_desc' ? { sortBy } : {}),
+          ...(selectedDate ? { date: selectedDate } : {}),
+          ...(guests !== null && guests > 0 ? { guests } : {}),
         };
 
         const response = await serviceCatalogService.getServices(queryParams);
@@ -486,8 +501,8 @@ export function Search() {
                 flashSalePercent: promo.flashSalePercent,
                 bestVendorVoucher: promo.bestVendorVoucher,
                 hasAnyPromotion: promo.hasAnyPromotion,
-                rating: item.averageRating || 4.9,
-                reviewCount: item.reviewCount || 128,
+                rating: item.averageRating || 0,
+                reviewCount: item.reviewCount || 0,
                 location: item.address ? item.address.split(',')[0].trim() : formatAreaLocation(determinedArea, language === 'en'),
                 area: determinedArea,
                 imageUrl: getCardThumbnailUrl(item.primaryImageUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?auto=format&fit=crop&w=800&q=80'),
@@ -495,8 +510,6 @@ export function Search() {
                 vendorBadgeTier: item.vendorBadgeTier ? normalizeBadgeTier(item.vendorBadgeTier) : undefined,
                 categoryId: ('categoryId' in item && typeof item.categoryId === 'string' ? item.categoryId : undefined) || (item.name.toLowerCase().includes('sup') ? 'cheo-sup-kayak' : item.name.toLowerCase().includes('lặn') || item.name.toLowerCase().includes('san hô') ? 'lan-ngam-san-ho' : item.name.toLowerCase().includes('cano') || item.name.toLowerCase().includes('dù') ? 'cano-du-bay' : 'mo-to-nuoc-jetski'),
                 hasPhotos,
-                freeCancel: true,
-                hasCoach: amenities.hasCoach,
                 lifeVestLabel: amenities.lifeVestLabel,
                 secondaryAmenity: amenities.secondaryAmenity,
                 policyLabel: amenities.policyLabel,
@@ -520,7 +533,7 @@ export function Search() {
 
     fetchServices();
     return () => { isMounted = false; };
-  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language]);
+  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, guests]);
 
   // Toggle helpers for Traveloka Multi-Checkboxes
   const toggleArea = (area: string) => {
@@ -561,23 +574,6 @@ export function Search() {
       );
     }
 
-    // Popular Filters
-    if (popFreeCancel) {
-      result = result.filter((s) => s.freeCancel);
-    }
-    if (popTopRated) {
-      result = result.filter((s) => s.rating >= 4.8);
-    }
-    if (popUnder500k) {
-      result = result.filter((s) => s.effectivePrice <= 500000);
-    }
-    if (popHasCoach) {
-      result = result.filter((s) => s.hasCoach);
-    }
-    if (popHasPhotos) {
-      result = result.filter((s) => s.hasPhotos);
-    }
-
     // Area filter (Multi-selection)
     if (selectedAreas.length > 0) {
       result = result.filter((s) => 
@@ -612,7 +608,12 @@ export function Search() {
       result = result.filter((s) => s.rating >= minRating);
     }
 
-    // Sorting (price sort uses effectivePrice; default 'popular' preserves backend Composite Recommended order)
+    // Deals & Flash Sale filter (matches Backend ServiceRankingEngine.isOnSale: Flash Sale OR Vendor Voucher)
+    if (onlyOnSale) {
+      result = result.filter((s) => s.hasAnyPromotion);
+    }
+
+    // Sorting: preserve Backend order for 'popular' (ServiceRankingEngine composite score) and 'newest'.
     if (sortBy === 'price_asc') {
       result.sort((a, b) => a.effectivePrice - b.effectivePrice);
     } else if (sortBy === 'price_desc') {
@@ -624,16 +625,12 @@ export function Search() {
   }, [
     services,
     keyword,
-    popFreeCancel,
-    popTopRated,
-    popUnder500k,
-    popHasCoach,
-    popHasPhotos,
     selectedAreas,
     selectedCategorySlugs,
     categories,
     priceMax,
     minRating,
+    onlyOnSale,
     sortBy,
   ]);
 
@@ -653,277 +650,41 @@ export function Search() {
   }, [services]);
 
   const handleResetFilters = () => {
-    setPopFreeCancel(false);
-    setPopTopRated(false);
-    setOnlyTopRatedVendors(false);
+    setSortBy('popular');
     setOnlyOnSale(false);
-    setPopUnder500k(false);
-    setPopHasCoach(false);
-    setPopHasPhotos(false);
     setSelectedAreas([]);
     setSelectedCategorySlugs([]);
     setKeyword('');
     setSelectedDate('');
-    setGuests({ adults: 2, children: 0 });
+    setGuests(null);
+    setIsDatePickerOpen(false);
     setPriceMax(2500000);
     setMinRating(0);
     setSearchParams({});
   };
 
+  const currentSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
+  const currentSortLabel = isEn ? currentSortOption.labelEn : currentSortOption.labelVi;
+
   const hasActiveFilters = Boolean(
-    popFreeCancel ||
-    popTopRated ||
+    sortBy !== 'popular' ||
     onlyTopRatedVendors ||
     onlyOnSale ||
-    popUnder500k ||
-    popHasCoach ||
-    popHasPhotos ||
     selectedAreas.length > 0 ||
     selectedCategorySlugs.length > 0 ||
     keyword ||
     selectedDate ||
-    guests.adults !== 2 ||
-    guests.children !== 0 ||
+    guests !== null ||
     priceMax < 2500000 ||
     minRating > 0
   );
 
   return (
-    <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pt-20 pb-10">
-      
+    <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pb-10">
       {/* =========================================================================
-          TOP UNIFIED SEARCH & CONTROL STRIP WITH SCENIC OCEAN BACKDROP
+          MAIN 2-COLUMN SEARCH LAYOUT (Airbnb-Inspired: Clean Canvas + Minimalist Sidebar)
          ========================================================================= */}
-      <section className="relative py-6 sm:py-8 px-4 sm:px-6 lg:px-8 z-20">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          <img
-            src="/images/scenes/mykhe-danang-1.jpg"
-            alt=""
-            className="w-full h-full object-cover object-center"
-          />
-          <div className="absolute inset-0 bg-slate-900/45" />
-        </div>
-        <div className="relative z-10 max-w-[1440px] mx-auto">
-          <h1 className="sr-only">
-            {language === 'en' ? 'Explore Da Nang Marine Experiences' : 'Khám phá trải nghiệm biển Đà Nẵng'}
-          </h1>
-
-          {/* Quick Query Bar (Modern Geometric Design: rounded-2xl & rounded-xl) */}
-          <div
-            ref={quickQueryRef}
-            className="bg-white rounded-2xl border border-slate-200/90 p-2 sm:p-2.5 flex flex-col md:flex-row items-center gap-2 text-slate-800 hover:border-slate-300 transition-colors relative"
-          >
-            
-            {/* Field 1: Destination / Keyword */}
-            <div className="flex-1 min-w-0 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 focus-within:bg-white focus-within:ring-1 focus-within:ring-sky-500 border border-transparent focus-within:border-sky-500 transition-colors">
-              <MapPin className="w-4 h-4 text-sky-700 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.destLabel}</p>
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSearchSubmit();
-                  }}
-                  placeholder={t.destPlaceholder}
-                  className="w-full bg-transparent text-[13px] sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none"
-                />
-              </div>
-              {keyword && (
-                <button type="button" onClick={() => setKeyword('')} className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer" aria-label="Xoá từ khoá">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Field 2: Date Selector (Interactive Popover - Geometrically Aligned) */}
-            <div className="relative w-full md:w-64 lg:w-72 shrink-0">
-              <div
-                onClick={() => setActiveDropdown((prev) => (prev === 'date' ? null : 'date'))}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border transition-colors cursor-pointer ${
-                  activeDropdown === 'date' ? 'border-sky-500 ring-1 ring-sky-500 bg-white' : 'border-transparent'
-                }`}
-              >
-                <Calendar className="w-4 h-4 text-sky-700 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.dateLabel}</p>
-                  <p className="text-[13px] sm:text-sm font-semibold text-slate-900 truncate">
-                    {selectedDate || t.dateTodayTomorrow}
-                  </p>
-                </div>
-              </div>
-
-              {activeDropdown === 'date' && (
-                <div data-ui="date-popover" className="absolute top-full left-0 right-0 mt-2 w-full p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                  <p className="text-[13px] font-bold text-slate-800 mb-2.5">
-                    {language === 'en' ? 'Select Departure Date' : 'Chọn ngày khởi hành'}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 mb-3">
-                    {[
-                      { label: language === 'en' ? 'Today' : 'Hôm nay', val: todayStr },
-                      { label: language === 'en' ? 'Tomorrow' : 'Ngày mai', val: tomorrowStr },
-                    ].map((d) => (
-                      <button
-                        key={d.val}
-                        type="button"
-                        onClick={() => {
-                          setSelectedDate(d.val);
-                          setActiveDropdown(null);
-                        }}
-                        className={`py-2 px-2 rounded-xl text-[13px] font-semibold border transition-colors cursor-pointer text-center ${
-                          selectedDate === d.val
-                            ? 'bg-sky-700 text-white border-sky-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pt-2.5 border-t border-slate-100">
-                    <label className="text-[13px] text-slate-500 font-medium block mb-1.5">
-                      {language === 'en' ? 'Or pick specific date:' : 'Hoặc chọn ngày cụ thể:'}
-                    </label>
-                    <input
-                      type="date"
-                      value={selectedDate}
-                      min={todayStr}
-                      onChange={(e) => {
-                        setSelectedDate(e.target.value);
-                        setActiveDropdown(null);
-                      }}
-                      className="w-full text-[13px] font-semibold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 outline-none focus:border-sky-500 focus:bg-white transition-colors"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Field 3: Pax / Guests Count (Interactive Popover - Geometrically Aligned) */}
-            <div className="relative w-full md:w-64 lg:w-72 shrink-0">
-              <div
-                onClick={() => setActiveDropdown((prev) => (prev === 'guests' ? null : 'guests'))}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border transition-colors cursor-pointer ${
-                  activeDropdown === 'guests' ? 'border-sky-500 ring-1 ring-sky-500 bg-white' : 'border-transparent'
-                }`}
-              >
-                <Users className="w-4 h-4 text-sky-700 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] text-slate-500 font-medium leading-none mb-1">{t.guestsLabel}</p>
-                  <p className="text-[13px] sm:text-sm font-semibold text-slate-900 truncate">
-                    {guests.adults + guests.children} {language === 'en' ? 'guests' : 'khách'} ({guests.adults} {language === 'en' ? 'Adults' : 'Lớn'}{guests.children > 0 ? `, ${guests.children} ${language === 'en' ? 'Kids' : 'Trẻ em'}` : ''})
-                  </p>
-                </div>
-              </div>
-
-              {activeDropdown === 'guests' && (
-                <div data-ui="guests-popover" className="absolute top-full left-0 right-0 mt-2 w-full p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
-                  <p className="text-[13px] font-bold text-slate-800 mb-3">
-                    {language === 'en' ? 'Number of Guests' : 'Số lượng thành viên'}
-                  </p>
-                  <div className="space-y-3 mb-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[13px] font-bold text-slate-800 block">
-                          {language === 'en' ? 'Adults' : 'Người lớn'}
-                        </span>
-                        <span className="text-[13px] text-slate-500">
-                          {language === 'en' ? 'Age 13+' : 'Từ 13 tuổi trở lên'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, adults: Math.max(1, g.adults - 1) }))}
-                          disabled={guests.adults <= 1}
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                            guests.adults <= 1
-                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                          }`}
-                        >
-                          -
-                        </button>
-                        <span className="text-[13px] font-bold text-slate-800 w-4 text-center tabular-nums">
-                          {guests.adults}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, adults: Math.min(20, g.adults + 1) }))}
-                          className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[13px] font-bold text-slate-800 block">
-                          {language === 'en' ? 'Children' : 'Trẻ em'}
-                        </span>
-                        <span className="text-[13px] text-slate-500">
-                          {language === 'en' ? 'Age 2-12' : 'Từ 2 - 12 tuổi'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, children: Math.max(0, g.children - 1) }))}
-                          disabled={guests.children <= 0}
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
-                            guests.children <= 0
-                              ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
-                          }`}
-                        >
-                          -
-                        </button>
-                        <span className="text-[13px] font-bold text-slate-800 w-4 text-center tabular-nums">
-                          {guests.children}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setGuests((g) => ({ ...g, children: Math.min(10, g.children + 1) }))}
-                          className="w-7 h-7 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-slate-100 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setActiveDropdown(null)}
-                      className="px-3 py-1 rounded-lg bg-sky-700 text-white text-[13px] font-bold hover:bg-sky-800 transition-colors cursor-pointer"
-                    >
-                      {language === 'en' ? 'Done' : 'Xong'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Search Submit Button */}
-            <button
-              type="button"
-              onClick={handleSearchSubmit}
-              className="w-full md:w-auto px-6 py-3 rounded-xl bg-sky-700 hover:bg-sky-600 active:bg-sky-800 text-white font-bold text-[13px] sm:text-sm flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer"
-            >
-              <SearchIcon className="w-4 h-4" />
-              <span>{t.searchBtn}</span>
-            </button>
-
-          </div>
-
-        </div>
-      </section>
-
-      {/* =========================================================================
-          MAIN 2-COLUMN TRAVELOKA SEARCH LAYOUT (Sidebar Filters + Results)
-         ========================================================================= */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-6">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 sm:pt-28 pb-6">
         <SEOHead
           title={
             language === 'en'
@@ -961,11 +722,11 @@ export function Search() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* =====================================================================
-              LEFT COLUMN: TRAVELOKA FILTER SIDEBAR (Popular, Area, Price, etc.)
+              LEFT COLUMN: FILTER SIDEBAR (Airbnb Standard: Clean, No Slop)
              ===================================================================== */}
           <aside className={`lg:col-span-4 xl:col-span-3 ${mobileFilterOpen ? 'block' : 'hidden lg:block'} space-y-4`}>
             
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 sticky top-24 space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 sticky top-24 space-y-5">
               
               {/* Header: Title & Reset Button */}
               <div className="flex items-center justify-between pb-1">
@@ -985,74 +746,154 @@ export function Search() {
                 )}
               </div>
 
-              {/* SECTION 1: FILTER POPULER (Bộ lọc phổ biến như Traveloka) */}
-              <div className="space-y-3">
-                <div 
-                  className="flex items-center justify-between cursor-pointer select-none"
-                  onClick={() => setCollapsePop(!collapsePop)}
-                >
-                  <span className="font-bold text-[13px] sm:text-sm text-slate-900">
-                    {t.popularFilters}
-                  </span>
-                  {collapsePop ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronUp className="w-4 h-4 text-slate-400" />}
-                </div>
-
-                {!collapsePop && (
-                  <div className="space-y-2.5 pt-1 text-[13px] text-slate-700">
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popFreeCancel}
-                        onChange={(e) => setPopFreeCancel(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.freeCancel}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popTopRated}
-                        onChange={(e) => setPopTopRated(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.topRated}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popUnder500k}
-                        onChange={(e) => setPopUnder500k(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.under500k}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popHasCoach}
-                        onChange={(e) => setPopHasCoach(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.hasCoach}</span>
-                    </label>
-
-                    <label className="flex items-center gap-2.5 cursor-pointer hover:text-slate-900 transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={popHasPhotos}
-                        onChange={(e) => setPopHasPhotos(e.target.checked)}
-                        className="w-4 h-4 rounded text-sky-600 accent-sky-600 cursor-pointer"
-                      />
-                      <span>{t.hasPhotos}</span>
-                    </label>
-                  </div>
+              {/* Keyword Search Input */}
+              <div className="relative">
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSearchSubmit();
+                  }}
+                  placeholder={t.destPlaceholder}
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/90 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 outline-none transition-colors"
+                />
+                <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {keyword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKeyword('');
+                      setSearchParams((current) => {
+                        const next = new URLSearchParams(current);
+                        next.delete('q');
+                        return next;
+                      });
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                    aria-label={isEn ? 'Clear keyword' : 'Xoá từ khoá'}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
                 )}
               </div>
 
-              {/* SECTION 2: AREA / KHU VỰC BIỂN (Traveloka Area Filter) */}
+              {/* Date & Guests Availability Filters */}
+              <div className="space-y-2.5">
+                <div className="relative" ref={datePickerRef}>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsDatePickerOpen((prev) => !prev)}
+                      className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                        isDatePickerOpen
+                          ? 'bg-white border-sky-500 ring-1 ring-sky-500 text-slate-900'
+                          : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200/90 text-slate-800'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Calendar className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                        <span className={`truncate tabular-nums ${selectedDate ? 'text-slate-900' : 'text-slate-500 font-medium'}`}>
+                          {selectedDate || (isEn ? 'Any departure date' : 'Chọn ngày khởi hành')}
+                        </span>
+                      </span>
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isDatePickerOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {selectedDate && (
+                      <button
+                        type="button"
+                        onClick={() => handleDateChange('')}
+                        className="w-8 h-8 rounded-xl border border-slate-200/90 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
+                        aria-label={isEn ? 'Clear date filter' : 'Xóa lọc ngày'}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {isDatePickerOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-30">
+                      <CalendarDatePicker
+                        value={selectedDate || undefined}
+                        language={isEn ? 'en' : 'vi'}
+                        onChange={handleDateChange}
+                        onClose={() => setIsDatePickerOpen(false)}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    <Users className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                    <span>{isEn ? 'Guests' : 'Số khách'}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? null : guests <= 1 ? null : guests - 1)}
+                      disabled={guests === null}
+                      aria-label={isEn ? 'Decrease guests' : 'Giảm số khách'}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
+                        guests === null
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      -
+                    </button>
+                    <span className="min-w-[44px] text-center text-xs font-bold text-slate-800 tabular-nums">
+                      {guests !== null ? guests : (isEn ? 'Any' : 'Bất kỳ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? 1 : guests + 1)}
+                      disabled={guests !== null && guests >= 20}
+                      aria-label={isEn ? 'Increase guests' : 'Tăng số khách'}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
+                        guests !== null && guests >= 20
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}
+              <label
+                className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors duration-150 cursor-pointer select-none ${
+                  onlyOnSale
+                    ? 'bg-orange-50/80 border-orange-300'
+                    : 'bg-white border-slate-200/80 hover:border-orange-300 hover:bg-orange-50/40'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={onlyOnSale}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setOnlyOnSale(next);
+                      setSearchParams((current) => {
+                        const nextParams = new URLSearchParams(current);
+                        if (next) nextParams.set('onSale', 'true');
+                        else nextParams.delete('onSale');
+                        return nextParams;
+                      });
+                    }}
+                    className="w-4 h-4 rounded text-orange-600 accent-orange-600 focus:ring-orange-500 border-slate-300 cursor-pointer"
+                  />
+                  <span className={`text-[13px] font-bold flex items-center gap-1.5 ${onlyOnSale ? 'text-orange-800' : 'text-slate-800'}`}>
+                    <span>{isEn ? 'Deals & Flash Sale' : 'Ưu đãi & Flash Sale'}</span>
+                    <Tag className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  </span>
+                </div>
+              </label>
+
+              {/* SECTION 1: AREA / KHU VỰC BIỂN (Traveloka Area Filter) */}
               <div className="space-y-3">
                 <div 
                   className="flex items-center justify-between cursor-pointer select-none"
@@ -1269,150 +1110,71 @@ export function Search() {
               </div>
             )}
 
-            {/* Header: Kết quả tìm kiếm & Thanh sắp xếp */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                  {selectedAreas.length > 0
-                    ? `${t.pageTitleAreaPrefix} ${selectedAreas.map((a) => ({
-                        'Sơn Trà': t.areas.sonTra,
-                        'Mỹ Khê': t.areas.myKhe,
-                        'Bãi Rạng': t.areas.baiRang,
-                        'Non Nước': t.areas.nonNuoc,
-                      }[a] || a)).join(', ')}`
-                    : t.pageTitle}
-                </h1>
-                <p className="text-[13px] text-slate-600">
-                  {t.foundCount} <strong className="text-sky-700 tabular-nums font-bold">{filteredServices.length}</strong> {t.availableCount}
-                </p>
-              </div>
+            {/* Header: Kết quả tìm kiếm & Điều khiển bên phải */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                    {selectedAreas.length > 0
+                      ? `${t.pageTitleAreaPrefix} ${selectedAreas.map((a) => ({
+                          'Sơn Trà': t.areas.sonTra,
+                          'Mỹ Khê': t.areas.myKhe,
+                          'Bãi Rạng': t.areas.baiRang,
+                          'Non Nước': t.areas.nonNuoc,
+                        }[a] || a)).join(', ')}`
+                      : t.pageTitle}
+                  </h1>
+                </div>
 
-              {/* Sort Pills & Quick Deal / Top-Rated Filters */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setOnlyOnSale((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[13px] font-bold transition-all shrink-0 cursor-pointer border ${
-                    onlyOnSale
-                      ? 'bg-rose-50 border-rose-300 text-rose-800'
-                      : 'bg-white border-slate-200 hover:border-rose-300 text-slate-700'
-                  }`}
-                >
-                  <Zap className={`w-3.5 h-3.5 ${onlyOnSale ? 'fill-rose-500 text-rose-600' : 'text-rose-500'}`} />
-                  <span>{isEn ? 'On Sale' : 'Đang ưu đãi'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOnlyTopRatedVendors((prev) => !prev)}
-                  className={`px-3 py-1.5 rounded-xl text-[13px] font-bold transition-all shrink-0 cursor-pointer border ${
-                    onlyTopRatedVendors
-                      ? 'bg-amber-50 border-amber-300 text-amber-900'
-                      : 'bg-white border-slate-200 hover:border-amber-300 text-slate-700'
-                  }`}
-                >
-                  {isEn ? 'Top Partner' : 'Đối tác hàng đầu'}
-                </button>
-                <span className="text-[13px] text-slate-600 font-medium shrink-0 mx-1 hidden sm:inline">{t.sortBy}</span>
-                {([
-                  { id: 'popular', label: isEn ? 'Recommended' : 'Đề xuất' },
-                  { id: 'newest', label: isEn ? 'Newest' : 'Mới nhất' },
-                  { id: 'rating_desc', label: t.sortRating },
-                  { id: 'price_asc', label: t.sortPriceAsc },
-                  { id: 'price_desc', label: t.sortPriceDesc },
-                ] as const).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSortBy(s.id)}
-                    className={`px-3 py-1.5 rounded-xl text-[13px] font-bold transition-all shrink-0 cursor-pointer ${
-                      sortBy === s.id
-                        ? 'bg-sky-700 text-white'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Compact Active Flash Sale Merchandising Strip (shown when browsing broadly) */}
-            {!keyword.trim() && activeFlashSales.length > 0 && (
-              <section className="space-y-3 py-1">
-                <div className="flex items-center justify-between gap-3 mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-600 text-white">
-                      <Zap className="w-4 h-4 fill-amber-300 text-amber-300" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
-                        {isEn ? 'Live Flash Sales & Deals' : 'Ưu đãi & Flash Sale đang diễn ra'}
-                      </h2>
-                      <p className="text-xs text-slate-600">
-                        {isEn
-                          ? 'Direct platform-subsidized prices — stackable with shop vouchers at checkout'
-                          : 'Giảm trực tiếp vào giá vé — có thể cộng dồn thêm mã giảm giá của đối tác khi thanh toán'}
-                      </p>
-                    </div>
-                  </div>
-                  {!onlyOnSale && (
+                {/* Top-Right Controls: Clean Sort Dropdown without prefix */}
+                <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                  <div className="relative" ref={sortDropdownRef}>
                     <button
                       type="button"
-                      onClick={() => setOnlyOnSale(true)}
-                      className="text-xs font-bold text-rose-700 hover:text-rose-800 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
+                      onClick={() => setIsSortOpen((prev) => !prev)}
+                      aria-haspopup="listbox"
+                      aria-expanded={isSortOpen}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 cursor-pointer border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-colors focus:outline-hidden min-h-[32px]"
                     >
-                      <span>{isEn ? 'View all deals' : 'Lọc ưu đãi'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <span className="text-slate-900 font-semibold">{currentSortLabel}</span>
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isSortOpen ? 'rotate-180 text-slate-600' : ''}`} />
                     </button>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {activeFlashSales.slice(0, 4).map((fs) => (
-                    <div
-                      key={fs.flashSaleId}
-                      onClick={() => navigate(`/tour/${fs.serviceId}`)}
-                      className="group bg-white rounded-xl border border-rose-200/70 hover:border-rose-400 p-2.5 flex items-center gap-3 cursor-pointer transition-all hover:shadow-sm"
-                    >
-                      <div className="relative w-20 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0">
-                        <img
-                          src={getCardThumbnailUrl(fs.imageUrl || FALLBACK_CARD_IMAGE)}
-                          alt={fs.serviceName}
-                          onError={(e) => {
-                            e.currentTarget.src = FALLBACK_CARD_IMAGE;
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        {fs.discountPercentage > 0 && (
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
-                            -{fs.discountPercentage}%
-                          </span>
-                        )}
+                    {isSortOpen && (
+                      <div
+                        role="listbox"
+                        className="absolute right-0 top-full mt-1.5 w-44 bg-white rounded-xl border border-slate-200/90 shadow-lg py-1.5 z-30 animate-in fade-in zoom-in-95 duration-100" /* taste-skill-ignore */
+                      >
+                        {SORT_OPTIONS.map((opt) => {
+                          const isSelected = opt.value === sortBy;
+                          const label = isEn ? opt.labelEn : opt.labelVi;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setSortBy(opt.value);
+                                setIsSortOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-3.5 py-2 text-xs text-left transition-colors cursor-pointer min-h-[32px] ${
+                                isSelected
+                                  ? 'font-bold text-sky-900 bg-sky-50/70'
+                                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                              }`}
+                            >
+                              <span>{label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-sky-700 shrink-0" />}
+                            </button>
+                          );
+                        })}
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[13px] font-bold text-slate-900 group-hover:text-sky-700 truncate">
-                          {fs.serviceName}
-                        </p>
-                        <div className="flex items-baseline gap-1.5 mt-0.5">
-                          <span className="text-sm font-black text-[#991b1b] tabular-nums">
-                            {fs.salePrice.toLocaleString('vi-VN')} ₫
-                          </span>
-                          <span className="text-xs text-slate-500 line-through tabular-nums">
-                            {fs.originalPrice.toLocaleString('vi-VN')} ₫
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-rose-700 font-semibold mt-0.5">
-                          {isEn
-                            ? `${Math.max(0, fs.stockAllocated - fs.stockSold)} deals left`
-                            : `Còn ${Math.max(0, fs.stockAllocated - fs.stockSold)} suất ưu đãi`}
-                        </p>
-                      </div>
-                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-rose-600 group-hover:translate-x-0.5 transition-all shrink-0 mr-1" />
-                    </div>
-                  ))}
+                    )}
+                  </div>
                 </div>
-              </section>
-            )}
+              </div>
+            </div>
 
 
             {/* List of Traveloka-Style Horizontal Cards */}
@@ -1453,12 +1215,11 @@ export function Search() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                         />
                         
-                        {/* Status / Single Clean Promo Badge Overlay on Image */}
+                        {/* Status / Discount Badge (Klook Orange Style) */}
                         {service.hasFlashSale && (
-                          <div className="absolute top-2.5 left-2.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600/95 backdrop-blur-xs text-white text-[12px] font-extrabold shadow-sm">
-                              <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
-                              <span>Flash Sale -{service.flashSalePercent}%</span>
+                          <div className="absolute bottom-2.5 right-2.5 z-10">
+                            <span className="px-2 py-0.5 rounded-md bg-orange-700 text-white text-[12px] font-bold shadow-sm tracking-tight">
+                              {isEn ? `Save ${service.flashSalePercent}%` : `Giảm ${service.flashSalePercent}%`}
                             </span>
                           </div>
                         )}
@@ -1471,7 +1232,7 @@ export function Search() {
                             toggleWishlist(service.id, (language === 'en' && service.nameEn) ? service.nameEn : service.name);
                           }}
                           className="absolute top-2.5 right-2.5 p-1.5 rounded-full text-white hover:scale-110 active:scale-95 transition-transform cursor-pointer z-10"
-                          aria-label="Yêu thích trải nghiệm"
+                          aria-label={isEn ? "Save to wishlist" : "Yêu thích trải nghiệm"}
                         >
                           <Heart className={`w-5 h-5 transition-colors ${isSaved ? 'text-rose-500 fill-rose-500' : 'text-white stroke-[2.2]'}`} />
                         </button>
@@ -1486,14 +1247,22 @@ export function Search() {
                             {(language === 'en' && service.nameEn) ? service.nameEn : service.name}
                           </h2>
 
-                          {/* Rating & Review Count (Traveloka Score Pill Style) */}
+                          {/* Rating & Review Count (Honest state: hides fake 5.0 when 0 reviews) */}
                           <div className="flex flex-wrap items-center gap-2 mt-2">
-                            <div className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md font-bold text-[13px] tabular-nums">
-                              <Star className="w-3.5 h-3.5 fill-sky-700 text-sky-700" />
-                              <span>{service.rating.toFixed(1)} / 5</span>
-                            </div>
-                            <span className="text-[13px] font-semibold text-slate-700">{getRatingTierLabel(service.rating, isEn)}</span>
-                            <span className="text-[13px] text-slate-600 tabular-nums font-medium">({service.reviewCount} {t.reviewsCount})</span>
+                            {service.reviewCount > 0 ? (
+                              <>
+                                <div className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md font-bold text-[13px] tabular-nums">
+                                  <Star className="w-3.5 h-3.5 fill-sky-700 text-sky-700" />
+                                  <span>{service.rating.toFixed(1)} / 5</span>
+                                </div>
+                                <span className="text-[13px] font-semibold text-slate-700">{getRatingTierLabel(service.rating, isEn)}</span>
+                                <span className="text-[13px] text-slate-600 tabular-nums font-medium">({service.reviewCount} {t.reviewsCount})</span>
+                              </>
+                            ) : (
+                              <span className="text-slate-500 text-[12px] font-medium">
+                                {isEn ? 'No reviews yet' : 'Chưa có đánh giá'}
+                              </span>
+                            )}
                             {isPublicBadgeVisible(service.vendorBadgeTier) && (
                               <span
                                 className={`inline-flex items-center px-2 py-0.5 rounded-md text-[12px] font-semibold border ${

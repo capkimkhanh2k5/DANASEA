@@ -46,15 +46,25 @@ export function ContinuePaymentDialog({ orderId, onClose }: { orderId: string; o
       const current = await paymentService.getOrderPaymentStatus(orderId);
       setStatus(current);
       if (current.activeProvider && current.activeProvider !== provider && current.activeProvider !== status?.activeProvider) {
-        throw new Error("Phương thức đang giữ giao dịch đã thay đổi. Vui lòng kiểm tra lựa chọn trước khi đổi cổng.");
+        throw new Error(
+          isEn
+            ? "The active payment method has changed. Please review your selection before switching gateways."
+            : "Phương thức đang giữ giao dịch đã thay đổi. Vui lòng kiểm tra lựa chọn trước khi đổi cổng."
+        );
       }
       const intent = await paymentService.continuePayment(orderId, { provider }, current);
       const url = intent.paymentUrl || intent.paymentReference;
-      if (!url || !/^https?:\/\//.test(url)) throw new Error("Không nhận được liên kết thanh toán.");
+      if (!url || !/^https?:\/\//.test(url)) {
+        throw new Error(isEn ? "Could not receive payment link." : "Không nhận được liên kết thanh toán.");
+      }
       window.location.assign(url);
     } catch (caught) {
       const failure = caught as HttpRequestError;
-      setError(failure.response?.data?.message || failure.message || "Không thể mở cổng thanh toán.");
+      setError(
+        failure.response?.data?.message ||
+          failure.message ||
+          (isEn ? "Unable to open payment gateway." : "Không thể mở cổng thanh toán.")
+      );
       setSubmitting(false);
     }
   };

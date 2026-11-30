@@ -80,14 +80,16 @@ export const GuestGalleryMarquee: React.FC = () => {
 
         const cards: GuestCard[] = [];
 
-        // 1. Gather real reviews from real services
+        // 1. Gather real reviews from real services (CHỈ LẤY ĐÁNH GIÁ 4-5 SAO)
         for (const s of services) {
           try {
-            const revRes = await apiClient.get(`/services/${s.id}/reviews`, { params: { size: 5 } });
+            const revRes = await apiClient.get(`/services/${s.id}/reviews`, { params: { size: 10 } });
             const reviews = revRes.data?.data?.content || revRes.data?.content || [];
             if (Array.isArray(reviews)) {
               for (const r of reviews) {
-                if (r.isVisible !== false && r.comment && r.comment.trim()) {
+                const rating = r.rating || 5;
+                // Bắt buộc chỉ nhận đánh giá chất lượng cao 4 sao hoặc 5 sao
+                if (r.isVisible !== false && r.comment && r.comment.trim() && rating >= 4) {
                   cards.push({
                     customerAvatar: r.customerAvatar?.trim() || undefined,
                     guestName: r.customerName || (language === 'en' ? 'Verified Guest' : 'Du khách DANASEA'),
@@ -96,7 +98,7 @@ export const GuestGalleryMarquee: React.FC = () => {
                     activityEn: s.nameEn || s.name,
                     quote: r.comment,
                     quoteEn: r.comment,
-                    rating: r.rating || 5,
+                    rating,
                     isReal: true,
                   });
                 }
@@ -161,14 +163,41 @@ export const GuestGalleryMarquee: React.FC = () => {
   }
 
   return (
-    <div className="py-8 sm:py-12 bg-transparent">
-      {/* Row 1 */}
-      <div className="overflow-x-auto pb-4 scrollbar-none snap-x mb-4 sm:mb-6">
-        <div className="flex gap-4 sm:gap-6 pl-4 w-max">
-          {row1.map((card, idx) => (
+    <div className="py-8 sm:py-12 overflow-hidden bg-transparent">
+      <style>{`
+        @keyframes marquee-scroll-left {
+          0% { transform: translate3d(0, 0, 0); }
+          100% { transform: translate3d(-50%, 0, 0); }
+        }
+        @keyframes marquee-scroll-right {
+          0% { transform: translate3d(-50%, 0, 0); }
+          100% { transform: translate3d(0, 0, 0); }
+        }
+        .danasea-track-left {
+          display: flex;
+          width: max-content;
+          will-change: transform;
+          animation: marquee-scroll-left 50s linear infinite;
+        }
+        .danasea-track-right {
+          display: flex;
+          width: max-content;
+          will-change: transform;
+          animation: marquee-scroll-right 50s linear infinite;
+        }
+        .danasea-track-left:hover,
+        .danasea-track-right:hover {
+          animation-play-state: paused;
+        }
+      `}</style>
+
+      {/* Row 1: Left */}
+      <div className="flex overflow-hidden mb-4 sm:mb-6">
+        <div className="danasea-track-left flex gap-4 sm:gap-6 pl-4">
+          {[...row1, ...row1].map((card, idx) => (
             <div
               key={`r1-${idx}`}
-              className="w-72 sm:w-80 shrink-0 snap-start bg-white rounded-2xl p-4 border border-slate-200 hover:border-slate-300 transition-colors duration-200"
+              className="w-72 sm:w-80 shrink-0 bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs hover:border-slate-300 transition-colors duration-200"
             >
               <div className="flex items-center gap-3 mb-3">
                 <GuestAvatar avatarUrl={card.customerAvatar} name={card.guestName} />
@@ -191,13 +220,13 @@ export const GuestGalleryMarquee: React.FC = () => {
         </div>
       </div>
 
-      {/* Row 2 */}
-      <div className="overflow-x-auto pb-2 scrollbar-none snap-x">
-        <div className="flex gap-4 sm:gap-6 pl-4 w-max">
-          {row2.map((card, idx) => (
+      {/* Row 2: Right */}
+      <div className="flex overflow-hidden">
+        <div className="danasea-track-right flex gap-4 sm:gap-6 pl-4">
+          {[...row2, ...row2].map((card, idx) => (
             <div
               key={`r2-${idx}`}
-              className="w-72 sm:w-80 shrink-0 snap-start bg-white rounded-2xl p-4 border border-slate-200 hover:border-slate-300 transition-colors duration-200"
+              className="w-72 sm:w-80 shrink-0 bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs hover:border-slate-300 transition-colors duration-200"
             >
               <div className="flex items-center gap-3 mb-3">
                 <GuestAvatar avatarUrl={card.customerAvatar} name={card.guestName} />
