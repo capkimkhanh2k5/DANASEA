@@ -831,8 +831,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           <div data-ui="safety-banner" className="animate-hero-3 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 overflow-hidden">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
             <p className="flex-1 min-w-0 text-[13px] sm:text-sm text-amber-950 leading-normal truncate">
-              <strong className="font-bold text-amber-950">Quy chuẩn an toàn:</strong>{' '}
-              <span className="text-amber-900">Bắt buộc áo phao SOLAS &amp; HLV PADI. Hoàn 100% trước 24h hoặc khi cảng vụ hoãn chuyến.</span>
+              <strong className="font-bold text-amber-950">
+                {language === 'en' ? 'Safety standard:' : 'Quy chuẩn an toàn:'}
+              </strong>{' '}
+              <span className="text-amber-900">
+                {language === 'en'
+                  ? 'Mandatory SOLAS life jackets & PADI instructors. 100% refund before 24h or harbor suspension.'
+                  : 'Bắt buộc áo phao SOLAS & HLV PADI. Hoàn 100% trước 24h hoặc khi cảng vụ hoãn chuyến.'}
+              </span>
             </p>
           </div>
 
@@ -854,7 +860,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   </div>
                   <div>
                     <h2 className="font-bold text-base text-slate-900">
-                      Tổ chức bởi {service.businessName || "Đội ngũ DANASEA Partner"}
+                      {language === 'en'
+                        ? `Hosted by ${service.businessName || "DANASEA Partner Team"}`
+                        : `Tổ chức bởi ${service.businessName || "Đội ngũ DANASEA Partner"}`}
                     </h2>
                   </div>
                 </div>
@@ -863,22 +871,36 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               {/* Mô tả trải nghiệm & Thông tin vận hành */}
               <section data-ui="experience-info" className="animate-hero-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 transition-transform duration-300">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900 mb-2">Mô tả trải nghiệm</h2>
+                  <h2 className="text-xl font-bold text-slate-900 mb-2">
+                    {language === 'en' ? 'Experience Description' : 'Mô tả trải nghiệm'}
+                  </h2>
                   <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line max-w-[60ch]">
                     {displayDesc}
                   </p>
                 </div>
 
                 <div className="pt-4 border-t border-slate-100 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">Thông tin vận hành &amp; Tiêu chuẩn an toàn</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {language === 'en' ? 'Operational Info & Safety Standards' : 'Thông tin vận hành & Tiêu chuẩn an toàn'}
+                  </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 text-sm">
                     <div className="flex items-baseline gap-2 text-slate-700">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Thời lượng:</span>
-                      <span className="font-semibold text-slate-900">{activeSlotDuration} phút / ca</span>
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Duration:' : 'Thời lượng:'}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {activeSlotDuration} {language === 'en' ? 'mins / session' : 'phút / ca'}
+                      </span>
                     </div>
                     <div className="flex items-baseline gap-2 text-slate-700">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Sức chứa:</span>
-                      <span className="font-semibold text-slate-900">Tối đa {service.capacity || 15} người / ca</span>
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Capacity:' : 'Sức chứa:'}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {language === 'en'
+                          ? `Up to ${service.capacity || 15} guests / session`
+                          : `Tối đa ${service.capacity || 15} người / ca`}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
                       <span className="text-slate-500 whitespace-nowrap shrink-0">
@@ -890,20 +912,26 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     </div>
                     {service.businessName && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                        <span className="text-slate-500 whitespace-nowrap shrink-0">Đơn vị tổ chức:</span>
+                        <span className="text-slate-500 whitespace-nowrap shrink-0">
+                          {language === 'en' ? 'Organizer:' : 'Đơn vị tổ chức:'}
+                        </span>
                         <span className="font-semibold text-slate-900 truncate">{service.businessName}</span>
                       </div>
                     )}
                     {service.address && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                        <span className="text-slate-500 whitespace-nowrap shrink-0">Địa điểm tập trung:</span>
+                        <span className="text-slate-500 whitespace-nowrap shrink-0">
+                          {language === 'en' ? 'Meeting point:' : 'Địa điểm tập trung:'}
+                        </span>
                         <span className="font-semibold text-slate-900">{service.address}</span>
                       </div>
                     )}
                     <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Chính sách hoàn hủy:</span>
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Cancellation policy:' : 'Chính sách hoàn hủy:'}
+                      </span>
                       <span className="font-semibold text-slate-900">
-                        {service.cancellationPolicy || service.refundPolicy || 'Hoàn 100% trước 24 giờ hoặc khi cảng vụ có lệnh cấm xuất bến.'}
+                        {service.cancellationPolicy || service.refundPolicy || (language === 'en' ? '100% refund before 24 hours or upon harbor suspension.' : 'Hoàn 100% trước 24 giờ hoặc khi cảng vụ có lệnh cấm xuất bến.')}
                       </span>
                     </div>
                   </div>
@@ -925,12 +953,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         </div>
                         <span className="text-slate-300 text-xl font-light">·</span>
                         <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                          {reviewsTotal} đánh giá từ du khách
+                          {reviewsTotal} {language === 'en' ? 'guest reviews' : 'đánh giá từ du khách'}
                         </h2>
                       </>
                     ) : (
                       <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                        Đánh giá từ khách hàng
+                        {language === 'en' ? 'Customer Reviews' : 'Đánh giá từ khách hàng'}
                       </h2>
                     )}
                   </div>
@@ -1262,7 +1290,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
                   {/* Date Selection (Collapsible Trigger Bar with Popover Modal) */}
                   <div ref={datePickerRef} className="flex flex-col gap-1.5 relative">
-                    <label className="text-[13px] font-bold text-slate-700">Ngày khởi hành</label>
+                    <label className="text-[13px] font-bold text-slate-700">
+                      {language === 'en' ? 'Departure date' : 'Ngày khởi hành'}
+                    </label>
                     {availableDates.length > 0 ? (
                       <>
                         <button
@@ -1282,9 +1312,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                             <span className="text-sm font-semibold text-slate-900 truncate">
                               {selectedDate
                                 ? selectedDate === new Date().toISOString().split('T')[0]
-                                  ? `Hôm nay, ${selectedDate}`
+                                  ? (language === 'en' ? `Today, ${selectedDate}` : `Hôm nay, ${selectedDate}`)
                                   : selectedDate
-                                : 'Chọn ngày khởi hành'}
+                                : (language === 'en' ? 'Select departure date' : 'Chọn ngày khởi hành')}
                             </span>
                           </div>
                           <ChevronDown
@@ -1315,7 +1345,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       </>
                     ) : (
                       <div className="p-3 rounded-xl bg-slate-50 text-[13px] text-slate-500">
-                        Chưa có lịch mở bán cho dịch vụ này
+                        {language === 'en' ? 'No schedule available for this service' : 'Chưa có lịch mở bán cho dịch vụ này'}
                       </div>
                     )}
                   </div>
