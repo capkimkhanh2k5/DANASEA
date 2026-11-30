@@ -1,9 +1,6 @@
 spring:
   application:
     name: backend
-  http:
-    converters:
-      preferred-json-mapper: jackson2
   messages:
     basename: i18n/common,i18n/validation,i18n/auth,i18n/booking,i18n/weather,i18n/notification,i18n/ai,i18n/policy
     encoding: UTF-8
