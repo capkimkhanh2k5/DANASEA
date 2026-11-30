@@ -799,29 +799,18 @@ export function Search() {
       {/* =========================================================================
           HERO SEARCH SECTION (Ocean Background + Floating Horizontal Capsule Bar)
          ========================================================================= */}
-      <section className="relative z-30 w-full min-h-[360px] md:min-h-[420px] pt-28 sm:pt-32 pb-16 flex items-center justify-center">
-        {/* Ocean Background Image + Dark Gradient Overlay */}
+      <section className="relative z-30 w-full min-h-[480px] md:min-h-[560px] pt-36 sm:pt-44 pb-24 flex items-center justify-center">
+        {/* Ocean Background Image + Light Neutral Scrim */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <img
             src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=2000&q=80"
             alt="Danang Ocean Watersports"
             className="w-full h-full object-cover object-center"
           />
-          <div className="absolute inset-0 bg-slate-950/60" />
+          <div className="absolute inset-0 bg-slate-900/15" />
         </div>
 
-        <div className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 text-center space-y-6">
-          <div className="space-y-2">
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight drop-shadow-md">
-              {isEn ? 'Da Nang Marine Experiences' : 'Trải nghiệm thể thao biển Đà Nẵng'}
-            </h1>
-            <p className="text-sm sm:text-base text-white/90 font-medium max-w-2xl mx-auto drop-shadow-sm">
-              {isEn
-                ? 'Discover SUP paddleboarding, coral snorkeling, and speedboats along the coast'
-                : 'Khám phá các tour lướt sóng, lặn ngắm san hô và cano cao tốc dọc bờ biển Đà Nẵng'}
-            </p>
-          </div>
-
+        <div className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 text-center">
           {/* DESKTOP CAPSULE SEARCH BAR (Solid White Standard Deck) */}
           <div
             ref={heroSearchRef}

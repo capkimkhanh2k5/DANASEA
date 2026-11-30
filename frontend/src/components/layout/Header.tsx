@@ -408,8 +408,8 @@ export function Header() {
             to="/" 
             className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm transition-all ${
     isActive("/")
-      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20" : "bg-sky-50 text-sky-700 font-bold")
-      : (isTransparent ? "text-white/90 hover:text-white hover:bg-white/10 font-medium" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
+      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20 drop-shadow-xs" : "bg-sky-50 text-sky-700 font-bold")
+      : (isTransparent ? "text-white hover:bg-white/15 font-semibold drop-shadow-xs" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
   }`}
           >
             {t.nav.home || 'Trang chủ'}
@@ -418,8 +418,8 @@ export function Header() {
             to="/explore" 
             className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm transition-all ${
     isActive("/explore")
-      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20" : "bg-sky-50 text-sky-700 font-bold")
-      : (isTransparent ? "text-white/90 hover:text-white hover:bg-white/10 font-medium" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
+      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20 drop-shadow-xs" : "bg-sky-50 text-sky-700 font-bold")
+      : (isTransparent ? "text-white hover:bg-white/15 font-semibold drop-shadow-xs" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
   }`}
           >
             {t.nav.explore || 'Khám phá'}
@@ -428,8 +428,8 @@ export function Header() {
             to="/search" 
             className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm transition-all ${
     isActive("/search")
-      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20" : "bg-sky-50 text-sky-700 font-bold")
-      : (isTransparent ? "text-white/90 hover:text-white hover:bg-white/10 font-medium" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
+      ? (isTransparent ? "bg-white/20 text-white font-bold backdrop-blur-xs border border-white/20 drop-shadow-xs" : "bg-sky-50 text-sky-700 font-bold")
+      : (isTransparent ? "text-white hover:bg-white/15 font-semibold drop-shadow-xs" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium")
   }`}
           >
             {t.nav.experiences}
