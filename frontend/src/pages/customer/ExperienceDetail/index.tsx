@@ -910,14 +910,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <Smile className="w-4 h-4" />
                       </span>
                     </div>
-                    {service.businessName && (
-                      <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                        <span className="text-slate-500 whitespace-nowrap shrink-0">
-                          {language === 'en' ? 'Organizer:' : 'Đơn vị tổ chức:'}
-                        </span>
-                        <span className="font-semibold text-slate-900 truncate">{service.businessName}</span>
-                      </div>
-                    )}
                     {service.address && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
                         <span className="text-slate-500 whitespace-nowrap shrink-0">
