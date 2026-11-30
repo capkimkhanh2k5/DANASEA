@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom'
 import {
   Home,
   Clock,
-  Eye,
+  MapPin,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
@@ -669,19 +669,27 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5 text-slate-600 font-medium text-xs">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">Chưa có đánh giá</span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                      {language === 'en' ? 'No reviews yet' : 'Chưa có đánh giá'}
+                    </span>
                   </div>
                 )}
                 <span className="text-slate-300">•</span>
-                <div className="flex items-center gap-1.5 text-slate-700 font-medium">
+                <div className="flex items-center gap-1.5 text-slate-700 font-medium shrink-0">
                   <Clock className="w-4 h-4 text-sky-600" />
-                  <span className="tabular-nums">{activeSlotDuration} phút</span>
+                  <span className="tabular-nums">
+                    {activeSlotDuration} {language === 'en' ? 'mins' : 'phút'}
+                  </span>
                 </div>
-                <span className="text-slate-300">•</span>
-                <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-                  <Eye className="w-4 h-4 text-sky-600" />
-                  <span className="tabular-nums">{service.viewCount ?? 0} lượt xem</span>
-                </div>
+                {service.address && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <div className="flex items-center gap-1.5 text-slate-700 font-medium truncate max-w-xs sm:max-w-md">
+                      <MapPin className="w-4 h-4 text-sky-600 shrink-0" />
+                      <span className="truncate">{service.address}</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
