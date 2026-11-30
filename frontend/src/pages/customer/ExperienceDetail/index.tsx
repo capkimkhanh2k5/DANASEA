@@ -1,9 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Home,
   Clock,
-  Eye,
+  MapPin,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +21,8 @@ import {
   Zap,
   Tag,
   Calendar,
+  Smile,
+  Layers,
 } from 'lucide-react';
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
@@ -52,13 +53,29 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   // Booking selections
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [isOptionPickerOpen, setIsOptionPickerOpen] = useState<boolean>(false);
+  const optionPickerRef = useRef<HTMLDivElement>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const datePickerRef = useRef<HTMLDivElement>(null);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [qty, setQty] = useState<number>(1);
   const [isWaiverChecked, setIsWaiverChecked] = useState<boolean>(false);
   const [isAdding, setIsAdding] = useState<boolean>(false);
   const [showAddSuccess, setShowAddSuccess] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (optionPickerRef.current && !optionPickerRef.current.contains(e.target as Node)) {
+        setIsOptionPickerOpen(false);
+      }
+      if (datePickerRef.current && !datePickerRef.current.contains(e.target as Node)) {
+        setIsDatePickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const addItem = useCartStore((state) => state.addItem);
   const updateCartItem = useCartStore((state) => state.updateCartItem);
@@ -388,26 +405,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const isSlotFullInCart = inCartQuantity > 0 && remainingAddableCapacity <= 0;
   const maxSelectableQty = Math.max(1, remainingAddableCapacity);
 
-  // Pure Vietnamese normalizers for demo/seed data
-  const localizedSafetyRules = useMemo(() => {
-    const raw = service?.safetyRules || '';
-    if (raw.toLowerCase().includes('max wave') || raw.toLowerCase().includes('weather-sensitive')) {
-      const wave = raw.match(/max wave:\s*([\d.]+m)/i)?.[1] || '0.80m';
-      const wind = raw.match(/max wind:\s*([\d.]+\s*km\/h)/i)?.[1] || '5.00km/h';
-      return `Sóng biển ≤ ${wave}, gió ≤ ${wind}`;
-    }
-    if (
-      raw.toLowerCase().includes('standard marine safety') ||
-      raw.toLowerCase().includes('life jackets') ||
-      raw.toLowerCase().includes('worn at all times')
-    ) {
-      return 'Phù hợp điều kiện thời tiết thông thường (Biển êm, bắt buộc mặc áo phao)';
-    }
-    if (raw.includes('Bắt buộc') || raw.includes('áo phao')) {
-      return raw.split('.')[0].trim();
-    }
-    return raw || 'Sóng biển ≤ 0.80m, gió ≤ 5.00km/h';
-  }, [service?.safetyRules]);
+
 
   const imageUrls = service?.imageUrls;
   const allImages: string[] = useMemo(() => {
@@ -623,36 +621,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         jsonLd={jsonLd}
       />
       <div className="flex flex-col w-full">
-        {/* Breadcrumb Navigation */}
-        <div data-ui="breadcrumb" className="animate-hero-1 w-full bg-white">
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-3">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[13px] sm:text-sm text-slate-600 overflow-x-auto whitespace-nowrap py-0.5">
-              <Link
-                to="/"
-                className="hover:text-sky-600 transition-colors flex items-center gap-1.5 cursor-pointer font-medium"
-              >
-                <Home className="w-3.5 h-3.5 text-slate-500" />
-                <span>{language === 'en' ? 'Home' : 'Trang chủ'}</span>
-              </Link>
-              <span className="text-slate-300">/</span>
-              <Link
-                to="/search"
-                className="hover:text-sky-600 transition-colors cursor-pointer font-medium"
-              >
-                {language === 'en' ? 'Discovery' : 'Khám phá'}
-              </Link>
-              <span className="text-slate-300">/</span>
-              {service.categoryName && (
-                <>
-                  <span className="text-slate-600 font-medium">{service.categoryName}</span>
-                  <span className="text-slate-300">/</span>
-                </>
-              )}
-              <span className="text-slate-900 font-bold truncate max-w-[280px] sm:max-w-md">{displayTitle}</span>
-            </nav>
-          </div>
-        </div>
-
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6 pb-12 flex flex-col gap-6">
           
           {/* Title & Quick Actions Header */}
@@ -670,19 +638,27 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5 text-slate-600 font-medium text-xs">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">Chưa có đánh giá</span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                      {language === 'en' ? 'No reviews yet' : 'Chưa có đánh giá'}
+                    </span>
                   </div>
                 )}
                 <span className="text-slate-300">•</span>
-                <div className="flex items-center gap-1.5 text-slate-700 font-medium">
+                <div className="flex items-center gap-1.5 text-slate-700 font-medium shrink-0">
                   <Clock className="w-4 h-4 text-sky-600" />
-                  <span className="tabular-nums">{activeSlotDuration} phút</span>
+                  <span className="tabular-nums">
+                    {activeSlotDuration} {language === 'en' ? 'mins' : 'phút'}
+                  </span>
                 </div>
-                <span className="text-slate-300">•</span>
-                <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-                  <Eye className="w-4 h-4 text-sky-600" />
-                  <span className="tabular-nums">{service.viewCount ?? 0} lượt xem</span>
-                </div>
+                {service.address && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <div className="flex items-center gap-1.5 text-slate-700 font-medium truncate max-w-xs sm:max-w-md">
+                      <MapPin className="w-4 h-4 text-sky-600 shrink-0" />
+                      <span className="truncate">{service.address}</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -832,8 +808,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           <div data-ui="safety-banner" className="animate-hero-3 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 overflow-hidden">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
             <p className="flex-1 min-w-0 text-[13px] sm:text-sm text-amber-950 leading-normal truncate">
-              <strong className="font-bold text-amber-950">Quy chuẩn an toàn:</strong>{' '}
-              <span className="text-amber-900">Bắt buộc áo phao SOLAS &amp; HLV PADI. Hoàn 100% trước 24h hoặc khi cảng vụ hoãn chuyến.</span>
+              <strong className="font-bold text-amber-950">
+                {language === 'en' ? 'Safety standard:' : 'Quy chuẩn an toàn:'}
+              </strong>{' '}
+              <span className="text-amber-900">
+                {language === 'en'
+                  ? 'Mandatory SOLAS life jackets & PADI instructors. 100% refund before 24h or harbor suspension.'
+                  : 'Bắt buộc áo phao SOLAS & HLV PADI. Hoàn 100% trước 24h hoặc khi cảng vụ hoãn chuyến.'}
+              </span>
             </p>
           </div>
 
@@ -855,7 +837,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   </div>
                   <div>
                     <h2 className="font-bold text-base text-slate-900">
-                      Tổ chức bởi {service.businessName || "Đội ngũ DANASEA Partner"}
+                      {language === 'en'
+                        ? `Hosted by ${service.businessName || "DANASEA Partner Team"}`
+                        : `Tổ chức bởi ${service.businessName || "Đội ngũ DANASEA Partner"}`}
                     </h2>
                   </div>
                 </div>
@@ -864,93 +848,214 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               {/* Mô tả trải nghiệm & Thông tin vận hành */}
               <section data-ui="experience-info" className="animate-hero-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 transition-transform duration-300">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900 mb-2">Mô tả trải nghiệm</h2>
+                  <h2 className="text-xl font-bold text-slate-900 mb-2">
+                    {language === 'en' ? 'Experience Description' : 'Mô tả trải nghiệm'}
+                  </h2>
                   <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line max-w-[60ch]">
                     {displayDesc}
                   </p>
                 </div>
 
                 <div className="pt-4 border-t border-slate-100 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">Thông tin vận hành &amp; Tiêu chuẩn an toàn</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {language === 'en' ? 'Operational Info & Safety Standards' : 'Thông tin vận hành & Tiêu chuẩn an toàn'}
+                  </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 text-sm">
                     <div className="flex items-baseline gap-2 text-slate-700">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Thời lượng:</span>
-                      <span className="font-semibold text-slate-900">{activeSlotDuration} phút / ca</span>
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Duration:' : 'Thời lượng:'}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {activeSlotDuration} {language === 'en' ? 'mins / session' : 'phút / ca'}
+                      </span>
                     </div>
                     <div className="flex items-baseline gap-2 text-slate-700">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Sức chứa:</span>
-                      <span className="font-semibold text-slate-900">Tối đa {service.capacity || 15} người / ca</span>
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Capacity:' : 'Sức chứa:'}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {language === 'en'
+                          ? `Up to ${service.capacity || 15} guests / session`
+                          : `Tối đa ${service.capacity || 15} người / ca`}
+                      </span>
                     </div>
-                    <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Điều kiện thời tiết:</span>
-                      <span className="font-semibold text-slate-900">{localizedSafetyRules}</span>
+                    <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Weather:' : 'Thời tiết:'}
+                      </span>
+                      <span className="inline-flex items-center justify-center p-1 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-200/60" title={language === 'en' ? 'Good' : 'Tốt'}>
+                        <Smile className="w-4 h-4" />
+                      </span>
                     </div>
-                    {service.businessName && (
+                    {service.address && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
-                        <span className="text-slate-500 whitespace-nowrap shrink-0">Đơn vị tổ chức:</span>
-                        <span className="font-semibold text-slate-900 truncate">{service.businessName}</span>
+                        <span className="text-slate-500 whitespace-nowrap shrink-0">
+                          {language === 'en' ? 'Meeting point:' : 'Địa điểm tập trung:'}
+                        </span>
+                        <span className="font-semibold text-slate-900">{service.address}</span>
                       </div>
                     )}
                   </div>
                 </div>
               </section>
 
-              {/* Service Options (Gói dịch vụ) */}
-              {service.options && service.options.length > 0 && (
-                <section data-ui="experience-options" className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-bold text-slate-900">Lựa chọn gói dịch vụ</h2>
-                    {service.options.length > 1 && (
-                      <span className="text-xs text-slate-500 font-medium">{service.options.length} lựa chọn</span>
+              {/* Customer Reviews Section (Đánh giá từ khách hàng - Đặt trong cột chính bên trái để lấp đầy không gian) */}
+              <section data-ui="experience-reviews" className="space-y-4 pt-4 border-t border-slate-200/80">
+                {/* Header: Star rating & Total review count & Verification badge */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {reviewsTotal > 0 ? (
+                      <>
+                        <div className="flex items-center gap-1.5 text-2xl font-black text-slate-900 tracking-tight">
+                          <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
+                          <span className="tabular-nums">
+                            {service.averageRating ? service.averageRating.toFixed(2) : '5.00'}
+                          </span>
+                        </div>
+                        <span className="text-slate-300 text-xl font-light">·</span>
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                          {reviewsTotal} {language === 'en' ? 'guest reviews' : 'đánh giá từ du khách'}
+                        </h2>
+                      </>
+                    ) : (
+                      <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                        {language === 'en' ? 'Customer Reviews' : 'Đánh giá từ khách hàng'}
+                      </h2>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {service.options.map((opt) => {
-                      const isSelected = selectedOptionId === opt.id;
-                      const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
-                      const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
-                      return (
-                        <div
-                          key={opt.id}
-                          onClick={() => setSelectedOptionId(opt.id)}
-                          className={`p-3.5 rounded-xl border-2 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'bg-sky-50/60 border-sky-500 ring-1 ring-sky-500'
-                              : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900 text-sm sm:text-base">{opt.name}</span>
-                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700">
-                                {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
-                              </span>
-                            </div>
-                            {opt.benefits && (
-                              <p className="text-sm text-slate-600 leading-relaxed max-w-[60ch]">{opt.benefits}</p>
-                            )}
-                          </div>
-                          <div className="flex flex-col sm:items-end shrink-0">
-                            {optFlashSale && optFlashSale.originalPrice > optDisplayPrice && (
-                              <span className="text-xs text-slate-500 line-through tabular-nums">
-                                {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                            )}
-                            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-                              <span className="font-bold text-base text-[#991b1b] tabular-nums">
-                                {optDisplayPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                              <span className="text-xs text-slate-500 font-medium">
-                                {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
-                              </span>
-                            </div>
+                </div>
+
+                {/* Shimmer Skeleton Loader when fetching reviews */}
+                {isLoadingReviews ? (
+                  <div className="flex flex-col gap-4">
+                    {[1, 2].map((idx) => (
+                      <div key={idx} className="p-5 rounded-2xl border border-slate-200/80 bg-white animate-pulse space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-slate-100" />
+                          <div className="space-y-1 flex-1">
+                            <div className="h-4 bg-slate-100 rounded w-1/3" />
+                            <div className="h-3 bg-slate-100 rounded w-1/4" />
                           </div>
                         </div>
+                        <div className="h-3 bg-slate-100 rounded w-24" />
+                        <div className="space-y-1.5 pt-1">
+                          <div className="h-3.5 bg-slate-100 rounded w-full" />
+                          <div className="h-3.5 bg-slate-100 rounded w-4/5" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : reviews.length > 0 ? (
+                  /* Review Cards List (1 column) */
+                  <div className="flex flex-col gap-4">
+                    {reviews.map((rev) => {
+                      const reviewDate = rev.createdAt
+                        ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric',
+                          })
+                        : '';
+
+                      return (
+                        <article
+                          key={rev.id}
+                          className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4 transition-colors hover:border-slate-300"
+                        >
+                          <div className="space-y-3">
+                            {/* Customer Info Header */}
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                {rev.customerAvatar ? (
+                                  <img
+                                    src={rev.customerAvatar}
+                                    alt={rev.customerName || 'Khách hàng'}
+                                    className="w-10 h-10 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-sky-100 text-sky-800 font-bold text-sm flex items-center justify-center border border-sky-200 shrink-0">
+                                    {rev.customerName ? rev.customerName.charAt(0).toUpperCase() : <User className="w-4 h-4 text-sky-600" />}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <h3 className="font-bold text-sm text-slate-900 truncate">
+                                    {rev.customerName || 'Du khách DANASEA'}
+                                  </h3>
+                                  <p className="text-xs text-slate-500 tabular-nums">{reviewDate}</p>
+                                </div>
+                              </div>
+
+                              {/* Star Rating */}
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <Star
+                                    key={s}
+                                    className={`w-3.5 h-3.5 ${
+                                      s <= (rev.rating || 5)
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'text-slate-200'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Comment Text */}
+                            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                              {rev.comment}
+                            </p>
+
+                            {/* Customer Uploaded Photos */}
+                            {rev.images && rev.images.length > 0 && (
+                              <div className="flex items-center gap-2 pt-1 flex-wrap">
+                                {rev.images.map((imgUrl, imgIdx) => (
+                                  <img
+                                    key={imgIdx}
+                                    src={imgUrl}
+                                    alt={`Ảnh đánh giá ${imgIdx + 1}`}
+                                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition-opacity cursor-pointer"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
+                          {rev.vendorReply && (
+                            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-sky-900 flex items-center gap-1.5">
+                                  <MessageCircle className="w-3.5 h-3.5 text-sky-600" />
+                                  <span>Phản hồi từ Nhà cung cấp</span>
+                                </span>
+                                {rev.vendorRepliedAt && (
+                                  <span className="text-[11px] text-slate-400 tabular-nums">
+                                    {new Date(rev.vendorRepliedAt).toLocaleDateString('vi-VN')}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-600 italic leading-relaxed">{rev.vendorReply}</p>
+                            </div>
+                          )}
+                        </article>
                       );
                     })}
                   </div>
-                </section>
-              )}
+                ) : (
+                  /* Empty State */
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 text-center flex flex-col items-center justify-center shadow-xs">
+                    <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 mb-3">
+                      <MessageSquare className="w-6 h-6 text-slate-400" />
+                    </div>
+                    <h3 className="font-bold text-base text-slate-900 mb-1">
+                      Chưa có đánh giá nào cho hoạt động này
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
+                      Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.
+                    </p>
+                  </div>
+                )}
+              </section>
             </div>
 
             {/* RIGHT COLUMN: Sticky Interactive Booking Box */}
@@ -1021,50 +1126,142 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     )}
                   </div>
 
-                  {/* Option Selector inside Booking Deck (when multiple options exist) */}
-                  {service.options && service.options.length > 1 && (
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-bold text-slate-700">Lựa chọn gói dịch vụ</label>
-                      <div className="grid grid-cols-1 gap-1.5">
-                        {service.options.map((opt) => {
-                          const isSelected = selectedOptionId === opt.id;
-                          const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
-                          const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setSelectedOptionId(opt.id)}
-                              className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                                isSelected
-                                  ? 'bg-sky-50/60 border-sky-600 ring-1 ring-sky-600 text-slate-900'
-                                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold truncate">{opt.name}</p>
-                                <p className="text-[11px] text-slate-500">
-                                  {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
-                                </p>
-                              </div>
-                              <span className="text-xs font-bold text-[#991b1b] shrink-0 tabular-nums">
-                                {optDisplayPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                            </button>
-                          );
-                        })}
+                  {/* Option Selector inside Booking Deck (Collapsible Trigger Bar with Popover Modal) */}
+                  {service.options && service.options.length > 0 && (
+                    <div ref={optionPickerRef} className="flex flex-col gap-1.5 relative">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[13px] font-bold text-slate-700">
+                          {language === 'en' ? 'Package options' : 'Lựa chọn gói dịch vụ'}
+                        </label>
+                        {service.options.length > 1 && (
+                          <span className="text-[11px] text-slate-500 font-medium">
+                            {service.options.length} {language === 'en' ? 'options' : 'lựa chọn'}
+                          </span>
+                        )}
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOptionPickerOpen(!isOptionPickerOpen);
+                          if (!isOptionPickerOpen) setIsDatePickerOpen(false);
+                        }}
+                        className={`w-full p-3 rounded-xl border flex items-center justify-between text-left transition-colors cursor-pointer ${
+                          isOptionPickerOpen
+                            ? 'border-sky-600 bg-sky-50/40 ring-1 ring-sky-600'
+                            : 'border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <Layers className="w-4 h-4 text-sky-700 shrink-0" />
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            <span className="text-sm font-semibold text-slate-900 truncate">
+                              {selectedOption?.name || (language === 'en' ? 'Select package' : 'Chọn gói dịch vụ')}
+                            </span>
+                            {selectedOption && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0 hidden sm:inline-block">
+                                {selectedOption.optionType === 'PRIVATE'
+                                  ? (language === 'en' ? 'Private' : 'Bao trọn gói')
+                                  : (language === 'en' ? 'Shared' : 'Vé ghép')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <span className="text-xs sm:text-sm font-bold text-[#991b1b] tabular-nums">
+                            {unitPrice.toLocaleString('vi-VN')}₫
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                              isOptionPickerOpen ? 'rotate-180 text-sky-700' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isOptionPickerOpen && (
+                        <div className="absolute top-full left-0 right-0 mt-2 z-30 animate-in fade-in zoom-in-95 duration-150 bg-white rounded-2xl border border-slate-200/90 shadow-xl p-2.5 flex flex-col gap-2 max-h-[340px] overflow-y-auto">
+                          {service.options.map((opt) => {
+                            const isSelected = selectedOptionId === opt.id;
+                            const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
+                            const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOptionId(opt.id);
+                                  setIsOptionPickerOpen(false);
+                                }}
+                                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
+                                  isSelected
+                                    ? 'bg-sky-50/70 border-sky-600 ring-1 ring-sky-600 text-slate-900 shadow-2xs'
+                                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-slate-300 text-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div
+                                      className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                        isSelected ? 'border-sky-600 bg-sky-600' : 'border-slate-300 bg-white'
+                                      }`}
+                                    >
+                                      {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                    </div>
+                                    <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                                      {opt.name}
+                                    </span>
+                                  </div>
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0">
+                                    {opt.optionType === 'PRIVATE'
+                                      ? (language === 'en' ? 'Private' : 'Bao trọn gói')
+                                      : (language === 'en' ? 'Shared' : 'Vé ghép')}
+                                  </span>
+                                </div>
+
+                                {opt.benefits && (
+                                  <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed pl-5.5">
+                                    {opt.benefits}
+                                  </p>
+                                )}
+
+                                <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 pl-5.5">
+                                  <span className="text-[11px] text-slate-500">
+                                    {language === 'en' ? 'Unit price:' : 'Đơn giá:'}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    {optFlashSale && optFlashSale.originalPrice > optDisplayPrice && (
+                                      <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                                        {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
+                                      </span>
+                                    )}
+                                    <span className="text-xs sm:text-sm font-bold text-[#991b1b] tabular-nums">
+                                      {optDisplayPrice.toLocaleString('vi-VN')}₫
+                                    </span>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {/* Date Selection (Collapsible Trigger Bar with Popover Modal) */}
-                  <div className="flex flex-col gap-1.5 relative">
-                    <label className="text-[13px] font-bold text-slate-700">Ngày khởi hành</label>
+                  <div ref={datePickerRef} className="flex flex-col gap-1.5 relative">
+                    <label className="text-[13px] font-bold text-slate-700">
+                      {language === 'en' ? 'Departure date' : 'Ngày khởi hành'}
+                    </label>
                     {availableDates.length > 0 ? (
                       <>
                         <button
                           type="button"
-                          onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
+                          onClick={() => {
+                            setIsDatePickerOpen(!isDatePickerOpen);
+                            if (!isDatePickerOpen) setIsOptionPickerOpen(false);
+                          }}
                           className={`w-full p-3 rounded-xl border flex items-center justify-between text-left transition-colors cursor-pointer ${
                             isDatePickerOpen
                               ? 'border-sky-600 bg-sky-50/40 ring-1 ring-sky-600'
@@ -1076,9 +1273,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                             <span className="text-sm font-semibold text-slate-900 truncate">
                               {selectedDate
                                 ? selectedDate === new Date().toISOString().split('T')[0]
-                                  ? `Hôm nay, ${selectedDate}`
+                                  ? (language === 'en' ? `Today, ${selectedDate}` : `Hôm nay, ${selectedDate}`)
                                   : selectedDate
-                                : 'Chọn ngày khởi hành'}
+                                : (language === 'en' ? 'Select departure date' : 'Chọn ngày khởi hành')}
                             </span>
                           </div>
                           <ChevronDown
@@ -1109,7 +1306,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       </>
                     ) : (
                       <div className="p-3 rounded-xl bg-slate-50 text-[13px] text-slate-500">
-                        Chưa có lịch mở bán cho dịch vụ này
+                        {language === 'en' ? 'No schedule available for this service' : 'Chưa có lịch mở bán cho dịch vụ này'}
                       </div>
                     )}
                   </div>
@@ -1244,24 +1441,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   )}
 
                   {inCartQuantity > 0 && !editingCartItem && (
-                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-950 text-xs flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <ShoppingCart className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                        <span className="truncate">
-                          {language === 'en' ? (
-                            <>In cart: <strong className="font-bold text-sky-700">{inCartQuantity} ticket(s)</strong> for this slot</>
-                          ) : (
-                            <>Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này</>
-                          )}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/cart')}
-                        className="text-sky-700 font-bold hover:text-sky-900 underline shrink-0 cursor-pointer"
-                      >
-                        {language === 'en' ? 'View Cart' : 'Xem giỏ'}
-                      </button>
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-950 text-xs flex items-center gap-2">
+                      <ShoppingCart className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span className="truncate">
+                        {language === 'en' ? (
+                          <>In cart: <strong className="font-bold text-sky-700">{inCartQuantity} ticket(s)</strong> for this slot</>
+                        ) : (
+                          <>Đã có <strong className="font-bold text-sky-700">{inCartQuantity} vé</strong> trong giỏ cho ca này</>
+                        )}
+                      </span>
                     </div>
                   )}
 
@@ -1358,164 +1546,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               </div>
             </aside>
           </div>
-
-          {/* Customer Reviews Section (Đánh giá từ khách hàng) */}
-          <section data-ui="experience-reviews" className="mt-12 pt-10 border-t border-slate-200/80">
-            {/* Header: Star rating & Total review count & Verification badge */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-              <div className="flex items-center gap-3 flex-wrap">
-                {reviewsTotal > 0 ? (
-                  <>
-                    <div className="flex items-center gap-1.5 text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                      <Star className="w-7 h-7 fill-amber-400 text-amber-400" />
-                      <span className="tabular-nums">
-                        {service.averageRating ? service.averageRating.toFixed(2) : '5.00'}
-                      </span>
-                    </div>
-                    <span className="text-slate-300 text-2xl font-light">·</span>
-                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                      {reviewsTotal} đánh giá từ du khách
-                    </h2>
-                  </>
-                ) : (
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                    Đánh giá từ khách hàng
-                  </h2>
-                )}
-              </div>
-            </div>
-
-            {/* Shimmer Skeleton Loader when fetching reviews */}
-            {isLoadingReviews ? (
-              <div className="flex flex-col gap-4 max-w-3xl">
-                {[1, 2].map((idx) => (
-                  <div key={idx} className="p-5 rounded-2xl border border-slate-200/80 bg-white animate-pulse space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-slate-100" />
-                      <div className="space-y-1 flex-1">
-                        <div className="h-4 bg-slate-100 rounded w-1/3" />
-                        <div className="h-3 bg-slate-100 rounded w-1/4" />
-                      </div>
-                    </div>
-                    <div className="h-3 bg-slate-100 rounded w-24" />
-                    <div className="space-y-1.5 pt-1">
-                      <div className="h-3.5 bg-slate-100 rounded w-full" />
-                      <div className="h-3.5 bg-slate-100 rounded w-4/5" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : reviews.length > 0 ? (
-              /* Review Cards List (1 column) */
-              <div className="flex flex-col gap-4 max-w-3xl">
-                {reviews.map((rev) => {
-                  const reviewDate = rev.createdAt
-                    ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      })
-                    : '';
-
-                  return (
-                    <article
-                      key={rev.id}
-                      className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4 transition-all duration-200 hover:border-slate-300"
-                    >
-                      <div className="space-y-3">
-                        {/* Customer Info Header */}
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            {rev.customerAvatar ? (
-                              <img
-                                src={rev.customerAvatar}
-                                alt={rev.customerName || 'Khách hàng'}
-                                className="w-10 h-10 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-full bg-sky-100 text-sky-800 font-bold text-sm flex items-center justify-center border border-sky-200 shrink-0">
-                                {rev.customerName ? rev.customerName.charAt(0).toUpperCase() : <User className="w-4 h-4 text-sky-600" />}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <h3 className="font-bold text-sm text-slate-900 truncate">
-                                {rev.customerName || 'Du khách DANASEA'}
-                              </h3>
-                              <p className="text-xs text-slate-500 tabular-nums">{reviewDate}</p>
-                            </div>
-                          </div>
-
-                          {/* Star Rating */}
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                              <Star
-                                key={s}
-                                className={`w-3.5 h-3.5 ${
-                                  s <= (rev.rating || 5)
-                                    ? 'fill-amber-400 text-amber-400'
-                                    : 'text-slate-200'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Comment Text */}
-                        <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                          {rev.comment}
-                        </p>
-
-                        {/* Customer Uploaded Photos */}
-                        {rev.images && rev.images.length > 0 && (
-                          <div className="flex items-center gap-2 pt-1 flex-wrap">
-                            {rev.images.map((imgUrl, imgIdx) => (
-                              <img
-                                key={imgIdx}
-                                src={imgUrl}
-                                alt={`Ảnh đánh giá ${imgIdx + 1}`}
-                                className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition-opacity cursor-pointer"
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
-                      {rev.vendorReply && (
-                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sky-900 flex items-center gap-1.5">
-                              <MessageCircle className="w-3.5 h-3.5 text-sky-600" />
-                              <span>Phản hồi từ Nhà cung cấp</span>
-                            </span>
-                            {rev.vendorRepliedAt && (
-                              <span className="text-[11px] text-slate-400 tabular-nums">
-                                {new Date(rev.vendorRepliedAt).toLocaleDateString('vi-VN')}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-slate-600 italic leading-relaxed">{rev.vendorReply}</p>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              /* Empty State */
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 text-center flex flex-col items-center justify-center shadow-xs">
-                <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 mb-3">
-                  <MessageSquare className="w-6 h-6 text-slate-400" />
-                </div>
-                <h3 className="font-bold text-base text-slate-900 mb-1">
-                  Chưa có đánh giá nào cho hoạt động này
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
-                  Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.
-                </p>
-              </div>
-            )}
-          </section>
         </div>
       </div>
 

@@ -43,6 +43,7 @@ import type {
   PricingUnit,
 } from '../../../types/vendorService';
 import type { CategoryDto } from '../../../types/category';
+import { LocationPicker } from '../../../components/vendor/LocationPicker';
 import { toast } from '../../../store/useToastStore';
 import { extractErrorMessage } from '../../../utils/errorHandler';
 
@@ -903,57 +904,18 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                     <h2 className="text-base font-bold text-slate-900 font-display border-b border-slate-100 pb-3">
                       Vị trí &amp; Điểm xuất phát
                     </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Tên bến / Điểm xuất phát
-                        </label>
-                        <input 
-                          type="text"
-                          value={locationName}
-                          onChange={(e) => setLocationName(e.target.value)}
-                          className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all bg-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Địa chỉ chi tiết
-                        </label>
-                        <input 
-                          type="text"
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                          className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all bg-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Vĩ độ
-                        </label>
-                        <input 
-                          type="number"
-                          step="0.0001"
-                          value={latitude ?? ''}
-                          onChange={(e) => setLatitude(e.target.value ? Number(e.target.value) : null)}
-                          className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-mono text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all bg-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Kinh độ
-                        </label>
-                        <input 
-                          type="number"
-                          step="0.0001"
-                          value={longitude ?? ''}
-                          onChange={(e) => setLongitude(e.target.value ? Number(e.target.value) : null)}
-                          className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-mono text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all bg-white"
-                        />
-                      </div>
-                    </div>
+                    <LocationPicker
+                      address={address}
+                      onAddressChange={setAddress}
+                      locationName={locationName}
+                      onLocationNameChange={setLocationName}
+                      latitude={latitude}
+                      longitude={longitude}
+                      onCoordinatesChange={(lat, lon) => {
+                        setLatitude(lat);
+                        setLongitude(lon);
+                      }}
+                    />
                   </div>
 
                   {/* Maritime Safety & Waiver Policy */}

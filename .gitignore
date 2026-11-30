@@ -39,6 +39,8 @@ DESIGN.md
 
 # Local GitHub production credential archive (never commit)
 /private/github-production-secrets*
+*.local.json
+config/*.local.json
 
 graphify-out/
 scratch/
