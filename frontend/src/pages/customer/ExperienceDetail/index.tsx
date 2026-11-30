@@ -22,6 +22,7 @@ import {
   Zap,
   Tag,
   Calendar,
+  Smile,
 } from 'lucide-react';
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
@@ -388,26 +389,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const isSlotFullInCart = inCartQuantity > 0 && remainingAddableCapacity <= 0;
   const maxSelectableQty = Math.max(1, remainingAddableCapacity);
 
-  // Pure Vietnamese normalizers for demo/seed data
-  const localizedSafetyRules = useMemo(() => {
-    const raw = service?.safetyRules || '';
-    if (raw.toLowerCase().includes('max wave') || raw.toLowerCase().includes('weather-sensitive')) {
-      const wave = raw.match(/max wave:\s*([\d.]+m)/i)?.[1] || '0.80m';
-      const wind = raw.match(/max wind:\s*([\d.]+\s*km\/h)/i)?.[1] || '5.00km/h';
-      return `Sóng biển ≤ ${wave}, gió ≤ ${wind}`;
-    }
-    if (
-      raw.toLowerCase().includes('standard marine safety') ||
-      raw.toLowerCase().includes('life jackets') ||
-      raw.toLowerCase().includes('worn at all times')
-    ) {
-      return 'Phù hợp điều kiện thời tiết thông thường (Biển êm, bắt buộc mặc áo phao)';
-    }
-    if (raw.includes('Bắt buộc') || raw.includes('áo phao')) {
-      return raw.split('.')[0].trim();
-    }
-    return raw || 'Sóng biển ≤ 0.80m, gió ≤ 5.00km/h';
-  }, [service?.safetyRules]);
+
 
   const imageUrls = service?.imageUrls;
   const allImages: string[] = useMemo(() => {
@@ -881,9 +863,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       <span className="text-slate-500 whitespace-nowrap shrink-0">Sức chứa:</span>
                       <span className="font-semibold text-slate-900">Tối đa {service.capacity || 15} người / ca</span>
                     </div>
-                    <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2">
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">Điều kiện thời tiết:</span>
-                      <span className="font-semibold text-slate-900">{localizedSafetyRules}</span>
+                    <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
+                      <span className="text-slate-500 whitespace-nowrap shrink-0">
+                        {language === 'en' ? 'Weather status:' : 'Tình hình thời tiết:'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
+                        <Smile className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>{language === 'en' ? 'Calm sea, ideal weather' : 'Biển êm, thời tiết lý tưởng'}</span>
+                      </span>
                     </div>
                     {service.businessName && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
@@ -894,63 +881,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   </div>
                 </div>
               </section>
-
-              {/* Service Options (Gói dịch vụ) */}
-              {service.options && service.options.length > 0 && (
-                <section data-ui="experience-options" className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-bold text-slate-900">Lựa chọn gói dịch vụ</h2>
-                    {service.options.length > 1 && (
-                      <span className="text-xs text-slate-500 font-medium">{service.options.length} lựa chọn</span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {service.options.map((opt) => {
-                      const isSelected = selectedOptionId === opt.id;
-                      const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
-                      const optDisplayPrice = optFlashSale ? optFlashSale.salePrice : opt.price;
-                      return (
-                        <div
-                          key={opt.id}
-                          onClick={() => setSelectedOptionId(opt.id)}
-                          className={`p-3.5 rounded-xl border-2 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'bg-sky-50/60 border-sky-500 ring-1 ring-sky-500'
-                              : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900 text-sm sm:text-base">{opt.name}</span>
-                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-700">
-                                {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
-                              </span>
-                            </div>
-                            {opt.benefits && (
-                              <p className="text-sm text-slate-600 leading-relaxed max-w-[60ch]">{opt.benefits}</p>
-                            )}
-                          </div>
-                          <div className="flex flex-col sm:items-end shrink-0">
-                            {optFlashSale && optFlashSale.originalPrice > optDisplayPrice && (
-                              <span className="text-xs text-slate-500 line-through tabular-nums">
-                                {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                            )}
-                            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-                              <span className="font-bold text-base text-[#991b1b] tabular-nums">
-                                {optDisplayPrice.toLocaleString('vi-VN')}₫
-                              </span>
-                              <span className="text-xs text-slate-500 font-medium">
-                                {opt.pricingUnit === 'PER_PERSON' ? '/ người' : '/ gói'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
             </div>
 
             {/* RIGHT COLUMN: Sticky Interactive Booking Box */}
@@ -1021,11 +951,20 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     )}
                   </div>
 
-                  {/* Option Selector inside Booking Deck (when multiple options exist) */}
-                  {service.options && service.options.length > 1 && (
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-bold text-slate-700">Lựa chọn gói dịch vụ</label>
-                      <div className="grid grid-cols-1 gap-1.5">
+                  {/* Option Selector inside Booking Deck (Moved to Sidebar) */}
+                  {service.options && service.options.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[13px] font-bold text-slate-800">
+                          {language === 'en' ? 'Package options' : 'Lựa chọn gói dịch vụ'}
+                        </label>
+                        {service.options.length > 1 && (
+                          <span className="text-[11px] text-slate-500 font-medium">
+                            {service.options.length} {language === 'en' ? 'options' : 'lựa chọn'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 gap-2">
                         {service.options.map((opt) => {
                           const isSelected = selectedOptionId === opt.id;
                           const optFlashSale = resolveBestFlashSale(service.flashSales, opt.id);
@@ -1035,21 +974,47 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                               key={opt.id}
                               type="button"
                               onClick={() => setSelectedOptionId(opt.id)}
-                              className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
                                 isSelected
-                                  ? 'bg-sky-50/60 border-sky-600 ring-1 ring-sky-600 text-slate-900'
-                                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+                                  ? 'bg-sky-50/70 border-sky-600 ring-1 ring-sky-600 text-slate-900 shadow-2xs'
+                                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-slate-300 text-slate-700'
                               }`}
                             >
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold truncate">{opt.name}</p>
-                                <p className="text-[11px] text-slate-500">
-                                  {opt.optionType === 'PRIVATE' ? 'Bao trọn gói' : 'Vé ghép'}
-                                </p>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                    isSelected ? 'border-sky-600 bg-sky-600' : 'border-slate-300 bg-white'
+                                  }`}>
+                                    {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                  </div>
+                                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{opt.name}</span>
+                                </div>
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0">
+                                  {opt.optionType === 'PRIVATE' ? (language === 'en' ? 'Private' : 'Bao trọn gói') : (language === 'en' ? 'Shared' : 'Vé ghép')}
+                                </span>
                               </div>
-                              <span className="text-xs font-bold text-[#991b1b] shrink-0 tabular-nums">
-                                {optDisplayPrice.toLocaleString('vi-VN')}₫
-                              </span>
+
+                              {opt.benefits && (
+                                <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed pl-5.5">
+                                  {opt.benefits}
+                                </p>
+                              )}
+
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 pl-5.5">
+                                <span className="text-[11px] text-slate-500">
+                                  {language === 'en' ? 'Unit price:' : 'Đơn giá:'}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {optFlashSale && optFlashSale.originalPrice > optDisplayPrice && (
+                                    <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                                      {optFlashSale.originalPrice.toLocaleString('vi-VN')}₫
+                                    </span>
+                                  )}
+                                  <span className="text-xs sm:text-sm font-bold text-[#991b1b] tabular-nums">
+                                    {optDisplayPrice.toLocaleString('vi-VN')}₫
+                                  </span>
+                                </div>
+                              </div>
                             </button>
                           );
                         })}

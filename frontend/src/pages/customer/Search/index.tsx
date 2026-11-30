@@ -18,13 +18,10 @@ import {
   ChevronLeft,
   ChevronRight,
   LifeBuoy,
-  X,
   Tag,
   Gift,
   Copy,
   Check,
-  Calendar,
-  Users,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -144,6 +141,68 @@ function formatAreaLocation(area: string, isEn: boolean): string {
   return isEn ? 'My Khe Beach' : 'Bãi biển Mỹ Khê';
 }
 
+function normalizeSearchText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+function canonicalizeAreaName(input: string): 'Sơn Trà' | 'Mỹ Khê' | 'Bãi Rạng' | 'Non Nước' | null {
+  const norm = normalizeSearchText(input);
+  if (norm.includes('son tra') || norm.includes('ban dao')) return 'Sơn Trà';
+  if (norm.includes('my khe') || norm.includes('vo nguyen giap')) return 'Mỹ Khê';
+  if (norm.includes('bai rang') || norm.includes('man thai')) return 'Bãi Rạng';
+  if (norm.includes('non nuoc') || norm.includes('ngu hanh son')) return 'Non Nước';
+  return null;
+}
+
+const BEACH_OPTIONS = [
+  {
+    id: 'Mỹ Khê' as const,
+    name: 'Mỹ Khê',
+    nameEn: 'My Khe',
+    tag: 'Trung tâm • Thể thao',
+    tagEn: 'Central • Watersports',
+    desc: 'Lướt ván SUP, dù lượn, cano sôi động',
+    descEn: 'SUP paddleboard, parasailing, speedboats',
+    img: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=160&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'Sơn Trà' as const,
+    name: 'Sơn Trà',
+    nameEn: 'Son Tra',
+    tag: 'Bán đảo • San hô',
+    tagEn: 'Peninsula • Coral reef',
+    desc: 'Lặn ngắm rạn san hô hoang sơ pha lê',
+    descEn: 'Crystal waters, vibrant coral reefs',
+    img: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=160&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'Bãi Rạng' as const,
+    name: 'Bãi Rạng',
+    nameEn: 'Bai Rang',
+    tag: 'Lặng sóng • Kayak',
+    tagEn: 'Calm cove • Kayak',
+    desc: 'Vịnh đá ngầm, nước biển trong vắt',
+    descEn: 'Rocky lagoons, tranquil sea breeze',
+    img: 'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?w=160&auto=format&fit=crop&q=80',
+  },
+  {
+    id: 'Non Nước' as const,
+    name: 'Non Nước',
+    nameEn: 'Non Nuoc',
+    tag: 'Gia đình • Hoàng hôn',
+    tagEn: 'Family • Sunset camping',
+    desc: 'Bãi cát thoai thoải, cắm trại chiều tà',
+    descEn: 'Soft white sand, sunset beach camp',
+    img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=160&auto=format&fit=crop&q=80',
+  },
+];
+
 function calculateCenterDistance(lat?: number | null, lng?: number | null): string {
   if (typeof lat === 'number' && typeof lng === 'number' && lat > 0 && lng > 0) {
     const centerLat = 16.0610; // Da Nang Dragon Bridge Center
@@ -206,8 +265,6 @@ export function Search() {
   const [keyword, setKeyword] = useState<string>(keywordParam);
   const [selectedDate, setSelectedDate] = useState<string>(dateParam);
   const [guests, setGuests] = useState<number | null>(normalizedGuestsParam);
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
-  const datePickerRef = useRef<HTMLDivElement>(null);
 
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
@@ -235,7 +292,6 @@ export function Search() {
 
   const handleDateChange = (nextDate: string) => {
     setSelectedDate(nextDate);
-    setIsDatePickerOpen(false);
     setSearchParams((current) => {
       const nextParams = new URLSearchParams(current);
       if (nextDate) nextParams.set('date', nextDate);
@@ -263,10 +319,27 @@ export function Search() {
     onSaleParam === 'true' || onSaleParam === '1'
   );
 
-  // Area / Vùng biển Đà Nẵng
-  const [selectedAreas, setSelectedAreas] = useState<string[]>(
-    locationParam ? locationParam.split(',').filter(Boolean) : []
-  );
+  // Area / Vùng biển Đà Nẵng (Hỗ trợ chuẩn hóa song ngữ cả EN và VI)
+  const [selectedAreas, setSelectedAreas] = useState<string[]>(() => {
+    if (!locationParam) return [];
+    return locationParam
+      .split(',')
+      .map((a) => a.trim())
+      .filter(Boolean)
+      .map((a) => canonicalizeAreaName(a) || a);
+  });
+
+  useEffect(() => {
+    if (locationParam) {
+      setSelectedAreas(
+        locationParam
+          .split(',')
+          .map((a) => a.trim())
+          .filter(Boolean)
+          .map((a) => canonicalizeAreaName(a) || a)
+      );
+    }
+  }, [locationParam]);
 
   // Category / Thể loại
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>(
@@ -284,20 +357,24 @@ export function Search() {
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Hero Search Capsule Dropdowns
+  const [activeHeroDropdown, setActiveHeroDropdown] = useState<'region' | 'date' | 'guests' | null>(null);
+  const heroSearchRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       const target = event.target as Node;
       if (sortDropdownRef.current && !sortDropdownRef.current.contains(target)) {
         setIsSortOpen(false);
       }
-      if (datePickerRef.current && !datePickerRef.current.contains(target)) {
-        setIsDatePickerOpen(false);
+      if (heroSearchRef.current && !heroSearchRef.current.contains(target)) {
+        setActiveHeroDropdown(null);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setIsSortOpen(false);
-        setIsDatePickerOpen(false);
+        setActiveHeroDropdown(null);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -566,23 +643,49 @@ export function Search() {
   const filteredServices = useMemo(() => {
     let result = [...services];
 
-    // Keyword search
+    // Keyword search (Bilingual & accent-insensitive)
     if (keyword.trim()) {
       const kw = keyword.toLowerCase().trim();
-      result = result.filter(
-        (s) => s.name.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw) || s.location.toLowerCase().includes(kw)
-      );
+      const normKw = normalizeSearchText(keyword);
+      result = result.filter((s) => {
+        const nameVi = s.name.toLowerCase();
+        const nameEn = (s.nameEn || '').toLowerCase();
+        const desc = s.description.toLowerCase();
+        const loc = s.location.toLowerCase();
+        const area = s.area.toLowerCase();
+        return (
+          nameVi.includes(kw) ||
+          nameEn.includes(kw) ||
+          desc.includes(kw) ||
+          loc.includes(kw) ||
+          area.includes(kw) ||
+          normalizeSearchText(s.name).includes(normKw) ||
+          normalizeSearchText(s.nameEn || '').includes(normKw) ||
+          normalizeSearchText(s.description).includes(normKw) ||
+          normalizeSearchText(s.location).includes(normKw) ||
+          normalizeSearchText(s.area).includes(normKw)
+        );
+      });
     }
 
-    // Area filter (Multi-selection)
+    // Area filter (Multi-selection: Canonical Vietnamese & English alias matching)
     if (selectedAreas.length > 0) {
-      result = result.filter((s) => 
-        selectedAreas.some((a) => 
-          s.area.toLowerCase().includes(a.toLowerCase()) || 
-          s.location.toLowerCase().includes(a.toLowerCase()) ||
-          a.toLowerCase().includes(s.area.toLowerCase())
-        )
-      );
+      result = result.filter((s) => {
+        const sAreaNorm = normalizeSearchText(s.area);
+        const sLocNorm = normalizeSearchText(s.location);
+        return selectedAreas.some((a) => {
+          const canonicalA = canonicalizeAreaName(a);
+          if (canonicalA && canonicalA === s.area) return true;
+          const aNorm = normalizeSearchText(a);
+          return (
+            sAreaNorm.includes(aNorm) ||
+            sLocNorm.includes(aNorm) ||
+            aNorm.includes(sAreaNorm) ||
+            s.area.toLowerCase().includes(a.toLowerCase()) ||
+            s.location.toLowerCase().includes(a.toLowerCase())
+          );
+        });
+      });
     }
 
     // Category filter (Multi-selection)
@@ -657,7 +760,6 @@ export function Search() {
     setKeyword('');
     setSelectedDate('');
     setGuests(null);
-    setIsDatePickerOpen(false);
     setPriceMax(2500000);
     setMinRating(0);
     setSearchParams({});
@@ -681,31 +783,282 @@ export function Search() {
 
   return (
     <div className="w-full bg-[#f8fafc] min-h-screen text-slate-900 pb-10">
+      <SEOHead
+        title={
+          language === 'en'
+            ? keyword
+              ? `Search: "${keyword}"`
+              : activeCategoryName
+                ? `${activeCategoryName} Experiences`
+                : 'Search Marine Tours & Ocean Experiences'
+            : keyword
+              ? `Tìm kiếm: "${keyword}"`
+              : activeCategoryName
+                ? `${activeCategoryName} tại Đà Nẵng`
+                : 'Tìm Kiếm Tour & Trải Nghiệm Biển'
+        }
+        description={
+          language === 'en'
+            ? 'Search and book water sports, SUP paddleboarding, coral snorkeling, and speedboats in Da Nang at the best prices on DANASEA.'
+            : 'Tìm kiếm và đặt tour thể thao biển, chèo SUP, lặn ngắm san hô, cano lướt sóng tại Đà Nẵng với giá tốt nhất trên DANASEA.'
+        }
+        canonicalUrl="/search"
+      />
+
+      {/* =========================================================================
+          HERO SEARCH SECTION (Ocean Background + Floating Horizontal Capsule Bar)
+         ========================================================================= */}
+      <section className="relative w-full min-h-[360px] md:min-h-[420px] pt-28 sm:pt-32 pb-16 flex items-center justify-center overflow-hidden">
+        {/* Ocean Background Image + Dark Gradient Overlay */}
+        <div className="absolute inset-0 z-0 overflow-hidden">
+          <img
+            src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=2000&q=80"
+            alt="Danang Ocean Watersports"
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-slate-950/60" />
+        </div>
+
+        <div className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 text-center space-y-6">
+          <div className="space-y-2">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight drop-shadow-md">
+              {isEn ? 'Da Nang Marine Experiences' : 'Trải nghiệm thể thao biển Đà Nẵng'}
+            </h1>
+            <p className="text-sm sm:text-base text-white/90 font-medium max-w-2xl mx-auto drop-shadow-sm">
+              {isEn
+                ? 'Discover SUP paddleboarding, coral snorkeling, and speedboats along the coast'
+                : 'Khám phá các tour lướt sóng, lặn ngắm san hô và cano cao tốc dọc bờ biển Đà Nẵng'}
+            </p>
+          </div>
+
+          {/* DESKTOP CAPSULE SEARCH BAR */}
+          <div
+            ref={heroSearchRef}
+            className="hidden sm:block w-full max-w-4xl mx-auto bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all relative z-30"
+          >
+            <div className="flex items-center relative">
+              {/* 1. Destination / Area Popover */}
+              <div className="relative flex-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'region' ? null : 'region')}
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
+                    activeHeroDropdown === 'region'
+                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
+                      : 'hover:bg-white/15'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                    {isEn ? 'Destination' : 'Điểm đến'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
+                    {selectedAreas.length > 0
+                      ? selectedAreas.join(', ')
+                      : (isEn ? 'All coastal bays' : 'Tất cả vịnh biển')}
+                  </span>
+                </button>
+
+                {activeHeroDropdown === 'region' && (
+                  <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full left-0 mt-3 w-[420px] p-3.5 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                    <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
+                      <span className="text-xs font-bold text-slate-800">
+                        {isEn ? 'Coastal Bays & Beaches' : 'Vịnh biển & Bãi tắm Đà Nẵng'}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        {selectedAreas.length} {isEn ? 'selected' : 'đã chọn'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {BEACH_OPTIONS.map((bay) => {
+                        const isSelected = selectedAreas.includes(bay.id);
+                        return (
+                          <div
+                            key={bay.id}
+                            onClick={() => toggleArea(bay.id)}
+                            className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer transition-all border ${
+                              isSelected
+                                ? 'bg-sky-50/80 border-sky-300 ring-1 ring-sky-500/20'
+                                : 'bg-white border-slate-100 hover:bg-slate-50 hover:border-slate-200'
+                            }`}
+                          >
+                            <img
+                              src={bay.img}
+                              alt={bay.name}
+                              className="w-10 h-10 rounded-lg object-cover shrink-0"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <span className="text-xs font-bold text-slate-900 truncate block">
+                                {isEn ? bay.nameEn : bay.name}
+                              </span>
+                              <p className="text-[10px] text-sky-700 font-medium truncate mt-0.5">
+                                {isEn ? bay.tagEn : bay.tag}
+                              </p>
+                            </div>
+                            <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                              isSelected ? 'bg-sky-600 border-sky-600 text-white' : 'border-slate-300 bg-white'
+                            }`}>
+                              {isSelected && <Check className="w-3 h-3 text-white shrink-0" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Divider */}
+              <div className="h-8 w-px bg-white/30" />
+
+              {/* 2. Keyword Input */}
+              <div className="relative flex-1 px-3">
+                <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs text-left">
+                  {isEn ? 'Experience' : 'Hoạt động'}
+                </span>
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSearchSubmit();
+                  }}
+                  placeholder={isEn ? 'SUP, Jetski, Diving...' : 'Chèo SUP, cano, lặn biển...'}
+                  className="w-full bg-transparent text-white placeholder:text-white/70 text-xs sm:text-sm font-bold focus:outline-none truncate mt-0.5"
+                />
+              </div>
+
+              {/* Divider */}
+              <div className="h-8 w-px bg-white/30" />
+
+              {/* 3. Departure Date Popover */}
+              <div className="relative flex-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'date' ? null : 'date')}
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
+                    activeHeroDropdown === 'date'
+                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
+                      : 'hover:bg-white/15'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                    {isEn ? 'Departure date' : 'Ngày khởi hành'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                    {selectedDate || (isEn ? 'Any date' : 'Bất kỳ ngày nào')}
+                  </span>
+                </button>
+
+                {activeHeroDropdown === 'date' && (
+                  <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full left-0 mt-3 w-[340px] z-50">
+                    <CalendarDatePicker
+                      value={selectedDate || undefined}
+                      language={isEn ? 'en' : 'vi'}
+                      onChange={(d) => {
+                        handleDateChange(d);
+                        setActiveHeroDropdown(null);
+                      }}
+                      onClose={() => setActiveHeroDropdown(null)}
+                      className="w-full shadow-2xl"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Divider */}
+              <div className="h-8 w-px bg-white/30" />
+
+              {/* 4. Guests Selector */}
+              <div className="relative flex-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'guests' ? null : 'guests')}
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
+                    activeHeroDropdown === 'guests'
+                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
+                      : 'hover:bg-white/15'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-white/90 block drop-shadow-xs">
+                    {isEn ? 'Guests' : 'Số khách'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                    {guests !== null ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}` : (isEn ? 'Any number' : 'Bất kỳ')}
+                  </span>
+                </button>
+
+                {activeHeroDropdown === 'guests' && (
+                  <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full right-0 mt-3 w-56 p-4 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                    <span className="text-xs font-bold text-slate-800 block mb-3">
+                      {isEn ? 'Number of guests' : 'Số lượng khách'}
+                    </span>
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => handleGuestsChange(guests === null ? null : guests <= 1 ? null : guests - 1)}
+                        disabled={guests === null}
+                        className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-sm ${
+                          guests === null ? 'border-slate-200 text-slate-300' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
+                        }`}
+                      >
+                        -
+                      </button>
+                      <span className="text-sm font-bold text-slate-800 tabular-nums">
+                        {guests !== null ? guests : (isEn ? 'Any' : 'Bất kỳ')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleGuestsChange(guests === null ? 1 : guests + 1)}
+                        disabled={guests !== null && guests >= 20}
+                        className="w-8 h-8 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-sm cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Search Button */}
+              <button
+                type="button"
+                onClick={() => handleSearchSubmit()}
+                className="px-6 py-3 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 ml-2"
+              >
+                <SearchIcon className="w-4 h-4" />
+                <span>{isEn ? 'Search' : 'Tìm kiếm'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* MOBILE SEARCH BAR */}
+          <div className="sm:hidden w-full flex items-center gap-2 bg-white/95 backdrop-blur-md rounded-2xl p-2 border border-white/40 shadow-lg">
+            <SearchIcon className="w-4 h-4 text-slate-400 ml-2 shrink-0" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSearchSubmit();
+              }}
+              placeholder={isEn ? 'Search experiences...' : 'Tìm kiếm trải nghiệm biển...'}
+              className="flex-1 bg-transparent text-slate-900 text-xs font-semibold focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => handleSearchSubmit()}
+              className="px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white text-xs font-bold"
+            >
+              {isEn ? 'Search' : 'Tìm'}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* =========================================================================
           MAIN 2-COLUMN SEARCH LAYOUT (Airbnb-Inspired: Clean Canvas + Minimalist Sidebar)
          ========================================================================= */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 sm:pt-28 pb-6">
-        <SEOHead
-          title={
-            language === 'en'
-              ? keyword
-                ? `Search: "${keyword}"`
-                : activeCategoryName
-                  ? `${activeCategoryName} Experiences`
-                  : 'Search Marine Tours & Ocean Experiences'
-              : keyword
-                ? `Tìm kiếm: "${keyword}"`
-                : activeCategoryName
-                  ? `${activeCategoryName} tại Đà Nẵng`
-                  : 'Tìm Kiếm Tour & Trải Nghiệm Biển'
-          }
-          description={
-            language === 'en'
-              ? 'Search and book water sports, SUP paddleboarding, coral snorkeling, and speedboats in Da Nang at the best prices on DANASEA.'
-              : 'Tìm kiếm và đặt tour thể thao biển, chèo SUP, lặn ngắm san hô, cano lướt sóng tại Đà Nẵng với giá tốt nhất trên DANASEA.'
-          }
-          canonicalUrl="/search"
-        />
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-6">
         
         {/* Mobile Filter Toggle Button */}
         <div className="lg:hidden mb-4 flex justify-end">
@@ -744,122 +1097,6 @@ export function Search() {
                     <span>{t.resetBtn}</span>
                   </button>
                 )}
-              </div>
-
-              {/* Keyword Search Input */}
-              <div className="relative">
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSearchSubmit();
-                  }}
-                  placeholder={t.destPlaceholder}
-                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/90 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 outline-none transition-colors"
-                />
-                <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                {keyword && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setKeyword('');
-                      setSearchParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.delete('q');
-                        return next;
-                      });
-                    }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
-                    aria-label={isEn ? 'Clear keyword' : 'Xoá từ khoá'}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-
-              {/* Date & Guests Availability Filters */}
-              <div className="space-y-2.5">
-                <div className="relative" ref={datePickerRef}>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setIsDatePickerOpen((prev) => !prev)}
-                      className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                        isDatePickerOpen
-                          ? 'bg-white border-sky-500 ring-1 ring-sky-500 text-slate-900'
-                          : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200/90 text-slate-800'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Calendar className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                        <span className={`truncate tabular-nums ${selectedDate ? 'text-slate-900' : 'text-slate-500 font-medium'}`}>
-                          {selectedDate || (isEn ? 'Any departure date' : 'Chọn ngày khởi hành')}
-                        </span>
-                      </span>
-                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isDatePickerOpen ? 'rotate-180' : ''}`} />
-                    </button>
-                    {selectedDate && (
-                      <button
-                        type="button"
-                        onClick={() => handleDateChange('')}
-                        className="w-8 h-8 rounded-xl border border-slate-200/90 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
-                        aria-label={isEn ? 'Clear date filter' : 'Xóa lọc ngày'}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  {isDatePickerOpen && (
-                    <div className="absolute left-0 right-0 top-full mt-1.5 z-30">
-                      <CalendarDatePicker
-                        value={selectedDate || undefined}
-                        language={isEn ? 'en' : 'vi'}
-                        onChange={handleDateChange}
-                        onClose={() => setIsDatePickerOpen(false)}
-                        className="w-full"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90">
-                  <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <Users className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                    <span>{isEn ? 'Guests' : 'Số khách'}</span>
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleGuestsChange(guests === null ? null : guests <= 1 ? null : guests - 1)}
-                      disabled={guests === null}
-                      aria-label={isEn ? 'Decrease guests' : 'Giảm số khách'}
-                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
-                        guests === null
-                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
-                      }`}
-                    >
-                      -
-                    </button>
-                    <span className="min-w-[44px] text-center text-xs font-bold text-slate-800 tabular-nums">
-                      {guests !== null ? guests : (isEn ? 'Any' : 'Bất kỳ')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleGuestsChange(guests === null ? 1 : guests + 1)}
-                      disabled={guests !== null && guests >= 20}
-                      aria-label={isEn ? 'Increase guests' : 'Tăng số khách'}
-                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold transition-colors ${
-                        guests !== null && guests >= 20
-                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer'
-                      }`}
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
               </div>
 
               {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}
