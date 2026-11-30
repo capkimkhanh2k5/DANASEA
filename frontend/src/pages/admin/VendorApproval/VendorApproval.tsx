@@ -260,11 +260,7 @@ export function VendorApproval() {
   };
 
   return <div className="admin-workspace-page admin-vendors">
-    <section className="admin-vendors-list" aria-labelledby="vendor-list-title">
-      <div className="admin-vendors-list-heading">
-        <h2 id="vendor-list-title">Danh sách đối tác</h2>
-        <span>{filtered.length} / {visibleVendors.length} hồ sơ</span>
-      </div>
+    <section className="admin-vendors-list" aria-label="Danh sách đối tác">
       <AdminFilterTabs label="Lọc trạng thái hồ sơ" value={status} onChange={val => { setStatus(val); setCurrentPage(1); }} items={[
         { value: 'all', label: 'Tất cả', count: visibleVendors.length },
         { value: 'PENDING', label: 'Chờ duyệt', count: count('PENDING') },
@@ -277,7 +273,10 @@ export function VendorApproval() {
           <input type="search" value={search} onChange={event => { setSearch(event.target.value); setCurrentPage(1); }}
             aria-label="Tìm đối tác theo tên hoặc mã số thuế" placeholder="Tìm tên đối tác hoặc mã số thuế…" />
         </label>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="admin-vendors-toolbar-actions">
+          <span className="admin-vendors-result-count" role="status" aria-live="polite">
+            {filtered.length} / {visibleVendors.length} hồ sơ
+          </span>
           <label className="admin-field admin-vendors-tier-filter">
             <SlidersHorizontal size={16} aria-hidden="true" />
             <span>Huy hiệu</span>
