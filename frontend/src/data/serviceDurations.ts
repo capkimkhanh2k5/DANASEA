@@ -100,6 +100,9 @@ export function cleanServiceDescription(desc?: string | null): string {
     .replace(/Gói có vận chuyển cano[^.?!]*hồ sơ nguồn[^.?!]*[.?!]?/gi, '')
     .replace(/Maintained separately from[^.?!]*[.?!]?/gi, '')
     .replace(/Office address in survey records[^.?!]*[.?!]?/gi, '')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

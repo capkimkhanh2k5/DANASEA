@@ -877,6 +877,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                         </label>
                         <textarea 
                           rows={3}
+                          maxLength={5000}
                           value={descriptionVi}
                           onChange={(e) => setDescriptionVi(e.target.value)}
                           className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all placeholder:text-slate-400 bg-white"
@@ -890,6 +891,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                         </label>
                         <textarea 
                           rows={3}
+                          maxLength={5000}
                           value={descriptionEn}
                           onChange={(e) => setDescriptionEn(e.target.value)}
                           className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all placeholder:text-slate-400 bg-white"
@@ -1538,7 +1540,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                 <h4 className="font-bold text-lg text-slate-900 font-display">{nameVi || 'Tên dịch vụ'}</h4>
                 {nameEn && <p className="text-xs text-slate-500 font-medium mt-0.5">{nameEn}</p>}
               </div>
-              <p className="text-slate-600 text-xs leading-relaxed">{descriptionVi || 'Chưa có mô tả chi tiết.'}</p>
+              <p className="text-slate-600 text-xs leading-relaxed whitespace-pre-line break-words">{descriptionVi || 'Chưa có mô tả chi tiết.'}</p>
               <div className="grid grid-cols-2 gap-2.5 p-3.5 bg-slate-50 rounded-xl border border-slate-200/70 text-xs">
                 <div>Đơn vị niêm yết: <span className="font-mono font-bold text-slate-900">{price.toLocaleString('vi-VN')} đ</span></div>
                 <div>Thời lượng: <span className="font-semibold text-slate-900 font-mono">{durationMinutes} phút</span></div>
