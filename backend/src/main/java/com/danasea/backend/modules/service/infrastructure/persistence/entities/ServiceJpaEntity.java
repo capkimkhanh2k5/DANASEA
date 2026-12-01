@@ -31,8 +31,10 @@ public class ServiceJpaEntity extends BaseJpaEntity {
 
     private String slug;
 
+    @Column(columnDefinition = "TEXT")
     private String description;
 
+    @Column(columnDefinition = "TEXT")
     private String descriptionEn;
 
     private BigDecimal price;

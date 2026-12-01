@@ -851,7 +851,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   <h2 className="text-xl font-bold text-slate-900 mb-2">
                     {language === 'en' ? 'Experience Description' : 'Mô tả trải nghiệm'}
                   </h2>
-                  <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line max-w-[60ch]">
+                  <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line break-words max-w-[60ch]">
                     {displayDesc}
                   </p>
                 </div>
