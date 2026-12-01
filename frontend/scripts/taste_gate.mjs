@@ -112,13 +112,21 @@ try {
 
     if (latestTranscript && existsSync(latestTranscript)) {
       const transcriptContent = readFileSync(latestTranscript, 'utf-8');
-      const hasReadTaste = transcriptContent.includes('taste-skill') || transcriptContent.includes('app-screens.md') || transcriptContent.includes('tells.md');
-      const hasReadImpeccable = transcriptContent.includes('impeccable') || transcriptContent.includes('craft-floor.md') || transcriptContent.includes('distill.md');
+      const hasReadTasteRef =
+        /"name":"read_file"[^}]*(?:app-screens\.md|tells\.md|taste-skill[\\\/]+SKILL\.md|layout\.md|copy\.md)/i.test(
+          transcriptContent
+        );
+      const hasReadImpeccableRef =
+        /"name":"read_file"[^}]*(?:craft-floor\.md|impeccable[\\\/]+SKILL\.md|distill\.md|clarify\.md|harden\.md|audit\.md|polish\.md|new-work\.md)/i.test(
+          transcriptContent
+        );
 
-      if (!hasReadTaste && !hasReadImpeccable) {
-        console.warn('⚠️ [GATE 0 WARNING] No record of reading taste-skill or impeccable documentation in active session!');
+      if (!hasReadTasteRef || !hasReadImpeccableRef) {
+        console.warn(
+          `⚠️ [GATE 0 INCOMPLETE] Missing direct read_file in active session -> taste-skill ref: ${hasReadTasteRef ? 'OK' : 'MISSING'}, impeccable ref: ${hasReadImpeccableRef ? 'OK' : 'MISSING'}`
+        );
       } else {
-        console.log('✅ [GATE 0 PASSED] Proof-of-read verified in session transcript.');
+        console.log('✅ [GATE 0 PASSED] Direct read_file verified for both taste-skill and impeccable references.');
       }
     } else {
       console.log('ℹ️ [GATE 0 NOTICE] External/CLI commit environment, transcript gate bypassed.');
@@ -292,6 +300,21 @@ const SLOP_RULES = [
     name: 'Fake empty state fallback without action (distill.md, harden.md)',
     regex: /setPromotions\(\[[^\]]+\]\)/,
   },
+  {
+    id: 'fake-status-dot-char',
+    name: 'Fake status bullet dot capsule (● ...) in UI (AGENTS.md Rule 8, tells.md)',
+    regex: /●\s*[A-Za-zÀ-ỹ0-9]/,
+  },
+  {
+    id: 'fake-pulse-status-dot',
+    name: 'Decorative pulsing status dot (AGENTS.md Rule 8, tells.md)',
+    regex: /w-(?:1\.5|2|2\.5)\s+h-(?:1\.5|2|2\.5)\s+rounded-full[^"'\n]*animate-pulse/,
+  },
+  {
+    id: 'trivial-system-status-badges',
+    name: 'Trivial or fake system/account status badge (AGENTS.md Rule 8)',
+    regex: /(?:>|'|"|`)\s*(?:Đã xác thực|Email đã xác thực|Hệ thống trực tuyến|Cảng vụ trực tuyến|Vai trò:\s*(?:VENDOR|ADMIN|CUSTOMER))/,
+  },
 ];
 
 let slopFailures = [];
@@ -300,6 +323,25 @@ for (const relPath of targets) {
   if (!existsSync(fullPath)) continue;
   const content = readFileSync(fullPath, 'utf-8');
   const lines = content.split('\n');
+
+  // Structural check: Generic explainer <p> immediately following <h1|h2|h3>
+  const headingSubtitleRegex =
+    /<h[123][^>]*>[\s\S]{1,180}?<\/h[123]>\s*<p\b[^>]*>\s*(?:\{[^}]*\}\s*)*(Quản lý|Cấu hình|Theo dõi|Danh sách|Tổng hợp|Hiển thị|Manage|Configure|Track|View all)\b[^<]{5,180}<\/p>/gi;
+  let structMatch;
+  while ((structMatch = headingSubtitleRegex.exec(content)) !== null) {
+    const upToMatch = content.slice(0, structMatch.index);
+    const lineNum = upToMatch.split('\n').length;
+    const matchedLine = lines[lineNum - 1] || '';
+    const nextLine = lines[lineNum] || '';
+    if (matchedLine.includes('taste-skill-ignore') || nextLine.includes('taste-skill-ignore')) continue;
+    slopFailures.push({
+      file: relPath,
+      line: lineNum,
+      rule: 'Structural explainer <p> subtitle directly under heading (clarify.md, distill.md)',
+      match: structMatch[1],
+      snippet: structMatch[0].replace(/\s+/g, ' ').slice(0, 80),
+    });
+  }
 
   lines.forEach((line, lineIdx) => {
     const trimmed = line.trim();

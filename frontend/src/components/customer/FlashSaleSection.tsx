@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import type { FlashSaleExperience } from '../../data/customerHomeData';
 import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -11,6 +11,7 @@ interface FlashSaleSectionProps {
 }
 
 export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {}) {
+  const navigate = useNavigate();
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const { language, t } = useLanguageStore();
 
@@ -115,6 +116,7 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
             <div
               key={`${item.id}-${idx}`}
               data-ui="flash-sale-card"
+              onClick={() => navigate(getTourUrl(item))}
               onMouseEnter={() => setHoveredCardId(item.id)}
               onMouseLeave={() => setHoveredCardId(null)}
               style={{
@@ -135,8 +137,8 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                   loading="lazy"
                 />
 
-                {/* Discount Badge (Klook Orange Style) */}
-                <div className="absolute bottom-2.5 right-2.5 z-10">
+                {/* Discount Badge moved to Top-Left */}
+                <div className="absolute top-2.5 left-2.5 z-10">
                   <span className="px-2 py-0.5 rounded-md bg-orange-700 text-white text-[12px] font-bold shadow-sm tracking-tight">
                     {language === 'en' ? `Save ${item.discountPercent}%` : `Giảm ${item.discountPercent}%`}
                   </span>
@@ -146,6 +148,7 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                 <button
                   type="button"
                   onClick={(e) => {
+                    e.stopPropagation();
                     e.preventDefault();
                     toggleWishlist(item.id, title);
                   }}
@@ -202,12 +205,16 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                     </span>
                   </div>
 
-                  <Link
-                    to={getTourUrl(item)}
-                    className="px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white text-[13px] font-semibold transition-colors"
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(getTourUrl(item));
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white text-[13px] font-semibold transition-colors cursor-pointer"
                   >
                     {t.flashSale.bookNow}
-                  </Link>
+                  </button>
                 </div>
               </div>
             </div>
