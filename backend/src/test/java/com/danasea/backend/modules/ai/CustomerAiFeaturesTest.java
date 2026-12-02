@@ -25,6 +25,7 @@ import com.danasea.backend.modules.ai.application.usecases.*;
 import com.danasea.backend.modules.ai.domain.exceptions.AiResourceNotFoundException;
 import com.danasea.backend.modules.ai.domain.models.*;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
+import com.danasea.backend.modules.ai.domain.services.TravelQueryParser.DayPart;
 import com.danasea.backend.modules.operation.application.api.AiReviewReadApi.ReviewEvidence;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.*;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -477,10 +478,10 @@ class CustomerAiFeaturesTest {
                 .containsExactlyInAnyOrder("mo to nuoc", "du bay");
 
         assertThat(TravelQueryParser.requestedDayParts("mình không muốn đi buổi sáng, chỉ đi buổi chiều thôi"))
-                .containsExactly(TravelQueryParser.DayPart.AFTERNOON);
+                .containsExactly(DayPart.AFTERNOON);
         assertThat(TravelQueryParser.activityDayParts("đừng xếp SUP buổi chiều nhé, chỉ chèo SUP buổi sáng và chiều đi lặn san hô"))
-                .containsEntry("sup", TravelQueryParser.DayPart.MORNING)
-                .containsEntry("lan", TravelQueryParser.DayPart.AFTERNOON);
+                .containsEntry("sup", DayPart.MORNING)
+                .containsEntry("lan", DayPart.AFTERNOON);
 
         String narrativeWithFlight = "Bọn mình có 2 người, tổng ngân sách cho cả hai khoảng 2 triệu đồng, sáng mai muốn chèo SUP ở Mân Thái rồi chiều thêm một hoạt động nhẹ nhàng nữa vì tối còn bay chuyến 21h.";
         var narrativeCtx = new TravelRequest(narrativeWithFlight, null, null, null, date, date,

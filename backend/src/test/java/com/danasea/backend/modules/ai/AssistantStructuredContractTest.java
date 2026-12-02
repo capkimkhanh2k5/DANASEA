@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -560,13 +561,9 @@ class AssistantStructuredContractTest {
     }
 
     @Test void naturalItineraryRequestWithGroupBudgetRoutesToPlannerInsteadOfBudgetSearchFastPath() throws Exception {
-        ToolExecutor searchTool = mock(ToolExecutor.class);
-        when(searchTool.getName()).thenReturn("ai_smart_search");
-        ToolExecutor planTool = mock(ToolExecutor.class);
-        when(planTool.getName()).thenReturn("ai_plan_itinerary");
-        when(moderation.isSafe(any())).thenReturn(true);
-        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
-        var chat = new ChatUseCase(llm, moderation, history, List.of(searchTool, planTool), mapper);
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        ToolExecutor planTool = mockTool("ai_plan_itinerary");
+        var chat = chatWithTools(searchTool, planTool);
 
         String prompt = "Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu việt nam đồng. Ghi giúp mình giờ bắt đầu, giờ kết thúc, giá từng hoạt động và tổng chi phí nhé.";
         when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
@@ -588,13 +585,9 @@ class AssistantStructuredContractTest {
     }
 
     @Test void compoundPaymentAndTourSearchBypassesSingleToolFastPathsAndEntersLlmLoop() {
-        ToolExecutor paymentTool = mock(ToolExecutor.class);
-        when(paymentTool.getName()).thenReturn("get_payment_providers");
-        ToolExecutor searchTool = mock(ToolExecutor.class);
-        when(searchTool.getName()).thenReturn("ai_smart_search");
-        when(moderation.isSafe(any())).thenReturn(true);
-        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
-        var chat = new ChatUseCase(llm, moderation, history, List.of(paymentTool, searchTool), mapper);
+        ToolExecutor paymentTool = mockTool("get_payment_providers");
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        var chat = chatWithTools(paymentTool, searchTool);
 
         when(paymentTool.execute(any(), any(ToolExecutionContext.class)))
                 .thenReturn("{\"status\":\"AVAILABLE\",\"enabledProviders\":[\"VNPAY\"]}");
@@ -618,13 +611,9 @@ class AssistantStructuredContractTest {
     }
 
     @Test void implicitMultiDayPartRequestBypassesBudgetSearchFastPathAndRoutesToPlanner() throws Exception {
-        ToolExecutor searchTool = mock(ToolExecutor.class);
-        when(searchTool.getName()).thenReturn("ai_smart_search");
-        ToolExecutor planTool = mock(ToolExecutor.class);
-        when(planTool.getName()).thenReturn("ai_plan_itinerary");
-        when(moderation.isSafe(any())).thenReturn(true);
-        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
-        var chat = new ChatUseCase(llm, moderation, history, List.of(searchTool, planTool), mapper);
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        ToolExecutor planTool = mockTool("ai_plan_itinerary");
+        var chat = chatWithTools(searchTool, planTool);
 
         when(planTool.execute(any(), any(ToolExecutionContext.class)))
                 .thenReturn("{\"status\":\"AVAILABLE\",\"previewId\":\"11111111-1111-1111-1111-111111111111\",\"alternatives\":[{\"id\":\"alternative-1\",\"plan\":{\"status\":\"AVAILABLE\",\"totalPrice\":1500000,\"items\":[]}}]}");
@@ -655,11 +644,23 @@ class AssistantStructuredContractTest {
         verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
 
         var argsCaptor = ArgumentCaptor.forClass(String.class);
-        verify(planTool, org.mockito.Mockito.times(2)).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        verify(planTool, times(2)).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
         for (String args : argsCaptor.getAllValues()) {
             var criteria = mapper.readTree(args).path("criteria");
             assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
             assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
         }
+    }
+
+    private ToolExecutor mockTool(String name) {
+        ToolExecutor executor = mock(ToolExecutor.class);
+        when(executor.getName()).thenReturn(name);
+        return executor;
+    }
+
+    private ChatUseCase chatWithTools(ToolExecutor... tools) {
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(any())).thenReturn(Optional.empty());
+        return new ChatUseCase(llm, moderation, history, List.of(tools), mapper);
     }
 }

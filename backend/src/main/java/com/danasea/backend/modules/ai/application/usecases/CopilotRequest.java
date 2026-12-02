@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -117,8 +118,15 @@ final class CopilotRequest {
             + "\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1|highest|lowest|best|worst|leading|number 1)\\b.*"
             + "\\b(?:ai|doi tac|gian hang|vendor|partner|don vi|who|which vendor|which partner|which shop)\\b"
     );
+    private record TextSpan(int start, int end) {}
+
     private static final Pattern ALL_VENDORS = words(
             "toan bo|tat ca|all|moi doi tac|moi vendor|moi gian hang|every vendor|all vendors|every partner|all partners|all shops"
+    );
+    private static final List<Pattern> EXPLICIT_PERIOD_PATTERNS = List.of(
+            TRAILING_DAYS, QUARTER, SPECIFIC_MONTH, SPECIFIC_YEAR,
+            THIS_YEAR, LAST_YEAR, THIS_WEEK, LAST_WEEK,
+            THIS_MONTH, LAST_MONTH, TODAY_PERIOD, YESTERDAY
     );
 
     private CopilotRequest() {}
@@ -195,42 +203,44 @@ final class CopilotRequest {
         if (matches(PERIOD_COMPARISON_CUE, normalized) && spans.size() < 2) {
             return true;
         }
-        long explicitBefore = spans.stream().filter(span -> span[1] <= demonstrativeStart).count();
+        long explicitBefore = spans.stream().filter(span -> span.end() <= demonstrativeStart).count();
         return explicitBefore == 0;
     }
 
-    private static java.util.List<int[]> explicitPeriodSpans(String original, String normalized) {
-        var raw = new ArrayList<int[]>();
+    private static List<TextSpan> explicitPeriodSpans(String original, String normalized) {
+        List<TextSpan> raw = new ArrayList<>();
         if (original != null) {
             var dateMatcher = DATE.matcher(original);
             while (dateMatcher.find()) {
                 int normStart = normalize(original.substring(0, dateMatcher.start())).length();
                 if (normStart > 0) normStart++;
                 int normEnd = normStart + normalize(dateMatcher.group()).length();
-                raw.add(new int[] { normStart, normEnd });
+                raw.add(new TextSpan(normStart, normEnd));
             }
         }
-        Pattern[] patterns = {
-                TRAILING_DAYS, QUARTER, SPECIFIC_MONTH, SPECIFIC_YEAR,
-                THIS_YEAR, LAST_YEAR, THIS_WEEK, LAST_WEEK,
-                THIS_MONTH, LAST_MONTH, TODAY_PERIOD, YESTERDAY
-        };
-        for (Pattern pattern : patterns) {
+        for (Pattern pattern : EXPLICIT_PERIOD_PATTERNS) {
             var matcher = pattern.matcher(normalized);
             while (matcher.find()) {
-                raw.add(new int[] { matcher.start(), matcher.end() });
+                raw.add(new TextSpan(matcher.start(), matcher.end()));
             }
         }
+        return mergeOverlappingSpans(raw);
+    }
+
+    private static List<TextSpan> mergeOverlappingSpans(List<TextSpan> raw) {
         if (raw.size() <= 1) {
             return raw;
         }
-        raw.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
-        var merged = new ArrayList<int[]>();
-        for (int[] span : raw) {
-            if (merged.isEmpty() || span[0] > merged.getLast()[1]) {
-                merged.add(new int[] { span[0], span[1] });
+        raw.sort((a, b) -> a.start() != b.start()
+                ? Integer.compare(a.start(), b.start())
+                : Integer.compare(a.end(), b.end()));
+        List<TextSpan> merged = new ArrayList<>();
+        for (TextSpan span : raw) {
+            if (merged.isEmpty() || span.start() > merged.getLast().end()) {
+                merged.add(span);
             } else {
-                merged.getLast()[1] = Math.max(merged.getLast()[1], span[1]);
+                TextSpan prev = merged.removeLast();
+                merged.add(new TextSpan(prev.start(), Math.max(prev.end(), span.end())));
             }
         }
         return merged;

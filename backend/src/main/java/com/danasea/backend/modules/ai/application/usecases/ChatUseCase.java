@@ -72,15 +72,19 @@ public class ChatUseCase {
             "co nen|an toan de|co an toan|co dam bao|dam bao an toan|safe to|is it safe|should i");
     private static final Pattern TRIP_BRIEFING = CopilotRequest.words(
             "can mang gi|chuan bi gi|luu y an toan|cam nang|what should i bring|packing|marine briefing");
+    private static final String BENEFACTIVE_PHRASE = "(?:\\s+(?:giup|ho|cho)(?:\\s+(?:minh|toi|em|chung toi|nhom))?)?";
     private static final Pattern BUDGET_SEARCH = CopilotRequest.words(
-            "tim(?:\\s+(?:giup|ho|cho)(?:\\s+(?:minh|toi|em|chung toi|nhom))?)?\\s+(?:cac\\s+|nhung\\s+)?(?:tour|dich vu|trai nghiem)|"
+            "tim" + BENEFACTIVE_PHRASE + "\\s+(?:cac\\s+|nhung\\s+)?(?:tour|dich vu|trai nghiem)|"
                     + "co (?:nhung )?(?:tour|goi|dich vu) nao|"
                     + "find|search|looking for|show me|suggest|what tours|any tours");
     private static final Pattern OTHER_TRAVEL_INTENT = CopilotRequest.words(
-            "lich trinh|lap lich|(?:len|tao|thiet ke|sap xep|xep|goi y)(?:\\s+(?:giup|ho|cho)(?:\\s+(?:minh|toi|em|chung toi|nhom))?)?\\s+lich|"
+            "lich trinh|lap lich|(?:len|tao|thiet ke|sap xep|xep|goi y)" + BENEFACTIVE_PHRASE + "\\s+lich|"
                     + "lich\\s+(?:di bien|di choi|choi|trong ngay|1 ngay|mot ngay)|"
                     + "len ke hoach|ke hoach|so sanh|gan toi|thoi tiet|"
                     + "itinerary|plan|planning|compare|near me|forecast|weather");
+    private static final Pattern COMPOUND_PAYMENT_SECOND_INTENT = CopilotRequest.words(
+            "xem|chi tiet|dich vu|service|tour|trai nghiem|hoat dong|tim|goi y|de xuat|"
+                    + "dat|don hang|booking|order|chinh sach|policy|danh gia|review");
     private static final Pattern BOOKING_GUIDE = CopilotRequest.words("huong dan|lam the nao|how (?:do i|to)|guide");
     private static final Pattern BOOKING_WORKFLOW = CopilotRequest.words("dat tour|dat dich vu|book (?:a|the|my) (?:tour|service)|booking");
     private static final Pattern DISCOVERY_OR_PAYMENT = CopilotRequest.words("tim kiem|thanh toan|pay|search");
@@ -1608,10 +1612,7 @@ public class ChatUseCase {
             return true;
         }
         return COMPOUND_INTENT_CONNECTOR.matcher(normalizedQuery).find()
-                && CopilotRequest.words(
-                        "xem|chi tiet|dich vu|service|tour|trai nghiem|hoat dong|tim|goi y|de xuat|"
-                                + "dat|don hang|booking|order|chinh sach|policy|danh gia|review")
-                        .matcher(normalizedQuery).find();
+                && COMPOUND_PAYMENT_SECOND_INTENT.matcher(normalizedQuery).find();
     }
 
     private LlmResponse finishGuestOrderLoginRequired(UUID conversationId, SupportedLanguage language, ObjectNode state) {

@@ -34,6 +34,7 @@ import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Revision;
 import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Saved;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
+import com.danasea.backend.modules.ai.domain.services.TravelQueryParser.DayPart;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Option;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot;
@@ -53,8 +54,12 @@ public class PlanItineraryUseCase {
     public record PlanningDiagnostics(long planningDurationMs, int candidatesFound, int choicesTotal,
                                       int choicesEvaluated, Map<String, Integer> rejectionCounts) {}
     private record Choice(PublishedService service, Option option, Slot slot, double relevance) {}
+    private record PlanningConstraints(List<String> requestedAreas, List<String> includedActivities,
+                                       Set<DayPart> requestedDayParts, Map<String, DayPart> activityDayParts,
+                                       Set<UUID> preferredServices, Set<UUID> preferredSlots) {}
+    private enum DayPartMatch { UNCONSTRAINED, MATCHED, MISMATCHED }
     private record Path(List<Item> items, BigDecimal total, double relevance, Set<String> coveredAreas,
-                        Set<TravelQueryParser.DayPart> coveredDayParts, int preferredHits) {}
+                        Set<DayPart> coveredDayParts, int preferredHits) {}
 
     private final DiscoverServicesUseCase discovery;
     private final TravelWeatherPort weather;
@@ -354,17 +359,20 @@ public class PlanItineraryUseCase {
         }
         List<Choice> choices = choices(found.candidates(), excludedServices, excludedSlots, restrictToServices);
         if (choices.size() >= MAX_CHOICES) unresolved.add("BOUNDED_SLOT_COVERAGE");
-        List<String> requestedAreas = TravelQueryParser.coastalAreas(context.query());
-        List<String> includedActivities = TravelQueryParser.includedActivities(context.query());
-        Set<TravelQueryParser.DayPart> requestedDayParts = TravelQueryParser.requestedDayParts(context.query());
-        Map<String, TravelQueryParser.DayPart> activityDayParts = TravelQueryParser.activityDayParts(context.query());
+        var constraintsSpec = new PlanningConstraints(
+                TravelQueryParser.coastalAreas(context.query()),
+                TravelQueryParser.includedActivities(context.query()),
+                TravelQueryParser.requestedDayParts(context.query()),
+                TravelQueryParser.activityDayParts(context.query()),
+                preferredServices,
+                preferredSlots);
         Map<UUID, TravelWeatherPort.Assessment> weatherCache = new HashMap<>();
         Map<String, Integer> rejectionCounts = new LinkedHashMap<>();
         List<Path> frontier = new ArrayList<>();
         BigDecimal fixedCost = preserved.stream().map(Item::partyTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
-        Set<TravelQueryParser.DayPart> initialDayParts = preserved.stream()
-                .map(item -> TravelQueryParser.DayPart.of(item.start().toLocalTime()))
-                .filter(part -> part != null && requestedDayParts.contains(part))
+        Set<DayPart> initialDayParts = preserved.stream()
+                .map(item -> DayPart.of(item.start().toLocalTime()))
+                .filter(part -> part != null && constraintsSpec.requestedDayParts().contains(part))
                 .collect(Collectors.toSet());
         frontier.add(new Path(List.copyOf(preserved), fixedCost, 0, Set.of(), Set.copyOf(initialDayParts), 0));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -374,17 +382,16 @@ public class PlanItineraryUseCase {
             choicesEvaluated++;
             List<Path> expanded = new ArrayList<>(frontier);
             for (Path path : frontier) {
-                Path added = extend(path, choice, context, found.effectiveTotalBudget(), unresolved, weatherCache,
-                        rejectionCounts, requestedAreas, includedActivities, requestedDayParts, activityDayParts,
-                        preferredServices, preferredSlots);
+                Path added = extend(path, choice, context, found.effectiveTotalBudget(),
+                        unresolved, weatherCache, rejectionCounts, constraintsSpec);
                 if (added != null) expanded.add(added);
             }
-            frontier = trim(expanded, BEAM_WIDTH, requestedAreas.size(), requestedDayParts.size());
+            frontier = trim(expanded, BEAM_WIDTH, constraintsSpec.requestedAreas().size(), constraintsSpec.requestedDayParts().size());
         }
         long planningDurationMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
         lastDiagnostics.set(new PlanningDiagnostics(planningDurationMs, found.candidates().size(), choices.size(),
                 choicesEvaluated, Map.copyOf(rejectionCounts)));
-        List<Path> selected = distinctAlternatives(frontier, requestedAreas.size(), requestedDayParts.size());
+        List<Path> selected = distinctAlternatives(frontier, constraintsSpec.requestedAreas().size(), constraintsSpec.requestedDayParts().size());
         List<Alternative> result = new ArrayList<>();
         String rejectionSummary = rejectionCounts.entrySet().stream()
                 .filter(entry -> entry.getValue() > 0)
@@ -394,8 +401,8 @@ public class PlanItineraryUseCase {
             Path path = selected.get(index);
             Set<String> constraints = new LinkedHashSet<>(unresolved);
             if (path.items().isEmpty()) constraints.add("NO_FEASIBLE_CURRENT_SLOTS");
-            if (requestedDayParts.size() >= 2 && !path.items().isEmpty()) {
-                for (TravelQueryParser.DayPart requiredPart : requestedDayParts) {
+            if (constraintsSpec.requestedDayParts().size() >= 2 && !path.items().isEmpty()) {
+                for (DayPart requiredPart : constraintsSpec.requestedDayParts()) {
                     if (!path.coveredDayParts().contains(requiredPart)) {
                         constraints.add("UNFILLED_DAY_PART:" + requiredPart.name());
                     }
@@ -437,10 +444,7 @@ public class PlanItineraryUseCase {
 
     private Path extend(Path path, Choice choice, TravelContext context, BigDecimal budget,
                         Set<String> unresolved, Map<UUID, TravelWeatherPort.Assessment> weatherCache,
-                        Map<String, Integer> rejectionCounts, List<String> requestedAreas, List<String> includedActivities,
-                        Set<TravelQueryParser.DayPart> requestedDayParts,
-                        Map<String, TravelQueryParser.DayPart> activityDayParts,
-                        Set<UUID> preferredServices, Set<UUID> preferredSlots) {
+                        Map<String, Integer> rejectionCounts, PlanningConstraints spec) {
         LocalDate date = choice.slot().date();
         if (date.isBefore(context.from()) || date.isAfter(context.to())) {
             reject(rejectionCounts, "REJECTED_BY_DATE_RANGE");
@@ -469,23 +473,13 @@ public class PlanItineraryUseCase {
             reject(rejectionCounts, "REJECTED_BY_TIME_WINDOW");
             return null;
         }
-        TravelQueryParser.DayPart slotDayPart = TravelQueryParser.DayPart.of(choice.slot().start());
-        boolean matchedBoundDayPart = false;
-        if (!activityDayParts.isEmpty() && slotDayPart != null) {
-            boolean matchedAnyBoundActivity = false;
-            for (var entry : activityDayParts.entrySet()) {
-                if (matchesSingleActivity(choice.service(), entry.getKey())) {
-                    matchedAnyBoundActivity = true;
-                    if (entry.getValue() == slotDayPart) {
-                        matchedBoundDayPart = true;
-                    }
-                }
-            }
-            if (matchedAnyBoundActivity && !matchedBoundDayPart) {
-                reject(rejectionCounts, "REJECTED_BY_DAY_PART");
-                return null;
-            }
+        DayPart slotDayPart = DayPart.of(choice.slot().start());
+        DayPartMatch dayPartMatch = matchActivityDayPart(choice.service(), slotDayPart, spec.activityDayParts());
+        if (dayPartMatch == DayPartMatch.MISMATCHED) {
+            reject(rejectionCounts, "REJECTED_BY_DAY_PART");
+            return null;
         }
+        boolean matchedBoundDayPart = dayPartMatch == DayPartMatch.MATCHED;
         Item before = path.items().stream().filter(item -> item.start().toLocalDate().equals(date) && !item.end().isAfter(start))
                 .max(Comparator.comparing(Item::end)).orElse(null);
         Item after = path.items().stream().filter(item -> item.start().toLocalDate().equals(date) && !item.start().isBefore(end))
@@ -545,21 +539,38 @@ public class PlanItineraryUseCase {
                 choice.service().longitude(), Math.max(0, transit), assessment.status(), assessment.provisional() || waitingForForecast, assessment.message()));
         items.sort(Comparator.comparing(Item::start));
         Set<String> areas = new HashSet<>(path.coveredAreas());
-        if (requestedAreas.size() >= 2) {
+        if (spec.requestedAreas().size() >= 2) {
             String primary = TravelQueryParser.primaryArea(choice.service().name(), choice.service().address(),
-                    choice.service().description(), requestedAreas);
+                    choice.service().description(), spec.requestedAreas());
             if (primary != null) areas.add(primary);
         }
-        Set<TravelQueryParser.DayPart> dayParts = new HashSet<>(path.coveredDayParts());
-        if (slotDayPart != null && requestedDayParts.contains(slotDayPart)) {
+        Set<DayPart> dayParts = new HashSet<>(path.coveredDayParts());
+        if (slotDayPart != null && spec.requestedDayParts().contains(slotDayPart)) {
             dayParts.add(slotDayPart);
         }
-        int preferredHitDelta = (preferredSlots.contains(choice.slot().id()) ? 2 : 0)
-                + (preferredServices.contains(choice.service().id()) ? 1 : 0)
-                + (matchesActivities(choice.service(), includedActivities) ? 2 : 0)
+        int preferredHitDelta = (spec.preferredSlots().contains(choice.slot().id()) ? 2 : 0)
+                + (spec.preferredServices().contains(choice.service().id()) ? 1 : 0)
+                + (matchesActivities(choice.service(), spec.includedActivities()) ? 2 : 0)
                 + (matchedBoundDayPart ? 3 : 0);
         return new Path(List.copyOf(items), total, path.relevance() + choice.relevance(), Set.copyOf(areas),
                 Set.copyOf(dayParts), path.preferredHits() + preferredHitDelta);
+    }
+
+    private static DayPartMatch matchActivityDayPart(PublishedService service, DayPart slotDayPart,
+                                                     Map<String, DayPart> activityDayParts) {
+        if (activityDayParts.isEmpty() || slotDayPart == null) {
+            return DayPartMatch.UNCONSTRAINED;
+        }
+        boolean matchedAnyBoundActivity = false;
+        for (var entry : activityDayParts.entrySet()) {
+            if (matchesSingleActivity(service, entry.getKey())) {
+                matchedAnyBoundActivity = true;
+                if (entry.getValue() == slotDayPart) {
+                    return DayPartMatch.MATCHED;
+                }
+            }
+        }
+        return matchedAnyBoundActivity ? DayPartMatch.MISMATCHED : DayPartMatch.UNCONSTRAINED;
     }
 
     private static boolean matchesActivities(PublishedService service, List<String> includedActivities) {
