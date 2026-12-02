@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Outlet, useLocation, Navigate, Link, useNavigate } from 'react-router-dom';
 import { FlaskConical, Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
@@ -9,6 +10,11 @@ import { AdminNavigation } from '../components/admin/AdminNavigation';
 import { AdminAccount } from '../components/admin/AdminAccount';
 import { evaluateAdminAccess } from '../components/admin/adminAuthGuard';
 import { AdminForbiddenScreen } from '../components/admin/AdminForbiddenScreen';
+import {
+  readAdminSidebarExpanded,
+  resolveDesktopSidebarWidth,
+  writeAdminSidebarExpanded,
+} from '../components/admin/adminSidebarState';
 import '../components/admin/admin.css';
 import '../components/admin/adminInteractions.css';
 
@@ -23,19 +29,24 @@ export function AdminLayout() {
   const hydrated = useAuthHydrated();
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isPinned, setIsPinned] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('danasea_admin_sidebar_pinned') === 'true';
-    }
-    return false;
-  });
+  const [toggleTooltip, setToggleTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const [isPinned, setIsPinned] = useState(() =>
+    readAdminSidebarExpanded(typeof window !== 'undefined' ? window.localStorage : null)
+  );
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('danasea_admin_sidebar_pinned', String(isPinned));
-    }
+    writeAdminSidebarExpanded(isPinned, typeof window !== 'undefined' ? window.localStorage : null);
   }, [isPinned]);
+
+  const showToggleTooltip = (target: HTMLElement, label: string) => {
+    const rect = target.getBoundingClientRect();
+    const sidebarRight = target.closest('#admin-navigation')?.getBoundingClientRect().right ?? rect.right;
+    setToggleTooltip({
+      label,
+      top: rect.top + rect.height / 2,
+      left: Math.max(rect.right, sidebarRight) + 10,
+    });
+  };
 
   const [days, setDays] = useState<7 | 30>(7);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -127,7 +138,8 @@ export function AdminLayout() {
 
   const demo = accessResult.allowed && accessResult.reason === 'demo';
   const page = adminPages.find(item => item.to === location.pathname) ?? adminPages[0];
-  const isExpanded = mobileOpen || isPinned || isHovered;
+  const isExpanded = mobileOpen || isPinned;
+  const desktopWidth = resolveDesktopSidebarWidth(isPinned);
   const isCopilot = location.pathname.startsWith('/admin/copilot');
 
   return (
@@ -142,23 +154,19 @@ export function AdminLayout() {
         />
       )}
 
-      {/* Anti-jitter spacer so main content does not jump on hover */}
+      {/* Desktop sidebar spacer so main workspace resizes smoothly on click toggle */}
       <div
         className="hidden lg:block shrink-0 transition-all duration-200 ease-in-out print:hidden"
-        style={{ width: isPinned ? 260 : 68 }}
+        style={{ width: desktopWidth }}
       />
 
-      {/* Modern Collapsible Sidebar (Compact Rail -> Hover Expand / Pin) */}
+      {/* Click-Toggle Collapsible Sidebar */}
       <aside
         id="admin-navigation"
         ref={sidebarRef}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
         className={`fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-slate-200/80 flex flex-col justify-between select-none print:hidden transition-[width,box-shadow] duration-200 ease-out ${
           mobileOpen
             ? 'shadow-2xl shadow-slate-900/20 translate-x-0'
-            : isExpanded
-            ? 'shadow-2xl shadow-slate-900/10'
             : 'shadow-none'
         } ${
           !mobileOpen ? 'max-lg:-translate-x-full lg:translate-x-0' : ''
@@ -171,65 +179,96 @@ export function AdminLayout() {
         aria-modal={mobileOpen || undefined}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Brand Header */}
-          <div className="h-16 px-3.5 border-b border-slate-200/80 flex items-center justify-between shrink-0 overflow-hidden">
-            <div
-              className="flex items-center gap-3 cursor-pointer shrink-0"
-              onClick={() => {
-                navigate('/admin');
-                closeOverlays();
-              }}
-              title="DANASEA Hệ thống quản trị"
-            >
-              <img
-                src="/images/danasea-logo-sm.png"
-                alt="DANASEA Logo"
-                className="w-9 h-9 object-contain rounded-xl shrink-0 shadow-xs"
-              />
-              <div
-                className={`flex flex-col transition-all duration-200 ${
-                  isExpanded ? 'opacity-100 max-w-[150px]' : 'opacity-0 max-w-0 overflow-hidden'
-                }`}
-              >
-                <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
-                  DANASEA
-                </span>
-                <span className="text-xs text-[#0B5D6F] font-bold mt-1 whitespace-nowrap">
-                  QUẢN TRỊ VIÊN
-                </span>
-              </div>
-            </div>
-
-            {/* Desktop Sidebar Toggle Button (Gemini Style) */}
-            {isExpanded && (
+          {/* Brand Header & Toggle Control */}
+          <div
+            className={`h-16 border-b border-slate-200/80 flex items-center shrink-0 overflow-hidden transition-[padding] duration-200 ${
+              isExpanded ? 'px-3.5 justify-between' : 'px-2 justify-center'
+            }`}
+          >
+            {!isExpanded ? (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsPinned((prev) => !prev);
+                  setToggleTooltip(null);
+                  setIsPinned(true);
                 }}
-                className="hidden lg:flex p-1.5 rounded-lg text-slate-500 hover:text-slate-800 bg-transparent hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-                title={isPinned ? 'Thu gọn thanh bên (Tự động ẩn)' : 'Ghim cố định thanh bên'}
-                aria-label={isPinned ? 'Thu gọn thanh bên' : 'Ghim cố định thanh bên'}
+                onMouseEnter={(e) => showToggleTooltip(e.currentTarget, 'Mở thanh bên')}
+                onMouseLeave={() => setToggleTooltip(null)}
+                onFocus={(e) => showToggleTooltip(e.currentTarget, 'Mở thanh bên')}
+                onBlur={() => setToggleTooltip(null)}
+                className="group relative flex w-10 h-10 items-center justify-center rounded-xl text-slate-600 hover:text-[#0B5D6F] hover:bg-slate-100 focus-visible:text-[#0B5D6F] focus-visible:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                aria-label="Mở thanh bên"
+                aria-controls="admin-navigation"
+                aria-expanded={false}
               >
-                {isPinned ? (
-                  <PanelLeftClose className="w-4 h-4 transition-transform duration-200" />
-                ) : (
-                  <PanelLeft className="w-4 h-4 transition-transform duration-200" />
-                )}
+                <img
+                  src="/images/danasea-logo-sm.png"
+                  alt="DANASEA Logo"
+                  className="w-9 h-9 object-contain rounded-xl shadow-xs transition-all duration-150 opacity-100 scale-100 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75"
+                />
+                <PanelLeft
+                  aria-hidden="true"
+                  className="w-5 h-5 absolute inset-0 m-auto transition-all duration-150 opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100"
+                />
               </button>
-            )}
+            ) : (
+              <>
+                <div
+                  className="flex items-center gap-3 cursor-pointer shrink-0"
+                  onClick={() => {
+                    navigate('/admin');
+                    closeOverlays();
+                  }}
+                  title="DANASEA Hệ thống quản trị"
+                >
+                  <img
+                    src="/images/danasea-logo-sm.png"
+                    alt="DANASEA Logo"
+                    className="w-9 h-9 object-contain rounded-xl shrink-0 shadow-xs"
+                  />
+                  <div className="flex flex-col">
+                    <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
+                      DANASEA
+                    </span>
+                    <span className="text-xs text-[#0B5D6F] font-bold mt-1 whitespace-nowrap">
+                      QUẢN TRỊ VIÊN
+                    </span>
+                  </div>
+                </div>
 
-            {/* Mobile Close Button */}
-            {mobileOpen && (
-              <button
-                type="button"
-                className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Đóng menu điều hướng"
-              >
-                <X size={20} />
-              </button>
+                {/* Desktop Sidebar Collapse Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setToggleTooltip(null);
+                    setIsPinned(false);
+                  }}
+                  onMouseEnter={(e) => showToggleTooltip(e.currentTarget, 'Thu gọn thanh bên')}
+                  onMouseLeave={() => setToggleTooltip(null)}
+                  onFocus={(e) => showToggleTooltip(e.currentTarget, 'Thu gọn thanh bên')}
+                  onBlur={() => setToggleTooltip(null)}
+                  className="hidden lg:flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-slate-800 bg-transparent hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                  aria-label="Thu gọn thanh bên"
+                  aria-controls="admin-navigation"
+                  aria-expanded={true}
+                >
+                  <PanelLeftClose className="w-4 h-4 transition-transform duration-200" />
+                </button>
+
+                {/* Mobile Close Button */}
+                {mobileOpen && (
+                  <button
+                    type="button"
+                    className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                    onClick={() => setMobileOpen(false)}
+                    aria-label="Đóng menu điều hướng"
+                  >
+                    <X size={20} />
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -248,6 +287,17 @@ export function AdminLayout() {
           />
         </div>
       </aside>
+
+      {toggleTooltip && typeof document !== 'undefined' && createPortal(
+        <div
+          role="tooltip"
+          className="fixed z-50 pointer-events-none -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium whitespace-nowrap shadow-lg"
+          style={{ top: toggleTooltip.top, left: toggleTooltip.left }}
+        >
+          {toggleTooltip.label}
+        </div>,
+        document.body
+      )}
 
       {/* WORKSPACE AREA - NO TOPBAR */}
       <div
