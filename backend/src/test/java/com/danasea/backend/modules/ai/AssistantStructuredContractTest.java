@@ -585,4 +585,34 @@ class AssistantStructuredContractTest {
         assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
         assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
     }
+
+    @Test void compoundPaymentAndTourSearchBypassesSingleToolFastPathsAndEntersLlmLoop() {
+        ToolExecutor paymentTool = mock(ToolExecutor.class);
+        when(paymentTool.getName()).thenReturn("get_payment_providers");
+        ToolExecutor searchTool = mock(ToolExecutor.class);
+        when(searchTool.getName()).thenReturn("ai_smart_search");
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
+        var chat = new ChatUseCase(llm, moderation, history, List.of(paymentTool, searchTool), mapper);
+
+        when(paymentTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"enabledProviders\":[\"VNPAY\"]}");
+        when(searchTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"candidates\":[{\"serviceId\":\"11111111-1111-1111-1111-111111111111\",\"title\":\"Chèo SUP Mân Thái\"}]}");
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("get_payment_providers", "{}"),
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":\"SUP\",\"totalBudget\":500000}}"),
+                answer("DANASEA hỗ trợ VNPAY và có tour Chèo SUP Mân Thái dưới 500.000đ."));
+
+        var res = chat.processMessage(
+                conversation,
+                "DANASEA hỗ trợ phương thức thanh toán nào, đồng thời tìm giúp tôi tour SUP dưới 500k?",
+                SupportedLanguage.VI,
+                actor);
+
+        assertThat(res.getResponseStatus()).isEqualTo("ANSWERED");
+        verify(paymentTool).execute(any(), any(ToolExecutionContext.class));
+        verify(searchTool).execute(any(), any(ToolExecutionContext.class));
+        verify(llm, atLeastOnce()).generateResponse(any(), eq(SupportedLanguage.VI));
+    }
 }

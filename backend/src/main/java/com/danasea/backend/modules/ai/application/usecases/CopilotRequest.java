@@ -32,8 +32,13 @@ final class CopilotRequest {
                     + "|(?<!\\bdanh )\\bgia(?:\\s+bao nhieu|\\s+dich vu)\\b)"
     );
     private static final Pattern AMBIGUOUS_PERIOD_REF = Pattern.compile(
-            "(?i)\\b(?:thang do|thang ay|hai thang do|2 thang do|ky do|ky ay|giai doan do|khoang thoi gian do|"
-                    + "that month|those (?:two )?months|that period|that timeframe|that range)\\b"
+            "(?i)\\b(?:thang do|thang ay|hai thang do|2 thang do|tuan do|tuan ay|quy do|quy ay|"
+                    + "nam do|nam ay|ngay do|ngay ay|hom do|hom ay|ky do|ky ay|giai doan do|khoang thoi gian do|"
+                    + "that month|those (?:two )?months|that week|that quarter|that year|that day|"
+                    + "that period|that timeframe|that range)\\b"
+    );
+    private static final Pattern PERIOD_COMPARISON_CUE = words(
+            "so sanh|so voi|doi chieu|chenh lech|compare|compared to|versus|vs|against"
     );
     private static final Pattern SERVICE_COUNT_PHRASE = Pattern.compile(
             "(?i)\\b(?:may|bao nhieu|tong(?: so)?|so luong|dem|how many|number of|count|total)\\s+"
@@ -175,10 +180,60 @@ final class CopilotRequest {
     }
 
     static boolean hasAmbiguousPeriodReference(String original, String normalized) {
-        if (normalized == null || !AMBIGUOUS_PERIOD_REF.matcher(normalized).find()) {
+        if (normalized == null) {
             return false;
         }
-        return !hasExplicitPeriod(original, normalized);
+        var ambiguousMatcher = AMBIGUOUS_PERIOD_REF.matcher(normalized);
+        if (!ambiguousMatcher.find()) {
+            return false;
+        }
+        int demonstrativeStart = ambiguousMatcher.start();
+        var spans = explicitPeriodSpans(original, normalized);
+        if (spans.isEmpty()) {
+            return true;
+        }
+        if (matches(PERIOD_COMPARISON_CUE, normalized) && spans.size() < 2) {
+            return true;
+        }
+        long explicitBefore = spans.stream().filter(span -> span[1] <= demonstrativeStart).count();
+        return explicitBefore == 0;
+    }
+
+    private static java.util.List<int[]> explicitPeriodSpans(String original, String normalized) {
+        var raw = new ArrayList<int[]>();
+        if (original != null) {
+            var dateMatcher = DATE.matcher(original);
+            while (dateMatcher.find()) {
+                int normStart = normalize(original.substring(0, dateMatcher.start())).length();
+                if (normStart > 0) normStart++;
+                int normEnd = normStart + normalize(dateMatcher.group()).length();
+                raw.add(new int[] { normStart, normEnd });
+            }
+        }
+        Pattern[] patterns = {
+                TRAILING_DAYS, QUARTER, SPECIFIC_MONTH, SPECIFIC_YEAR,
+                THIS_YEAR, LAST_YEAR, THIS_WEEK, LAST_WEEK,
+                THIS_MONTH, LAST_MONTH, TODAY_PERIOD, YESTERDAY
+        };
+        for (Pattern pattern : patterns) {
+            var matcher = pattern.matcher(normalized);
+            while (matcher.find()) {
+                raw.add(new int[] { matcher.start(), matcher.end() });
+            }
+        }
+        if (raw.size() <= 1) {
+            return raw;
+        }
+        raw.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
+        var merged = new ArrayList<int[]>();
+        for (int[] span : raw) {
+            if (merged.isEmpty() || span[0] > merged.getLast()[1]) {
+                merged.add(new int[] { span[0], span[1] });
+            } else {
+                merged.getLast()[1] = Math.max(merged.getLast()[1], span[1]);
+            }
+        }
+        return merged;
     }
 
     static boolean hasExplicitPeriod(String original, String normalized) {
