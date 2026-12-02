@@ -297,8 +297,8 @@ export function VendorLayout() {
             )}
           </div>
 
-          {/* Navigation Links (Locked Y-position across collapsed/expanded) */}
-          <nav className="p-3 flex flex-col gap-2 overflow-y-auto overflow-x-hidden flex-1">
+          {/* Navigation Links (Locked X/Y-position across collapsed/expanded, hidden scrollbar so rail width never squeezes) */}
+          <nav className="p-3 flex flex-col gap-2 overflow-y-auto overflow-x-hidden flex-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             {NAV_GROUPS.map((items, gIdx) => (
               <div key={gIdx} className="flex flex-col gap-1">
                 {gIdx > 0 && <div className="my-1 mx-2 border-t border-slate-200/70" />}
@@ -310,7 +310,9 @@ export function VendorLayout() {
                     end={item.exact}
                     title={!isExpanded ? item.label : undefined}
                     className={({ isActive }) =>
-                      `group flex items-center h-10 px-3 w-full rounded-xl text-sm font-medium transition-colors duration-150 relative ${
+                      `group flex items-center h-10 px-3 rounded-xl text-sm font-medium transition-colors duration-150 relative ${
+                        isExpanded ? "w-full" : "w-11"
+                      } ${
                         isActive
                           ? "bg-slate-900 text-white shadow-xs font-semibold"
                           : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
@@ -350,7 +352,9 @@ export function VendorLayout() {
             <button
               onClick={() => setIsNotiOpen((prev) => !prev)}
               title={!isExpanded ? `Thông báo ${unreadCount > 0 ? `(${unreadCount})` : ''}` : undefined}
-              className={`group flex items-center h-10 px-3 w-full rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer relative ${
+              className={`group flex items-center h-10 px-3 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer relative ${
+                isExpanded ? "w-full" : "w-11"
+              } ${
                 isNotiOpen
                   ? "bg-slate-900 text-white shadow-xs font-semibold"
                   : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
@@ -486,7 +490,9 @@ export function VendorLayout() {
               navigate("/auth", { replace: true });
             }}
             title={!isExpanded ? "Đăng xuất" : undefined}
-            className="group flex items-center h-9 px-3 w-full rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors duration-150 cursor-pointer"
+            className={`group flex items-center h-9 px-3 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors duration-150 cursor-pointer ${
+              isExpanded ? "w-full" : "w-11"
+            }`}
           >
             <span className="w-5 h-5 flex items-center justify-center shrink-0">
               <LogOut className="w-4 h-4 text-rose-500" strokeWidth={1.75} />
