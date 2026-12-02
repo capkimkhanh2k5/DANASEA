@@ -29,8 +29,8 @@ public record TravelContext(String query, UUID categoryId, BigDecimal totalBudge
         LocalDate today = LocalDate.now(ZONE);
         from = from == null ? today : from;
         to = to == null ? from.plusDays(7) : to;
-        dayStart = dayStart == null ? LocalTime.of(8, 0) : dayStart;
-        dayEnd = dayEnd == null ? LocalTime.of(18, 0) : dayEnd;
+        dayStart = dayStart == null ? LocalTime.of(5, 0) : dayStart;
+        dayEnd = dayEnd == null ? LocalTime.of(18, 30) : dayEnd;
         if (query.length() > 1800 || interests.size() > 10
                 || interests.stream().anyMatch(interest -> interest == null || interest.length() > 100)) {
             throw new IllegalArgumentException("Query or interests exceed their length limits");

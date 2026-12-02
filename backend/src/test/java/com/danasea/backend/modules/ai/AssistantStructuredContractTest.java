@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -557,5 +558,109 @@ class AssistantStructuredContractTest {
         var argsCaptor = ArgumentCaptor.forClass(String.class);
         verify(searchTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
         assertThat(mapper.readTree(argsCaptor.getValue()).path("criteria").path("query").asText()).isEqualTo("kayak");
+    }
+
+    @Test void naturalItineraryRequestWithGroupBudgetRoutesToPlannerInsteadOfBudgetSearchFastPath() throws Exception {
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        ToolExecutor planTool = mockTool("ai_plan_itinerary");
+        var chat = chatWithTools(searchTool, planTool);
+
+        String prompt = "Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu việt nam đồng. Ghi giúp mình giờ bắt đầu, giờ kết thúc, giá từng hoạt động và tổng chi phí nhé.";
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"chèo SUP buổi sáng và thêm hoạt động buổi chiều\",\"partySize\":2}}"),
+                answer("Tôi đã lập lịch trình trong ngày cho 2 người trong trần 2.000.000 VNĐ."));
+        when(planTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"previewId\":\"11111111-1111-1111-1111-111111111111\",\"alternatives\":[{\"id\":\"alternative-1\",\"plan\":{\"status\":\"AVAILABLE\",\"totalPrice\":1500000,\"items\":[]}}]}");
+
+        var res = chat.processMessage(conversation, prompt, SupportedLanguage.VI, actor);
+
+        assertThat(res.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        assertThat(res.getRequiredInputs()).doesNotContain("BUDGET_REQUIRED");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(planTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        var criteria = mapper.readTree(argsCaptor.getValue()).path("criteria");
+        assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
+        assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
+    }
+
+    @Test void compoundPaymentAndTourSearchBypassesSingleToolFastPathsAndEntersLlmLoop() {
+        ToolExecutor paymentTool = mockTool("get_payment_providers");
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        var chat = chatWithTools(paymentTool, searchTool);
+
+        when(paymentTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"enabledProviders\":[\"VNPAY\"]}");
+        when(searchTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"candidates\":[{\"serviceId\":\"11111111-1111-1111-1111-111111111111\",\"title\":\"Chèo SUP Mân Thái\"}]}");
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("get_payment_providers", "{}"),
+                toolResponse("ai_smart_search", "{\"criteria\":{\"query\":\"SUP\",\"totalBudget\":500000}}"),
+                answer("DANASEA hỗ trợ VNPAY và có tour Chèo SUP Mân Thái dưới 500.000đ."));
+
+        var res = chat.processMessage(
+                conversation,
+                "DANASEA hỗ trợ phương thức thanh toán nào, đồng thời tìm giúp tôi tour SUP dưới 500k?",
+                SupportedLanguage.VI,
+                actor);
+
+        assertThat(res.getResponseStatus()).isEqualTo("ANSWERED");
+        verify(paymentTool).execute(any(), any(ToolExecutionContext.class));
+        verify(searchTool).execute(any(), any(ToolExecutionContext.class));
+        verify(llm, atLeastOnce()).generateResponse(any(), eq(SupportedLanguage.VI));
+    }
+
+    @Test void implicitMultiDayPartRequestBypassesBudgetSearchFastPathAndRoutesToPlanner() throws Exception {
+        ToolExecutor searchTool = mockTool("ai_smart_search");
+        ToolExecutor planTool = mockTool("ai_plan_itinerary");
+        var chat = chatWithTools(searchTool, planTool);
+
+        when(planTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"previewId\":\"11111111-1111-1111-1111-111111111111\",\"alternatives\":[{\"id\":\"alternative-1\",\"plan\":{\"status\":\"AVAILABLE\",\"totalPrice\":1500000,\"items\":[]}}]}");
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"chèo SUP Mân Thái buổi sáng và hoạt động nhẹ nhàng buổi chiều\"}}"),
+                answer("Đã sắp xếp hoạt động sáng và chiều phù hợp."));
+
+        var viRes = chat.processMessage(
+                conversation,
+                "Mình đi công tác 3 ngày, ở khách sạn cách biển 3km. Bọn mình 2 người, tổng khoảng 2 triệu, sáng mai chèo SUP Mân Thái rồi chiều thêm một hoạt động nhẹ nhàng nữa vì tối còn bay chuyến 21h.",
+                SupportedLanguage.VI,
+                actor);
+
+        assertThat(viRes.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+
+        when(llm.generateResponse(any(), eq(SupportedLanguage.EN))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"morning SUP and afternoon snorkeling\"}}"),
+                answer("Planned morning SUP and afternoon snorkeling within budget."));
+
+        var enRes = chat.processMessage(
+                UUID.randomUUID(),
+                "Tomorrow morning SUP and afternoon snorkeling for 2 people, total 2 million VND.",
+                SupportedLanguage.EN,
+                actor);
+
+        assertThat(enRes.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(planTool, times(2)).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        for (String args : argsCaptor.getAllValues()) {
+            var criteria = mapper.readTree(args).path("criteria");
+            assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
+            assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
+        }
+    }
+
+    private ToolExecutor mockTool(String name) {
+        ToolExecutor executor = mock(ToolExecutor.class);
+        when(executor.getName()).thenReturn(name);
+        return executor;
+    }
+
+    private ChatUseCase chatWithTools(ToolExecutor... tools) {
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(any())).thenReturn(Optional.empty());
+        return new ChatUseCase(llm, moderation, history, List.of(tools), mapper);
     }
 }

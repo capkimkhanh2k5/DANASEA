@@ -15,6 +15,7 @@ class SystemPromptBuilderLocaleTest {
         String prompt = promptBuilder.buildBasePrompt(SupportedLanguage.EN);
 
         assertTrue(prompt.contains("MUST ALWAYS call the get_policy"));
+        assertTrue(prompt.contains("CRITERIA EXTRACTION & ITINERARY PLANNING PRINCIPLES"));
         assertTrue(prompt.contains("Answer every user-facing response in English."));
     }
 
@@ -24,5 +25,7 @@ class SystemPromptBuilderLocaleTest {
 
         assertTrue(prompt.contains("MUST ALWAYS call the get_policy"));
         assertTrue(prompt.contains("Luôn trả lời mọi nội dung dành cho người dùng bằng tiếng Việt."));
+        assertTrue(prompt.contains("internal tool/function names"));
+        assertTrue(prompt.contains("call ai_plan_itinerary even if the word \"itinerary\" or \"lịch\" is omitted"));
     }
 }

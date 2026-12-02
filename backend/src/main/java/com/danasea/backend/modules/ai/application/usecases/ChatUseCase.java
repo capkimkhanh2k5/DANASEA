@@ -72,12 +72,19 @@ public class ChatUseCase {
             "co nen|an toan de|co an toan|co dam bao|dam bao an toan|safe to|is it safe|should i");
     private static final Pattern TRIP_BRIEFING = CopilotRequest.words(
             "can mang gi|chuan bi gi|luu y an toan|cam nang|what should i bring|packing|marine briefing");
+    private static final String BENEFACTIVE_PHRASE = "(?:\\s+(?:giup|ho|cho)(?:\\s+(?:minh|toi|em|chung toi|nhom))?)?";
     private static final Pattern BUDGET_SEARCH = CopilotRequest.words(
-            "tim (?:tour|dich vu|trai nghiem)|co (?:nhung )?(?:tour|goi|dich vu) nao|"
+            "tim" + BENEFACTIVE_PHRASE + "\\s+(?:cac\\s+|nhung\\s+)?(?:tour|dich vu|trai nghiem)|"
+                    + "co (?:nhung )?(?:tour|goi|dich vu) nao|"
                     + "find|search|looking for|show me|suggest|what tours|any tours");
     private static final Pattern OTHER_TRAVEL_INTENT = CopilotRequest.words(
-            "lich trinh|lap lich|len lich|len ke hoach|sap xep lich|ke hoach|so sanh|gan toi|thoi tiet|"
+            "lich trinh|lap lich|(?:len|tao|thiet ke|sap xep|xep|goi y)" + BENEFACTIVE_PHRASE + "\\s+lich|"
+                    + "lich\\s+(?:di bien|di choi|choi|trong ngay|1 ngay|mot ngay)|"
+                    + "len ke hoach|ke hoach|so sanh|gan toi|thoi tiet|"
                     + "itinerary|plan|planning|compare|near me|forecast|weather");
+    private static final Pattern COMPOUND_PAYMENT_SECOND_INTENT = CopilotRequest.words(
+            "xem|chi tiet|dich vu|service|tour|trai nghiem|hoat dong|tim|goi y|de xuat|"
+                    + "dat|don hang|booking|order|chinh sach|policy|danh gia|review");
     private static final Pattern BOOKING_GUIDE = CopilotRequest.words("huong dan|lam the nao|how (?:do i|to)|guide");
     private static final Pattern BOOKING_WORKFLOW = CopilotRequest.words("dat tour|dat dich vu|book (?:a|the|my) (?:tour|service)|booking");
     private static final Pattern DISCOVERY_OR_PAYMENT = CopilotRequest.words("tim kiem|thanh toan|pay|search");
@@ -352,10 +359,25 @@ public class ChatUseCase {
     private boolean shouldReadBudgetSearch(String message, String normalized) {
         return toolExecutors.containsKey("ai_smart_search") && !BookingIntent.permitsConfirmation(message)
                 && !OTHER_TRAVEL_INTENT.matcher(normalized).find()
+                && !PAYMENT_PROVIDERS_QUERY.matcher(normalized).find()
+                && !MY_ORDERS_QUERY.matcher(normalized).find()
+                && !POLICY_CLAIM.matcher(normalized).find()
+                && !isImplicitItineraryIntent(message, normalized)
                 && (TravelQueryParser.budget(message) != null || TravelQueryParser.requestsBudget(message)
                     || BookingIntent.isSearchOnly(message))
                 && (BUDGET_SEARCH.matcher(normalized).find() || !TravelQueryParser.includedActivities(message).isEmpty()
                     || BookingIntent.isSearchOnly(message));
+    }
+
+    private boolean isImplicitItineraryIntent(String message, String normalized) {
+        if (!toolExecutors.containsKey("ai_plan_itinerary") || BookingIntent.isSearchOnly(message)) {
+            return false;
+        }
+        if (TravelQueryParser.requestedDayParts(message).size() >= 2) {
+            return true;
+        }
+        return TravelQueryParser.isMultiActivityOrMultiAreaRequest(message)
+                && !BUDGET_SEARCH.matcher(normalized).find();
     }
 
     private boolean needsBudgetClarification(String message) {
@@ -1579,11 +1601,18 @@ public class ChatUseCase {
         if (entityResolver != null && !entityResolver.extractCodes(rawMessage, Set.of("SRV", "SVC", "SLOT", "ORD", "SUB")).isEmpty()) {
             return true;
         }
-        if (OTHER_TRAVEL_INTENT.matcher(normalizedQuery).find()) {
+        if (OTHER_TRAVEL_INTENT.matcher(normalizedQuery).find()
+                || MY_ORDERS_QUERY.matcher(normalizedQuery).find()
+                || POLICY_CLAIM.matcher(normalizedQuery).find()) {
+            return true;
+        }
+        if (!TravelQueryParser.includedActivities(rawMessage).isEmpty()
+                || TravelQueryParser.budget(rawMessage) != null
+                || TravelQueryParser.date(rawMessage) != null) {
             return true;
         }
         return COMPOUND_INTENT_CONNECTOR.matcher(normalizedQuery).find()
-                && CopilotRequest.words("xem|chi tiet|dich vu|service|chinh sach|policy|danh gia|review").matcher(normalizedQuery).find();
+                && COMPOUND_PAYMENT_SECOND_INTENT.matcher(normalizedQuery).find();
     }
 
     private LlmResponse finishGuestOrderLoginRequired(UUID conversationId, SupportedLanguage language, ObjectNode state) {

@@ -1,22 +1,30 @@
 package com.danasea.backend.modules.ai.application.dtos;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
-import java.time.DateTimeException;
 
 public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudget, Integer partySize,
                             LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
                             Double latitude, Double longitude, Double radiusKm, List<String> interests,
                             Integer limit, Integer maxActivities, Boolean weatherSafeOnly, String budgetBasis,
                             List<String> excludedInterests, Boolean useSavedPreferences, Integer offset) {
+    private static final Pattern PARTICIPATION_REQUIREMENTS_CUE = Pattern.compile(
+            "tre em|tre nho|em be|con nho|\\d{1,2}\\s*(?:be|tuoi)\\b|children|child|kids?|"
+                    + "biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair");
+    private static final Pattern NEAR_ME_CUE = Pattern.compile("gan toi|near me|my location");
+    private static final Pattern HOI_AN_CUE = Pattern.compile("\\bhoi an\\b");
+    private static final Pattern EXPLICIT_GROUP_BUDGET_CUE = Pattern.compile(
+            "ca nhom|ca hai|tong|total|\\bboth\\b|group budget|gia dinh|family");
     public TravelRequest(String query, UUID categoryId, BigDecimal totalBudget, Integer partySize,
                          LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
                          Double latitude, Double longitude, Double radiusKm, List<String> interests,
@@ -42,18 +50,18 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         if (from == null && dates[0] == null) defaults.add("dateRange");
         if (dayStart == null && times[0] == null) defaults.add("dayStart");
         if (dayEnd == null && times[1] == null) defaults.add("dayEnd");
-        if (normalized.matches(".*(tre em|children|child|biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair).*")) {
+        if (PARTICIPATION_REQUIREMENTS_CUE.matcher(normalized).find()) {
             unsupported.add("PARTICIPATION_REQUIREMENTS_NEED_VENDOR_VERIFICATION");
         }
-        if (latitude == null && normalized.matches(".*(gan toi|near me|my location).*")) questions.add("COORDINATES_REQUIRED");
-        if (latitude == null && normalized.matches(".*\\b(hoi an)\\b.*")) unsupported.add("PLACE_NAME_REQUIRES_COORDINATES");
+        if (latitude == null && NEAR_ME_CUE.matcher(normalized).find()) questions.add("COORDINATES_REQUIRED");
+        if (latitude == null && HOI_AN_CUE.matcher(normalized).find()) unsupported.add("PLACE_NAME_REQUIRES_COORDINATES");
         BigDecimal parsedBudget = TravelQueryParser.budget(query);
         if (totalBudget == null && parsedBudget == null && TravelQueryParser.requestsBudget(query)) {
             questions.add("BUDGET_REQUIRED");
         }
         String basis = budgetBasis == null ? TravelQueryParser.perPersonBudget(query) ? "PER_PERSON" : "TOTAL" : budgetBasis;
         if (totalBudget == null && parsedBudget != null && !TravelQueryParser.perPersonBudget(query)
-                && !normalized.matches(".*(ca nhom|tong|total|group budget|gia dinh|family).*")) {
+                && !EXPLICIT_GROUP_BUDGET_CUE.matcher(normalized).find()) {
             defaults.add("budgetBasis=TOTAL");
         }
         List<String> exclusions = new ArrayList<>(TravelQueryParser.excludedActivities(query));

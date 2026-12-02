@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -32,8 +33,13 @@ final class CopilotRequest {
                     + "|(?<!\\bdanh )\\bgia(?:\\s+bao nhieu|\\s+dich vu)\\b)"
     );
     private static final Pattern AMBIGUOUS_PERIOD_REF = Pattern.compile(
-            "(?i)\\b(?:thang do|thang ay|hai thang do|2 thang do|ky do|ky ay|giai doan do|khoang thoi gian do|"
-                    + "that month|those (?:two )?months|that period|that timeframe|that range)\\b"
+            "(?i)\\b(?:thang do|thang ay|hai thang do|2 thang do|tuan do|tuan ay|quy do|quy ay|"
+                    + "nam do|nam ay|ngay do|ngay ay|hom do|hom ay|ky do|ky ay|giai doan do|khoang thoi gian do|"
+                    + "that month|those (?:two )?months|that week|that quarter|that year|that day|"
+                    + "that period|that timeframe|that range)\\b"
+    );
+    private static final Pattern PERIOD_COMPARISON_CUE = words(
+            "so sanh|so voi|doi chieu|chenh lech|compare|compared to|versus|vs|against"
     );
     private static final Pattern SERVICE_COUNT_PHRASE = Pattern.compile(
             "(?i)\\b(?:may|bao nhieu|tong(?: so)?|so luong|dem|how many|number of|count|total)\\s+"
@@ -112,8 +118,15 @@ final class CopilotRequest {
             + "\\b(?:cao nhat|lon nhat|thap nhat|be nhat|dung dau|dan dau|so 1|top 1|highest|lowest|best|worst|leading|number 1)\\b.*"
             + "\\b(?:ai|doi tac|gian hang|vendor|partner|don vi|who|which vendor|which partner|which shop)\\b"
     );
+    private record TextSpan(int start, int end) {}
+
     private static final Pattern ALL_VENDORS = words(
             "toan bo|tat ca|all|moi doi tac|moi vendor|moi gian hang|every vendor|all vendors|every partner|all partners|all shops"
+    );
+    private static final List<Pattern> EXPLICIT_PERIOD_PATTERNS = List.of(
+            TRAILING_DAYS, QUARTER, SPECIFIC_MONTH, SPECIFIC_YEAR,
+            THIS_YEAR, LAST_YEAR, THIS_WEEK, LAST_WEEK,
+            THIS_MONTH, LAST_MONTH, TODAY_PERIOD, YESTERDAY
     );
 
     private CopilotRequest() {}
@@ -175,10 +188,62 @@ final class CopilotRequest {
     }
 
     static boolean hasAmbiguousPeriodReference(String original, String normalized) {
-        if (normalized == null || !AMBIGUOUS_PERIOD_REF.matcher(normalized).find()) {
+        if (normalized == null) {
             return false;
         }
-        return !hasExplicitPeriod(original, normalized);
+        var ambiguousMatcher = AMBIGUOUS_PERIOD_REF.matcher(normalized);
+        if (!ambiguousMatcher.find()) {
+            return false;
+        }
+        int demonstrativeStart = ambiguousMatcher.start();
+        var spans = explicitPeriodSpans(original, normalized);
+        if (spans.isEmpty()) {
+            return true;
+        }
+        if (matches(PERIOD_COMPARISON_CUE, normalized) && spans.size() < 2) {
+            return true;
+        }
+        long explicitBefore = spans.stream().filter(span -> span.end() <= demonstrativeStart).count();
+        return explicitBefore == 0;
+    }
+
+    private static List<TextSpan> explicitPeriodSpans(String original, String normalized) {
+        List<TextSpan> raw = new ArrayList<>();
+        if (original != null) {
+            var dateMatcher = DATE.matcher(original);
+            while (dateMatcher.find()) {
+                int normStart = normalize(original.substring(0, dateMatcher.start())).length();
+                if (normStart > 0) normStart++;
+                int normEnd = normStart + normalize(dateMatcher.group()).length();
+                raw.add(new TextSpan(normStart, normEnd));
+            }
+        }
+        for (Pattern pattern : EXPLICIT_PERIOD_PATTERNS) {
+            var matcher = pattern.matcher(normalized);
+            while (matcher.find()) {
+                raw.add(new TextSpan(matcher.start(), matcher.end()));
+            }
+        }
+        return mergeOverlappingSpans(raw);
+    }
+
+    private static List<TextSpan> mergeOverlappingSpans(List<TextSpan> raw) {
+        if (raw.size() <= 1) {
+            return raw;
+        }
+        raw.sort((a, b) -> a.start() != b.start()
+                ? Integer.compare(a.start(), b.start())
+                : Integer.compare(a.end(), b.end()));
+        List<TextSpan> merged = new ArrayList<>();
+        for (TextSpan span : raw) {
+            if (merged.isEmpty() || span.start() > merged.getLast().end()) {
+                merged.add(span);
+            } else {
+                TextSpan prev = merged.removeLast();
+                merged.add(new TextSpan(prev.start(), Math.max(prev.end(), span.end())));
+            }
+        }
+        return merged;
     }
 
     static boolean hasExplicitPeriod(String original, String normalized) {
