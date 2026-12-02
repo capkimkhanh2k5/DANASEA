@@ -322,4 +322,52 @@ class ItineraryPlannerUpgradeTest {
                 .isInstanceOf(AiResourceNotFoundException.class);
         verify(store, never()).replace(any(), any(), anyLong(), any());
     }
+
+    @Test void morningSupAndAfternoonActivityBindingIncludesSunriseSupAndEnforcesDayParts() {
+        Slot supMorningSlot = new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(5, 0), LocalTime.of(7, 0), 10);
+        Slot supAfternoonSlot = new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(16, 30), LocalTime.of(18, 30), 10);
+        var supService = new PublishedService(UUID.randomUUID(), UUID.randomUUID(), "Chèo SUP Mân Thái – Go N Chill",
+                "Chèo SUP bình minh bãi Mân Thái", null, "SUP", "sup", "Bãi Mân Thái, Đà Nẵng",
+                16.10, 108.25, 120, false, new BigDecimal("4.8"), 20, List.of(
+                        new Option(UUID.randomUUID(), "SUP 2 người", "PER_PERSON", new BigDecimal("300000"), 2,
+                                new BigDecimal("600000"), "", List.of(supMorningSlot, supAfternoonSlot))));
+
+        Slot snorkelMorningSlot = new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(8, 0), LocalTime.of(11, 30), 10);
+        var snorkelMorning = new PublishedService(UUID.randomUUID(), UUID.randomUUID(), "Lặn ngắm san hô Sơn Trà",
+                "Lặn san hô buổi sáng", null, "Lặn biển", "snorkeling", "Sơn Trà, Đà Nẵng",
+                16.11, 108.26, 210, false, new BigDecimal("4.6"), 15, List.of(
+                        new Option(UUID.randomUUID(), "Lặn sáng 2 người", "PER_PERSON", new BigDecimal("250000"), 2,
+                                new BigDecimal("500000"), "", List.of(snorkelMorningSlot))));
+
+        Slot snorkelAfternoonSlot = new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(13, 30), LocalTime.of(17, 0), 10);
+        var snorkelAfternoon = new PublishedService(UUID.randomUUID(), UUID.randomUUID(), "Lặn ngắm san hô Bãi Nam",
+                "Lặn san hô buổi chiều", null, "Lặn biển", "snorkeling", "Bãi Nam, Đà Nẵng",
+                16.11, 108.27, 210, false, new BigDecimal("4.7"), 18, List.of(
+                        new Option(UUID.randomUUID(), "Lặn chiều 2 người", "PER_PERSON", new BigDecimal("400000"), 2,
+                                new BigDecimal("800000"), "", List.of(snorkelAfternoonSlot))));
+
+        when(data.search(any())).thenReturn(List.of(supService, snorkelMorning, snorkelAfternoon));
+
+        String prompt = "Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu việt nam đồng.";
+        TravelContext ctx = new TravelRequest(prompt, null, null, null, tomorrow, tomorrow,
+                null, null, null, null, null, null, null, 2, false).context();
+
+        ItineraryPlan plan = planner.propose(ctx, Set.of(), Set.of(), SupportedLanguage.VI);
+
+        assertThat(plan.items()).hasSize(2);
+        assertThat(plan.items().get(0).serviceId()).isEqualTo(supService.id());
+        assertThat(plan.items().get(0).slotId()).isEqualTo(supMorningSlot.id());
+        assertThat(plan.items().get(0).start().toLocalTime()).isEqualTo(LocalTime.of(5, 0));
+        assertThat(plan.items().get(1).serviceId()).isEqualTo(snorkelAfternoon.id());
+        assertThat(plan.items().get(1).slotId()).isEqualTo(snorkelAfternoonSlot.id());
+        assertThat(plan.items().get(1).start().toLocalTime()).isEqualTo(LocalTime.of(13, 30));
+        assertThat(plan.totalPrice()).isEqualByComparingTo("1400000");
+        assertThat(plan.unresolvedConstraints()).doesNotContain("UNFILLED_DAY_PART:AFTERNOON");
+        assertThat(planner.lastDiagnostics().rejectionCounts()).containsKey("REJECTED_BY_DAY_PART");
+
+        // When no afternoon service exists, planner transparently flags UNFILLED_DAY_PART:AFTERNOON
+        when(data.search(any())).thenReturn(List.of(supService, snorkelMorning));
+        ItineraryPlan morningOnlyFallback = planner.propose(ctx, Set.of(), Set.of(), SupportedLanguage.VI);
+        assertThat(morningOnlyFallback.unresolvedConstraints()).contains("UNFILLED_DAY_PART:AFTERNOON");
+    }
 }

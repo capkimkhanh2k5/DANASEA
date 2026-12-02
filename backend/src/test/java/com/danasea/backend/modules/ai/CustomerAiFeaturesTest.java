@@ -385,13 +385,36 @@ class CustomerAiFeaturesTest {
                     null, null, null, null, null, null, null, null, null).context();
             assertThat(ctx.totalBudget()).isEqualByComparingTo("2000000");
             assertThat(ctx.partySize()).isEqualTo(2);
-            assertThat(ctx.dayStart()).isEqualTo(LocalTime.of(8, 0));
-            assertThat(ctx.dayEnd()).isEqualTo(LocalTime.of(18, 0));
+            assertThat(ctx.dayStart()).isEqualTo(LocalTime.of(5, 0));
+            assertThat(ctx.dayEnd()).isEqualTo(LocalTime.of(18, 30));
             assertThat(ctx.criteria().budgetBasis()).isEqualTo("TOTAL");
             assertThat(ctx.criteria().clarificationQuestions()).doesNotContain("BUDGET_REQUIRED");
             assertThat(ctx.criteria().defaultedFields()).doesNotContain("budgetBasis=TOTAL");
             assertThat(TravelQueryParser.isMultiActivityOrMultiAreaRequest(prompt)).isTrue();
+            assertThat(TravelQueryParser.requestedDayParts(prompt))
+                    .containsExactlyInAnyOrder(TravelQueryParser.DayPart.MORNING, TravelQueryParser.DayPart.AFTERNOON);
+            assertThat(TravelQueryParser.activityDayParts(prompt))
+                    .containsEntry("sup", TravelQueryParser.DayPart.MORNING);
         }
+
+        assertThat(TravelQueryParser.times("Lên lịch buổi sáng cho 2 người"))
+                .containsExactly(LocalTime.of(5, 0), LocalTime.of(12, 0));
+        assertThat(TravelQueryParser.times("Lên lịch buổi chiều cho 2 người"))
+                .containsExactly(LocalTime.of(12, 0), LocalTime.of(18, 30));
+        assertThat(TravelQueryParser.times("Lên lịch buổi tối đi câu mực đêm"))
+                .containsExactly(LocalTime.of(18, 0), LocalTime.of(22, 0));
+        assertThat(TravelQueryParser.times("Chiều chơi dù bay rồi tối đi câu mực đêm"))
+                .containsExactly(LocalTime.of(12, 0), LocalTime.of(22, 0));
+        assertThat(TravelQueryParser.times("Lên lịch từ 7h sáng đến 5h chiều ngày mai"))
+                .containsExactly(LocalTime.of(7, 0), LocalTime.of(17, 0));
+        assertThat(TravelQueryParser.times("Lúc 8h tôi muốn đi SUP"))
+                .containsExactly(LocalTime.of(8, 0), null);
+        assertThat(TravelQueryParser.times("Lúc 8h tối muốn đi câu mực"))
+                .containsExactly(LocalTime.of(20, 0), LocalTime.of(22, 0));
+        assertThat(TravelQueryParser.requestedDayParts("Tổng ngân sách tối đa 2 triệu"))
+                .isEmpty();
+        assertThat(TravelQueryParser.requestedDayParts("Đổi sang buổi chiều"))
+                .containsExactly(TravelQueryParser.DayPart.AFTERNOON);
 
         assertThat(TravelQueryParser.budget("Ngân sách cho 2 người là 2.000.000 việt nam đồng")).isEqualByComparingTo("2000000");
         assertThat(TravelQueryParser.budget("Ngân sách của nhóm khoảng 2 triệu")).isEqualByComparingTo("2000000");

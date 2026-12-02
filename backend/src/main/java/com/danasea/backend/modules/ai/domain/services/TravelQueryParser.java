@@ -9,6 +9,8 @@ import java.time.DayOfWeek;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +21,17 @@ import java.util.regex.Pattern;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 
 public final class TravelQueryParser {
+    public enum DayPart {
+        MORNING, AFTERNOON, EVENING;
+
+        public static DayPart of(LocalTime start) {
+            if (start == null) return null;
+            if (start.isBefore(LocalTime.NOON)) return MORNING;
+            if (start.isBefore(LocalTime.of(18, 0))) return AFTERNOON;
+            return EVENING;
+        }
+    }
+
     private static volatile BigDecimal usdToVndRate = new BigDecimal("25775");
     private static final String BUDGET_UNITS = "trieu|tr|million|nghin|ngan|k|viet\\s+nam\\s+dong|vnd|dong|d|₫";
     private static final String BUDGET_NUMBER = "(?<![\\d.,])(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)(?![.,]\\d)";
@@ -51,6 +64,18 @@ public final class TravelQueryParser {
     private static final Pattern MAX_ACTIVITIES = Pattern.compile(
             "(?:\\b(?:toi da|max|maximum|up to)\\s+)?(?<!\\d)(\\d{1,3})\\s*(?:hoat dong|trai nghiem|activities|activity)\\b");
     private static final Pattern ACCENTED_DIVING = Pattern.compile("(?<![\\p{L}])lặn(?![\\p{L}])");
+    private static final Pattern ACCENTED_MORNING = Pattern.compile("(?<![\\p{L}])sáng(?![\\p{L}])");
+    private static final Pattern ACCENTED_EVENING = Pattern.compile("(?<![\\p{L}])tối(?![\\p{L}])(?!\\s+(?:đa|thiểu)(?![\\p{L}]))");
+    private static final Pattern TIME_EXPRESSION = Pattern.compile(
+            "(?<!\\d)(\\d{1,2})(?:h|gio|:)(\\d{2})?(?!\\d)(?:\\s*(morning_sang|sang|trua|chieu|buoi toi|evening_toi|dem|am|pm)(?![a-z_]))?");
+    private static final Pattern MORNING_CUE = Pattern.compile(
+            "\\b(?:buoi sang|sang som|sang nay|sang mai|binh minh|morning_sang|morning|sunrise)\\b");
+    private static final Pattern AFTERNOON_CUE = Pattern.compile(
+            "\\b(?:buoi chieu|chieu nay|chieu mai|hoang hon|afternoon|sunset)\\b|(?<!\\b(?:mot|1|hai|2)\\s)\\bchieu\\b(?!\\s+(?:cao|dai|rong|sau|ngang)\\b)");
+    private static final Pattern EVENING_CUE = Pattern.compile(
+            "\\b(?:buoi toi|ban dem|toi nay|cau muc dem|evening_toi|evening|night|tonight)\\b");
+    private static final Pattern CLAUSE_SPLIT = Pattern.compile(
+            "[,.;?!\\n]+|(?i)(?<=\\s)(?:và|va|rồi|roi|sau đó|sau do|and|then|plus)(?=\\s)");
     private static final List<String> COASTAL_AREAS = List.of(
             "man thai", "bai rang", "bai nam", "my khe", "non nuoc",
             "ngu hanh son", "cu lao cham", "nam o", "xuan thieu", "song han", "son tra");
@@ -244,18 +269,84 @@ public final class TravelQueryParser {
         return new LocalDate[]{null, null};
     }
 
+    private static String prepareForTime(String text) {
+        if (text == null || text.isBlank()) return "";
+        String lower = text.toLowerCase(Locale.ROOT);
+        lower = ACCENTED_MORNING.matcher(lower).replaceAll("morning_sang");
+        lower = ACCENTED_EVENING.matcher(lower).replaceAll("evening_toi");
+        return normalize(lower);
+    }
+
+    public static Set<DayPart> requestedDayParts(String text) {
+        String prepared = prepareForTime(text);
+        if (prepared.isBlank()) return Set.of();
+        EnumSet<DayPart> parts = EnumSet.noneOf(DayPart.class);
+        if (MORNING_CUE.matcher(prepared).find()) parts.add(DayPart.MORNING);
+        if (AFTERNOON_CUE.matcher(prepared).find()) parts.add(DayPart.AFTERNOON);
+        if (EVENING_CUE.matcher(prepared).find()) parts.add(DayPart.EVENING);
+        return parts.isEmpty() ? Set.of() : Set.copyOf(parts);
+    }
+
+    public static Map<String, DayPart> activityDayParts(String text) {
+        if (text == null || text.isBlank()) return Map.of();
+        Map<String, DayPart> bindings = new LinkedHashMap<>();
+        for (String clause : CLAUSE_SPLIT.split(text)) {
+            if (clause == null || clause.isBlank()) continue;
+            List<String> acts = includedActivities(clause);
+            if (acts.isEmpty()) continue;
+            Set<DayPart> parts = requestedDayParts(clause);
+            if (parts.size() == 1) {
+                DayPart part = parts.iterator().next();
+                for (String act : acts) {
+                    bindings.putIfAbsent(act, part);
+                }
+            }
+        }
+        return Map.copyOf(bindings);
+    }
+
     public static LocalTime[] times(String text) {
+        String prepared = prepareForTime(text);
         String normalized = normalize(text);
-        var matcher = Pattern.compile("(?<!\\d)(\\d{1,2})(?:h|gio|:)(\\d{2})?(?!\\d)").matcher(normalized);
+        var matcher = TIME_EXPRESSION.matcher(prepared);
         List<LocalTime> found = new ArrayList<>();
-        while (matcher.find()) found.add(LocalTime.of(Integer.parseInt(matcher.group(1)), matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2))));
+        while (matcher.find()) {
+            int hour = Integer.parseInt(matcher.group(1));
+            int minute = matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2));
+            String period = matcher.group(3);
+            if (period != null && hour >= 1 && hour <= 11) {
+                if ("chieu".equals(period) || "buoi toi".equals(period) || "evening_toi".equals(period) || "pm".equals(period)) {
+                    hour += 12;
+                } else if ("dem".equals(period) && hour >= 6) {
+                    hour += 12;
+                }
+            } else if ("am".equals(period) && hour == 12) {
+                hour = 0;
+            }
+            found.add(LocalTime.of(hour, minute));
+        }
+        Set<DayPart> parts = requestedDayParts(text);
         if (found.size() >= 2) return new LocalTime[]{found.getFirst(), found.get(1)};
-        if (!found.isEmpty()) return normalized.matches(".*\\b(truoc|before)\\b.*") ? new LocalTime[]{null, found.getFirst()} : new LocalTime[]{found.getFirst(), null};
-        boolean morning = normalized.contains("buoi sang") || normalized.contains("morning");
-        boolean afternoon = normalized.contains("buoi chieu") || normalized.contains("afternoon");
-        if (morning && afternoon) return new LocalTime[]{LocalTime.of(8, 0), LocalTime.of(18, 0)};
-        if (morning) return new LocalTime[]{LocalTime.of(8, 0), LocalTime.NOON};
-        if (afternoon) return new LocalTime[]{LocalTime.of(13, 0), LocalTime.of(18, 0)};
+        if (!found.isEmpty()) {
+            if (normalized.matches(".*\\b(truoc|before)\\b.*")) return new LocalTime[]{null, found.getFirst()};
+            LocalTime explicitEnd = parts.contains(DayPart.EVENING) ? LocalTime.of(22, 0) : null;
+            return new LocalTime[]{found.getFirst(), explicitEnd};
+        }
+        LocalTime start = null;
+        LocalTime end = null;
+        if (parts.contains(DayPart.MORNING)) {
+            start = LocalTime.of(5, 0);
+            end = LocalTime.NOON;
+        }
+        if (parts.contains(DayPart.AFTERNOON)) {
+            if (start == null) start = LocalTime.NOON;
+            end = LocalTime.of(18, 30);
+        }
+        if (parts.contains(DayPart.EVENING)) {
+            if (start == null) start = LocalTime.of(18, 0);
+            end = LocalTime.of(22, 0);
+        }
+        if (start != null) return new LocalTime[]{start, end};
         return new LocalTime[]{null, null};
     }
 
