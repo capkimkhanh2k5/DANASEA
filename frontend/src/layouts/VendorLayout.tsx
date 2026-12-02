@@ -40,40 +40,26 @@ interface NavItem {
   exact?: boolean;
 }
 
-interface NavGroup {
-  groupTitle: string;
-  items: NavItem[];
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    groupTitle: "VẬN HÀNH & ĐIỀU PHỐI",
-    items: [
-      { to: "/vendor", label: "Tổng quan", icon: LayoutDashboard, exact: true },
-      { to: "/vendor/copilot", label: "Trợ lý Copilot", icon: Sparkles },
-      { to: "/vendor/analytics", label: "Phân tích kinh doanh", icon: TrendingUp },
-      { to: "/vendor/orders", label: "Đơn đặt chỗ & Vé", icon: Ticket },
-      { to: "/vendor/messages", label: "Tin nhắn khách hàng", icon: MessageSquare },
-      { to: "/vendor/schedule", label: "Lịch khởi hành", icon: CalendarDays },
-    ],
-  },
-  {
-    groupTitle: "DỊCH VỤ & BẾN BÃI",
-    items: [
-      { to: "/vendor/services", label: "Dịch vụ & Ca tour", icon: Sailboat },
-      { to: "/vendor/equipment", label: "Quản lý thiết bị", icon: LifeBuoy },
-      { to: "/vendor/promotions", label: "Mã khuyến mãi", icon: Tag },
-      { to: "/vendor/reviews", label: "Đánh giá của khách", icon: Star },
-    ],
-  },
-  {
-    groupTitle: "TÀI CHÍNH & PHÁP LÝ",
-    items: [
-      { to: "/vendor/revenue", label: "Doanh thu & Đối soát", icon: Wallet },
-      { to: "/vendor/payouts", label: "Quyết toán rút tiền", icon: Landmark },
-      { to: "/vendor/disputes", label: "Khiếu nại & Hỗ trợ", icon: Scale },
-    ],
-  },
+const NAV_GROUPS: NavItem[][] = [
+  [
+    { to: "/vendor", label: "Tổng quan", icon: LayoutDashboard, exact: true },
+    { to: "/vendor/copilot", label: "Trợ lý Copilot", icon: Sparkles },
+    { to: "/vendor/analytics", label: "Phân tích kinh doanh", icon: TrendingUp },
+    { to: "/vendor/orders", label: "Đơn đặt chỗ & Vé", icon: Ticket },
+    { to: "/vendor/messages", label: "Tin nhắn khách hàng", icon: MessageSquare },
+    { to: "/vendor/schedule", label: "Lịch khởi hành", icon: CalendarDays },
+  ],
+  [
+    { to: "/vendor/services", label: "Dịch vụ & Ca tour", icon: Sailboat },
+    { to: "/vendor/equipment", label: "Quản lý thiết bị", icon: LifeBuoy },
+    { to: "/vendor/promotions", label: "Mã khuyến mãi", icon: Tag },
+    { to: "/vendor/reviews", label: "Đánh giá của khách", icon: Star },
+  ],
+  [
+    { to: "/vendor/revenue", label: "Doanh thu & Đối soát", icon: Wallet },
+    { to: "/vendor/payouts", label: "Quyết toán rút tiền", icon: Landmark },
+    { to: "/vendor/disputes", label: "Khiếu nại & Hỗ trợ", icon: Scale },
+  ],
 ];
 
 const VENDOR_PAGE_ORDER: Record<string, number> = {
@@ -157,9 +143,8 @@ export function VendorLayout() {
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Collapsible sidebar states (Hover expand + Pin lock)
-  const [isHovered, setIsHovered] = useState(false);
-  const [isPinned, setIsPinned] = useState(() => {
+  // Click-to-toggle collapsible sidebar state
+  const [isExpanded, setIsExpanded] = useState(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("danasea_vendor_sidebar_pinned") === "true";
     }
@@ -167,10 +152,8 @@ export function VendorLayout() {
   });
 
   useEffect(() => {
-    localStorage.setItem("danasea_vendor_sidebar_pinned", String(isPinned));
-  }, [isPinned]);
-
-  const isExpanded = isPinned || isHovered;
+    localStorage.setItem("danasea_vendor_sidebar_pinned", String(isExpanded));
+  }, [isExpanded]);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -254,96 +237,80 @@ export function VendorLayout() {
 
   return (
     <div className="flex h-screen bg-background overflow-hidden print:h-auto print:overflow-visible print:bg-white">
-      {/* Spacer so main content does not jump or reflow */}
-      <div 
+      {/* Spacer so main content matches sidebar width */}
+      <div
         className={`shrink-0 transition-all duration-200 ease-in-out print:hidden ${
-          isPinned ? "w-64" : "w-[68px]"
-        }`} 
+          isExpanded ? "w-64" : "w-[68px]"
+        }`}
       />
 
-      {/* Modern Collapsible Sidebar (Compact Rail -> Hover Expand / Pin) */}
-      <aside 
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
+      {/* Click-to-Toggle Collapsible Sidebar */}
+      <aside
         className={`fixed top-0 bottom-0 left-0 z-30 bg-white border-r border-slate-200/80 flex flex-col justify-between select-none print:hidden transition-[width,box-shadow] duration-200 ease-out ${
-          isExpanded ? "w-64 shadow-2xl shadow-slate-900/10" : "w-[68px]"
+          isExpanded ? "w-64 shadow-sm" : "w-[68px]"
         }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Brand Header */}
-          <div className="h-16 px-3.5 border-b border-slate-200/80 flex items-center justify-between shrink-0 overflow-hidden">
-            <div 
-              className="flex items-center gap-3 cursor-pointer shrink-0" 
-              onClick={() => navigate("/vendor")}
-              title="DANASEA Kênh đối tác"
-            >
-              <img
-                src="/images/danasea-logo-sm.png"
-                alt="DANASEA Logo"
-                className="w-9 h-9 object-contain rounded-xl shrink-0 shadow-xs"
-              />
-              <div 
-                className={`flex flex-col transition-all duration-200 ${
-                  isExpanded ? "opacity-100 max-w-[150px]" : "opacity-0 max-w-0 overflow-hidden"
-                }`}
-              >
-                <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
-                  DANASEA
-                </span>
-                <span className="text-[11px] text-slate-500 font-medium mt-1 whitespace-nowrap">
-                  Kênh đối tác
-                </span>
-              </div>
-            </div>
-
-            {isExpanded && (
+          {/* Brand Header + Sidebar Toggle */}
+          <div className="h-16 px-3 border-b border-slate-200/80 flex items-center justify-between shrink-0 overflow-hidden">
+            {isExpanded ? (
+              <>
+                <div
+                  className="flex items-center gap-3 cursor-pointer shrink-0 pl-0.5"
+                  onClick={() => navigate("/vendor")}
+                  title="DANASEA Kênh đối tác"
+                >
+                  <img
+                    src="/images/danasea-logo-sm.png"
+                    alt="DANASEA Logo"
+                    className="w-9 h-9 object-contain rounded-xl shrink-0 shadow-xs"
+                  />
+                  <div className="flex flex-col">
+                    <span className="font-extrabold text-base tracking-tight text-slate-900 leading-none">
+                      DANASEA
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-medium mt-1 whitespace-nowrap">
+                      Kênh đối tác
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsExpanded(false)}
+                  className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                  title="Thu gọn thanh bên"
+                  aria-label="Thu gọn thanh bên"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsPinned((prev) => !prev);
-                }}
-                className={`p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 ${
-                  isPinned ? "text-slate-900 bg-slate-100 shadow-xs" : ""
-                }`}
-                title={isPinned ? "Thu gọn thanh bên (Tự động co giãn)" : "Ghim cố định thanh bên"}
-                aria-label={isPinned ? "Thu gọn thanh bên" : "Ghim cố định thanh bên"}
+                type="button"
+                onClick={() => setIsExpanded(true)}
+                className="w-10 h-10 flex items-center justify-center mx-auto rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                title="Mở rộng thanh bên"
+                aria-label="Mở rộng thanh bên"
               >
-                {isPinned ? (
-                  <PanelLeftClose className="w-4 h-4 text-slate-700" />
-                ) : (
-                  <PanelLeftOpen className="w-4 h-4 text-slate-400 hover:text-slate-700" />
-                )}
+                <PanelLeftOpen className="w-5 h-5" />
               </button>
             )}
           </div>
 
-          {/* Navigation Links Grouped */}
-          <nav className="p-3 flex flex-col gap-3 overflow-y-auto overflow-x-hidden flex-1">
-            {NAV_GROUPS.map((group, gIdx) => (
+          {/* Navigation Links (Locked Y-position across collapsed/expanded) */}
+          <nav className="p-3 flex flex-col gap-2 overflow-y-auto overflow-x-hidden flex-1">
+            {NAV_GROUPS.map((items, gIdx) => (
               <div key={gIdx} className="flex flex-col gap-1">
-                {/* Group Title / Divider */}
-                {isExpanded ? (
-                  <div className="pt-2 pb-1 px-3">
-                    <span className="text-xs font-semibold text-slate-500 select-none">
-                      {group.groupTitle}
-                    </span>
-                  </div>
-                ) : (
-                  gIdx > 0 && <div className="my-1.5 mx-2 border-t border-slate-100" />
-                )}
+                {gIdx > 0 && <div className="my-1 mx-2 border-t border-slate-200/70" />}
 
-                {group.items.map((item) => (
+                {items.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     end={item.exact}
                     title={!isExpanded ? item.label : undefined}
                     className={({ isActive }) =>
-                      `group flex items-center h-10 rounded-xl text-sm font-medium transition-all duration-150 relative ${
-                        isExpanded
-                          ? "px-3 w-full"
-                          : "w-10 justify-center mx-auto"
-                      } ${
+                      `group flex items-center h-10 px-3 w-full rounded-xl text-sm font-medium transition-colors duration-150 relative ${
                         isActive
                           ? "bg-slate-900 text-white shadow-xs font-semibold"
                           : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
@@ -383,9 +350,7 @@ export function VendorLayout() {
             <button
               onClick={() => setIsNotiOpen((prev) => !prev)}
               title={!isExpanded ? `Thông báo ${unreadCount > 0 ? `(${unreadCount})` : ''}` : undefined}
-              className={`group flex items-center h-10 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer relative ${
-                isExpanded ? "px-3 w-full" : "w-10 justify-center mx-auto"
-              } ${
+              className={`group flex items-center h-10 px-3 w-full rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer relative ${
                 isNotiOpen
                   ? "bg-slate-900 text-white shadow-xs font-semibold"
                   : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
@@ -521,11 +486,11 @@ export function VendorLayout() {
               navigate("/auth", { replace: true });
             }}
             title={!isExpanded ? "Đăng xuất" : undefined}
-            className={`group flex items-center h-9 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-all duration-150 cursor-pointer ${
-              isExpanded ? "px-3 w-full" : "w-10 justify-center mx-auto"
-            }`}
+            className="group flex items-center h-9 px-3 w-full rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors duration-150 cursor-pointer"
           >
-            <LogOut className="w-4 h-4 text-rose-500 shrink-0" strokeWidth={1.75} />
+            <span className="w-5 h-5 flex items-center justify-center shrink-0">
+              <LogOut className="w-4 h-4 text-rose-500" strokeWidth={1.75} />
+            </span>
             <span
               className={`truncate whitespace-nowrap transition-all duration-200 ${
                 isExpanded
