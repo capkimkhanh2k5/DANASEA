@@ -615,4 +615,50 @@ class AssistantStructuredContractTest {
         verify(searchTool).execute(any(), any(ToolExecutionContext.class));
         verify(llm, atLeastOnce()).generateResponse(any(), eq(SupportedLanguage.VI));
     }
+
+    @Test void implicitMultiDayPartRequestBypassesBudgetSearchFastPathAndRoutesToPlanner() throws Exception {
+        ToolExecutor searchTool = mock(ToolExecutor.class);
+        when(searchTool.getName()).thenReturn("ai_smart_search");
+        ToolExecutor planTool = mock(ToolExecutor.class);
+        when(planTool.getName()).thenReturn("ai_plan_itinerary");
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
+        var chat = new ChatUseCase(llm, moderation, history, List.of(searchTool, planTool), mapper);
+
+        when(planTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"previewId\":\"11111111-1111-1111-1111-111111111111\",\"alternatives\":[{\"id\":\"alternative-1\",\"plan\":{\"status\":\"AVAILABLE\",\"totalPrice\":1500000,\"items\":[]}}]}");
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"chèo SUP Mân Thái buổi sáng và hoạt động nhẹ nhàng buổi chiều\"}}"),
+                answer("Đã sắp xếp hoạt động sáng và chiều phù hợp."));
+
+        var viRes = chat.processMessage(
+                conversation,
+                "Mình đi công tác 3 ngày, ở khách sạn cách biển 3km. Bọn mình 2 người, tổng khoảng 2 triệu, sáng mai chèo SUP Mân Thái rồi chiều thêm một hoạt động nhẹ nhàng nữa vì tối còn bay chuyến 21h.",
+                SupportedLanguage.VI,
+                actor);
+
+        assertThat(viRes.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+
+        when(llm.generateResponse(any(), eq(SupportedLanguage.EN))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"morning SUP and afternoon snorkeling\"}}"),
+                answer("Planned morning SUP and afternoon snorkeling within budget."));
+
+        var enRes = chat.processMessage(
+                UUID.randomUUID(),
+                "Tomorrow morning SUP and afternoon snorkeling for 2 people, total 2 million VND.",
+                SupportedLanguage.EN,
+                actor);
+
+        assertThat(enRes.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(planTool, org.mockito.Mockito.times(2)).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        for (String args : argsCaptor.getAllValues()) {
+            var criteria = mapper.readTree(args).path("criteria");
+            assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
+            assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
+        }
+    }
 }

@@ -358,10 +358,22 @@ public class ChatUseCase {
                 && !PAYMENT_PROVIDERS_QUERY.matcher(normalized).find()
                 && !MY_ORDERS_QUERY.matcher(normalized).find()
                 && !POLICY_CLAIM.matcher(normalized).find()
+                && !isImplicitItineraryIntent(message, normalized)
                 && (TravelQueryParser.budget(message) != null || TravelQueryParser.requestsBudget(message)
                     || BookingIntent.isSearchOnly(message))
                 && (BUDGET_SEARCH.matcher(normalized).find() || !TravelQueryParser.includedActivities(message).isEmpty()
                     || BookingIntent.isSearchOnly(message));
+    }
+
+    private boolean isImplicitItineraryIntent(String message, String normalized) {
+        if (!toolExecutors.containsKey("ai_plan_itinerary") || BookingIntent.isSearchOnly(message)) {
+            return false;
+        }
+        if (TravelQueryParser.requestedDayParts(message).size() >= 2) {
+            return true;
+        }
+        return TravelQueryParser.isMultiActivityOrMultiAreaRequest(message)
+                && !BUDGET_SEARCH.matcher(normalized).find();
     }
 
     private boolean needsBudgetClarification(String message) {
