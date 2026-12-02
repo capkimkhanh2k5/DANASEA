@@ -53,7 +53,7 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         }
         String basis = budgetBasis == null ? TravelQueryParser.perPersonBudget(query) ? "PER_PERSON" : "TOTAL" : budgetBasis;
         if (totalBudget == null && parsedBudget != null && !TravelQueryParser.perPersonBudget(query)
-                && !normalized.matches(".*(ca nhom|tong|total|group budget|gia dinh|family).*")) {
+                && !normalized.matches(".*(ca nhom|ca hai|tong|total|\\bboth\\b|group budget|gia dinh|family).*")) {
             defaults.add("budgetBasis=TOTAL");
         }
         List<String> exclusions = new ArrayList<>(TravelQueryParser.excludedActivities(query));

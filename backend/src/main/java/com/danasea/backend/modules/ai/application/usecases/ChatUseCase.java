@@ -76,7 +76,9 @@ public class ChatUseCase {
             "tim (?:tour|dich vu|trai nghiem)|co (?:nhung )?(?:tour|goi|dich vu) nao|"
                     + "find|search|looking for|show me|suggest|what tours|any tours");
     private static final Pattern OTHER_TRAVEL_INTENT = CopilotRequest.words(
-            "lich trinh|lap lich|len lich|len ke hoach|sap xep lich|ke hoach|so sanh|gan toi|thoi tiet|"
+            "lich trinh|lap lich|len(?:\\s+(?:giup|ho|cho)(?:\\s+(?:minh|toi|em|chung toi|nhom))?)?\\s+lich|"
+                    + "lich\\s+(?:di bien|choi|trong ngay|1 ngay|mot ngay)|"
+                    + "len ke hoach|sap xep lich|ke hoach|so sanh|gan toi|thoi tiet|"
                     + "itinerary|plan|planning|compare|near me|forecast|weather");
     private static final Pattern BOOKING_GUIDE = CopilotRequest.words("huong dan|lam the nao|how (?:do i|to)|guide");
     private static final Pattern BOOKING_WORKFLOW = CopilotRequest.words("dat tour|dat dich vu|book (?:a|the|my) (?:tour|service)|booking");

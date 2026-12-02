@@ -20,14 +20,32 @@ import com.danasea.backend.modules.ai.domain.models.TravelContext;
 
 public final class TravelQueryParser {
     private static volatile BigDecimal usdToVndRate = new BigDecimal("25775");
-    private static final Pattern BUDGET = Pattern.compile("(?:duoi|toi da|ngan sach(?:\\s+la)?|under|below|max|up to|budget(?:\\s+of)?|around|about)\\s+(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)\\s*(trieu|tr|million|nghin|ngan|k|vnd|dong|d|₫)(?![\\p{L}\\d])");
+    private static final String BUDGET_UNITS = "trieu|tr|million|nghin|ngan|k|viet\\s+nam\\s+dong|vnd|dong|d|₫";
+    private static final String BUDGET_NUMBER = "(?<![\\d.,])(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)(?![.,]\\d)";
+    private static final String MILLION_SUFFIX = "(?:\\s+(ruoi)(?![\\p{L}\\d])"
+            + "|\\s+(\\d{1,3})\\s*(?:nghin|ngan|k)(?![\\p{L}\\d])"
+            + "|\\s+(\\d{1,3})(?![\\p{L}\\d])(?!\\s*(?:nguoi|khach|vo chong|ngay|dem|gio|h\\b|phut|hoat dong|trai nghiem|tour|dich vu|ca|slot|cho|ve|people|pax|guests?|days?|hours?|activities?)))?";
+    private static final Pattern BUDGET = Pattern.compile(
+            "(?:(?:duoi|toi da|under|below|max|up to|around|about|khoang|tam|gia(?:\\s+duoi)?)\\s+"
+                    + "|(?:ngan sach|budget|chi phi|kinh phi)(?:\\s*[:\\-]\\s*|\\s+(?:[^.,;?!\\n]{0,45}?\\s+)??))"
+                    + BUDGET_NUMBER + "\\s*(" + BUDGET_UNITS + ")(?![\\p{L}\\d])" + MILLION_SUFFIX);
+    private static final Pattern BUDGET_SHORTHAND_TR = Pattern.compile(
+            "(?:(?:duoi|toi da|under|below|max|up to|around|about|khoang|tam|gia(?:\\s+duoi)?)\\s+"
+                    + "|(?:ngan sach|budget|chi phi|kinh phi)(?:\\s*[:\\-]\\s*|\\s+(?:[^.,;?!\\n]{0,45}?\\s+)??))"
+                    + "(?<![\\d.,])(\\d+)(tr)(\\d{1,3})(?![\\p{L}\\d])");
+    private static final Pattern STANDALONE_BUDGET = Pattern.compile(
+            BUDGET_NUMBER + "\\s*(" + BUDGET_UNITS + ")(?![\\p{L}\\d])" + MILLION_SUFFIX);
+    private static final Pattern STANDALONE_SHORTHAND_TR = Pattern.compile(
+            "(?<![\\d.,])(\\d+)(tr)(\\d{1,3})(?![\\p{L}\\d])");
+    private static final Pattern MALFORMED_VND_BUDGET = Pattern.compile(
+            "(?<![\\d.,])\\d+(?:[.,]\\d+){2,}\\s*(?:" + BUDGET_UNITS + ")(?![\\p{L}\\d])");
     private static final Pattern USD_BUDGET_PREFIX = Pattern.compile(
             "(?:duoi|toi da|ngan sach(?:\\s+la)?|under|below|max|up to|budget(?:\\s+of)?|for|around|about|khoang|tam|gia(?:\\s+duoi)?)?\\s*(?:\\$|\\busd)\\s*(\\d+(?:[.,]\\d+)*)(?!\\d)");
     private static final Pattern USD_BUDGET_SUFFIX = Pattern.compile(
             "(?:duoi|toi da|ngan sach(?:\\s+la)?|under|below|max|up to|budget(?:\\s+of)?|for|around|about|khoang|tam|gia(?:\\s+duoi)?)?\\s*(\\d+(?:[.,]\\d+)*)\\s*(?:\\$|usd|dollars?|bucks?)(?![\\p{L}\\d])");
     private static final Pattern BUDGET_REQUEST = Pattern.compile("\\b(?:ngan sach|budget)\\b|"
             + "\\b(?:duoi|toi da|under|below|max|up to)\\s+\\$\\s*\\d[\\d.,]*|"
-            + "\\b(?:duoi|toi da|under|below|max|up to)\\s+\\d[\\d.,]*\\s*(?:trieu|tr|million|nghin|ngan|k|vnd|dong|d|₫|\\$|usd|dollars?|bucks?|eur)(?![\\p{L}\\d])");
+            + "\\b(?:duoi|toi da|under|below|max|up to)\\s+\\d[\\d.,]*\\s*(?:tr\\d{1,3}|" + BUDGET_UNITS + "|\\$|usd|dollars?|bucks?|eur)(?![\\p{L}\\d])");
     private static final Pattern NO_BUDGET_LIMIT = Pattern.compile(
             "\\b(?:khong gioi han ngan sach|khong gioi han ve ngan sach|no budget limit|unlimited budget)\\b");
     private static final Pattern MAX_ACTIVITIES = Pattern.compile(
@@ -145,7 +163,14 @@ public final class TravelQueryParser {
         String normalized = normalize(text);
         if (normalized.matches(".*\\bvua\\b.*\\bvua\\b.*")) return true;
         return !includedActivities(text).isEmpty()
-                && normalized.matches(".*\\b(va|cung|ket hop|roi|and|with|then)\\b.*\\b(trai nghiem bien|hoat dong bien|tour bien|du lich bien|kham pha bien|marine experience|sea experience)\\b.*");
+                && normalized.matches(".*\\b(va|cung|ket hop|roi|and|with|then)\\b.*\\b("
+                        + "trai nghiem bien|hoat dong bien|tour bien|du lich bien|kham pha bien|"
+                        + "marine experience|sea experience|"
+                        + "them\\s+(?:mot|1|cac|nhieu\\s+)?(?:hoat dong|trai nghiem)|"
+                        + "(?:mot|1|cac|nhieu)\\s+(?:hoat dong|trai nghiem)\\s+(?:khac|buoi sang|buoi chieu|buoi toi)|"
+                        + "(?:hoat dong|trai nghiem)\\s+khac|"
+                        + "(?:another|other|additional|extra|more)\\s+(?:activity|activities|experience|experiences)"
+                        + ")\\b.*");
     }
 
     private static final Pattern NUMERIC_PARTY_SIZE = Pattern.compile(
@@ -226,8 +251,11 @@ public final class TravelQueryParser {
         while (matcher.find()) found.add(LocalTime.of(Integer.parseInt(matcher.group(1)), matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2))));
         if (found.size() >= 2) return new LocalTime[]{found.getFirst(), found.get(1)};
         if (!found.isEmpty()) return normalized.matches(".*\\b(truoc|before)\\b.*") ? new LocalTime[]{null, found.getFirst()} : new LocalTime[]{found.getFirst(), null};
-        if (normalized.contains("buoi sang") || normalized.contains("morning")) return new LocalTime[]{LocalTime.of(8, 0), LocalTime.NOON};
-        if (normalized.contains("buoi chieu") || normalized.contains("afternoon")) return new LocalTime[]{LocalTime.of(13, 0), LocalTime.of(18, 0)};
+        boolean morning = normalized.contains("buoi sang") || normalized.contains("morning");
+        boolean afternoon = normalized.contains("buoi chieu") || normalized.contains("afternoon");
+        if (morning && afternoon) return new LocalTime[]{LocalTime.of(8, 0), LocalTime.of(18, 0)};
+        if (morning) return new LocalTime[]{LocalTime.of(8, 0), LocalTime.NOON};
+        if (afternoon) return new LocalTime[]{LocalTime.of(13, 0), LocalTime.of(18, 0)};
         return new LocalTime[]{null, null};
     }
 
@@ -273,21 +301,74 @@ public final class TravelQueryParser {
     }
 
     public static BigDecimal budget(String text) {
+        if (text == null || text.isBlank()) return null;
         BigDecimal usd = usdBudgetAmount(text);
         if (usd != null) {
             return usd.multiply(usdToVndRate).setScale(0, RoundingMode.HALF_UP);
         }
-        var matcher = BUDGET.matcher(normalize(text));
+        String normalized = normalize(text);
+        if (hasMalformedVndAmount(normalized)) return null;
+        BigDecimal shorthand = matchShorthandTr(BUDGET_SHORTHAND_TR.matcher(normalized));
+        if (shorthand != null) return shorthand;
+        BigDecimal matched = matchVndBudget(BUDGET.matcher(normalized));
+        if (matched != null) return matched;
+        if (requestsBudget(text)) {
+            shorthand = matchShorthandTr(STANDALONE_SHORTHAND_TR.matcher(normalized));
+            if (shorthand != null) return shorthand;
+            return matchVndBudget(STANDALONE_BUDGET.matcher(normalized));
+        }
+        return null;
+    }
+
+    private static boolean hasMalformedVndAmount(String normalized) {
+        Matcher matcher = MALFORMED_VND_BUDGET.matcher(normalized);
+        while (matcher.find()) {
+            String token = matcher.group().replaceAll("\\s*(?:" + BUDGET_UNITS + ")$", "").trim();
+            if (!token.matches("\\d{1,3}(?:[.,]\\d{3})+")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BigDecimal matchShorthandTr(Matcher matcher) {
         if (!matcher.find()) return null;
-        String unit = matcher.group(2);
+        BigDecimal major = new BigDecimal(matcher.group(1)).multiply(new BigDecimal("1000000"));
+        return major.add(parseMillionSubAmount(matcher.group(3)));
+    }
+
+    private static BigDecimal matchVndBudget(Matcher matcher) {
+        if (!matcher.find()) return null;
         String number = matcher.group(1);
-        boolean currency = Set.of("vnd", "dong", "d", "₫").contains(unit);
+        String unit = matcher.group(2).replaceAll("\\s+", " ");
+        boolean currency = Set.of("vnd", "dong", "d", "₫", "viet nam dong").contains(unit);
         if (currency && number.matches("\\d{1,3}(?:[.,]\\d{3})+")) number = number.replace(".", "").replace(",", "");
         BigDecimal amount = new BigDecimal(number.replace(',', '.'));
-        if (unit.equals("trieu") || unit.equals("tr") || unit.equals("million")) amount = amount.multiply(new BigDecimal("1000000"));
-        else if (unit.equals("nghin") || unit.equals("ngan") || unit.equals("k")) amount = amount.multiply(new BigDecimal("1000"));
-        else if (number.matches("\\d{1,3}(?:[.,]\\d{3})+")) amount = new BigDecimal(number.replace(".", "").replace(",", ""));
+        if (unit.equals("trieu") || unit.equals("tr") || unit.equals("million")) {
+            amount = amount.multiply(new BigDecimal("1000000"));
+            boolean wholeNumber = !number.contains(".") && !number.contains(",");
+            if (wholeNumber && matcher.group(3) != null) {
+                amount = amount.add(new BigDecimal("500000"));
+            } else if (wholeNumber && matcher.group(4) != null) {
+                amount = amount.add(new BigDecimal(matcher.group(4)).multiply(new BigDecimal("1000")));
+            } else if (wholeNumber && matcher.group(5) != null) {
+                amount = amount.add(parseMillionSubAmount(matcher.group(5)));
+            }
+        } else if (unit.equals("nghin") || unit.equals("ngan") || unit.equals("k")) {
+            amount = amount.multiply(new BigDecimal("1000"));
+        } else if (number.matches("\\d{1,3}(?:[.,]\\d{3})+")) {
+            amount = new BigDecimal(number.replace(".", "").replace(",", ""));
+        }
         return amount;
+    }
+
+    private static BigDecimal parseMillionSubAmount(String sub) {
+        int value = Integer.parseInt(sub);
+        return switch (sub.length()) {
+            case 1 -> BigDecimal.valueOf(value * 100_000L);
+            case 2 -> BigDecimal.valueOf(value * 10_000L);
+            default -> BigDecimal.valueOf(value * 1_000L);
+        };
     }
 
     public static double distanceKm(double lat1, double lon1, double lat2, double lon2) {

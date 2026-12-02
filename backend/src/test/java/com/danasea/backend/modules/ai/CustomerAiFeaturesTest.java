@@ -375,4 +375,54 @@ class CustomerAiFeaturesTest {
         assertThat(result.contactMatches()).isEmpty();
         assertThat(result.reasonCodes()).doesNotContain("EXTERNAL_CONTACT_DETECTED");
     }
+
+    @Test void naturalVietnameseBudgetPhrasesMorningAfternoonAndMultiActivityParseAccurately() {
+        String vndPrompt = "Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu việt nam đồng. Ghi giúp mình giờ bắt đầu, giờ kết thúc, giá từng hoạt động và tổng chi phí nhé.";
+        String dongPrompt = "“Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu đồng. Ghi giúp mình giờ bắt đầu, giờ kết thúc, giá từng hoạt động và tổng chi phí nhé.";
+
+        for (String prompt : List.of(vndPrompt, dongPrompt)) {
+            var ctx = new TravelRequest(prompt, null, null, null, date, date,
+                    null, null, null, null, null, null, null, null, null).context();
+            assertThat(ctx.totalBudget()).isEqualByComparingTo("2000000");
+            assertThat(ctx.partySize()).isEqualTo(2);
+            assertThat(ctx.dayStart()).isEqualTo(LocalTime.of(8, 0));
+            assertThat(ctx.dayEnd()).isEqualTo(LocalTime.of(18, 0));
+            assertThat(ctx.criteria().budgetBasis()).isEqualTo("TOTAL");
+            assertThat(ctx.criteria().clarificationQuestions()).doesNotContain("BUDGET_REQUIRED");
+            assertThat(ctx.criteria().defaultedFields()).doesNotContain("budgetBasis=TOTAL");
+            assertThat(TravelQueryParser.isMultiActivityOrMultiAreaRequest(prompt)).isTrue();
+        }
+
+        assertThat(TravelQueryParser.budget("Ngân sách cho 2 người là 2.000.000 việt nam đồng")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Ngân sách của nhóm khoảng 2 triệu")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Ngân sách tầm 1,5 triệu cho cả nhóm")).isEqualByComparingTo("1500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2tr5")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2tr50")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2 triệu rưỡi")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2 triệu 5")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2 triệu 500k")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách 2 triệu 2 người")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("2 triệu đồng là tổng ngân sách cho cả hai")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Total budget for both is 2 million VND")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Budget for 2 people is 2,000,000 VND")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.requestsBudget("dưới 2tr5")).isTrue();
+
+        var unitless = new TravelRequest("Ngân sách 500 cho 3 người, tìm SUP ngày 2026-12-01.", null, null, null,
+                date, date, null, null, null, null, null, null, null, null, null).context();
+        assertThat(unitless.totalBudget()).isNull();
+        assertThat(unitless.criteria().clarificationQuestions()).contains("BUDGET_REQUIRED");
+
+        var malformed = new TravelRequest("Tìm tour lặn cho 3 người, ngân sách dưới 400.00.0đ/người", null, null, null,
+                date, date, null, null, null, null, null, null, null, null, null).context();
+        assertThat(malformed.totalBudget()).isNull();
+        assertThat(malformed.criteria().clarificationQuestions()).contains("BUDGET_REQUIRED");
+
+        assertThat(TravelQueryParser.isMultiActivityOrMultiAreaRequest("Tìm tour chèo SUP cho 2 người và ghi giá từng hoạt động")).isFalse();
+
+        when(data.search(any())).thenReturn(List.of());
+        var vndCtx = new TravelRequest(vndPrompt, null, null, null, date, date,
+                null, null, null, null, null, null, null, null, null).context();
+        discovery.execute(vndCtx, "RECOMMENDATION", SupportedLanguage.VI);
+        verify(data).search(argThat(q -> q.keyword() == null && q.includedActivities().isEmpty()));
+    }
 }

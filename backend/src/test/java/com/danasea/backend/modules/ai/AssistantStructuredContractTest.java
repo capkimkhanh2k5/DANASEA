@@ -557,4 +557,32 @@ class AssistantStructuredContractTest {
         verify(searchTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
         assertThat(mapper.readTree(argsCaptor.getValue()).path("criteria").path("query").asText()).isEqualTo("kayak");
     }
+
+    @Test void naturalItineraryRequestWithGroupBudgetRoutesToPlannerInsteadOfBudgetSearchFastPath() throws Exception {
+        ToolExecutor searchTool = mock(ToolExecutor.class);
+        when(searchTool.getName()).thenReturn("ai_smart_search");
+        ToolExecutor planTool = mock(ToolExecutor.class);
+        when(planTool.getName()).thenReturn("ai_plan_itinerary");
+        when(moderation.isSafe(any())).thenReturn(true);
+        when(history.getStructuredContext(conversation)).thenReturn(Optional.empty());
+        var chat = new ChatUseCase(llm, moderation, history, List.of(searchTool, planTool), mapper);
+
+        String prompt = "Lên giúp mình lịch đi biển trong ngày hôm đó cho 2 người, có chèo SUP buổi sáng và thêm một hoạt động buổi chiều. Tổng ngân sách cho cả hai là 2 triệu việt nam đồng. Ghi giúp mình giờ bắt đầu, giờ kết thúc, giá từng hoạt động và tổng chi phí nhé.";
+        when(llm.generateResponse(any(), eq(SupportedLanguage.VI))).thenReturn(
+                toolResponse("ai_plan_itinerary", "{\"criteria\":{\"query\":\"chèo SUP buổi sáng và thêm hoạt động buổi chiều\",\"partySize\":2}}"),
+                answer("Tôi đã lập lịch trình trong ngày cho 2 người trong trần 2.000.000 VNĐ."));
+        when(planTool.execute(any(), any(ToolExecutionContext.class)))
+                .thenReturn("{\"status\":\"AVAILABLE\",\"previewId\":\"11111111-1111-1111-1111-111111111111\",\"alternatives\":[{\"id\":\"alternative-1\",\"plan\":{\"status\":\"AVAILABLE\",\"totalPrice\":1500000,\"items\":[]}}]}");
+
+        var res = chat.processMessage(conversation, prompt, SupportedLanguage.VI, actor);
+
+        assertThat(res.getResponseStatus()).isNotEqualTo("NEEDS_INPUT");
+        assertThat(res.getRequiredInputs()).doesNotContain("BUDGET_REQUIRED");
+        verify(searchTool, never()).execute(any(), any(ToolExecutionContext.class));
+        var argsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(planTool).execute(argsCaptor.capture(), any(ToolExecutionContext.class));
+        var criteria = mapper.readTree(argsCaptor.getValue()).path("criteria");
+        assertThat(criteria.path("totalBudget").decimalValue()).isEqualByComparingTo("2000000");
+        assertThat(criteria.path("partySize").asInt()).isEqualTo(2);
+    }
 }
