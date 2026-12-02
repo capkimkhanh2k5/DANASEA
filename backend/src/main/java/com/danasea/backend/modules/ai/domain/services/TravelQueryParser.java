@@ -38,6 +38,14 @@ public final class TravelQueryParser {
     private static final String MILLION_SUFFIX = "(?:\\s+(ruoi)(?![\\p{L}\\d])"
             + "|\\s+(\\d{1,3})\\s*(?:nghin|ngan|k)(?![\\p{L}\\d])"
             + "|\\s+(\\d{1,3})(?![\\p{L}\\d])(?!\\s*(?:nguoi|khach|vo chong|ngay|dem|gio|h\\b|phut|hoat dong|trai nghiem|tour|dich vu|ca|slot|cho|ve|people|pax|guests?|days?|hours?|activities?)))?";
+    private static final String BUDGET_PREFIX = "(?:(?:duoi|toi da|under|below|max|up to|around|about|khoang|tam|tu|from|gia(?:\\s+duoi)?)\\s+"
+            + "|(?:ngan sach|budget|chi phi|kinh phi)(?:\\s*[:\\-]\\s*|\\s+(?:[^.,;?!\\n]{0,45}?\\s+)??))";
+    private static final String RANGE_SEP = "(?:\\s*[-–~]\\s*|\\s+(?:den|toi|to)\\s+)";
+    private static final String LOWER_AMOUNT = "(?<![\\d.,])(?:\\d+tr\\d{1,3}|(?:\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)(?:\\s*(?:" + BUDGET_UNITS + "))?)(?![\\p{L}\\d])";
+    private static final Pattern BUDGET_RANGE_SHORTHAND_TR = Pattern.compile(
+            "(?:" + BUDGET_PREFIX + ")?" + LOWER_AMOUNT + RANGE_SEP + "(?<![\\d.,])(\\d+)(tr)(\\d{1,3})(?![\\p{L}\\d])");
+    private static final Pattern BUDGET_RANGE = Pattern.compile(
+            "(?:" + BUDGET_PREFIX + ")?" + LOWER_AMOUNT + RANGE_SEP + BUDGET_NUMBER + "\\s*(" + BUDGET_UNITS + ")(?![\\p{L}\\d])" + MILLION_SUFFIX);
     private static final Pattern BUDGET = Pattern.compile(
             "(?:(?:duoi|toi da|under|below|max|up to|around|about|khoang|tam|gia(?:\\s+duoi)?)\\s+"
                     + "|(?:ngan sach|budget|chi phi|kinh phi)(?:\\s*[:\\-]\\s*|\\s+(?:[^.,;?!\\n]{0,45}?\\s+)??))"
@@ -52,6 +60,9 @@ public final class TravelQueryParser {
             "(?<![\\d.,])(\\d+)(tr)(\\d{1,3})(?![\\p{L}\\d])");
     private static final Pattern MALFORMED_VND_BUDGET = Pattern.compile(
             "(?<![\\d.,])\\d+(?:[.,]\\d+){2,}\\s*(?:" + BUDGET_UNITS + ")(?![\\p{L}\\d])");
+    private static final Pattern USD_BUDGET_RANGE = Pattern.compile(
+            "(?:\\$|\\busd\\s*)?\\d+(?:[.,]\\d+)*(?:\\s*(?:\\$|usd|dollars?|bucks?))?" + RANGE_SEP
+                    + "(?:(?:\\$|\\busd)\\s*(\\d+(?:[.,]\\d+)*)(?!\\d)|(\\d+(?:[.,]\\d+)*)\\s*(?:\\$|usd|dollars?|bucks?)(?![\\p{L}\\d]))");
     private static final Pattern USD_BUDGET_PREFIX = Pattern.compile(
             "(?:duoi|toi da|ngan sach(?:\\s+la)?|under|below|max|up to|budget(?:\\s+of)?|for|around|about|khoang|tam|gia(?:\\s+duoi)?)?\\s*(?:\\$|\\busd)\\s*(\\d+(?:[.,]\\d+)*)(?!\\d)");
     private static final Pattern USD_BUDGET_SUFFIX = Pattern.compile(
@@ -198,10 +209,13 @@ public final class TravelQueryParser {
                         + ")\\b.*");
     }
 
+    private static final Pattern COMPOUND_PARTY_SIZE = Pattern.compile(
+            "(?<!\\d)(\\d{1,2})\\s*(?:nguoi lon|vo chong|adults?)\\s*(?:,|\\+|\\b(?:va|cung|kem|voi|and|with)\\b)?\\s*(\\d{1,2})\\s*(?:tre em|tre nho|em be|con nho|be|children|child|kids?)\\b"
+                    + "(?:\\s*(?:,|\\+|\\b(?:va|and)\\b)\\s*(\\d{1,2})\\s*(?:nguoi lon tuoi|nguoi gia|seniors?|elders?)\\b)?");
     private static final Pattern NUMERIC_PARTY_SIZE = Pattern.compile(
-            "(?<!\\d)(\\d{1,2})\\s*(?:nguoi|khach|vo chong|people|pax|guests?|travelers?|persons?)\\b");
+            "(?<!\\d)(\\d{1,2})\\s*(?:nguoi|ng|khach|vo chong|dua|ban|anh em|chi em|people|pax|guests?|travelers?|persons?)\\b");
     private static final Pattern WORD_PARTY_SIZE = Pattern.compile(
-            "\\b(hai|ba|bon|nam|sau|bay|tam|chin|muoi|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:nguoi|khach|vo chong|people|pax|guests?|travelers?|persons?)\\b");
+            "\\b(hai|ba|bon|nam|sau|bay|tam|chin|muoi|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:nguoi|khach|vo chong|dua|ban|people|pax|guests?|travelers?|persons?)\\b");
     private static final Pattern COUPLE_PARTY_SIZE = Pattern.compile("\\b(?:cap doi|couple)\\b");
     private static final Pattern COLLECTIVE_GROUP = Pattern.compile(".*(gia dinh|nhom|family|group).*");
     private static final Map<String, Integer> WORD_NUMBERS = Map.ofEntries(
@@ -212,6 +226,15 @@ public final class TravelQueryParser {
 
     public static Integer partySize(String text) {
         String normalized = normalize(text);
+        var compound = COMPOUND_PARTY_SIZE.matcher(normalized);
+        if (compound.find()) {
+            int total = Integer.parseInt(compound.group(1)) + Integer.parseInt(compound.group(2));
+            if (compound.group(3) != null) total += Integer.parseInt(compound.group(3));
+            String tail = normalized.substring(compound.end());
+            if (!tail.matches(".*\\b(a khong|nham|sua thanh|doi thanh|actually|make it)\\b.*")) {
+                return total;
+            }
+        }
         var matcher = NUMERIC_PARTY_SIZE.matcher(normalized);
         Integer last = null;
         while (matcher.find()) {
@@ -366,6 +389,11 @@ public final class TravelQueryParser {
     public static BigDecimal usdBudgetAmount(String text) {
         if (text == null || text.isBlank()) return null;
         String normalized = normalize(text);
+        Matcher range = USD_BUDGET_RANGE.matcher(normalized);
+        if (range.find()) {
+            String upper = range.group(1) != null ? range.group(1) : range.group(2);
+            return parseUsdNumber(upper);
+        }
         Matcher prefix = USD_BUDGET_PREFIX.matcher(normalized);
         if (prefix.find()) {
             return parseUsdNumber(prefix.group(1));
@@ -399,6 +427,10 @@ public final class TravelQueryParser {
         }
         String normalized = normalize(text);
         if (hasMalformedVndAmount(normalized)) return null;
+        BigDecimal rangeShorthand = matchShorthandTr(BUDGET_RANGE_SHORTHAND_TR.matcher(normalized));
+        if (rangeShorthand != null) return rangeShorthand;
+        BigDecimal rangeMatched = matchVndBudget(BUDGET_RANGE.matcher(normalized));
+        if (rangeMatched != null) return rangeMatched;
         BigDecimal shorthand = matchShorthandTr(BUDGET_SHORTHAND_TR.matcher(normalized));
         if (shorthand != null) return shorthand;
         BigDecimal matched = matchVndBudget(BUDGET.matcher(normalized));

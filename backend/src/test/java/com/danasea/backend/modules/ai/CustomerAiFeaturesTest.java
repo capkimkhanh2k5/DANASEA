@@ -428,7 +428,23 @@ class CustomerAiFeaturesTest {
         assertThat(TravelQueryParser.budget("2 triệu đồng là tổng ngân sách cho cả hai")).isEqualByComparingTo("2000000");
         assertThat(TravelQueryParser.budget("Total budget for both is 2 million VND")).isEqualByComparingTo("2000000");
         assertThat(TravelQueryParser.budget("Budget for 2 people is 2,000,000 VND")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Mai đi biển ĐN 2 đứa, tầm 1tr5-2tr.")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Ngân sách khoảng 1tr5-2tr5 cho cả nhóm")).isEqualByComparingTo("2500000");
+        assertThat(TravelQueryParser.budget("Ngân sách từ 1,5 đến 2 triệu")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("Khoảng 500k đến 1tr")).isEqualByComparingTo("1000000");
+        assertThat(TravelQueryParser.budget("Budget $50-$80 for 2 guests")).isEqualByComparingTo(
+                new BigDecimal("80").multiply(TravelQueryParser.usdToVndRate()));
         assertThat(TravelQueryParser.requestsBudget("dưới 2tr5")).isTrue();
+
+        assertThat(TravelQueryParser.partySize("Lên lịch cho nhóm mình gồm 2 người lớn và 2 trẻ em 6 tuổi")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("2 vợ chồng và 2 con nhỏ")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("2 người lớn, 2 trẻ em và 1 người lớn tuổi")).isEqualTo(5);
+        assertThat(TravelQueryParser.partySize("2 adults and 2 children")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("2 người lớn và 2 trẻ em, à không 5 người")).isEqualTo(5);
+        assertThat(TravelQueryParser.partySize("len giup mik lich di bien mai 2 ng")).isEqualTo(2);
+        assertThat(TravelQueryParser.partySize("Mai đi biển ĐN 2 đứa")).isEqualTo(2);
+        assertThat(TravelQueryParser.partySize("Nhóm 3 bạn muốn đi chèo SUP")).isEqualTo(3);
+        assertThat(TravelQueryParser.partySize("Đi chơi 2 ngày, ngân sách 1 triệu")).isNull();
 
         var unitless = new TravelRequest("Ngân sách 500 cho 3 người, tìm SUP ngày 2026-12-01.", null, null, null,
                 date, date, null, null, null, null, null, null, null, null, null).context();
