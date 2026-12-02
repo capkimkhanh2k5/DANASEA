@@ -29,7 +29,8 @@ import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
 import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,7 +44,7 @@ import org.mockito.ArgumentCaptor;
 
 class AiToolContractHardeningTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void bookingToolCreatesConversationOwnedConfirmationCardWithCurrentSnapshot() throws Exception {

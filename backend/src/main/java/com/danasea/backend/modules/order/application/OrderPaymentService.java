@@ -68,9 +68,9 @@ import com.danasea.backend.modules.order.presentation.dtos.SubOrderResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.shared.i18n.LocalizedContentSelector;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -732,7 +732,7 @@ public class OrderPaymentService {
                 throw new InvalidWebhookException("PayPal event ID and type are required.");
             }
             return root;
-        } catch (JsonProcessingException | IllegalArgumentException ex) {
+        } catch (JacksonException | IllegalArgumentException ex) {
             throw new InvalidWebhookException("Malformed PayPal webhook payload.");
         }
     }
@@ -958,7 +958,7 @@ public class OrderPaymentService {
             }
             applyPaymentSuccess(payment, masterOrder, zpTransId, appTransId, rawPayload);
             return Map.of("return_code", 1, "return_message", "success");
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             return Map.of("return_code", 2, "return_message", "Malformed callback");
         } catch (RuntimeException ex) {
             log.error("Failed to process ZaloPay callback", ex);
@@ -1262,7 +1262,7 @@ public class OrderPaymentService {
     private PaymentWebhookRequest parseWebhook(String rawPayload) {
         try {
             return objectMapper.readValue(rawPayload, PaymentWebhookRequest.class);
-        } catch (JsonProcessingException | IllegalArgumentException ex) {
+        } catch (JacksonException | IllegalArgumentException ex) {
             throw new InvalidWebhookException("Malformed webhook payload.");
         }
     }
@@ -1270,7 +1270,7 @@ public class OrderPaymentService {
     private RefundWebhookRequest parseRefundWebhook(String rawPayload) {
         try {
             return objectMapper.readValue(rawPayload, RefundWebhookRequest.class);
-        } catch (JsonProcessingException | IllegalArgumentException ex) {
+        } catch (JacksonException | IllegalArgumentException ex) {
             throw new InvalidWebhookException("Malformed refund webhook payload.");
         }
     }
@@ -1707,7 +1707,7 @@ public class OrderPaymentService {
             try {
                 auditLogInternalApi.recordTransactionalAuditLog(null, action, "PAYMENT", payment.getId(),
                         objectMapper.writeValueAsString(metadata));
-            } catch (JsonProcessingException ex) {
+            } catch (JacksonException ex) {
                 throw new IllegalStateException("Payment reconciliation audit could not be serialized.", ex);
             }
         }

@@ -36,8 +36,9 @@ import com.danasea.backend.modules.order.domain.ports.PaymentCaptureResult;
 import com.danasea.backend.modules.order.domain.ports.PaymentGatewayPort;
 import com.danasea.backend.modules.order.domain.ports.PaymentIntentResult;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -62,7 +63,7 @@ public class VNPayPaymentAdapter implements PaymentGatewayPort {
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper) {
         this.vnpayProperties = vnpayProperties;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.restClient = (restClientBuilder != null
                 ? restClientBuilder
                 : RestClient.builder())
@@ -76,7 +77,7 @@ public class VNPayPaymentAdapter implements PaymentGatewayPort {
     }
 
     public VNPayPaymentAdapter(VNPayProperties vnpayProperties) {
-        this(vnpayProperties, RestClient.builder(), new ObjectMapper());
+        this(vnpayProperties, RestClient.builder(), JsonMapper.builder().build());
     }
 
     @Override

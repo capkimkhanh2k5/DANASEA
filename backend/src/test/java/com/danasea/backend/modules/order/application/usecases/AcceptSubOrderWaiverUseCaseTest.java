@@ -20,7 +20,8 @@ import com.danasea.backend.modules.order.domain.models.SubOrder;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.domain.ports.MasterOrderRepositoryPort;
 import com.danasea.backend.modules.order.domain.ports.SubOrderRepositoryPort;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,7 +45,7 @@ class AcceptSubOrderWaiverUseCaseTest {
     @Mock private SubOrderRepositoryPort subOrderRepository;
     @Mock private AuditLogInternalApi auditLogInternalApi;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private AcceptSubOrderWaiverUseCase useCase;
 
     private final UUID customerId = UUID.randomUUID();

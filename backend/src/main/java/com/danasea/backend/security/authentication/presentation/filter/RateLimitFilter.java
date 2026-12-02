@@ -14,7 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.danasea.backend.configs.properties.RateLimitProperties;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.presentation.ErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
@@ -57,7 +58,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     public RateLimitFilter(LettuceBasedProxyManager<byte[]> proxyManager) {
         this.proxyManager = proxyManager;
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = JsonMapper.builder().build();
         this.limit = new RateLimitProperties.Limit(50, Duration.ofMinutes(1));
         this.forgotPasswordLimit = new RateLimitProperties.Limit(5, Duration.ofMinutes(1));
         this.messages = LocalizedMessageService.standalone();

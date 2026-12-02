@@ -15,7 +15,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,8 +61,8 @@ class RedisConfirmationCardStoreIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        writer = new RedisConfirmationCardStore(redis, new ObjectMapper().findAndRegisterModules());
-        independentReader = new RedisConfirmationCardStore(redis, new ObjectMapper().findAndRegisterModules());
+        writer = new RedisConfirmationCardStore(redis, JsonMapper.builder().findAndAddModules().build());
+        independentReader = new RedisConfirmationCardStore(redis, JsonMapper.builder().findAndAddModules().build());
     }
 
     @AfterEach

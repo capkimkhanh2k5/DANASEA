@@ -14,7 +14,7 @@ import com.danasea.backend.modules.ai.application.ports.CustomerSupportRequestSt
 import com.danasea.backend.modules.ai.application.ports.CustomerSupportRequestStorePort.Request;
 import com.danasea.backend.modules.ai.domain.exceptions.AiResourceNotFoundException;
 import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 

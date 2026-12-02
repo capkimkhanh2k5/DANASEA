@@ -2,7 +2,7 @@ package com.danasea.backend.modules.ai.infrastructure.redis;
 
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;

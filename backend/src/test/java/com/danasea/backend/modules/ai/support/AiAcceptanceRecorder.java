@@ -5,7 +5,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Writes observations only after live acceptance assertions succeed. */
 public final class AiAcceptanceRecorder {
@@ -20,6 +21,6 @@ public final class AiAcceptanceRecorder {
         Map<String, Object> record = new LinkedHashMap<>(observation);
         record.put("case_name", name);
         record.put("status", "PASSED");
-        new ObjectMapper().writeValue(root.resolve(name + ".json").toFile(), record);
+        JsonMapper.builder().build().writeValue(root.resolve(name + ".json").toFile(), record);
     }
 }

@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V65",
+  "reviewedMigrations": "V1-V66",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -4613,13 +4613,13 @@
           ],
           [
             "description",
-            "character varying(255)",
+            "text",
             false,
             ""
           ],
           [
             "description_en",
-            "character varying(255)",
+            "text",
             false,
             ""
           ],
@@ -4672,12 +4672,6 @@
             ""
           ],
           [
-            "search_vector",
-            "tsvector",
-            false,
-            "s"
-          ],
-          [
             "waiver_required",
             "boolean",
             true,
@@ -4700,6 +4694,12 @@
             "character varying(24)",
             false,
             ""
+          ],
+          [
+            "search_vector",
+            "tsvector",
+            false,
+            "s"
           ]
         ]
       },

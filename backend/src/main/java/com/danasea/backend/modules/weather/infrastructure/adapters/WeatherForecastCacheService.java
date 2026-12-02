@@ -2,7 +2,8 @@ package com.danasea.backend.modules.weather.infrastructure.adapters;
 
 import com.danasea.backend.modules.weather.infrastructure.api.dtos.OpenMeteoMarineResponse;
 import com.danasea.backend.modules.weather.infrastructure.api.dtos.OpenMeteoWeatherResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -59,11 +60,11 @@ public class WeatherForecastCacheService {
     public WeatherForecastCacheService(@Autowired(required = false) StringRedisTemplate redisTemplate,
                                        ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
     }
 
     public WeatherForecastCacheService() {
-        this(null, new ObjectMapper());
+        this(null, JsonMapper.builder().build());
     }
 
     public OpenMeteoWeatherResponse getOrFetchWeather(double lat, double lon, Supplier<OpenMeteoWeatherResponse> fetcher) {

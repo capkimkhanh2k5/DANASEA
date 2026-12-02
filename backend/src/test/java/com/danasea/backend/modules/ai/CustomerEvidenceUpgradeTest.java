@@ -53,7 +53,8 @@ import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.domain.services.CustomerRefundEligibilityPolicy;
 import com.danasea.backend.modules.service.application.api.CustomerServiceActivityReadApi;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class CustomerEvidenceUpgradeTest {
     private final UUID owner = UUID.randomUUID(), service = UUID.randomUUID(), order = UUID.randomUUID(), recommendation = UUID.randomUUID();
@@ -62,7 +63,7 @@ class CustomerEvidenceUpgradeTest {
     private final CustomerPreferenceUseCase preferences = new CustomerPreferenceUseCase(preferenceStore, activity);
     private final CustomerOrderReadPort orders = mock(CustomerOrderReadPort.class);
     private final CustomerSupportRequestStorePort requests = mock(CustomerSupportRequestStorePort.class);
-    private final CustomerSupportRequestUseCase workflow = new CustomerSupportRequestUseCase(orders, requests, new ObjectMapper().findAndRegisterModules());
+    private final CustomerSupportRequestUseCase workflow = new CustomerSupportRequestUseCase(orders, requests, JsonMapper.builder().findAndAddModules().build());
 
     @Test void consentDisabledReadsNoPrivateBehaviorSignals() {
         when(preferenceStore.read(owner)).thenReturn(new CustomerPreferenceStorePort.Profile(owner, 0, false, List.of("kayak"), List.of(), null));
@@ -126,7 +127,7 @@ class CustomerEvidenceUpgradeTest {
     }
     @Test void supportRequestReplayDoesNotRevalidateOrMutatePaidOrder() throws Exception {
         var command = command(true);
-        String hash = CustomerPreferenceUseCase.hash(new ObjectMapper().findAndRegisterModules().writeValueAsString(command));
+        String hash = CustomerPreferenceUseCase.hash(JsonMapper.builder().findAndAddModules().build().writeValueAsString(command));
         var prior = supportRequest(hash);
         when(requests.findByKey(owner, "support-1")).thenReturn(Optional.of(prior));
         assertThat(workflow.create(owner, command, "support-1")).isSameAs(prior); verifyNoInteractions(orders);

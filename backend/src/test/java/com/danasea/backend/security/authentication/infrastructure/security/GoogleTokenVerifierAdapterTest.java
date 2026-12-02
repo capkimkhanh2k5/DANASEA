@@ -3,7 +3,8 @@ package com.danasea.backend.security.authentication.infrastructure.security;
 import com.danasea.backend.configs.properties.GoogleOAuth2Properties;
 import com.danasea.backend.security.authentication.domain.exceptions.InvalidCredentialsException;
 import com.danasea.backend.security.authentication.domain.models.GoogleUserInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -22,7 +23,7 @@ class GoogleTokenVerifierAdapterTest {
 
     private MockRestServiceServer mockServer;
     private GoogleTokenVerifierAdapter adapter;
-    private ObjectMapper objectMapper = new ObjectMapper();
+    private ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @BeforeEach
     void setUp() {

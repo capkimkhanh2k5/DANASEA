@@ -37,9 +37,10 @@ import com.danasea.backend.modules.order.domain.ports.GatewayRefundRequest;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundStatus;
 import com.danasea.backend.modules.order.domain.ports.PaymentIntentResult;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -50,7 +51,7 @@ class VNPayPaymentAdapterHttpContractTest {
     private static int port;
     private static final String TMN_CODE = "TESTCODE";
     private static final String SECRET = "test-only-vnpay-signing-secret-32-chars";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final Map<String, PathHandler> HANDLERS = new ConcurrentHashMap<>();

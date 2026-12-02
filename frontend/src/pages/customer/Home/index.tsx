@@ -176,36 +176,6 @@ export function Home() {
     };
   }, [language]);
 
-  // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
-  const featuredActivities: ActivityCardData[] = liveServices.map((s) => {
-    const durationMin = getServiceDurationMinutes(s.id);
-    const promo = resolveServicePromotion({
-      price: Number(s.price) || 0,
-      flashSales: s.flashSales,
-      vendorPromotions: s.vendorPromotions,
-    });
-    return {
-      id: s.id,
-      slug: s.slug,
-      title: s.name,
-      titleEn: s.nameEn || s.name,
-      category: 'Trải nghiệm biển',
-      categoryEn: 'Marine Experience',
-      location: s.address || 'Đà Nẵng',
-      duration: formatServiceDuration(durationMin, false),
-      durationEn: formatServiceDuration(durationMin, true),
-      price: promo.effectivePrice,
-      originalPrice: promo.strikethroughPrice,
-      flashSalePercent: promo.flashSalePercent || undefined,
-      vendorVoucherLabelVi: promo.bestVendorVoucher?.shortLabelVi ?? null,
-      vendorVoucherLabelEn: promo.bestVendorVoucher?.shortLabelEn ?? null,
-      estimatedAfterVoucherPrice: promo.bestVendorVoucher?.estimatedAfterVoucherPrice ?? null,
-      rating: Number(s.averageRating) || 5.0,
-      reviewCount: s.reviewCount || 0,
-      imageUrl: getCardThumbnailUrl(s.primaryImageUrl || FALLBACK_CARD_IMAGE),
-    };
-  });
-
   // Active Flash Sales loaded from real API GET /api/flash-sales/active
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
 
@@ -214,6 +184,61 @@ export function Home() {
       .then((items) => setActiveFlashSales(items || []))
       .catch(() => setActiveFlashSales([]));
   }, []);
+
+  // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
+  const featuredActivities: ActivityCardData[] = useMemo(() => {
+    return liveServices.map((s) => {
+      const durationMin = getServiceDurationMinutes(s.id);
+      const matchedFs = activeFlashSales.find(
+        (fs) => String(fs.serviceId) === String(s.id)
+      );
+      const flashSalesToResolve = (s.flashSales && s.flashSales.length > 0)
+        ? s.flashSales
+        : matchedFs
+        ? [{
+            flashSaleId: matchedFs.flashSaleId || matchedFs.id,
+            serviceId: String(s.id),
+            serviceOptionId: '',
+            serviceName: s.name,
+            originalPrice: matchedFs.originalPrice,
+            salePrice: matchedFs.salePrice,
+            actualDiscountAmount: matchedFs.originalPrice - matchedFs.salePrice,
+            actualDiscountPercent: matchedFs.discountPercentage,
+            startsAt: matchedFs.startTime,
+            endsAt: matchedFs.endTime,
+            remainingQuota: matchedFs.stockAllocated,
+            availability: 'AVAILABLE' as const,
+            currency: 'VND',
+          }]
+        : undefined;
+
+      const promo = resolveServicePromotion({
+        price: Number(s.price) || 0,
+        flashSales: flashSalesToResolve,
+        vendorPromotions: s.vendorPromotions,
+      });
+      return {
+        id: s.id,
+        slug: s.slug,
+        title: s.name,
+        titleEn: s.nameEn || s.name,
+        category: 'Trải nghiệm biển',
+        categoryEn: 'Marine Experience',
+        location: s.address || 'Đà Nẵng',
+        duration: formatServiceDuration(durationMin, false),
+        durationEn: formatServiceDuration(durationMin, true),
+        price: promo.effectivePrice,
+        originalPrice: promo.strikethroughPrice,
+        flashSalePercent: promo.flashSalePercent || undefined,
+        vendorVoucherLabelVi: promo.bestVendorVoucher?.shortLabelVi ?? null,
+        vendorVoucherLabelEn: promo.bestVendorVoucher?.shortLabelEn ?? null,
+        estimatedAfterVoucherPrice: promo.bestVendorVoucher?.estimatedAfterVoucherPrice ?? null,
+        rating: Number(s.averageRating) || 5.0,
+        reviewCount: s.reviewCount || 0,
+        imageUrl: getCardThumbnailUrl(s.primaryImageUrl || FALLBACK_CARD_IMAGE),
+      };
+    });
+  }, [liveServices, activeFlashSales]);
 
   const flashSaleList: FlashSaleExperience[] = useMemo(() => {
     return activeFlashSales.map((fs) => {

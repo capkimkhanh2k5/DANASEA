@@ -12,8 +12,9 @@ import java.util.UUID;
 
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
 import com.danasea.backend.modules.ai.support.MutableClock;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,7 +37,7 @@ import static org.mockito.Mockito.when;
 
 class RedisConfirmationCardStoreTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
 
     @ParameterizedTest
     @ValueSource(strings = {"PENDING", "CONFIRMED"})
@@ -221,7 +222,7 @@ class RedisConfirmationCardStoreTest {
         RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
 
         assertThatThrownBy(() -> store.save(card)).isInstanceOf(IllegalStateException.class)
-                .hasMessage("Unable to persist confirmation card").hasCauseInstanceOf(JsonProcessingException.class);
+                .hasMessage("Unable to persist confirmation card").hasCauseInstanceOf(JacksonException.class);
 
         verifyNoInteractions(redis);
     }

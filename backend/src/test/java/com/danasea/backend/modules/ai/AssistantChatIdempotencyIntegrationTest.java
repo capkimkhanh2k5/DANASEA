@@ -25,7 +25,7 @@ import com.danasea.backend.modules.ai.application.ports.ModerationPort;
 import com.danasea.backend.modules.ai.application.ports.RateLimiterPort;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 @AutoConfigureMockMvc
 class AssistantChatIdempotencyIntegrationTest extends BaseSecurityIntegrationTest {

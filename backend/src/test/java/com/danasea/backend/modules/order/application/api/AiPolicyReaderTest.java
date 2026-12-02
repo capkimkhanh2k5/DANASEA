@@ -7,8 +7,9 @@ import com.danasea.backend.modules.ai.application.tools.GetPolicyTool;
 import com.danasea.backend.modules.ai.infrastructure.adapters.TravelPolicyAdapter;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -53,7 +54,7 @@ class AiPolicyReaderTest {
 
     @Test
     void realAiConsumerReturnsCurrentPlatformPolicyWithoutClaimingOrderSpecificEligibility() throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JsonMapper.builder().build();
         GetPolicyTool tool = new GetPolicyTool(null, mapper, engine);
         tool.setCanonicalPolicy(new TravelPolicyAdapter(reader));
 

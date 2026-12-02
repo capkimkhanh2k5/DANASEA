@@ -11,8 +11,9 @@ import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyPr
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +41,7 @@ import java.util.stream.Collectors;
 @Component
 public class CliProxyLlmClient implements LlmClientPort {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Pattern HARMONY_MARKER = Pattern.compile("<\\|(?:start|channel|constrain|message|call|end)\\|>");
     private static final Pattern HARMONY_TOOL_CALL = Pattern.compile(

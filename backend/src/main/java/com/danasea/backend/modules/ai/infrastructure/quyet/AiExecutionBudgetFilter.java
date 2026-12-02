@@ -14,7 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.presentation.ErrorResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -43,7 +44,7 @@ public class AiExecutionBudgetFilter extends OncePerRequestFilter {
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         if (!concurrentRequests.tryAcquire()) {
             response.setStatus(429); response.setHeader("Retry-After", "2"); response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            mapper.getIfAvailable(ObjectMapper::new).writeValue(response.getWriter(), new ErrorResponse("AI_RATE_LIMIT_EXCEEDED", messages.getIfAvailable(LocalizedMessageService::standalone).get("error.ai_rate_limit_exceeded")));
+            mapper.getIfAvailable(JsonMapper::new).writeValue(response.getWriter(), new ErrorResponse("AI_RATE_LIMIT_EXCEEDED", messages.getIfAvailable(LocalizedMessageService::standalone).get("error.ai_rate_limit_exceeded")));
             return;
         }
         MeterRegistry registry = metrics.getIfAvailable();

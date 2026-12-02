@@ -27,22 +27,19 @@ import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Saved;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.services.CustomerFeatureToolDefinitions;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class CustomerFeatureToolIdentityTest {
-    private final ObjectMapper mapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper mapper = JsonMapper.builder().build();
 
     @Test void privateToolsRequireServerActorAndIgnoreUserIdInModelArguments() throws Exception {
         var support = mock(CustomerSupportUseCase.class);
-        var tool = new CustomerFeatureTool("ai_customer_support", null, null, null, null, null, support, new ObjectMapper());
+        var tool = new CustomerFeatureTool("ai_customer_support", null, null, null, null, null, support, JsonMapper.builder().build());
         UUID real = UUID.randomUUID(), spoofed = UUID.randomUUID(), order = UUID.randomUUID();
         String args = "{\"userId\":\"" + spoofed + "\",\"orderId\":\"" + order + "\",\"message\":\"Refund?\"}";
-        assertThat(new ObjectMapper().readTree(tool.execute(args)).path("error").asText()).isEqualTo("AUTHENTICATION_REQUIRED");
+        assertThat(JsonMapper.builder().build().readTree(tool.execute(args)).path("error").asText()).isEqualTo("AUTHENTICATION_REQUIRED");
         verifyNoInteractions(support);
         tool.execute(args, new ToolExecutionContext(SupportedLanguage.VI, UUID.randomUUID(), real));
         verify(support).execute(real, order, "Refund?", false);

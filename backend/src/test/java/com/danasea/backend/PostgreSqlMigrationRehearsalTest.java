@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
@@ -252,7 +253,7 @@ class PostgreSqlMigrationRehearsalTest {
             evidence.put("baseline_application_started", false);
             evidence.put("release_ready", false);
             evidence.put("passed", true);
-            new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(out, evidence);
+            JsonMapper.builder().build().writerWithDefaultPrettyPrinter().writeValue(out, evidence);
         }
     }
 

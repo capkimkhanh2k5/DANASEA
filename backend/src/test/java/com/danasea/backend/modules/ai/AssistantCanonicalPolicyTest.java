@@ -14,7 +14,8 @@ import com.danasea.backend.modules.ai.application.ports.TravelPolicyPort;
 import com.danasea.backend.modules.ai.application.tools.GetPolicyTool;
 import com.danasea.backend.modules.order.application.api.AiPolicyReadApi;
 import com.danasea.backend.modules.systemconfig.infrastructure.persistence.repositories.JpaSystemConfigRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class AssistantCanonicalPolicyTest {
     @Test void runtimeRefundPolicyUsesCanonicalRulesAndDoesNotPromiseAutomaticFreeReschedule() throws Exception {
@@ -23,7 +24,7 @@ class AssistantCanonicalPolicyTest {
         when(rules.current()).thenReturn(new AiPolicyReadApi.Snapshot("PLATFORM",
                 List.of(new AiPolicyReadApi.RefundTier("MORE_THAN_48_HOURS", new BigDecimal("100"))),
                 new BigDecimal("100"), "RefundPolicyEngine", "REVALIDATE_WITH_OWNED_ORDER_PREVIEW"));
-        var mapper = new ObjectMapper();
+        var mapper = JsonMapper.builder().build();
         var tool = new GetPolicyTool(configs, mapper);
         tool.setCanonicalPolicy(rules);
         var result = mapper.readTree(tool.execute("{\"policy_type\":\"WEATHER_CANCELLATION\"}"));

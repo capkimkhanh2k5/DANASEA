@@ -35,7 +35,8 @@ import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.order.application.api.AiPolicyReadApi;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.mockito.Mockito;
 
 class AssistantStructuredContractTest {
@@ -44,7 +45,7 @@ class AssistantStructuredContractTest {
     private final ModerationPort moderation = mock(ModerationPort.class);
     private final ChatHistoryService history = mock(ChatHistoryService.class);
     private final ToolExecutor tool = mock(ToolExecutor.class);
-    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
 
     private LlmResponse toolResponse(String name, String arguments) {
         LlmResponse response = new LlmResponse();

@@ -15,13 +15,14 @@ import org.springframework.web.client.RestClient;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 final class CliProxyHistorySummarizer {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
     private static final String INSTRUCTION = "Select prior user-message IDs that matter for the current request. "
             + "Prioritize preferences, constraints, negations, participants and unresolved intentions. "
             + "Later user corrections or updates supersede earlier statements; always prioritize newest adjustments over outdated statements. "

@@ -21,7 +21,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.order.presentation.dtos.PaymentWindowResponse;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,7 +85,7 @@ class Payment5Plus5AcceptanceCasesTest {
         customerId = UUID.randomUUID();
         orderId = UUID.randomUUID();
         bookingId = UUID.randomUUID();
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
 
         lenient().when(transactionManager.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
         lenient().when(inventoryLockPort.extendHolds(any(), any(), any())).thenReturn(true);

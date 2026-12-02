@@ -493,6 +493,11 @@
   margin: 0;
 }
 
+.admin-services-description-box p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .admin-services-description-box h5 {
   margin: 0 0 6px 0;
   font-size: 12px;

@@ -6,7 +6,7 @@ import com.danasea.backend.modules.communication.domain.models.NotificationStatu
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.NotificationJpaEntity;
 import com.danasea.backend.modules.service.presentation.CatalogController;
 import com.danasea.backend.modules.service.presentation.dtos.ServiceDetailResponse;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;

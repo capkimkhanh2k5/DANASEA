@@ -2,8 +2,9 @@ package com.danasea.backend.modules.ai.application.tools;
 
 import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -67,7 +68,7 @@ public class GetSafetyAlertTool implements ToolExecutor {
     }
 
     public GetSafetyAlertTool() {
-        this(null, null, new ObjectMapper(), new WeatherRuleEngine());
+        this(null, null, JsonMapper.builder().build(), new WeatherRuleEngine());
     }
 
     @Override

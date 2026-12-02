@@ -45,7 +45,7 @@ import com.danasea.backend.modules.booking.application.usecases.CreateBookingHol
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = "app.scheduler.enabled=false")
 class DurableAiConfirmationIntegrationTest extends BaseSecurityIntegrationTest {

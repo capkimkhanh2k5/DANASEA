@@ -45,8 +45,8 @@ import com.danasea.backend.modules.vendor.infrastructure.persistence.repositorie
 import com.danasea.backend.security.authentication.infrastructure.security.JwtTokenProvider;
 import com.danasea.backend.security.authentication.presentation.dtos.LoginRequest;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;

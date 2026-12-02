@@ -34,7 +34,8 @@ import com.danasea.backend.modules.admin.domain.exceptions.UserNotFoundException
 import com.danasea.backend.modules.admin.presentation.dtos.LockUserRequest;
 import com.danasea.backend.modules.admin.presentation.dtos.UserDetailResponse;
 import com.danasea.backend.modules.admin.presentation.dtos.UserSummaryResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,7 +67,7 @@ class AdminUserControllerTest {
     @InjectMocks
     private AdminUserController adminUserController;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @BeforeEach
     void setUp() {

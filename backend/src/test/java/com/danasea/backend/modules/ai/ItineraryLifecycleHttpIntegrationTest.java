@@ -35,8 +35,8 @@ import com.danasea.backend.modules.ai.infrastructure.jobs.ItinerarySourceMonitor
 import com.danasea.backend.modules.service.application.api.AiItinerarySlotReadApi;
 import com.danasea.backend.modules.weather.application.api.AiItineraryAlertReadApi;
 import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;

@@ -9,9 +9,10 @@ import java.util.Locale;
 import org.springframework.web.client.RestClient;
 
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 final class CliProxyTokenCounter {
     record Count(long tokens, String method) { }
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
     private final RestClient client;
     private final String apiKey;
 
@@ -50,7 +51,7 @@ final class CliProxyTokenCounter {
             if (total != null && total.isIntegralNumber() && total.canConvertToLong() && total.longValue() > 0) {
                 return new Count(total.longValue(), "PROXY_SERIALIZED_TEXT_ESTIMATE");
             }
-        } catch (RuntimeException | JsonProcessingException exception) {
+        } catch (RuntimeException exception) {
             log.warn("Proxy token count unavailable for model {} ({})", request.model(), exception.getClass().getSimpleName());
         }
         return new Count(bytes, "UTF8_BYTE_BOUND_FALLBACK");
@@ -78,7 +79,7 @@ final class CliProxyTokenCounter {
     private String serialize(CliProxyDto.ChatRequest request) {
         try {
             return MAPPER.writeValueAsString(request);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new CliProxyException("Cannot serialize model input for preflight", exception);
         }
     }

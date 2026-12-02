@@ -19,7 +19,8 @@ import com.danasea.backend.modules.ai.domain.models.DecisionTask;
 import com.danasea.backend.modules.ai.infrastructure.quyet.QuyetDecisionAdapter;
 import com.danasea.backend.modules.ai.infrastructure.quyet.QuyetProperties;
 import com.danasea.backend.modules.ai.support.AiAcceptanceRecorder;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.danasea.backend.modules.ai.support.AiAcceptanceRecorder;
 import java.net.InetSocketAddress;
@@ -47,7 +48,7 @@ class QuyetDecisionAdapterTest {
     @AfterEach void teardown() { server.stop(0); }
     private QuyetDecisionAdapter adapter(boolean enabled, String url, String key) {
         return new QuyetDecisionAdapter(RestClient.builder(), new QuyetProperties(enabled, url, key,
-                Duration.ofMillis(300), Duration.ofSeconds(3), REVISION), new ObjectMapper());
+                Duration.ofMillis(300), Duration.ofSeconds(3), REVISION), JsonMapper.builder().build());
     }
     private QuyetDecisionAdapter adapter() { return adapter(true, "http://127.0.0.1:" + server.getAddress().getPort(), KEY); }
     private String valid() { return """
@@ -58,7 +59,7 @@ class QuyetDecisionAdapterTest {
         var result = adapter().decide(DecisionTask.RISK, Map.of("complaint", "Failed payments"));
         assertThat(result.available()).isTrue(); assertThat(result.probability("needs_review")).isEqualTo(.71);
         assertThat(result.suggestionOnly()).isTrue(); assertThat(authorization.get()).isEqualTo("Bearer " + KEY);
-        var request = new ObjectMapper().readTree(received.get());
+        var request = JsonMapper.builder().build().readTree(received.get());
         assertThat(request.path("task").asText()).isEqualTo("risk"); assertThat(request.has("questions")).isFalse();
     }
     @Test void mismatchedMetadataCannotReachBusinessDecisions() {

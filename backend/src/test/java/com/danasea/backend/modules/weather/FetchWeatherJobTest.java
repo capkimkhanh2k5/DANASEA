@@ -31,9 +31,9 @@ import com.danasea.backend.modules.weather.application.ports.output.WeatherCache
 import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.domain.models.WeatherCache;
 import com.danasea.backend.modules.weather.infrastructure.jobs.FetchWeatherJob;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class FetchWeatherJobTest {
@@ -53,8 +53,7 @@ class FetchWeatherJobTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMapper.builder().build();
         job = new FetchWeatherJob(weatherProviderPort, weatherCacheRepositoryPort, objectMapper);
     }
 
@@ -222,7 +221,7 @@ class FetchWeatherJobTest {
     @DisplayName("JSON serialization failure is handled cleanly without escaping or saving cache")
     void jsonSerializationFailureHandledCleanly() throws Exception {
         ObjectMapper failingMapper = mock(ObjectMapper.class);
-        when(failingMapper.writeValueAsString(any())).thenThrow(new JsonProcessingException("Serialization failed") {});
+        when(failingMapper.writeValueAsString(any())).thenThrow(new JacksonException("Serialization failed") {});
 
         FetchWeatherJob failingJob = new FetchWeatherJob(weatherProviderPort, weatherCacheRepositoryPort, failingMapper);
 

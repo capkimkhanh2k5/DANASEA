@@ -12,7 +12,8 @@ import com.danasea.backend.modules.operation.presentation.dtos.*;
 import com.danasea.backend.modules.operation.presentation.handlers.ReviewExceptionHandler;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtAuthenticationFilter;
 import com.danasea.backend.security.authentication.presentation.filter.RateLimitFilter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -102,7 +103,7 @@ class ReviewControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper = JsonMapper.builder().findAndAddModules().build();
 
     @MockitoBean
     private CreateReviewUseCase createReviewUseCase;

@@ -16,8 +16,8 @@ import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiChatRequestJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiChatRequestRepository;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class ChatIdempotencyService {

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.infrastructure.quyet.AiExecutionBudgetFilter;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
