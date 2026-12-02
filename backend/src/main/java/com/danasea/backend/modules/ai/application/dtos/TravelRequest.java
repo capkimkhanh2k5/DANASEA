@@ -42,7 +42,7 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         if (from == null && dates[0] == null) defaults.add("dateRange");
         if (dayStart == null && times[0] == null) defaults.add("dayStart");
         if (dayEnd == null && times[1] == null) defaults.add("dayEnd");
-        if (normalized.matches(".*(tre em|children|child|biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair).*")) {
+        if (normalized.matches(".*(tre em|tre nho|em be|con nho|\\d{1,2}\\s*(?:be|tuoi)\\b|children|child|kids?|biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair).*")) {
             unsupported.add("PARTICIPATION_REQUIREMENTS_NEED_VENDOR_VERIFICATION");
         }
         if (latitude == null && normalized.matches(".*(gan toi|near me|my location).*")) questions.add("COORDINATES_REQUIRED");

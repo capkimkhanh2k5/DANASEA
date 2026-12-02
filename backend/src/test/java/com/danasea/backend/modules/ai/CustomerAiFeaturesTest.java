@@ -464,4 +464,45 @@ class CustomerAiFeaturesTest {
         discovery.execute(vndCtx, "RECOMMENDATION", SupportedLanguage.VI);
         verify(data).search(argThat(q -> q.keyword() == null && q.includedActivities().isEmpty()));
     }
+
+    @Test void generalizedNegationSelfCorrectionLogisticsAndColloquialRulesWorkAcrossVariants() {
+        assertThat(TravelQueryParser.excludedActivities("chơi gì cũng được trừ lặn biển và cano"))
+                .containsExactly("cano", "lan");
+        assertThat(TravelQueryParser.includedActivities("chơi gì cũng được trừ lặn biển và cano")).isEmpty();
+        assertThat(TravelQueryParser.excludedActivities("thay vì đi lặn biển thì mình muốn chèo SUP và kayak"))
+                .containsExactly("lan");
+        assertThat(TravelQueryParser.includedActivities("thay vì đi lặn biển thì mình muốn chèo SUP và kayak"))
+                .containsExactly("kayak", "sup");
+        assertThat(TravelQueryParser.excludedActivities("có chèo SUP nhưng không chơi mô tô nước và dù bay"))
+                .containsExactlyInAnyOrder("mo to nuoc", "du bay");
+
+        assertThat(TravelQueryParser.requestedDayParts("mình không muốn đi buổi sáng, chỉ đi buổi chiều thôi"))
+                .containsExactly(TravelQueryParser.DayPart.AFTERNOON);
+        assertThat(TravelQueryParser.activityDayParts("đừng xếp SUP buổi chiều nhé, chỉ chèo SUP buổi sáng và chiều đi lặn san hô"))
+                .containsEntry("sup", TravelQueryParser.DayPart.MORNING)
+                .containsEntry("lan", TravelQueryParser.DayPart.AFTERNOON);
+
+        String narrativeWithFlight = "Bọn mình có 2 người, tổng ngân sách cho cả hai khoảng 2 triệu đồng, sáng mai muốn chèo SUP ở Mân Thái rồi chiều thêm một hoạt động nhẹ nhàng nữa vì tối còn bay chuyến 21h.";
+        var narrativeCtx = new TravelRequest(narrativeWithFlight, null, null, null, date, date,
+                null, null, null, null, null, null, null, null, null).context();
+        assertThat(narrativeCtx.dayStart()).isEqualTo(LocalTime.of(5, 0));
+        assertThat(narrativeCtx.dayEnd()).isEqualTo(LocalTime.of(18, 30));
+        assertThat(TravelQueryParser.isMultiActivityOrMultiAreaRequest(narrativeWithFlight)).isTrue();
+
+        assertThat(TravelQueryParser.budget("ngân sách 1 triệu, à thôi nâng lên 2 triệu đi")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("tầm 2 củ cả nhóm")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("ngân sách 1 củ rưỡi")).isEqualByComparingTo("1500000");
+        assertThat(TravelQueryParser.budget("ngân sách dưới 5 xị mỗi người")).isEqualByComparingTo("500000");
+        assertThat(TravelQueryParser.budget("tổng ngân sách hai triệu đồng")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("budget tầm 1m5-2m total")).isEqualByComparingTo("2000000");
+        assertThat(TravelQueryParser.budget("sóng cao 2m ở biển Mỹ Khê")).isNull();
+        assertThat(TravelQueryParser.perPersonBudget("tối đa 600k/đầu người")).isTrue();
+
+        assertThat(TravelQueryParser.date("ngày mốt")).isEqualTo(LocalDate.now(TravelContext.ZONE).plusDays(2));
+        assertThat(TravelQueryParser.date("ngày 05-12-2026")).isEqualTo(LocalDate.of(2026, 12, 5));
+        assertThat(TravelQueryParser.partySize("2 lớn 2 nhỏ")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("vợ chồng mình và 2 bé 3 tuổi với 7 tuổi")).isEqualTo(4);
+        assertThat(TravelQueryParser.partySize("một mình tôi")).isEqualTo(1);
+        assertThat(TravelQueryParser.mentionsCollectiveGroup("hội bạn thân của mình")).isTrue();
+    }
 }

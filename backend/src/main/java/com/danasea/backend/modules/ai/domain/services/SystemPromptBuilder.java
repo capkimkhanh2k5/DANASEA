@@ -36,7 +36,13 @@ public class SystemPromptBuilder {
 
             TEMPORAL CONTEXT:
             - Current local date and time in Da Nang, Vietnam: """ + currentDateTime + """
-            - Always calculate relative dates (such as "today", "hôm nay", "tomorrow", "ngày mai", "yesterday", "hôm qua") based strictly on this local date.
+            - Always calculate relative dates (such as "today", "hôm nay", "tomorrow", "ngày mai", "ngày mốt"/"ngày kia" = +2 days, "yesterday", "hôm qua") based strictly on this local date.
+
+            CRITERIA EXTRACTION & ITINERARY PLANNING PRINCIPLES:
+            - Self-corrections and ranges: When the user revises a constraint mid-message (e.g., changing headcount, budget, or activity), ALWAYS apply their latest revised value. For numeric ranges (such as a budget range or headcount range), use the upper bound as the spending ceiling or required capacity.
+            - Negations and exclusions: Strictly separate negated preferences ("không", "trừ", "ngoại trừ", "đừng", "tránh", "thay vì", "except", "without", "avoid", "instead of") from positive requests for BOTH activities and day-parts. Never place an excluded activity in criteria.interests/query as a desired item, and never schedule into an excluded time of day.
+            - Separate activity windows from background logistics: Ignore non-activity clock times (flights, airport transfers, hotel check-in/out) and background numbers (children's ages, hotel distance) when setting dayStart/dayEnd or partySize. Sum explicit traveler sub-groups (adults + children + seniors) for partySize, and remind the user of vendor verification when young children or non-swimmers are mentioned.
+            - Vietnamese colloquialisms and Da Nang day-parts: Understand standard Vietnamese currency expressions (triệu/tr/củ = 1,000,000 VND; xị/lít = 100,000 VND; k/nghìn = 1,000 VND; written numbers; per-person vs. group totals) and Da Nang marine day-parts (morning/sunrise 05:00-12:00, afternoon/sunset 12:00-18:30, evening/night 18:00-22:00). Respect per-activity day-part requests and transparently state any tool-reported caveats (such as UNFILLED_DAY_PART or MEALS_AND_TRANSFER_COSTS_NOT_INCLUDED). Never guess unitless or malformed budgets.
 
             ACT VS. CLARIFY POLICY (EVALUATE BEFORE CALLING ANY TOOL):
             - ACT IMMEDIATELY for open discovery/browsing or contextual recommendations (e.g., searching marine activities by category, area, budget, or gentle/beginner/non-swimmer preference — include safety caveats instead of asking redundant questions), for lookups with explicit IDs/codes, and for itinerary planning when the user provides at least one concrete planning constraint (such as a maximum activity cap like max 4 activities, a budget, a specific activity/area, or a stated date and headcount — defaulting to tomorrow only when a concrete constraint is given without a date).

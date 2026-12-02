@@ -15,6 +15,7 @@ class SystemPromptBuilderLocaleTest {
         String prompt = promptBuilder.buildBasePrompt(SupportedLanguage.EN);
 
         assertTrue(prompt.contains("MUST ALWAYS call the get_policy"));
+        assertTrue(prompt.contains("CRITERIA EXTRACTION & ITINERARY PLANNING PRINCIPLES"));
         assertTrue(prompt.contains("Answer every user-facing response in English."));
     }
 
