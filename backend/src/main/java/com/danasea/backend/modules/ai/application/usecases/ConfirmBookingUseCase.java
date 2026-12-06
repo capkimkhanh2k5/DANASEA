@@ -56,7 +56,7 @@ public class ConfirmBookingUseCase {
     public void setDurableOutcomes(ConfirmationOutcomePort durableOutcomes) { this.durableOutcomes = durableOutcomes; }
 
     private static final String RETRY_KEY_PREFIX = "ai:booking:retries:";
-    private static final Duration HOLD_TTL = Duration.ofMinutes(15);
+    private static final Duration HOLD_TTL = ConfirmationCard.PENDING_TTL;
     private static final Duration PROCESSING_LOCK_TTL = Duration.ofSeconds(30);
     private static final int MAX_RETRIES = 2;
     private static final String REASON_PRICE_CHANGED = "PRICE_CHANGED";

@@ -295,16 +295,16 @@ public class EmpiricalAdversarialChallengerTest {
             assertEquals(new BigDecimal("600000.00"), newCard.getPrice());
             assertEquals(1, newCard.getRetryCount());
 
-            // Verify Redis tracking: key "ai:booking:retries:{convId}" set to "1" with 15 min TTL
+            // Verify Redis tracking: key "ai:booking:retries:{convId}" set to "1" with 5 min TTL
             verify(valueOperations, times(1)).set(
                     eq("ai:booking:retries:" + conversationId),
                     eq("1"),
-                    eq(Duration.ofMinutes(15))
+                    eq(Duration.ofMinutes(5))
             );
         }
 
         @Test
-        @DisplayName("Adv-2B: Attempt 2 (retry 1 -> 2) writes '2' to Redis with 15m TTL")
+        @DisplayName("Adv-2B: Attempt 2 (retry 1 -> 2) writes '2' to Redis with 5m TTL")
         void testRetryCount1To2_WritesRedisWithTTL() {
             pendingCard.setRetryCount(1);
             when(cardStorePort.findById("card-adv-1")).thenReturn(Optional.of(pendingCard));
@@ -322,11 +322,11 @@ public class EmpiricalAdversarialChallengerTest {
             ConfirmationCard newCard = (ConfirmationCard) response.get("newCard");
             assertEquals(2, newCard.getRetryCount());
 
-            // Verify Redis set to 2 with 15 min TTL
+            // Verify Redis set to 2 with 5 min TTL
             verify(valueOperations, times(1)).set(
                     eq("ai:booking:retries:" + conversationId),
                     eq("2"),
-                    eq(Duration.ofMinutes(15))
+                    eq(Duration.ofMinutes(5))
             );
         }
 

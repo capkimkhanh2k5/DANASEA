@@ -1,3 +1,5 @@
+import type { BookingConfirmOutcome } from '../services/aiService';
+
 export const GUEST_FREE_CHAT_LIMIT = 5;
 export const GUEST_CHAT_COUNT_STORAGE_KEY = 'danasea_guest_ai_chat_count';
 export const GUEST_CHAT_THREAD_STORAGE_KEY = 'danasea_guest_ai_thread_v1';
@@ -27,6 +29,7 @@ export interface PersistedChatMessage {
       confirmationRequired?: boolean;
     }>;
     requiredInputs?: string[];
+    confirmationOutcome?: BookingConfirmOutcome;
   }>;
   responseStatus?: string;
   requiresLogin?: boolean;

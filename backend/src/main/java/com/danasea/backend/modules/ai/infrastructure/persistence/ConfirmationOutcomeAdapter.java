@@ -3,6 +3,7 @@ package com.danasea.backend.modules.ai.infrastructure.persistence;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -73,6 +74,33 @@ public class ConfirmationOutcomeAdapter implements ConfirmationOutcomePort {
         jdbc.update("update ai_confirmation_outcomes set state=?,booking_id=?,response_json=?,updated_at=current_timestamp where card_id=?",
                 success ? "SUCCESS" : "NO_HOLD", bookingId, json(outcome), card.getId());
         return outcome;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Map<String, Object>> completedByConversation(UUID conversationId, UUID ownerId) {
+        if (conversationId == null || ownerId == null) {
+            return Map.of();
+        }
+        Map<String, Map<String, Object>> resultMap = new LinkedHashMap<>();
+        jdbc.query(
+                "select o.card_id, o.response_json, b.status "
+                        + "from ai_confirmation_outcomes o "
+                        + "left join bookings b on b.id = o.booking_id "
+                        + "where o.conversation_id = ? and o.owner_id = ? and o.response_json is not null",
+                (rs) -> {
+                    String cardId = rs.getString(1);
+                    String json = rs.getString(2);
+                    String liveBookingStatus = rs.getString(3);
+                    Map<String, Object> parsed = new LinkedHashMap<>(response(json));
+                    if (liveBookingStatus != null && !liveBookingStatus.isBlank()) {
+                        parsed.put("bookingStatus", liveBookingStatus);
+                    }
+                    resultMap.put(cardId, parsed);
+                },
+                conversationId,
+                ownerId);
+        return resultMap;
     }
 
     private Optional<Outcome> lookup(String cardId, boolean lock) {

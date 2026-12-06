@@ -23,6 +23,7 @@ export interface AssistantCard {
   facts: Record<string, unknown>;
   actions?: AssistantAction[];
   requiredInputs?: string[];
+  confirmationOutcome?: BookingConfirmOutcome;
 }
 
 export interface BookingConfirmOutcome {
@@ -30,6 +31,9 @@ export interface BookingConfirmOutcome {
   message?: string;
   holdId?: string;
   bookingId?: string;
+  bookingStatus?: string;
+  holdExpiresAt?: string;
+  totalAmount?: number;
   paymentDeadline?: string;
   oldCardId?: string;
   reason?: string;

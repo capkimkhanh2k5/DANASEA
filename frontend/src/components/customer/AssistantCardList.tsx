@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, AlertTriangle, RefreshCw, XCircle } from 'lucide-react';
 import {
@@ -8,6 +8,15 @@ import {
   type BookingConfirmOutcome,
 } from '../../services/aiService';
 import { summarizeAssistantCard } from './assistantCardSummary';
+import { useAiModalStore } from '../../store/useAiModalStore';
+import {
+  checkoutPathForHold,
+  formatCountdown,
+  holdDeadlineMillis,
+  holdSecondsRemaining,
+  resolveBookingHoldPhase,
+  shortBookingCode,
+} from './bookingHold';
 
 interface AssistantCardListProps {
   cards?: AssistantCard[];
@@ -44,6 +53,93 @@ const extractApiError = (err: unknown, language: 'vi' | 'en') => {
   );
 };
 
+const BookingHoldResult: React.FC<{
+  outcome: BookingConfirmOutcome;
+  language: 'vi' | 'en';
+}> = ({ outcome, language }) => {
+  const isEn = language === 'en';
+  const deadline = holdDeadlineMillis(outcome);
+  const [now, setNow] = useState(Date.now);
+  const phase = resolveBookingHoldPhase(outcome, now);
+  const remaining = holdSecondsRemaining(deadline, now);
+  const checkoutPath = checkoutPathForHold(outcome.bookingId);
+  const total = formatVnd(outcome.totalAmount, language);
+
+  useEffect(() => {
+    if (phase !== 'active' || deadline === undefined || deadline <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [phase, deadline]);
+
+  const containerClass =
+    phase === 'expired'
+      ? 'bg-slate-50 border-slate-200 text-slate-800'
+      : 'bg-emerald-50 border-emerald-200 text-emerald-900';
+
+  return (
+    <div className={`p-2.5 rounded-lg border space-y-1.5 text-[11px] ${containerClass}`}>
+      <div className="flex items-center gap-1.5 font-semibold">
+        {phase === 'expired' ? (
+          <XCircle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        ) : (
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+        )}
+        <span>
+          {phase === 'paid'
+            ? isEn ? 'Payment completed' : 'Đã hoàn tất thanh toán'
+            : phase === 'expired'
+            ? isEn ? 'Booking hold expired' : 'Lượt giữ chỗ đã hết hạn'
+            : isEn ? 'Spots held — payment pending' : 'Đã giữ chỗ tạm thời — chờ thanh toán'}
+        </span>
+      </div>
+      {phase === 'active' && outcome.message && <p>{outcome.message}</p>}
+      <dl className="space-y-0.5">
+        {outcome.bookingId && (
+          <div className="flex justify-between gap-2">
+            <dt>{isEn ? 'Hold code' : 'Mã giữ chỗ'}</dt>
+            <dd className="font-mono font-medium">{shortBookingCode(outcome.bookingId)}</dd>
+          </div>
+        )}
+        {total && (
+          <div className="flex justify-between gap-2">
+            <dt>{phase === 'paid' ? (isEn ? 'Paid' : 'Đã thanh toán') : (isEn ? 'Amount due' : 'Cần thanh toán')}</dt>
+            <dd className="font-medium">{total}</dd>
+          </div>
+        )}
+        {phase === 'active' && remaining !== undefined && (
+          <div className="flex justify-between gap-2">
+            <dt>{isEn ? 'Time left' : 'Thời gian còn lại'}</dt>
+            <dd className="font-mono font-bold tabular-nums">{formatCountdown(remaining)}</dd>
+          </div>
+        )}
+      </dl>
+      {phase === 'paid' ? (
+        <Link
+          to="/profile/orders"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]"
+        >
+          <span>{isEn ? 'View order & QR ticket →' : 'Xem đơn hàng & vé QR →'}</span>
+        </Link>
+      ) : phase === 'expired' ? (
+        <p>
+          {isEn
+            ? 'The held spots were released. Ask the assistant to create a new confirmation card.'
+            : 'Chỗ giữ đã được nhả. Hãy nhờ trợ lý tạo lại thẻ xác nhận mới.'}
+        </p>
+      ) : (
+        checkoutPath && (
+          <Link
+            to={checkoutPath}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px]"
+          >
+            <span>{isEn ? 'Proceed to payment →' : 'Tiến hành thanh toán →'}</span>
+          </Link>
+        )
+      )}
+    </div>
+  );
+};
+
 export const AssistantCardList: React.FC<AssistantCardListProps> = ({
   cards,
   conversationId,
@@ -51,14 +147,16 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
   onQuickPrompt,
 }) => {
   const [outcomes, setOutcomes] = useState<Record<string, CardOutcomeState>>({});
+  const cardOutcomes = useAiModalStore((s) => s.cardOutcomes);
+  const setCardOutcome = useAiModalStore((s) => s.setCardOutcome);
   const isEn = language === 'en';
 
   if (!cards?.length) return null;
 
-  const updateOutcome = (cardId: string, patch: Partial<CardOutcomeState>) => {
+  const updateOutcome = (cardKey: string, patch: Partial<CardOutcomeState>) => {
     setOutcomes((prev) => ({
       ...prev,
-      [cardId]: { ...(prev[cardId] || { busy: false }), ...patch },
+      [cardKey]: { ...(prev[cardKey] || { busy: false }), ...patch },
     }));
   };
 
@@ -67,6 +165,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
     updateOutcome(cardKey, { busy: true, errorMessage: undefined });
     try {
       const outcome = await aiService.confirmBooking(conversationId, targetCardId);
+      setCardOutcome(cardKey, outcome);
       updateOutcome(cardKey, { busy: false, bookingOutcome: outcome });
     } catch (err) {
       updateOutcome(cardKey, { busy: false, errorMessage: extractApiError(err, language) });
@@ -97,8 +196,10 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
     <>
       {cards.map((card) => {
         const summary = summarizeAssistantCard(card, language);
-        const state = outcomes[card.id];
         const confirmAction = card.actions?.find((a) => a.type === 'CONFIRM_BOOKING');
+        const targetCardId = String(confirmAction?.parameters?.cardId || card.facts?.cardId || '');
+        const outcomeKey = targetCardId || card.id;
+        const state = outcomes[outcomeKey] ?? outcomes[card.id];
         const acceptAction = card.actions?.find((a) => a.type === 'ACCEPT_PROPOSAL');
         const rejectAction = card.actions?.find((a) => a.type === 'REJECT_PROPOSAL');
         const itineraryItems =
@@ -112,7 +213,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
 
         if (!summary && !confirmAction && !acceptAction && !rejectAction) return null;
 
-        const outcome = state?.bookingOutcome;
+        const outcome = state?.bookingOutcome ?? cardOutcomes[outcomeKey] ?? card.confirmationOutcome;
         const replacedCardId = outcome?.status === 'alternative_needed' ? outcome.newCard?.id : undefined;
 
         return (
@@ -146,10 +247,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                 type="button"
                 disabled={Boolean(state?.busy)}
                 onClick={() =>
-                  handleConfirmBooking(
-                    card.id,
-                    String(confirmAction.parameters?.cardId || card.facts?.cardId || '')
-                  )
+                  handleConfirmBooking(outcomeKey, targetCardId)
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px] disabled:opacity-50 cursor-pointer"
               >
@@ -196,7 +294,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                   <button
                     type="button"
                     disabled={Boolean(state?.busy)}
-                    onClick={() => handleConfirmBooking(card.id, replacedCardId)}
+                    onClick={() => handleConfirmBooking(outcomeKey, replacedCardId)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold text-[11px] disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -213,20 +311,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
               </div>
             )}
 
-            {outcome?.status === 'success' && (
-              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1 text-[11px]">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span>{isEn ? 'Booking hold created' : 'Đã giữ chỗ thành công'}</span>
-                </div>
-                {outcome.message && <p>{outcome.message}</p>}
-                {outcome.holdId && (
-                  <p className="font-mono text-[10px]">
-                    Hold: {outcome.holdId}
-                  </p>
-                )}
-              </div>
-            )}
+            {outcome?.status === 'success' && <BookingHoldResult outcome={outcome} language={language} />}
 
             {/* U29 / U30 / U31 Itinerary Proposal Accept / Reject */}
             {(acceptAction || rejectAction) && !state?.proposalStatus && (

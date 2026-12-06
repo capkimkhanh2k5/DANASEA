@@ -117,18 +117,18 @@ class RedisConfirmationCardStoreTest {
         assertThat(store.findById(pendingCard.getId())).isPresent();
         assertThat(store.findById(confirmedCard.getId())).isPresent();
 
-        // Advance 14m 59s: both still present
-        clock.advance(Duration.ofMinutes(14).plusSeconds(59));
+        // Advance 4m 59s: both still present
+        clock.advance(Duration.ofMinutes(4).plusSeconds(59));
         assertThat(store.findById(pendingCard.getId())).isPresent();
         assertThat(store.findById(confirmedCard.getId())).isPresent();
 
-        // Advance 1s (total 15m): pending expired and evicted, confirmed still present
+        // Advance 1s (total 5m): pending expired and evicted, confirmed still present
         clock.advance(Duration.ofSeconds(1));
         assertThat(store.findById(pendingCard.getId())).isEmpty();
         assertThat(store.findById(confirmedCard.getId())).isPresent();
 
-        // Advance 23h 44m 59s (total 23h 59m 59s): confirmed still present
-        clock.advance(Duration.ofHours(23).plusMinutes(44).plusSeconds(59));
+        // Advance 23h 54m 59s (total 23h 59m 59s): confirmed still present
+        clock.advance(Duration.ofHours(23).plusMinutes(54).plusSeconds(59));
         assertThat(store.findById(confirmedCard.getId())).isPresent();
 
         // Advance 1s (total 24h / 1 day): confirmed card expired
@@ -165,8 +165,8 @@ class RedisConfirmationCardStoreTest {
 
         assertThat(store.findById(card10001.getId())).isEmpty();
 
-        // Advance time past TTL (15 minutes)
-        clock.advance(Duration.ofMinutes(16));
+        // Advance time past TTL (5 minutes)
+        clock.advance(Duration.ofMinutes(6));
 
         // New card is accepted after expired cards are cleaned up
         ConfirmationCard newCardAfterExpiry = card();
@@ -211,7 +211,7 @@ class RedisConfirmationCardStoreTest {
         assertThatThrownBy(() -> store.save(card)).isInstanceOf(IllegalStateException.class)
                 .hasMessage("Unable to persist confirmation card").hasCause(outage);
 
-        verify(values).set(eq(key(card.getId())), anyString(), eq(Duration.ofMinutes(15)));
+        verify(values).set(eq(key(card.getId())), anyString(), eq(ConfirmationCard.PENDING_TTL));
     }
 
     @Test

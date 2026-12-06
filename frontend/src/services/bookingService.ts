@@ -9,7 +9,7 @@ import { flowLogger } from '../utils/flowLogger';
 
 export const bookingService = {
   /**
-   * Hold slots for checkout (15-minute reservation window)
+   * Hold slots for checkout (5-minute reservation window, see app.booking.hold-duration)
    * POST /api/bookings/hold
    */
   async holdBooking(request: BookingHoldRequest, idempotencyKey?: string): Promise<BookingHoldResponse> {
@@ -22,7 +22,7 @@ export const bookingService = {
 
     flowLogger.start({
       step: '03_HOLD',
-      stepName: 'Giữ chỗ 15 phút (Hold Booking)',
+      stepName: 'Giữ chỗ 5 phút (Hold Booking)',
       operation: 'POST /api/bookings/hold',
       payload: request,
     });
@@ -34,7 +34,7 @@ export const bookingService = {
       flowLogger.success(
         {
           step: '03_HOLD',
-          stepName: 'Giữ chỗ 15 phút (Hold Booking)',
+          stepName: 'Giữ chỗ 5 phút (Hold Booking)',
           operation: 'POST /api/bookings/hold',
         },
         {
@@ -49,7 +49,7 @@ export const bookingService = {
       flowLogger.error(
         {
           step: '03_HOLD',
-          stepName: 'Giữ chỗ 15 phút (Hold Booking)',
+          stepName: 'Giữ chỗ 5 phút (Hold Booking)',
           operation: 'POST /api/bookings/hold',
           payload: request,
         },

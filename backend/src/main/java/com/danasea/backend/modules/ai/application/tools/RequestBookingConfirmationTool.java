@@ -158,7 +158,7 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
                     "date", date,
                     "participants", participants,
                     "price", price,
-                    "expiresInSeconds", 900,
+                    "expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds(),
                     "message", messages.get("ai.booking.confirmation", language)
             ));
         } catch (ServiceNotFoundException exception) {
@@ -201,7 +201,7 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
                 Map.entry("date", canonicalDate), Map.entry("participants", participants), Map.entry("quantity", option.quantity()),
                 Map.entry("participantsPerPackage", grouping), Map.entry("groupingRequiresConfirmation", !grouping.isEmpty()),
                 Map.entry("unitPrice", option.unitPrice()), Map.entry("price", option.unitPrice()),
-                Map.entry("partyTotal", option.partyTotal()), Map.entry("expiresInSeconds", 900),
+                Map.entry("partyTotal", option.partyTotal()), Map.entry("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds()),
                 Map.entry("message", messages.get("ai.booking.confirmation", language))));
     }
 

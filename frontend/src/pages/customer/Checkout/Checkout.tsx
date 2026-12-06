@@ -1,6 +1,7 @@
 import { BookingStepper } from "../../../components/customer/BookingStepper";
-import { useNavigate } from "react-router-dom";
-import { useCartStore, isCartItemExpired } from "../../../store/useCartStore";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useCartStore, isCartItemExpired, type CartItem } from "../../../store/useCartStore";
+import { CHECKOUT_BOOKING_PARAM } from "../../../components/customer/bookingHold";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { bookingService } from "../../../services/bookingService";
@@ -12,7 +13,7 @@ import type { PublicVendorPromotionDto } from "../../../types/service";
 import { paymentService } from "../../../services/paymentService";
 import type { BookingHoldResponse } from "../../../types/booking";
 import type { DiscountPreviewResponse, OrderPaymentStatusResponse, PaymentProviderType } from "../../../types/order";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   getPendingOrder,
   savePendingOrder,
@@ -87,16 +88,44 @@ export function Checkout() {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
-  const { items, getTotalPrice } = useCartStore();
+  const { items: cartItems, getTotalPrice } = useCartStore();
   const { user, isAuthenticated } = useAuthStore();
+  const [searchParams] = useSearchParams();
 
-  const cartFingerprint = items.map(({ id, slotId, optionId, quantity }) =>
+  // Booking mode: checkout of an existing hold (e.g. created from the AI assistant chat)
+  // instead of the cart. Hold data is loaded from the backend, never from the cart.
+  const bookingParam = searchParams.get(CHECKOUT_BOOKING_PARAM);
+  const isBookingMode = bookingParam !== null;
+  const holdBookingId = bookingParam && VALID_UUID_REGEX.test(bookingParam) ? bookingParam : null;
+
+  const cartFingerprint = cartItems.map(({ id, slotId, optionId, quantity }) =>
     JSON.stringify([id, slotId, optionId, quantity])).sort();
-  const pendingOrderKey = `danasea_checkout_order:${JSON.stringify([user?.id, cartFingerprint])}`;
+  const pendingOrderKey = isBookingMode
+    ? `danasea_checkout_order:${JSON.stringify([user?.id, ["booking", holdBookingId]])}`
+    : `danasea_checkout_order:${JSON.stringify([user?.id, cartFingerprint])}`;
   const pendingOrder = getPendingOrder(pendingOrderKey);
 
   // Booking Hold State
   const [bookingHold, setBookingHold] = useState<BookingHoldResponse | null>(null);
+  const [bookingLoadFailed, setBookingLoadFailed] = useState<string | null>(null);
+  const [holdServiceNames, setHoldServiceNames] = useState<Record<string, string>>({});
+
+  const items = useMemo<CartItem[]>(() => {
+    if (!isBookingMode) return cartItems;
+    return (bookingHold?.items ?? []).map((item) => ({
+      id: item.id,
+      serviceId: item.serviceId,
+      vendorId: item.vendorId,
+      slotId: item.slotId,
+      quantity: item.quantity,
+      unitPrice: Number(item.price),
+      serviceName: holdServiceNames[item.serviceId] ?? "",
+      thumbnailUrl: "",
+      date: String(item.bookingDate ?? ""),
+      selectedDate: String(item.bookingDate ?? ""),
+      timeSlot: item.bookingTime ? String(item.bookingTime).slice(0, 5) : "",
+    }));
+  }, [isBookingMode, cartItems, bookingHold, holdServiceNames]);
   const [now, setNow] = useState(Date.now);
   const [pendingStatus, setPendingStatus] = useState<OrderPaymentStatusResponse & { orderId: string }>();
   const [sessionCode] = useState(() => Math.floor(10000 + Math.random() * 90000));
@@ -165,12 +194,55 @@ export function Checkout() {
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
-  // Redirect to cart if empty
+  // Redirect to cart if empty (cart mode only)
   useEffect(() => {
-    if (items.length === 0 && !isProcessingPayment) {
+    if (!isBookingMode && items.length === 0 && !isProcessingPayment) {
       navigate('/cart');
     }
-  }, [items.length, isProcessingPayment, navigate]);
+  }, [isBookingMode, items.length, isProcessingPayment, navigate]);
+
+  // Load an existing hold by id (AI assistant handoff)
+  useEffect(() => {
+    if (!isBookingMode || !holdBookingId || !isAuthenticated) return;
+    let active = true;
+    bookingService.getBookingDetail(holdBookingId).then((detail) => {
+      if (!active) return;
+      const resumable = detail.status === "HOLD"
+        || (detail.status === "PENDING_PAYMENT" && Boolean(getPendingOrder(pendingOrderKey)));
+      if (!resumable) {
+        setBookingLoadFailed(isEn
+          ? "This booking hold is no longer valid. Check My Orders or ask the assistant for a new confirmation card."
+          : "Lượt giữ chỗ này không còn hiệu lực. Hãy xem mục Đơn hàng của tôi hoặc nhờ trợ lý tạo thẻ xác nhận mới.");
+        return;
+      }
+      setBookingHold(detail);
+    }).catch(() => {
+      if (active) {
+        setBookingLoadFailed(isEn
+          ? "Could not load this booking hold. It may have expired or belong to another account."
+          : "Không tải được lượt giữ chỗ. Có thể đã hết hạn hoặc thuộc tài khoản khác.");
+      }
+    });
+    return () => { active = false; };
+  }, [isBookingMode, holdBookingId, isAuthenticated, pendingOrderKey, isEn]);
+
+  // Resolve service names for the held items
+  const heldServiceKey = isBookingMode
+    ? Array.from(new Set((bookingHold?.items ?? []).map((item) => item.serviceId))).sort().join(",")
+    : "";
+  useEffect(() => {
+    if (!heldServiceKey) return;
+    let active = true;
+    Promise.all(heldServiceKey.split(",").map((serviceId) =>
+      serviceCatalogService.getServiceDetail(serviceId, { silent: true })
+        .then((detail) => [serviceId, (isEn && detail.nameEn) || detail.name] as const)
+        .catch(() => undefined)))
+      .then((entries) => {
+        if (!active) return;
+        setHoldServiceNames(Object.fromEntries(entries.filter((entry) => entry !== undefined)));
+      });
+    return () => { active = false; };
+  }, [heldServiceKey, isEn]);
 
   // Update editable defaults only when the authenticated user object changes.
   const [previousUser, setPreviousUser] = useState(user);
@@ -185,7 +257,7 @@ export function Checkout() {
   const holdRequestedRef = useRef<boolean>(false);
   const holdRequest = useRef<Promise<BookingHoldResponse> | null>(null);
   useEffect(() => {
-    if (!isAuthenticated || items.length === 0 || holdRequestedRef.current || getPendingOrder(pendingOrderKey)) return;
+    if (isBookingMode || !isAuthenticated || items.length === 0 || holdRequestedRef.current || getPendingOrder(pendingOrderKey)) return;
     holdRequestedRef.current = true;
 
     const holdItems = items.map((i) => ({
@@ -218,7 +290,7 @@ export function Checkout() {
       .finally(() => {
         if (holdRequest.current === request) holdRequest.current = null;
       });
-  }, [items, isAuthenticated, navigate, pendingOrderKey]);
+  }, [items, isBookingMode, isAuthenticated, navigate, pendingOrderKey]);
 
   useEffect(() => {
     if (!deadline) return;
@@ -369,6 +441,13 @@ export function Checkout() {
           }
         } else {
           let activeHold = bookingHold ?? await holdRequest.current;
+          if (isBookingMode && !activeHold?.bookingId) {
+            setIsProcessingPayment(false);
+            setPaymentError(isEn
+              ? "The booking hold is not loaded. Please reopen the payment link from the assistant."
+              : "Chưa tải được lượt giữ chỗ. Vui lòng mở lại liên kết thanh toán từ trợ lý.");
+            return;
+          }
           if (!activeHold?.bookingId) {
             activeHold = await bookingService.holdBooking({ items: items.map((item) => ({
               slotId: item.slotId,
@@ -457,7 +536,7 @@ export function Checkout() {
         // 4. Backend returns paymentReference (which contains the gateway redirect URL)
         const gatewayUrl = payRes.paymentUrl || payRes.paymentReference;
         if (gatewayUrl && (gatewayUrl.startsWith("http://") || gatewayUrl.startsWith("https://"))) {
-          savePurchasedItems(payRes.paymentId, items.map(({ id, quantity }) => ({ id, quantity })));
+          savePurchasedItems(payRes.paymentId, isBookingMode ? [] : items.map(({ id, quantity }) => ({ id, quantity })));
           window.location.assign(gatewayUrl);
           return;
         } else {
@@ -483,7 +562,50 @@ export function Checkout() {
     }
   };
 
-  if (items.length === 0) return null;
+  if (isBookingMode && !bookingHold) {
+    const blockedMessage = !holdBookingId
+      ? (isEn ? "Invalid booking link." : "Liên kết giữ chỗ không hợp lệ.")
+      : bookingLoadFailed;
+    return (
+      <main className="w-full pt-20 bg-white min-h-[calc(100vh-80px)] flex-1">
+        <div className="max-w-md mx-auto px-4 py-16 text-center flex flex-col items-center gap-4">
+          {!isAuthenticated ? (
+            <>
+              <p className="text-sm text-slate-700">
+                {isEn ? "Please sign in to continue to payment." : "Vui lòng đăng nhập để tiếp tục thanh toán."}
+              </p>
+              <Link
+                to="/auth"
+                state={{ returnTo: `/checkout?${CHECKOUT_BOOKING_PARAM}=${bookingParam ?? ""}` }}
+                className="px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold"
+              >
+                {isEn ? "Sign in" : "Đăng nhập"}
+              </Link>
+            </>
+          ) : blockedMessage ? (
+            <>
+              <AlertCircle className="w-6 h-6 text-amber-600" />
+              <p role="alert" className="text-sm text-slate-700">{blockedMessage}</p>
+              <button
+                type="button"
+                onClick={() => navigate("/explore")}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 cursor-pointer"
+              >
+                {isEn ? "Explore services" : "Khám phá dịch vụ"}
+              </button>
+            </>
+          ) : (
+            <p role="status" className="text-sm text-slate-600 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              {isEn ? "Loading your booking hold…" : "Đang tải lượt giữ chỗ…"}
+            </p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  if (!isBookingMode && items.length === 0) return null;
 
   return (
     <main className="w-full pt-20 bg-white min-h-[calc(100vh-80px)] flex-1">
@@ -797,13 +919,17 @@ export function Checkout() {
                     <button
                       onClick={() => {
                         if (pendingOrderId) savePendingOrder(pendingOrderKey, null);
-                        navigate('/cart');
+                        navigate(isBookingMode ? '/explore' : '/cart');
                       }}
                       type="button"
                       className="w-full py-3.5 rounded-xl font-bold text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
                     >
                       <ArrowLeft className="w-4 h-4" />
-                      <span>{isEn ? "Back to Cart" : "Quay lại giỏ hàng"}</span>
+                      <span>
+                        {isBookingMode
+                          ? (isEn ? "Explore services" : "Khám phá dịch vụ")
+                          : (isEn ? "Back to Cart" : "Quay lại giỏ hàng")}
+                      </span>
                     </button>
                   ) : (
                     <button 
