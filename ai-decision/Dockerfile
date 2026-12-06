@@ -12,6 +12,7 @@ RUN apk --root /runtime --initdb --keys-dir /etc/apk/keys \
         --repositories-file /dev/null --repository https://packages.wolfi.dev/os \
         add --no-cache --no-scripts \
         ca-certificates-bundle python-3.11-base=3.11.18-r1 zlib=1.3.2.1_rc20260921-r2 \
+        openssl-4.0-libcrypto=4.0.4-r0 openssl-4.0-libssl=4.0.4-r0 \
         libgcc libstdc++ libgomp libquadmath && \
     chroot /runtime /usr/bin/ldconfig && \
     ln -s python3.11 /runtime/usr/bin/python && \
