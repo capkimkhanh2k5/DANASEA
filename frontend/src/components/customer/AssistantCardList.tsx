@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, AlertTriangle, RefreshCw, XCircle } from 'lucide-react';
 import {
@@ -8,6 +8,13 @@ import {
   type BookingConfirmOutcome,
 } from '../../services/aiService';
 import { summarizeAssistantCard } from './assistantCardSummary';
+import {
+  checkoutPathForHold,
+  formatCountdown,
+  holdDeadlineMillis,
+  holdSecondsRemaining,
+  shortBookingCode,
+} from './bookingHold';
 
 interface AssistantCardListProps {
   cards?: AssistantCard[];
@@ -41,6 +48,83 @@ const extractApiError = (err: unknown, language: 'vi' | 'en') => {
   return (
     e.response?.data?.message ||
     (language === 'en' ? 'Action failed. Please try again.' : 'Thao tác chưa hoàn tất. Vui lòng thử lại.')
+  );
+};
+
+const BookingHoldResult: React.FC<{
+  outcome: BookingConfirmOutcome;
+  language: 'vi' | 'en';
+}> = ({ outcome, language }) => {
+  const isEn = language === 'en';
+  const deadline = holdDeadlineMillis(outcome);
+  const [now, setNow] = useState(Date.now);
+  const remaining = holdSecondsRemaining(deadline, now);
+  const expired = remaining === 0;
+  const checkoutPath = checkoutPathForHold(outcome.bookingId);
+  const total = formatVnd(outcome.totalAmount, language);
+
+  useEffect(() => {
+    if (deadline === undefined || deadline <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [deadline]);
+
+  return (
+    <div
+      className={`p-2.5 rounded-lg border space-y-1.5 text-[11px] ${
+        expired ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+      }`}
+    >
+      <div className="flex items-center gap-1.5 font-semibold">
+        {expired ? (
+          <XCircle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        ) : (
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+        )}
+        <span>
+          {expired
+            ? isEn ? 'Booking hold expired' : 'Lượt giữ chỗ đã hết hạn'
+            : isEn ? 'Spots held — payment pending' : 'Đã giữ chỗ tạm thời — chờ thanh toán'}
+        </span>
+      </div>
+      {outcome.message && <p>{outcome.message}</p>}
+      <dl className="space-y-0.5">
+        {outcome.bookingId && (
+          <div className="flex justify-between gap-2">
+            <dt>{isEn ? 'Hold code' : 'Mã giữ chỗ'}</dt>
+            <dd className="font-mono font-medium">{shortBookingCode(outcome.bookingId)}</dd>
+          </div>
+        )}
+        {total && (
+          <div className="flex justify-between gap-2">
+            <dt>{isEn ? 'Amount due' : 'Cần thanh toán'}</dt>
+            <dd className="font-medium">{total}</dd>
+          </div>
+        )}
+        {remaining !== undefined && !expired && (
+          <div className="flex justify-between gap-2">
+            <dt>{isEn ? 'Time left' : 'Thời gian còn lại'}</dt>
+            <dd className="font-mono font-bold tabular-nums">{formatCountdown(remaining)}</dd>
+          </div>
+        )}
+      </dl>
+      {expired ? (
+        <p>
+          {isEn
+            ? 'The held spots were released. Ask the assistant to create a new confirmation card.'
+            : 'Chỗ giữ đã được nhả. Hãy nhờ trợ lý tạo lại thẻ xác nhận mới.'}
+        </p>
+      ) : (
+        checkoutPath && (
+          <Link
+            to={checkoutPath}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px]"
+          >
+            <span>{isEn ? 'Proceed to payment →' : 'Tiến hành thanh toán →'}</span>
+          </Link>
+        )
+      )}
+    </div>
   );
 };
 
@@ -213,20 +297,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
               </div>
             )}
 
-            {outcome?.status === 'success' && (
-              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1 text-[11px]">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span>{isEn ? 'Booking hold created' : 'Đã giữ chỗ thành công'}</span>
-                </div>
-                {outcome.message && <p>{outcome.message}</p>}
-                {outcome.holdId && (
-                  <p className="font-mono text-[10px]">
-                    Hold: {outcome.holdId}
-                  </p>
-                )}
-              </div>
-            )}
+            {outcome?.status === 'success' && <BookingHoldResult outcome={outcome} language={language} />}
 
             {/* U29 / U30 / U31 Itinerary Proposal Accept / Reject */}
             {(acceptAction || rejectAction) && !state?.proposalStatus && (

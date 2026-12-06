@@ -28,7 +28,7 @@ public class RedisConfirmationCardStore implements ConfirmationCardStorePort {
     private record CachedValue(String value, Instant expiresAt) { }
     private final Map<String, CachedValue> inMemoryFallback = new ConcurrentHashMap<>();
     private static final String KEY_PREFIX = "ai:confirmation:";
-    private static final Duration TTL = Duration.ofMinutes(15);
+    private static final Duration TTL = ConfirmationCard.PENDING_TTL;
     private static final Duration OUTCOME_TTL = Duration.ofDays(1);
 
     @Autowired

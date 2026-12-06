@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.ai.domain.models;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.Map;
@@ -17,6 +18,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ConfirmationCard {
 
+    public static final Duration PENDING_TTL = Duration.ofMinutes(5);
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_CONFIRMED = "CONFIRMED";
     public static final String STATUS_EXPIRED = "EXPIRED";

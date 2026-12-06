@@ -71,14 +71,14 @@ class RedisConfirmationCardStoreIntegrationTest {
     }
 
     @Test
-    void pendingCardRoundTripsThroughAnIndependentStoreWithFifteenMinuteRedisTtl() {
+    void pendingCardRoundTripsThroughAnIndependentStoreWithFiveMinuteRedisTtl() {
         ConfirmationCard card = card(nextId());
 
         writer.save(card);
 
         assertThat(redis.opsForValue().get(key(card.getId()))).contains("PENDING");
         assertThat(independentReader.findById(card.getId())).contains(card);
-        assertTtl(card.getId(), Duration.ofMinutes(15));
+        assertTtl(card.getId(), ConfirmationCard.PENDING_TTL);
         card.setReason("Caller mutated its original object");
         assertThat(independentReader.findById(card.getId()).orElseThrow().getReason()).isEqualTo("Confirm the selected package");
     }
@@ -87,7 +87,7 @@ class RedisConfirmationCardStoreIntegrationTest {
     void confirmedOutcomeOverwritesPendingCardAndExtendsItsRedisTtlToOneDay() {
         ConfirmationCard card = card(nextId());
         writer.save(card);
-        assertTtl(card.getId(), Duration.ofMinutes(15));
+        assertTtl(card.getId(), ConfirmationCard.PENDING_TTL);
         card.markConfirmed();
         card.setConfirmedBy(card.getOwnerId());
         card.setConfirmationOutcome(Map.of("bookingId", UUID.randomUUID().toString(), "quantity", 2, "success", true));

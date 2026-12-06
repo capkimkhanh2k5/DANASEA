@@ -30,6 +30,9 @@ export interface BookingConfirmOutcome {
   message?: string;
   holdId?: string;
   bookingId?: string;
+  bookingStatus?: string;
+  holdExpiresAt?: string;
+  totalAmount?: number;
   paymentDeadline?: string;
   oldCardId?: string;
   reason?: string;

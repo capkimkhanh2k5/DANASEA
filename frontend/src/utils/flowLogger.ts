@@ -39,7 +39,7 @@ function getActionableHint(status?: number, errorCode?: string): string {
     return 'Khung giờ này không đủ số lượng chỗ trống. Hãy giảm số lượng hoặc chọn khung giờ khác.';
   }
   if (status === 410 || errorCode === 'BOOKING_HOLD_EXPIRED') {
-    return 'Đã quá thời gian giữ chỗ 15 phút. Quay lại giỏ hàng / trang chi tiết để giữ chỗ mới.';
+    return 'Đã quá thời gian giữ chỗ 5 phút. Quay lại giỏ hàng / trang chi tiết để giữ chỗ mới.';
   }
   if (errorCode === 'SLOT_NOT_AVAILABLE') {
     return 'Khung giờ không khả dụng hoặc đã bị nhà cung cấp tạm đóng.';

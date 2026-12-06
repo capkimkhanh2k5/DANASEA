@@ -540,7 +540,7 @@ public class EmpiricalPaddingAndAdversarialVerificationTest {
             verify(valueOperations).set(
                     eq("ai:booking:retries:" + conversationId),
                     eq("1"),
-                    eq(Duration.ofMinutes(15))
+                    eq(Duration.ofMinutes(5))
             );
         }
 
