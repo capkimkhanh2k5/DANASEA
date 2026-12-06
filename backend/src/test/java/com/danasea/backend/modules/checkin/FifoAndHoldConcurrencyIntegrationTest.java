@@ -3,7 +3,6 @@ package com.danasea.backend.modules.checkin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -25,9 +24,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemDto;
+import com.danasea.backend.modules.booking.application.dtos.CreateBookingHoldCommand;
+import com.danasea.backend.modules.booking.application.usecases.CreateBookingHoldUseCase;
 import com.danasea.backend.modules.booking.domain.exceptions.InsufficientInventoryException;
-import com.danasea.backend.modules.booking.domain.models.InventoryLockItem;
-import com.danasea.backend.modules.booking.domain.ports.InventoryLockPort;
+import com.danasea.backend.modules.booking.domain.exceptions.SlotNotAvailableException;
 import com.danasea.backend.modules.booking.domain.ports.VendorLookupPort;
 import com.danasea.backend.modules.checkin.application.usecases.EarlyDispatchSlotUseCase;
 import com.danasea.backend.modules.checkin.application.usecases.EarlyDispatchSlotUseCase.EarlyDispatchRequest;
@@ -48,7 +49,7 @@ class FifoAndHoldConcurrencyIntegrationTest extends BaseSecurityIntegrationTest 
     private JdbcTemplate jdbc;
 
     @Autowired
-    private InventoryLockPort inventoryLockPort;
+    private CreateBookingHoldUseCase createBookingHoldUseCase;
 
     @Autowired
     private EarlyDispatchSlotUseCase earlyDispatchSlotUseCase;
@@ -126,6 +127,8 @@ class FifoAndHoldConcurrencyIntegrationTest extends BaseSecurityIntegrationTest 
         redisTemplate.delete("inventory:slot:" + slotAId + ":holds");
         redisTemplate.delete("inventory:slot:" + slotBId + ":holds");
 
+        jdbc.update("DELETE FROM booking_items WHERE booking_id IN (SELECT id FROM bookings WHERE customer_id = ?)", customerId);
+        jdbc.update("DELETE FROM bookings WHERE customer_id = ?", customerId);
         jdbc.update("DELETE FROM sub_orders WHERE id = ?", subOrderId);
         jdbc.update("DELETE FROM master_orders WHERE id = ?", masterOrderId);
         jdbc.update("DELETE FROM service_slots WHERE id IN (?, ?)", slotAId, slotBId);
@@ -139,21 +142,18 @@ class FifoAndHoldConcurrencyIntegrationTest extends BaseSecurityIntegrationTest 
     void testSimultaneousHoldAndFifoEarlyDispatch_ZeroOverbooking() throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch startGate = new CountDownLatch(1);
-        UUID holdId = UUID.randomUUID();
 
-        // Task 1: Website customer attempts to acquire Redis Hold for 1 seat on Slot A
+        // Task 1: Website customer attempts to acquire Booking Hold for 1 seat on Slot A (with DB row lock + Redis hold)
         Callable<Boolean> holdTask = () -> {
             startGate.await();
             try {
-                InventoryLockItem lockItem = InventoryLockItem.builder()
-                        .slotId(slotAId)
-                        .quantity(1)
-                        .maxCapacity(10)
-                        .inventoryType(InventoryType.PERSON_LIMIT)
-                        .build();
-                inventoryLockPort.acquireHolds(holdId, List.of(lockItem), Duration.ofMinutes(2));
+                CreateBookingHoldCommand command = new CreateBookingHoldCommand(
+                        customerId,
+                        List.of(new BookingHoldItemDto(slotAId, 1, null, 1, false, null))
+                );
+                createBookingHoldUseCase.execute(command);
                 return true;
-            } catch (InsufficientInventoryException e) {
+            } catch (InsufficientInventoryException | SlotNotAvailableException e) {
                 return false;
             }
         };
