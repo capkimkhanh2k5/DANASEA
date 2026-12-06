@@ -27,6 +27,7 @@ export interface PersistedChatMessage {
       confirmationRequired?: boolean;
     }>;
     requiredInputs?: string[];
+    confirmationOutcome?: Record<string, unknown>;
   }>;
   responseStatus?: string;
   requiresLogin?: boolean;

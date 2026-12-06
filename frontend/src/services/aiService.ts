@@ -23,6 +23,7 @@ export interface AssistantCard {
   facts: Record<string, unknown>;
   actions?: AssistantAction[];
   requiredInputs?: string[];
+  confirmationOutcome?: BookingConfirmOutcome;
 }
 
 export interface BookingConfirmOutcome {

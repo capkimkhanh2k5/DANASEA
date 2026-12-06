@@ -23,12 +23,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.danasea.backend.modules.ai.application.ports.ConfirmationOutcomePort;
 import com.danasea.backend.modules.ai.application.ports.RateLimiterPort;
 import com.danasea.backend.modules.ai.application.usecases.ChatUseCase;
 import com.danasea.backend.modules.ai.application.usecases.ChatIdempotencyService;
 import com.danasea.backend.modules.ai.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.ai.domain.TrustTier;
 import com.danasea.backend.modules.ai.domain.exceptions.AiConversationLocaleMismatchException;
+import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
@@ -43,6 +45,10 @@ import com.danasea.backend.shared.presentation.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @RestController
 @RequestMapping("/api/assistant")
@@ -61,9 +67,21 @@ public class AssistantController {
     private final RateLimiterPort rateLimiter;
     private final LocalizedMessageService messages;
     private ChatIdempotencyService chatIdempotency;
+    private ConfirmationOutcomePort confirmationOutcomePort;
+    private ObjectMapper objectMapper;
 
     @Autowired
     public void setChatIdempotencyService(ChatIdempotencyService service) { this.chatIdempotency = service; }
+
+    @Autowired(required = false)
+    public void setConfirmationOutcomePort(ConfirmationOutcomePort confirmationOutcomePort) {
+        this.confirmationOutcomePort = confirmationOutcomePort;
+    }
+
+    @Autowired(required = false)
+    public void setObjectMapper(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
 
     @PostMapping("/chat")
     public ResponseEntity<?> chat(@Valid @RequestBody ChatRequest request, HttpServletRequest httpRequest) {
@@ -185,8 +203,111 @@ public class AssistantController {
             @RequestParam(defaultValue = "20") int limit) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
         return chatHistoryService.getRecentMessagesForUser(id, userId, limit)
+                .map(historyMessages -> enrichBookingConfirmationOutcomes(id, userId, historyMessages))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    private List<AiMessageJpaEntity> enrichBookingConfirmationOutcomes(
+            UUID conversationId,
+            UUID userId,
+            List<AiMessageJpaEntity> historyMessages) {
+        if (confirmationOutcomePort == null || objectMapper == null || historyMessages.isEmpty()) {
+            return historyMessages;
+        }
+        boolean hasBookingConfirmation = historyMessages.stream().anyMatch(m ->
+                m != null
+                        && m.getRole() == AiMessageRole.ASSISTANT
+                        && m.getResponsePayload() != null
+                        && m.getResponsePayload().contains("BOOKING_CONFIRMATION"));
+        if (!hasBookingConfirmation) {
+            return historyMessages;
+        }
+        Map<String, Map<String, Object>> outcomes = confirmationOutcomePort.completedByConversation(conversationId, userId);
+        if (outcomes == null || outcomes.isEmpty()) {
+            return historyMessages;
+        }
+        return historyMessages.stream()
+                .map(message -> enrichMessageWithOutcomes(message, outcomes))
+                .toList();
+    }
+
+    private AiMessageJpaEntity enrichMessageWithOutcomes(
+            AiMessageJpaEntity message,
+            Map<String, Map<String, Object>> outcomes) {
+        if (message == null
+                || message.getRole() != AiMessageRole.ASSISTANT
+                || message.getResponsePayload() == null
+                || !message.getResponsePayload().contains("BOOKING_CONFIRMATION")) {
+            return message;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(message.getResponsePayload());
+            if (!(root instanceof ObjectNode rootObject) || !(rootObject.get("cards") instanceof ArrayNode cards)) {
+                return message;
+            }
+            boolean modified = false;
+            for (JsonNode cardNode : cards) {
+                if (!(cardNode instanceof ObjectNode cardObject)) continue;
+                if (!"BOOKING_CONFIRMATION".equals(cardObject.path("type").asText(""))) continue;
+                String cardId = extractCardId(cardObject);
+                if (cardId.isBlank()) continue;
+                Map<String, Object> resolved = resolveFinalOutcome(cardId, outcomes);
+                if (resolved != null) {
+                    cardObject.set("confirmationOutcome", objectMapper.valueToTree(resolved));
+                    modified = true;
+                }
+            }
+            if (!modified) {
+                return message;
+            }
+            AiMessageJpaEntity copy = new AiMessageJpaEntity();
+            copy.setId(message.getId());
+            copy.setConversationId(message.getConversationId());
+            copy.setRole(message.getRole());
+            copy.setContent(message.getContent());
+            copy.setToolCalls(message.getToolCalls());
+            copy.setCreatedAt(message.getCreatedAt());
+            copy.setUpdatedAt(message.getUpdatedAt());
+            copy.markNotNew();
+            copy.setResponsePayload(objectMapper.writeValueAsString(rootObject));
+            return copy;
+        } catch (Exception ignored) {
+            return message;
+        }
+    }
+
+    private String extractCardId(ObjectNode cardObject) {
+        String cardId = cardObject.path("facts").path("cardId").asText("");
+        if (!cardId.isBlank()) return cardId;
+        if (cardObject.get("actions") instanceof ArrayNode actions) {
+            for (JsonNode action : actions) {
+                if ("CONFIRM_BOOKING".equals(action.path("type").asText(""))) {
+                    String paramCardId = action.path("parameters").path("cardId").asText("");
+                    if (!paramCardId.isBlank()) return paramCardId;
+                }
+            }
+        }
+        return "";
+    }
+
+    private Map<String, Object> resolveFinalOutcome(String initialCardId, Map<String, Map<String, Object>> outcomes) {
+        String currentId = initialCardId;
+        Map<String, Object> latest = null;
+        for (int depth = 0; depth < 3 && currentId != null && !currentId.isBlank(); depth++) {
+            Map<String, Object> candidate = outcomes.get(currentId);
+            if (candidate == null) break;
+            latest = candidate;
+            if (!"alternative_needed".equals(candidate.get("status"))) break;
+            Object newCardObj = candidate.get("newCard");
+            if (!(newCardObj instanceof Map<?, ?> newCardMap)) break;
+            Object nextId = newCardMap.get("id");
+            if (nextId == null) break;
+            String nextIdStr = nextId.toString();
+            if (nextIdStr.isBlank() || nextIdStr.equals(currentId)) break;
+            currentId = nextIdStr;
+        }
+        return latest;
     }
     public record UpdateConversationMetaRequest(String title, Boolean pinned, Boolean archived) {}
 

@@ -5,6 +5,7 @@ import {
   formatCountdown,
   holdDeadlineMillis,
   holdSecondsRemaining,
+  resolveBookingHoldPhase,
   shortBookingCode,
 } from '../bookingHold.ts';
 
@@ -34,4 +35,17 @@ test('ignores a missing or malformed holdExpiresAt', () => {
 
 test('shows a short readable hold code', () => {
   assert.equal(shortBookingCode(bookingId), '#7A2F1C4D');
+});
+
+test('resolves booking hold phase for active, paid, and expired states', () => {
+  const future = '2026-12-05T10:05:00Z';
+  const past = '2026-12-05T09:55:00Z';
+  const now = Date.parse('2026-12-05T10:00:00Z');
+
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'CONFIRMED', holdExpiresAt: past }, now), 'paid');
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'CANCELLED', holdExpiresAt: future }, now), 'expired');
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'REJECTED', holdExpiresAt: future }, now), 'expired');
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'HOLD', holdExpiresAt: past }, now), 'expired');
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'HOLD', holdExpiresAt: future }, now), 'active');
+  assert.equal(resolveBookingHoldPhase({ bookingStatus: 'PENDING_PAYMENT', holdExpiresAt: future }, now), 'active');
 });

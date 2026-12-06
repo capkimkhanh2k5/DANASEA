@@ -33,3 +33,16 @@ export function checkoutPathForHold(bookingId: string | undefined): string | und
 export function shortBookingCode(bookingId: string): string {
   return `#${bookingId.slice(0, 8).toUpperCase()}`;
 }
+
+export type BookingHoldPhase = 'active' | 'paid' | 'expired';
+
+export function resolveBookingHoldPhase(
+  outcome: Pick<BookingConfirmOutcome, 'bookingStatus' | 'holdExpiresAt'>,
+  nowMillis: number,
+): BookingHoldPhase {
+  const status = typeof outcome.bookingStatus === 'string' ? outcome.bookingStatus.toUpperCase() : '';
+  if (status === 'CONFIRMED') return 'paid';
+  if (status === 'CANCELLED' || status === 'REJECTED') return 'expired';
+  const remaining = holdSecondsRemaining(holdDeadlineMillis(outcome), nowMillis);
+  return remaining === 0 ? 'expired' : 'active';
+}

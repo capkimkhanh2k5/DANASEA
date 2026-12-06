@@ -123,4 +123,40 @@ describe('guestAiQuota — 5 free turns before sign-in', () => {
     assert.equal(mapped[1].responseStatus, 'ANSWERED');
     assert.equal(mapped[1].cards?.[0]?.type, 'PAYMENT_PROVIDERS');
   });
+
+  it('preserves confirmationOutcome on BOOKING_CONFIRMATION cards from history payload', () => {
+    const mapped = mapHistoryMessagesToChatMessages([
+      {
+        id: 'm2',
+        role: 'ASSISTANT',
+        content: 'Thẻ giữ chỗ',
+        createdAt: '2026-12-06T06:00:00Z',
+        responsePayload: JSON.stringify({
+          responseStatus: 'ANSWERED',
+          cards: [
+            {
+              id: 'tool-1',
+              type: 'BOOKING_CONFIRMATION',
+              status: 'CONFIRMATION_PENDING',
+              facts: { cardId: 'card-1' },
+              confirmationOutcome: {
+                status: 'success',
+                bookingId: '7a2f1c4d-1234-4abc-9def-0123456789ab',
+                bookingStatus: 'HOLD',
+                holdExpiresAt: '2026-12-06T06:05:00Z',
+                totalAmount: 280000,
+              },
+            },
+          ],
+        }),
+      },
+    ]);
+
+    assert.equal(mapped.length, 1);
+    const card = mapped[0].cards?.[0];
+    assert.equal(card?.type, 'BOOKING_CONFIRMATION');
+    assert.equal(card?.confirmationOutcome?.status, 'success');
+    assert.equal(card?.confirmationOutcome?.bookingStatus, 'HOLD');
+    assert.equal(card?.confirmationOutcome?.bookingId, '7a2f1c4d-1234-4abc-9def-0123456789ab');
+  });
 });

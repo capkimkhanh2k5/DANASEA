@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { aiService, type AssistantCard } from '../services/aiService';
+import { aiService, type AssistantCard, type BookingConfirmOutcome } from '../services/aiService';
 import { useAuthStore } from './useAuthStore';
 import { useLanguageStore } from './useLanguageStore';
 import type { CustomerPinnedContext } from '../components/customer/CustomerContextPinButton';
@@ -33,12 +33,14 @@ interface AiModalState {
   conversationWasGuest?: boolean;
   userClearedThread?: boolean;
   messages: AiChatMessage[];
+  cardOutcomes: Record<string, BookingConfirmOutcome>;
   isGenerating: boolean;
   guestRemainingTurns: number;
   openAiModal: (initialPrompt?: string) => void;
   closeAiModal: () => void;
   toggleAiModal: () => void;
   sendMessage: (prompt: string, context?: CustomerPinnedContext | null) => Promise<void>;
+  setCardOutcome: (cardKey: string, outcome: BookingConfirmOutcome) => void;
   prepareGuestLoginRedirect: () => void;
   syncAfterLogin: () => Promise<void>;
   resetForLogout: () => void;
@@ -62,6 +64,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
   messages: initialGuestThread && initialGuestThread.messages.length > 0
     ? (initialGuestThread.messages as AiChatMessage[])
     : [INITIAL_AI_MESSAGE],
+  cardOutcomes: {},
   isGenerating: false,
   guestRemainingTurns: getRemainingGuestTurns(),
 
@@ -115,6 +118,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
         conversationWasGuest: false,
         userClearedThread: false,
         messages: hydratedMessages.length > 0 ? hydratedMessages : fallbackMessages,
+        cardOutcomes: hydratedMessages.length > 0 ? {} : state.cardOutcomes,
         guestRemainingTurns: GUEST_FREE_CHAT_LIMIT,
         isOpen: shouldReopen,
       });
@@ -151,6 +155,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
               conversationId: latest.id,
               conversationWasGuest: false,
               messages: mapped,
+              cardOutcomes: {},
               guestRemainingTurns: GUEST_FREE_CHAT_LIMIT,
             });
           }
@@ -161,6 +166,12 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
     }
   },
 
+  setCardOutcome: (cardKey: string, outcome: BookingConfirmOutcome) => {
+    set((state) => ({
+      cardOutcomes: { ...state.cardOutcomes, [cardKey]: outcome },
+    }));
+  },
+
   resetForLogout: () => {
     clearGuestAiThread();
     set({
@@ -169,6 +180,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       conversationWasGuest: false,
       userClearedThread: false,
       messages: [{ ...INITIAL_AI_MESSAGE, timestamp: Date.now() }],
+      cardOutcomes: {},
       isGenerating: false,
       guestRemainingTurns: getRemainingGuestTurns(),
     });
@@ -311,6 +323,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       conversationId: undefined,
       conversationWasGuest: false,
       userClearedThread: true,
+      cardOutcomes: {},
       messages: [
         {
           id: `welcome-${Date.now()}`,

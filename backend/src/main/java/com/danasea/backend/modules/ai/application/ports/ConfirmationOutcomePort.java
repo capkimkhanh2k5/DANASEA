@@ -13,4 +13,8 @@ public interface ConfirmationOutcomePort {
     /** Executes the canonical hold and records its outcome in one database transaction. */
     Map<String, Object> execute(ConfirmationCard card, UUID ownerId, UUID conversationId,
             Supplier<Map<String, Object>> action);
+
+    default Map<String, Map<String, Object>> completedByConversation(UUID conversationId, UUID ownerId) {
+        return Map.of();
+    }
 }
