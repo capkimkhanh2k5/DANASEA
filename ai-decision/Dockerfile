@@ -1,11 +1,11 @@
-FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS build
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS build
 WORKDIR /build
 COPY config/requirements.lock.txt ./config/requirements.lock.txt
 COPY scripts/install_dependencies.py ./install_dependencies.py
 RUN python install_dependencies.py config/requirements.lock.txt
 RUN python -m pip uninstall -y pip
 
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS rootfs
 
 
 RUN apk --root /runtime --initdb --keys-dir /etc/apk/keys \
