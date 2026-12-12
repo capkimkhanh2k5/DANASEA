@@ -60,7 +60,7 @@ jobs:
           push: true
           tags: ${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:candidate-${{ github.run_id }}-${{ env.DEPLOY_SHA }}
           provenance: mode=max
-          sbom: generator=docker/buildkit-syft-scanner@sha256:873a7458c3c8ac8e32c7b796c10e1600b07b963d2aa000a72a2d97aaaa2d6315
+          sbom: generator=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           labels: |
             org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -75,7 +75,12 @@ jobs:
         run: |
           mkdir -p release security-reports
           image="${IMAGE_PREFIX}-${SERVICE}@${DIGEST}"
-          trivy image --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output security-reports/image.json "$image"
+          rc=0
+          trivy image --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output security-reports/image.json "$image" || rc=$?
+          if [[ "$rc" -ne 0 ]]; then
+            [[ -f security-reports/image.json ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print("::error::[%s] %s %s %s (fixed: %s)" % (v.get("Severity"), v.get("VulnerabilityID"), v.get("PkgName"), v.get("InstalledVersion"), v.get("FixedVersion") or "none")) for r in d.get("Results",[]) for v in (r.get("Vulnerabilities") or [])]' security-reports/image.json || true
+            exit "$rc"
+          fi
           trivy image --image-src remote --format cyclonedx --output security-reports/sbom.cdx.json "$image"
           IMAGE_REF="$image" python3 - <<'PY'
           import json, os, pathlib
@@ -187,7 +192,12 @@ jobs:
           mkdir -p release/security "$RUNNER_TEMP/quyet-model"
           python3 scripts/ops/release.py images release/candidate.json > release/images.env
           while IFS='=' read -r key image; do
-            trivy image --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "release/security/${key}.json" "$image"
+            rc=0
+            trivy image --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "release/security/${key}.json" "$image" || rc=$?
+            if [[ "$rc" -ne 0 ]]; then
+              [[ -f "release/security/${key}.json" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print("::error::[%s] %s %s %s (fixed: %s)" % (v.get("Severity"), v.get("VulnerabilityID"), v.get("PkgName"), v.get("InstalledVersion"), v.get("FixedVersion") or "none")) for r in d.get("Results",[]) for v in (r.get("Vulnerabilities") or [])]' "release/security/${key}.json" || true
+              exit "$rc"
+            fi
             docker pull "$image"
           done < release/images.env
           worker_image=$(python3 -c 'import json; print(json.load(open("release/candidate.json"))["images"]["quyet"])')
