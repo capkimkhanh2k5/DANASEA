@@ -13,12 +13,16 @@ FROM eclipse-temurin:21-jre-jammy@sha256:a1f290685211bdddc1bae17d9de360807e6e2c2
 
 WORKDIR /app
 
-# Disable retries until APT is patched for CVE-2026-109518.
+# Disable retries until APT is patched for CVE-2026-109518, then patch OS packages including glibc (CVE-2026-136270).
 RUN apt-get -o Acquire::Retries=0 update && \
     apt-get -o Acquire::Retries=0 install -y --only-upgrade apt libapt-pkg6.0 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 2.4.15ubuntu0.1 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg6.0)" ge 2.4.15ubuntu0.1 && \
-    apt-get install -y --no-install-recommends curl && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.35-0ubuntu3.19 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.35-0ubuntu3.19 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' locales)" ge 2.35-0ubuntu3.19 && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/* && \
     dpkg --purge apt libapt-pkg6.0
 

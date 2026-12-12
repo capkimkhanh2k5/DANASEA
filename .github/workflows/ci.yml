@@ -140,7 +140,7 @@ jobs:
       - name: Check Python release tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/quality-venv"
-          "$RUNNER_TEMP/quality-venv/bin/pip" install ruff==0.16.10 PyYAML==6.0.3 bcrypt==4.3.0
+          "$RUNNER_TEMP/quality-venv/bin/pip" install ruff==0.17.7 PyYAML==6.0.3 bcrypt==4.3.0
           "$RUNNER_TEMP/quality-venv/bin/python" scripts/governance/check_dependabot.py
           "$RUNNER_TEMP/quality-venv/bin/ruff" check --isolated --select E4,E7,E9,F,I scripts ai-decision/scripts/check_runtime.py ai-decision/scripts/container_entrypoint.py ai-decision/scripts/install_dependencies.py
       - name: Validate workflows and deploy entrypoints
@@ -198,7 +198,12 @@ jobs:
           IMAGE: danasea-ci-${{ matrix.service }}:${{ github.sha }}
         run: |
           mkdir -p security-reports
-          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output security-reports/image.json "$IMAGE"
+          rc=0
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output security-reports/image.json "$IMAGE" || rc=$?
+          if [[ "$rc" -ne 0 ]]; then
+            [[ -f security-reports/image.json ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print("::error::[%s] %s %s %s (fixed: %s)" % (v.get("Severity"), v.get("VulnerabilityID"), v.get("PkgName"), v.get("InstalledVersion"), v.get("FixedVersion") or "none")) for r in d.get("Results",[]) for v in (r.get("Vulnerabilities") or [])]' security-reports/image.json || true
+            exit "$rc"
+          fi
           trivy image --image-src docker --format cyclonedx --output security-reports/sbom.cdx.json "$IMAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

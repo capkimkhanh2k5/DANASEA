@@ -10,11 +10,11 @@ from pathlib import Path
 
 TOOLS = {
     'Linux-x86_64': {
-        'trivy': ('aquasecurity/trivy/v0.76.1/trivy_0.76.1_Linux-64bit.tar.gz', 'c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0'),
+        'trivy': ('aquasecurity/trivy/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz', 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'),
         'actionlint': ('rhysd/actionlint/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz', '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'),
     },
     'Darwin-arm64': {
-        'trivy': ('aquasecurity/trivy/v0.76.1/trivy_0.76.1_macOS-ARM64.tar.gz', '11a9b6cd2752011b54f01ea4bd0dbfa9f0c41dc6538d5a3f9d23955f471bf4e5'),
+        'trivy': ('aquasecurity/trivy/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz', '83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5'),
         'actionlint': ('rhysd/actionlint/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz', 'aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f'),
     },
 }

@@ -75,7 +75,7 @@ jobs:
           ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ConnectionAttempts=3)
           ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" status > "$private_dir/release.json"
           DEPLOYED_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$private_dir/release.json")
-          [[ "$DEPLOYED_SHA" == "$GITHUB_SHA" ]] || { echo '::error::Deploy this main revision before running Demo Data'; exit 1; }
+          [[ "$DEPLOYED_SHA" == "$GITHUB_SHA" ]] || { echo "::error::Deploy this main revision before running Demo Data (deployed=$DEPLOYED_SHA, expected=$GITHUB_SHA)"; exit 1; }
           PACKAGE_SHA=$(shasum -a 256 DB_Demo/MANIFEST.sha256 | cut -d ' ' -f 1)
           python3 scripts/demo/demo_request.py create --action "$DEMO_ACTION" --sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --package-sha256 "$PACKAGE_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --confirmation "$CONFIRMATION" --backup-id "$BACKUP_ID" --output "$private_dir/request.json"
           ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n danasea-demo-data "$private_dir/request.json"
