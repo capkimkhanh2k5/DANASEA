@@ -9,7 +9,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
@@ -27,7 +27,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-booking-check-in",
@@ -35,7 +36,7 @@
       "audience": "customer",
       "locale": "en",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
@@ -53,7 +54,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-refund-support",
@@ -61,7 +63,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Customer Ops + Finance",
       "reviewItems": [
@@ -80,7 +82,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-refund-support",
@@ -88,7 +91,7 @@
       "audience": "customer",
       "locale": "en",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Customer Ops + Finance",
       "reviewItems": [
@@ -107,7 +110,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-weather",
@@ -115,7 +119,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Safety + Customer Ops",
       "reviewItems": [
@@ -133,7 +137,8 @@
         "REF-01"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-weather",
@@ -141,7 +146,7 @@
       "audience": "customer",
       "locale": "en",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Safety + Customer Ops",
       "reviewItems": [
@@ -159,7 +164,8 @@
         "REF-01"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-participation-conservation",
@@ -167,7 +173,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Safety + Vendor Ops",
       "reviewItems": [
@@ -186,7 +192,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-privacy-account",
@@ -194,7 +201,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "blocked",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Privacy/Legal + Customer Ops",
       "reviewItems": [
@@ -209,7 +216,8 @@
         "REF-04"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "customer-discovery-reviews",
@@ -217,7 +225,7 @@
       "audience": "customer",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
@@ -233,7 +241,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "vendor-onboarding-listings",
@@ -241,7 +250,7 @@
       "audience": "vendor",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
@@ -263,7 +272,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "vendor-departures-incidents",
@@ -271,7 +281,7 @@
       "audience": "vendor",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
@@ -294,7 +304,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "vendor-reviews-settlement",
@@ -302,7 +313,7 @@
       "audience": "vendor",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Vendor Ops + Finance",
       "reviewItems": [
@@ -322,7 +333,8 @@
         "REF-03"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "admin-cases-refunds-risk",
@@ -330,7 +342,7 @@
       "audience": "admin",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Support Ops + Finance",
       "reviewItems": [
@@ -351,7 +363,8 @@
         "REF-02"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     },
     {
       "id": "admin-weather-vendor-reporting",
@@ -359,7 +372,7 @@
       "audience": "admin",
       "locale": "vi",
       "version": "0.1",
-      "status": "draft",
+      "status": "approved",
       "indexable": false,
       "reviewOwner": "Safety + Admin Ops",
       "reviewItems": [
@@ -386,7 +399,8 @@
         "REF-04"
       ],
       "effectiveFrom": null,
-      "canonicalUrl": null
+      "canonicalUrl": null,
+      "approvedOn": "2026-12-13"
     }
   ]
 }

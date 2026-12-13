@@ -7,9 +7,15 @@ Kho tri thức biên soạn ngày 13/12/2026, đối chiếu mã DANASEA tại `
 - [Rà soát chính sách](POLICY-REVIEW.md) ghi điểm lệch, bản diễn đạt thay thế và điều kiện chốt.
 - [Nguồn nghiên cứu](SOURCES.md) ghi mục đích sử dụng văn bản chính thức và thông lệ nền tảng khác.
 - [Kiểm kê dữ liệu](DATA-INVENTORY.md) chỉ định nguồn, đối tượng truy cập, phương thức lấy và tài liệu tương ứng theo từng phân hệ.
-- [Danh mục tài liệu](manifest.json) liệt kê chính xác tệp và nhóm người đọc. Các cẩm nang trong `knowledge/` có nội dung hoàn chỉnh để đưa vào vòng duyệt. Trạng thái hiện tại là `draft` hoặc `blocked` và `indexable: false`.
+- [Danh mục tài liệu](manifest.json) ghi nhận 14 cẩm nang đã được duyệt nội dung ngày 13/12/2026. Trạng thái `approved` áp dụng cho bản cẩm nang trong repo. Trạng thái `indexable: false` áp dụng đến khi xác minh điều kiện của từng mục, ngày hiệu lực, nguồn dẫn và quyền truy cập. Các phát hiện trong rà soát chính sách vẫn được xử lý theo [kế hoạch](IMPLEMENTATION-PLAN.md).
 - [Kế hoạch triển khai](IMPLEMENTATION-PLAN.md) gồm thứ tự sửa chính sách, nghiệm thu nguồn, xây pilot, đo và mở rộng.
 - [Bộ ca đánh giá nâng cao](evaluation/README.md) chỉ dùng để kiểm thử.
+
+## Độ phủ tiếng Anh
+
+- Customer có 3/6 chủ đề đã có bản VI/EN gồm đặt tour và check-in, hủy/hoàn tiền và hỗ trợ, thời tiết biển. Dịch tiếp hướng dẫn tham gia và bảo tồn, cách tìm và đánh giá trải nghiệm để mở rộng phạm vi pilot tiếng Anh. Với tài khoản và quyền riêng tư, đồng bộ bản EN khi thông báo và kênh liên hệ đã được xác minh theo POL-08.
+- Vendor có 3 chủ đề và Admin có 2 chủ đề hiện bằng tiếng Việt. Ưu tiên bản EN của SOP được dùng trong luồng hoặc ca nghiệm thu tiếng Anh của vai trò tương ứng.
+- Khi có câu hỏi ngoài phạm vi bản EN đã duyệt, trợ lý nên nói rõ và chỉ đưa lựa chọn xem nguồn VI nếu người dùng đồng ý.
 
 ## Nguyên tắc trả lời
 
