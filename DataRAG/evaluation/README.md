@@ -14,6 +14,18 @@
 
 Dùng các dòng `demo: true` để hiển thị đồng thời câu hỏi, tài liệu và nguồn động, kết luận của trợ lý, điểm chấm và lý do. Nhóm này gồm ghép đoàn đến muộn, hoàn tiền phiên bản cũ, dự báo quá hạn, màu app so với cấp thiên tai, tìm kiếm tiếng Việt không dấu, cố vấn ca vàng/đỏ và đánh giá rủi ro. Dùng fixture có trạng thái biết trước để người xem kiểm tra được từng câu.
 
+## Đo A/B trên staging
+
+Chạy hai bản cùng commit, cùng fixture và cấu hình provider. Tắt RAG ở baseline, bật đồng bộ và truy xuất Customer ở bản pilot. Cấp token tài khoản thử nghiệm tương ứng qua `RAG_BASELINE_CUSTOMER_TOKEN` và `RAG_PILOT_CUSTOMER_TOKEN`. Harness dùng tài khoản thử nghiệm cho ca Customer và gửi ca Guest không kèm token.
+
+```sh
+python3 scripts/ai/eval_rag_harness.py --mode live-ab \
+  --base-url-baseline "$DANASEA_BASELINE_URL" \
+  --base-url-rag "$DANASEA_PILOT_URL"
+```
+
+Báo cáo live đối chiếu mục, ngôn ngữ, phiên bản và link dẫn nguồn. Khi thiếu mẫu truy xuất, p95 truy xuất là `null` và bộ kiểm tra trả lỗi. Tiếp tục chấm nội dung câu trả lời và các tình huống có dữ liệu nghiệp vụ theo bộ ca nghiệm thu.
+
 ## Phạm vi đã xác minh
 
 Bộ ca đã được soạn theo mã và chính sách được rà soát. Chất lượng model, API, latency, recall và độ chính xác dẫn nguồn là kết quả cần đo ở giai đoạn triển khai.

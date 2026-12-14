@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
 import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import tools.jackson.core.type.TypeReference;
@@ -53,6 +54,11 @@ final class AssistantArtifactMapper {
             if (result == null || result.length() > 262144) return unavailable(call);
             JsonNode node = mapper.readTree(result);
             if (node == null || !node.isObject()) return unavailable(call);
+            if (SearchKnowledgeTool.NAME.equals(call.getName())) {
+                for (JsonNode item : node.path("results")) {
+                    if (item instanceof ObjectNode hit) hit.remove("snippet");
+                }
+            }
             Map<String, Object> facts = mapper.convertValue(node, new TypeReference<Map<String, Object>>() { });
             boolean error = node.hasNonNull("error") || node.hasNonNull("errorCode");
             String errorCode = node.path("error").asText(node.path("errorCode").asText(""));
@@ -121,7 +127,7 @@ final class AssistantArtifactMapper {
         if (error) {
             return List.of();
         }
-        if ("search_knowledge".equals(call.getName())) {
+        if (SearchKnowledgeTool.NAME.equals(call.getName())) {
             List<AssistantArtifact.Source> knowledgeSources = new ArrayList<>();
             OffsetDateTime retrievedAt = parseOffsetDateTime(node.path("retrievedAt").asText(""));
             for (JsonNode item : node.path("results")) {
@@ -156,9 +162,6 @@ final class AssistantArtifactMapper {
 
     boolean hasPolicyEvidence(AssistantArtifact card) {
         if (card.sources().isEmpty()) return false;
-        if ("search_knowledge".equals(card.tool())) {
-            return card.facts().get("results") instanceof List<?> results && !results.isEmpty();
-        }
         if (List.of("get_policy", "get_cancellation_policy").contains(card.tool()))
             return card.facts().get("policy") instanceof Map<?, ?> policy && !policy.isEmpty()
                     || card.facts().values().stream().anyMatch(value -> value instanceof String text && !text.isBlank());
@@ -182,7 +185,7 @@ final class AssistantArtifactMapper {
             case "ai_list_orders" -> "ORDER_LIST";
             case "ai_customer_support" -> "CUSTOMER_SUPPORT";
             case "ai_marine_briefing" -> "MARINE_BRIEFING_CARD";
-            case "search_knowledge" -> "KNOWLEDGE_SOURCES";
+            case SearchKnowledgeTool.NAME -> "KNOWLEDGE_SOURCES";
             default -> "TOOL_RESULT";
         };
     }

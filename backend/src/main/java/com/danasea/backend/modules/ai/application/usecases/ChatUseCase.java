@@ -32,6 +32,7 @@ import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.ai.application.tools.AiEvalFaultInjector;
+import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutor;
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
@@ -101,7 +102,7 @@ public class ChatUseCase {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern QR_RULES_QUERY = Pattern.compile(
             "(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket).*(?:dung the nao|su dung|quet lai|nhieu lan|chu ky|cua so|hieu luc|scan|reuse|replay|how)"
-                    + "|(?:quet lai|nhieu lan|reuse|replay).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
+                    + "|(?:quet lai|nhieu lan|reuse|replay|scan).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BEYOND_HORIZON_WEATHER = Pattern.compile(
             "(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe).*(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month)"
@@ -138,6 +139,8 @@ public class ChatUseCase {
                     + "then|and also|and check|and tell|and view|and show|and compare|and summari[sz]e");
     private static final Pattern RADIUS_KM_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*km\\b", Pattern.CASE_INSENSITIVE);
     private record ToolRequest(String name, String arguments) {}
+    private static final String KNOWLEDGE_CONTEXT_KEY = "knowledgeTurnContextId";
+    private static final String KNOWLEDGE_REFRESH = "{\"status\":\"REQUIRES_FRESH_KNOWLEDGE_LOOKUP\"}";
     private static final int MAX_USER_MESSAGE_CHARS = 1800;
     private static final int MAX_CHAT_ITERATIONS = 5;
     private static final int DEFAULT_HISTORY_LIMIT = 20;
@@ -287,7 +290,7 @@ public class ChatUseCase {
             }
             if (policyAnswers != null && language != null) {
                 var policyReply = policyAnswers.resolve(effectiveContent, language, userId, null, false, pinnedOrderId);
-                if (policyReply != null) return finishPolicyReply(conversationId, policyReply);
+                if (policyReply != null) return finishPolicyReply(conversationId, language, userId, policyReply);
             }
             if (language != null) {
                 String query = CopilotRequest.normalize(effectiveContent);
@@ -311,7 +314,8 @@ public class ChatUseCase {
                     return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
                             "ai.checkin.qr_rules", Map.of("topic", "QR_CHECKIN", "signature", "HMAC-SHA256",
                                     "opensBeforeHours", 2, "sharedStandardCutoffMinutes", 30,
-                                    "sharedAbsoluteCutoffMinutes", 15, "singleCheckinEnforced", true));
+                                    "sharedAbsoluteCutoffMinutes", 15, "singleCheckinEnforced", true),
+                            knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
                 }
                 if (BEYOND_HORIZON_WEATHER.matcher(query).find()
                         && !CopilotRequest.words("lich trinh|itinerary").matcher(query).find()) {
@@ -342,7 +346,9 @@ public class ChatUseCase {
                         && DISCOVERY_OR_PAYMENT.matcher(query).find()) {
                     var answer = new LlmResponse();
                     answer.setContent(messages.get("ai.booking.guide", language));
-                    return finish(conversationId, answer, List.of(), readContext(conversationId));
+                    var citations = knowledgeCitation(conversationId, language, userId,
+                            "customer-booking-check-in", "select-and-hold");
+                    return finish(conversationId, answer, citations, readContext(conversationId));
                 }
                 if (shouldReadBudgetSearch(effectiveContent, query)
                         && (!initialState.has("criteria") || needsBudgetClarification(effectiveContent))) {
@@ -424,7 +430,8 @@ public class ChatUseCase {
         return finish(conversationId, response, List.of(card), state);
     }
 
-    private LlmResponse finishPolicyReply(UUID conversationId, PolicyChatAnswer.Reply reply) {
+    private LlmResponse finishPolicyReply(UUID conversationId, SupportedLanguage language, UUID userId,
+                                          PolicyChatAnswer.Reply reply) {
         var response = new LlmResponse();
         response.setContent(reply.message());
         response.setResponseStatus(reply.status());
@@ -437,7 +444,28 @@ public class ChatUseCase {
                     reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now())),
                     List.of(), List.of(), false));
         }
+        if ("get_policy".equals(reply.tool())) {
+            String section = reply.facts().containsKey("disputeWindowDays")
+                    ? "dispute-and-refund-status" : "cancellation-preview";
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", section));
+        }
         return finish(conversationId, response, cards, readContext(conversationId));
+    }
+
+    private List<AssistantArtifact> knowledgeCitation(UUID conversationId, SupportedLanguage language, UUID userId,
+                                                      String documentId, String sectionId) {
+        if (!(toolExecutors.get(SearchKnowledgeTool.NAME) instanceof SearchKnowledgeTool search)) {
+            return List.of();
+        }
+        var call = new ToolCall(UUID.randomUUID().toString(), SearchKnowledgeTool.NAME, "{}");
+        try {
+            String result = search.citeSection(toolContext(language, conversationId, userId), documentId, sectionId);
+            AssistantArtifact card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
+            return "DISABLED".equals(card.status()) ? List.of() : List.of(card);
+        } catch (RuntimeException ignored) {
+            log.warn("Unable to load a knowledge citation for document {}", documentId);
+            return List.of();
+        }
     }
 
     private LlmResponse finishWeatherUnknown(UUID conversationId, SupportedLanguage language, String normalizedQuery) {
@@ -484,6 +512,12 @@ public class ChatUseCase {
 
     private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
                                                String toolName, String messageKey, Map<String, Object> facts) {
+        return finishGroundedGuidance(conversationId, language, cardType, toolName, messageKey, facts, List.of());
+    }
+
+    private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
+                                               String toolName, String messageKey, Map<String, Object> facts,
+                                               List<AssistantArtifact> citations) {
         var response = new LlmResponse();
         response.setContent(messages.get(messageKey, language));
         response.setResponseStatus("ANSWERED");
@@ -492,7 +526,10 @@ public class ChatUseCase {
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", toolName + ":" + callId,
                         OffsetDateTime.now())),
                 List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
+        var cards = new ArrayList<AssistantArtifact>(1 + citations.size());
+        cards.add(card);
+        cards.addAll(citations);
+        return finish(conversationId, response, cards, readContext(conversationId));
     }
 
     private LlmResponse finishBeyondHorizonWeather(UUID conversationId, SupportedLanguage language) {
@@ -571,6 +608,7 @@ public class ChatUseCase {
         }
         long deadline = System.nanoTime() + AiExecutionBudget.remaining(AiExecutionBudget.LLM_REQUEST_TIMEOUT).toNanos();
         Map<ToolRequest, String> resultsByRequest = new HashMap<>();
+        Map<String, String> turnKnowledgeContext = new HashMap<>();
         int toolCount = 0;
         boolean tripSafety = language != null && TRIP_SAFETY.matcher(CopilotRequest.normalize(message)).find();
         boolean nearbyIntent = language != null && NEARBY_INTENT.matcher(CopilotRequest.normalize(message)).find()
@@ -580,7 +618,7 @@ public class ChatUseCase {
         boolean permitsBooking = language == null || BookingIntent.permitsConfirmation(message);
 
         for (int i = 0; i < MAX_CHAT_ITERATIONS && System.nanoTime() < deadline; i++) {
-            List<AiMessage> history = mapToDomain(chatHistoryService.getRecentMessages(conversationId, DEFAULT_HISTORY_LIMIT));
+            List<AiMessage> history = mapToDomain(chatHistoryService.getRecentMessages(conversationId, DEFAULT_HISTORY_LIMIT), turnKnowledgeContext);
             String contextHint = buildRememberedHint(state, message);
             if (contextHint != null) {
                 AiMessage remembered = new AiMessage();
@@ -611,8 +649,8 @@ public class ChatUseCase {
                     var request = new ToolRequest(effectiveCall.getName(), canonicalJson(arguments));
                     String previous = language == null ? null : resultsByRequest.get(request);
                     if (previous != null) {
-                        chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL,
-                                artifactMapper.modelContext(previous, effectiveCall), effectiveCall.getId());
+                        appendToolContext(conversationId, effectiveCall,
+                                artifactMapper.modelContext(previous, effectiveCall), turnKnowledgeContext);
                         continue;
                     }
                     String result;
@@ -628,8 +666,8 @@ public class ChatUseCase {
                     }
                     resultsByRequest.put(request, result);
                     executedNewTool = true;
-                    chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL,
-                            artifactMapper.modelContext(result, effectiveCall), effectiveCall.getId());
+                    appendToolContext(conversationId, effectiveCall,
+                            artifactMapper.modelContext(result, effectiveCall), turnKnowledgeContext);
                     if (needsBookingIntent) continue;
                     AssistantArtifact card = artifactMapper.map(effectiveCall, result, conversationId);
                     cards.add(card);
@@ -776,17 +814,18 @@ public class ChatUseCase {
     private String executeTool(ToolExecutor executor, String arguments, SupportedLanguage language,
                                UUID conversationId, UUID userId, ToolCall call) {
         if (executor == null) return "{\"errorCode\":\"AI_TOOL_UNKNOWN\"}";
+        String traceArguments = SearchKnowledgeTool.NAME.equals(call.getName()) ? "[redacted]" : abbreviateArgs(arguments);
         if (evalFaultInjector != null) {
             var injected = evalFaultInjector.interceptTool(call.getName(), arguments, conversationId,
                     () -> runToolExecutor(executor, arguments, language, conversationId, userId, call));
             if (injected.isPresent()) {
                 log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=true args={}",
-                        conversationId, call.getName(), abbreviateArgs(arguments));
+                        conversationId, call.getName(), traceArguments);
                 return injected.get();
             }
         }
         log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=false args={}",
-                conversationId, call.getName(), abbreviateArgs(arguments));
+                conversationId, call.getName(), traceArguments);
         return runToolExecutor(executor, arguments, language, conversationId, userId, call);
     }
 
@@ -796,15 +835,29 @@ public class ChatUseCase {
             if (language == null) {
                 return executor.execute(arguments);
             }
-            KnowledgeAccessScope scope = KnowledgeAccessScope.fromSecurityContext();
-            if (scope.role() == KnowledgeAccessScope.Role.GUEST && userId != null) {
-                scope = KnowledgeAccessScope.customer(userId);
-            }
-            return executor.execute(arguments, new ToolExecutionContext(language, conversationId, userId, scope));
+            return executor.execute(arguments, toolContext(language, conversationId, userId));
         } catch (RuntimeException exception) {
             log.warn("Assistant tool {} failed", call.getName());
             return "{\"errorCode\":\"AI_TOOL_UNAVAILABLE\"}";
         }
+    }
+
+    private ToolExecutionContext toolContext(SupportedLanguage language, UUID conversationId, UUID userId) {
+        KnowledgeAccessScope scope = KnowledgeAccessScope.fromSecurityContext();
+        if (scope.role() == KnowledgeAccessScope.Role.GUEST && userId != null) {
+            scope = KnowledgeAccessScope.customer(userId);
+        }
+        return new ToolExecutionContext(language, conversationId, userId, scope);
+    }
+
+    private void appendToolContext(UUID conversationId, ToolCall call, String content,
+                                   Map<String, String> turnKnowledgeContext) {
+        if (SearchKnowledgeTool.NAME.equals(call.getName())) {
+            String contextId = UUID.randomUUID().toString();
+            turnKnowledgeContext.put(contextId, content);
+            content = objectMapper.createObjectNode().put(KNOWLEDGE_CONTEXT_KEY, contextId).toString();
+        }
+        chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL, content, call.getId());
     }
 
     private String abbreviateArgs(String arguments) {
@@ -1789,16 +1842,37 @@ public class ChatUseCase {
         return POLICY_CLAIM.matcher(TravelQueryParser.normalize(content)).find();
     }
 
-    private List<AiMessage> mapToDomain(List<AiMessageJpaEntity> jpaList) {
+    private List<AiMessage> mapToDomain(List<AiMessageJpaEntity> jpaList, Map<String, String> turnKnowledgeContext) {
         List<AiMessageJpaEntity> modifiableList = new ArrayList<>(jpaList);
         Collections.reverse(modifiableList);
         return modifiableList.stream().map(jpa -> {
             AiMessage msg = new AiMessage();
             msg.setConversationId(jpa.getConversationId());
             msg.setRole(jpa.getRole());
-            msg.setContent(jpa.getContent());
+            msg.setContent(replayContent(jpa, turnKnowledgeContext));
             msg.setToolCalls(jpa.getToolCalls());
             return msg;
         }).collect(Collectors.toList());
     }
+
+    private String replayContent(AiMessageJpaEntity message, Map<String, String> turnKnowledgeContext) {
+        String content = message.getContent();
+        if (message.getRole() == AiMessageRole.TOOL && content != null) {
+            if (content.startsWith("{\"" + KNOWLEDGE_CONTEXT_KEY + "\":")) {
+                String contextId = objectMapper.readTree(content).path(KNOWLEDGE_CONTEXT_KEY).asText();
+                return turnKnowledgeContext.getOrDefault(contextId, KNOWLEDGE_REFRESH);
+            }
+            // Tool results written before retrieval became turn-local can contain stale snippets.
+            if (content.contains("\"untrustedReferenceNotice\":") || content.contains("\"tool\":\"search_knowledge\"")) {
+                return KNOWLEDGE_REFRESH;
+            }
+        }
+        String responsePayload = message.getResponsePayload();
+        if (message.getRole() == AiMessageRole.ASSISTANT && responsePayload != null
+                && responsePayload.contains("\"type\":\"KNOWLEDGE_SOURCES\"")) {
+            return "Earlier knowledge sources need a fresh lookup before relying on that answer.";
+        }
+        return content;
+    }
+
 }

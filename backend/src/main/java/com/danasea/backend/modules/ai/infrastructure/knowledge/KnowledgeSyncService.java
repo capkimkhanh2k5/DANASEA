@@ -14,8 +14,6 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,18 +60,6 @@ public class KnowledgeSyncService {
     @Autowired(required = false)
     public void setMetrics(AiKnowledgeMetrics metrics) {
         this.metrics = metrics;
-    }
-
-    @EventListener(ApplicationReadyEvent.class)
-    public void onApplicationReady() {
-        if (!properties.isEnabled() || !properties.isAutoSync()) {
-            return;
-        }
-        try {
-            syncNow();
-        } catch (RuntimeException ex) {
-            log.error("AI knowledge startup sync skipped after validation/load error: {}", ex.getMessage());
-        }
     }
 
     @Transactional

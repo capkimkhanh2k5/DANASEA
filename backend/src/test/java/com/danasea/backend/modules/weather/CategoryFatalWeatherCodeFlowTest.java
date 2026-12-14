@@ -12,10 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,11 +34,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.danasea.backend.modules.weather.application.dtos.AdvanceBookingSafetyRequest;
 import com.danasea.backend.modules.weather.application.dtos.AdvanceBookingSafetyResponse;
-import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto.TimeWindowForecast;
-import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.application.usecases.CheckAdvanceBookingSafetyUseCase;
 import com.danasea.backend.modules.weather.domain.services.CategorySafetyRuleService;
 import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
+import com.danasea.backend.modules.weather.infrastructure.adapters.WeatherProviderAdapter;
+import com.danasea.backend.modules.weather.infrastructure.api.OpenMeteoApiClient;
+import com.danasea.backend.modules.weather.infrastructure.api.dtos.OpenMeteoWeatherResponse;
 import com.danasea.backend.modules.weather.infrastructure.persistence.entities.CategorySafetyRuleJpaEntity;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaCategorySafetyRuleRepository;
 import com.danasea.backend.modules.weather.presentation.controllers.AdminCategorySafetyRuleController;
@@ -132,24 +133,24 @@ class CategoryFatalWeatherCodeFlowTest {
     }
 
     @Test
-    @DisplayName("PATCH category fatalThunderstormCodes evicts cache and blocks WMO 82 in CheckAdvanceBookingSafetyUseCase while preserving global floor")
+    @DisplayName("PATCH category fatalThunderstormCodes evicts cache and blocks WMO 81 in CheckAdvanceBookingSafetyUseCase while preserving global floor")
     void patchCategoryFatalCodesTakesEffectInSlotWeatherEvaluation() throws Exception {
         LocalDate tomorrow = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1);
-        WeatherProviderPort weatherProviderPort = mock(WeatherProviderPort.class);
-        Instant now = Instant.now();
-        when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any())).thenReturn(
-                TimeWindowForecast.builder()
-                        .provider("open-meteo")
-                        .sourceFetchedAt(now.minusSeconds(60))
-                        .validUntil(now.plusSeconds(3600))
-                        .peakWaveHeight(0.3)
-                        .peakWindSpeed(10.0)
-                        .peakWindGust(14.0)
-                        .peakOceanCurrent(0.1)
-                        .minVisibility(8000.0)
-                        .severeWeatherCode(82) // Violent rain showers
-                        .build()
-        );
+        var api = mock(OpenMeteoApiClient.class);
+        var weather = new OpenMeteoWeatherResponse();
+        var hourly = new OpenMeteoWeatherResponse.HourlyData();
+        hourly.setTime(List.of(tomorrow + "T07:00", tomorrow + "T08:00", tomorrow + "T09:00"));
+        hourly.setWeatherCode(List.of(99, 81, 82));
+        hourly.setWindSpeed10m(List.of(10.0, 10.0, 10.0));
+        hourly.setWindGusts10m(List.of(14.0, 14.0, 14.0));
+        hourly.setVisibility(List.of(8000.0, 8000.0, 8000.0));
+        weather.setHourly(hourly);
+        when(api.fetchWeather(anyDouble(), anyDouble())).thenReturn(weather);
+        var weatherProviderPort = new WeatherProviderAdapter(api);
+        var forecast = weatherProviderPort.getTimeWindowForecast(16.08, 108.25, tomorrow,
+                LocalTime.of(8, 0), LocalTime.of(10, 0));
+        assertEquals(82, forecast.getSevereWeatherCode());
+        assertEquals(java.util.Set.of(81, 82), forecast.weatherCodesForEvaluation());
 
         CheckAdvanceBookingSafetyUseCase safetyUseCase = new CheckAdvanceBookingSafetyUseCase(
                 categorySafetyRuleService,
@@ -168,26 +169,26 @@ class CategoryFatalWeatherCodeFlowTest {
                 .longitude(108.25)
                 .build();
 
-        // 1. Before update: populates cache with "95,96,99"; WMO 82 is GREEN
+        // 1. Before update: populates cache with "95,96,99"; WMO 81 is GREEN
         AdvanceBookingSafetyResponse beforeUpdate = safetyUseCase.execute(req);
         assertTrue(beforeUpdate.isSafe());
         assertEquals(WeatherRuleEngine.ALERT_GREEN, beforeUpdate.getAlertLevel());
 
-        // 2. Admin adds WMO 82 via PATCH endpoint using JSON array format
+        // 2. Admin adds WMO 81 via PATCH endpoint using JSON array format
         mockMvc.perform(patch("/api/admin/category-safety-rules/{categoryId}", categoryId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fatalThunderstormCodes\": [95, 96, 99, 82]}"))
+                        .content("{\"fatalThunderstormCodes\": [95, 96, 99, 81]}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fatalThunderstormCodes").value("95,96,99,82"));
+                .andExpect(jsonPath("$.fatalThunderstormCodes").value("95,96,99,81"));
 
         // 2b. CSV payload with whitespace also works and normalizes cleanly
         mockMvc.perform(patch("/api/admin/category-safety-rules/{categoryId}", categoryId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fatalThunderstormCodes\": \" 95, 96, 99, 82 \"}"))
+                        .content("{\"fatalThunderstormCodes\": \" 95, 96, 99, 81 \"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fatalThunderstormCodes").value("95,96,99,82"));
+                .andExpect(jsonPath("$.fatalThunderstormCodes").value("95,96,99,81"));
 
-        // 3. After update: cache was evicted and CheckAdvanceBookingSafetyUseCase now evaluates WMO 82 as RED
+        // 3. After update: cache was evicted and CheckAdvanceBookingSafetyUseCase now evaluates WMO 81 as RED
         AdvanceBookingSafetyResponse afterUpdate = safetyUseCase.execute(req);
         assertFalse(afterUpdate.isSafe());
         assertEquals(WeatherRuleEngine.ALERT_RED, afterUpdate.getAlertLevel());

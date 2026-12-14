@@ -529,6 +529,7 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] DELETE /api/assistant/conversations/{id} (xóa mềm hội thoại)
 
 ### Khám phá, lập lịch trình, cẩm nang biển & hỗ trợ khách hàng — API
+- [x] GET /api/ai/knowledge/{docId} (tài liệu đang hiệu lực, lọc quyền theo người gọi)
 - [x] GET /api/ai/itineraries
 - [x] GET /api/ai/itineraries/page
 - [x] GET /api/ai/itineraries/{id}

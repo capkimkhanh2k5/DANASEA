@@ -207,7 +207,9 @@ class SearchKnowledgeToolAndAccessControlTest {
         assertEquals("KNOWLEDGE_SOURCES", artifact.type());
         assertEquals(1, artifact.sources().size());
         assertEquals("/policy/conservation#coral-and-marine-protection", artifact.sources().getFirst().reference());
-        assertTrue(AssistantArtifactMapperContractHelper.hasPolicyEvidence(objectMapper, artifact));
+        assertFalse(AssistantArtifactMapperContractHelper.hasPolicyEvidence(objectMapper, artifact),
+                "A knowledge snippet cannot verify an order-specific refund claim");
+        assertFalse(objectMapper.valueToTree(artifact.facts()).path("results").get(0).has("snippet"));
 
         // NO_MATCH emits zero sources and fails policy evidence check so model must abstain.
         String noMatchOutput = tool.execute(

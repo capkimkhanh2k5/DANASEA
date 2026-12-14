@@ -498,14 +498,14 @@ public class SlotWeatherMonitoringJob {
         }
 
         WeatherRuleEngine.SafetyEvaluationResult evalResult =
-                weatherRuleEngine.evaluate(
+                weatherRuleEngine.evaluateWindow(
                         rule,
                         forecast.getPeakWaveHeight(),
                         forecast.getPeakWindSpeed(),
                         forecast.getPeakWindGust(),
                         forecast.getPeakOceanCurrent(),
                         forecast.getMinVisibility(),
-                        forecast.getSevereWeatherCode());
+                        forecast.weatherCodesForEvaluation());
 
         String currentLevel = evalResult.getAlertLevel();
         if (currentLevel == null) {

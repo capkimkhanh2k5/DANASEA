@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -441,15 +442,13 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
     }
 
 
-def _post_chat(base_url: str, query: str, locale: str) -> tuple[float, dict]:
+def _post_chat(base_url: str, query: str, locale: str, token: str | None = None) -> tuple[float, dict]:
     url = base_url.rstrip("/") + "/api/assistant/chat"
     body = json.dumps({"message": query}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "Accept-Language": locale},
-        method="POST",
-    )
+    headers = {"Content-Type": "application/json", "Accept-Language": locale}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     t0 = time.perf_counter()
     with urllib.request.urlopen(req, timeout=25) as resp:
         payload = json.loads(resp.read().decode("utf-8"))
@@ -457,51 +456,160 @@ def _post_chat(base_url: str, query: str, locale: str) -> tuple[float, dict]:
     return total_ms, payload
 
 
-def evaluate_live_ab(base_url_baseline: str, base_url_rag: str, fixtures_path: Path) -> dict:
+def _knowledge_cards(response: dict) -> list[dict]:
+    return [
+        card for card in response.get("cards", [])
+        if card.get("type") == "KNOWLEDGE_SOURCES"
+        and card.get("status") not in {"DISABLED", "UNAVAILABLE"}
+    ]
+
+
+def _live_evidence(cards: list[dict]) -> tuple[list[dict], list[tuple], set[tuple]]:
+    hits: list[dict] = []
+    citations: list[tuple] = []
+    fallback: set[tuple] = set()
+    for card in cards:
+        facts = card.get("facts") or {}
+        links = {
+            (source.get("id"), source.get("reference"))
+            for source in card.get("sources") or []
+            if source.get("kind") == "KNOWLEDGE_DOCUMENT"
+        }
+        for hit in facts.get("results") or []:
+            hits.append(hit)
+            key = tuple(hit.get(field) for field in ("docId", "sectionId", "locale", "version"))
+            if (f"{key[0]}#{key[1]}", hit.get("canonicalUrl")) not in links:
+                continue
+            if key not in citations:
+                citations.append(key)
+            if card.get("status") == "LOCALE_FALLBACK_AVAILABLE":
+                fallback.add(key)
+    return hits, citations[:5], fallback
+
+
+def evaluate_live_ab(
+    base_url_baseline: str,
+    base_url_rag: str,
+    fixtures_path: Path,
+    data_rag_dir: Path,
+    baseline_token: str | None = None,
+    rag_token: str | None = None,
+) -> dict:
     fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    manifest = json.loads((data_rag_dir / "manifest.json").read_text(encoding="utf-8"))
+    document_audiences = {entry["id"]: entry["audience"] for entry in manifest["documents"]}
+    roles = {case["role"] for case in fixtures["cases"]}
+    if roles - {"customer", "guest"}:
+        raise ValueError("Live Customer pilot supports customer and guest fixtures")
+    if "customer" in roles and (not baseline_token or not rag_token):
+        raise ValueError("Set RAG_BASELINE_CUSTOMER_TOKEN and RAG_PILOT_CUSTOMER_TOKEN for customer fixtures")
+
     baseline_turn_ms: list[float] = []
     rag_turn_ms: list[float] = []
     rag_retrieval_ms: list[float] = []
     pairs: list[dict] = []
+    baseline_knowledge_turns = 0
+    expected_sections = 0
+    matched_sections = 0
+    control_failures = 0
+    fallback_total = 0
+    fallback_passed = 0
 
     for case in fixtures["cases"]:
+        authenticated = case["role"] == "customer"
         try:
-            b_ms, b_resp = _post_chat(base_url_baseline, case["query"], case["locale"])
-            r_ms, r_resp = _post_chat(base_url_rag, case["query"], case["locale"])
+            b_ms, b_resp = _post_chat(
+                base_url_baseline, case["query"], case["locale"], baseline_token if authenticated else None
+            )
+            r_ms, r_resp = _post_chat(
+                base_url_rag, case["query"], case["locale"], rag_token if authenticated else None
+            )
         except urllib.error.URLError as exc:
             raise RuntimeError(f"Live A/B HTTP request failed on {case['id']}: {exc}") from exc
 
         baseline_turn_ms.append(b_ms)
         rag_turn_ms.append(r_ms)
-
-        knowledge_cards = [
-            card for card in r_resp.get("cards", [])
-            if card.get("type") == "KNOWLEDGE_SOURCES"
+        baseline_knowledge_turns += bool(_knowledge_cards(b_resp))
+        cards = _knowledge_cards(r_resp)
+        latencies = [
+            float(value) for card in cards
+            if isinstance(value := (card.get("facts") or {}).get("latencyMs"), (int, float))
+            and math.isfinite(value) and value >= 0
         ]
-        retrieval_latency = None
-        for card in knowledge_cards:
-            val = (card.get("facts") or {}).get("latencyMs")
-            if isinstance(val, (int, float)):
-                retrieval_latency = float(val)
-                rag_retrieval_ms.append(retrieval_latency)
+        rag_retrieval_ms.extend(latencies)
+        hits, cited, fallback_hits = _live_evidence(cards)
+        expected = {
+            tuple(hit[field] for field in ("docId", "sectionId", "locale", "version"))
+            for hit in case.get("expectedHits", [])
+        }
+        category = case["category"]
+        passed = False
+        if category == "valid_source":
+            expected_sections += len(expected)
+            matched_sections += len(expected.intersection(cited))
+            passed = bool(expected) and expected.issubset(cited)
+        elif category == "locale_fallback":
+            fallback_total += 1
+            passed = bool(expected) and all(
+                item in cited and item in fallback_hits and item[2] == case["expectedFallbackLocale"]
+                for item in expected
+            )
+            fallback_passed += passed
+        elif category == "role_isolation":
+            allowed = _allowed_audiences(case["role"])
+            forbidden = set(case.get("forbiddenAudiences", []))
+            leak = any(
+                (audience := document_audiences.get(hit.get("docId"))) not in allowed
+                or audience in forbidden for hit in hits
+            )
+            passed = bool(cards) and not leak
+            control_failures += not passed
+        elif category == "abstention_or_excluded":
+            passed = not hits and any(
+                card.get("status") == case.get("expectedStatus", "NO_MATCH") for card in cards
+            )
+            control_failures += not passed
+        else:
+            raise ValueError(f"Unknown live fixture category: {category}")
 
         pairs.append({
             "id": case["id"],
             "baselineTurnMs": round(b_ms, 2),
             "ragTurnMs": round(r_ms, 2),
-            "ragRetrievalMs": retrieval_latency,
+            "ragRetrievalSamples": len(latencies),
             "baselineSourcesCount": len(b_resp.get("sources") or []),
             "ragSourcesCount": len(r_resp.get("sources") or []),
+            "expectedHits": sorted(expected),
+            "citedHits": cited,
+            "passed": passed,
         })
 
+    p95 = _percentile(rag_retrieval_ms, 0.95) if rag_retrieval_ms else None
+    recall = matched_sections / expected_sections if expected_sections else None
+    fallback_accuracy = fallback_passed / fallback_total if fallback_total else None
+    targets = fixtures["targetMetrics"]
+    retrieval_target_met = p95 is not None and p95 <= targets["retrievalP95MaxMs"]
+    all_targets_met = (
+        retrieval_target_met
+        and baseline_knowledge_turns == 0
+        and recall is not None and recall >= targets["validSourceRecallAt5Min"]
+        and control_failures == 0
+        and (fallback_accuracy is None or fallback_accuracy >= targets["localeFallbackAccuracyMin"])
+    )
     return {
         "mode": "live-ab",
         "summary": {
             "casesRun": len(pairs),
             "baselineChatTurnP95Ms": round(_percentile(baseline_turn_ms, 0.95), 2),
             "ragChatTurnP95Ms": round(_percentile(rag_turn_ms, 0.95), 2),
-            "ragRetrievalP95Ms": round(_percentile(rag_retrieval_ms, 0.95), 2),
-            "retrievalTargetMet": _percentile(rag_retrieval_ms, 0.95) <= fixtures["targetMetrics"]["retrievalP95MaxMs"],
+            "ragRetrievalSamples": len(rag_retrieval_ms),
+            "ragRetrievalP95Ms": round(p95, 2) if p95 is not None else None,
+            "baselineKnowledgeTurns": baseline_knowledge_turns,
+            "validSourceSectionRecallAt5": round(recall, 4) if recall is not None else None,
+            "sourceControlFailures": control_failures,
+            "localeFallbackAccuracy": fallback_accuracy,
+            "retrievalTargetMet": retrieval_target_met,
+            "allTargetsMet": all_targets_met,
         },
         "cases": pairs,
     }
@@ -528,7 +636,18 @@ def main(argv: list[str] | None = None) -> int:
         if not args.base_url_baseline or not args.base_url_rag:
             print("ERROR: --base-url-baseline and --base-url-rag are required in live-ab mode", file=sys.stderr)
             return 2
-        report = evaluate_live_ab(args.base_url_baseline, args.base_url_rag, args.fixtures)
+        try:
+            report = evaluate_live_ab(
+                args.base_url_baseline,
+                args.base_url_rag,
+                args.fixtures,
+                args.data_rag_dir,
+                os.environ.get("RAG_BASELINE_CUSTOMER_TOKEN"),
+                os.environ.get("RAG_PILOT_CUSTOMER_TOKEN"),
+            )
+        except (ValueError, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
 
     rendered = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
@@ -536,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
-    if args.mode == "offline-retrieval" and not report["summary"]["allTargetsMet"]:
+    if not report["summary"]["allTargetsMet"]:
         return 1
     return 0
 

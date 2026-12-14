@@ -47,6 +47,17 @@ public class WeatherRuleEngine {
                                            Double oceanCurrent,
                                            Double visibility,
                                            Integer weatherCode) {
+        return evaluateWindow(rule, waveHeight, windSpeed, windGust, oceanCurrent, visibility,
+                weatherCode == null ? Set.of() : Set.of(weatherCode));
+    }
+
+    public SafetyEvaluationResult evaluateWindow(CategorySafetyRule rule,
+                                                  Double waveHeight,
+                                                  Double windSpeed,
+                                                  Double windGust,
+                                                  Double oceanCurrent,
+                                                  Double visibility,
+                                                  Set<Integer> weatherCodes) {
         if (rule == null) {
             rule = CategorySafetyRule.getBySlug("default");
         }
@@ -57,9 +68,12 @@ public class WeatherRuleEngine {
         List<SafetyFinding> yellowFindings = new ArrayList<>();
 
         // 1. Kiểm tra giông bão sấm sét: luôn giữ mức chặn toàn cục tối thiểu và bổ sung mã theo danh mục
-        if (weatherCode != null && resolveEffectiveFatalCodes(rule).contains(weatherCode)) {
-            redViolations.add("Dangerous thunderstorm activity detected (WMO code: " + weatherCode + ")");
-            redFindings.add(new SafetyFinding("thunderstorm", new Object[]{weatherCode}));
+        if (!weatherCodes.isEmpty()) {
+            Set<Integer> fatalCodes = resolveEffectiveFatalCodes(rule);
+            for (int weatherCode : weatherCodes.stream().filter(fatalCodes::contains).sorted().toList()) {
+                redViolations.add("Dangerous thunderstorm activity detected (WMO code: " + weatherCode + ")");
+                redFindings.add(new SafetyFinding("thunderstorm", new Object[]{weatherCode}));
+            }
         }
 
         // 2. Kiểm tra chiều cao sóng biển (Wave Height)

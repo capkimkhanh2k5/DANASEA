@@ -37,6 +37,12 @@ logging:
     format:
       console: ecs
 
+ai:
+  knowledge:
+    enabled: ${AI_KNOWLEDGE_ENABLED:false}
+    auto-sync: ${AI_KNOWLEDGE_AUTO_SYNC:false}
+    customer-enabled: ${AI_KNOWLEDGE_CUSTOMER_ENABLED:false}
+
 danasea:
   payment:
     payos:

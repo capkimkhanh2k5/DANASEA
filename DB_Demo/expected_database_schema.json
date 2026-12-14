@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V66",
+  "reviewedMigrations": "V1-V67",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -15,6 +15,9 @@
     "ai_itinerary_previews": "replace",
     "ai_itinerary_proposals": "replace",
     "ai_itinerary_revisions": "replace",
+    "ai_knowledge_corpus_syncs": "preserve",
+    "ai_knowledge_documents": "preserve",
+    "ai_knowledge_sections": "preserve",
     "ai_marine_briefings": "replace",
     "ai_messages": "replace",
     "ai_recommendation_feedback": "replace",
@@ -1082,6 +1085,300 @@
             "uuid",
             false,
             ""
+          ],
+          [
+            "created_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "updated_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "public.ai_knowledge_corpus_syncs",
+        "kind": "r",
+        "columns": [
+          [
+            "id",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "corpus_version",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "manifest_sha256",
+            "character varying(64)",
+            true,
+            ""
+          ],
+          [
+            "source_origin",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "document_count",
+            "integer",
+            true,
+            ""
+          ],
+          [
+            "section_count",
+            "integer",
+            true,
+            ""
+          ],
+          [
+            "status",
+            "character varying(32)",
+            true,
+            ""
+          ],
+          [
+            "error_summary",
+            "text",
+            false,
+            ""
+          ],
+          [
+            "synced_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "created_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "updated_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "public.ai_knowledge_documents",
+        "kind": "r",
+        "columns": [
+          [
+            "id",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "doc_id",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "locale",
+            "character varying(16)",
+            true,
+            ""
+          ],
+          [
+            "audience",
+            "character varying(32)",
+            true,
+            ""
+          ],
+          [
+            "owner_vendor_id",
+            "uuid",
+            false,
+            ""
+          ],
+          [
+            "required_permission",
+            "character varying(120)",
+            false,
+            ""
+          ],
+          [
+            "version",
+            "character varying(32)",
+            true,
+            ""
+          ],
+          [
+            "status",
+            "character varying(32)",
+            true,
+            ""
+          ],
+          [
+            "indexable",
+            "boolean",
+            true,
+            ""
+          ],
+          [
+            "title",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "canonical_url",
+            "text",
+            false,
+            ""
+          ],
+          [
+            "source_path",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "content_sha256",
+            "character varying(64)",
+            true,
+            ""
+          ],
+          [
+            "effective_from",
+            "timestamp with time zone",
+            false,
+            ""
+          ],
+          [
+            "revoked_at",
+            "timestamp with time zone",
+            false,
+            ""
+          ],
+          [
+            "corpus_version",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "body_markdown",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "created_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "updated_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "public.ai_knowledge_sections",
+        "kind": "r",
+        "columns": [
+          [
+            "id",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "document_id",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "doc_id",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "locale",
+            "character varying(16)",
+            true,
+            ""
+          ],
+          [
+            "audience",
+            "character varying(32)",
+            true,
+            ""
+          ],
+          [
+            "owner_vendor_id",
+            "uuid",
+            false,
+            ""
+          ],
+          [
+            "required_permission",
+            "character varying(120)",
+            false,
+            ""
+          ],
+          [
+            "section_id",
+            "character varying(120)",
+            true,
+            ""
+          ],
+          [
+            "section_order",
+            "integer",
+            true,
+            ""
+          ],
+          [
+            "section_title",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "content",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "normalized_title",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "normalized_content",
+            "text",
+            true,
+            ""
+          ],
+          [
+            "search_vector",
+            "tsvector",
+            false,
+            "s"
           ],
           [
             "created_at",
@@ -6567,6 +6864,19 @@
           "id"
         ],
         "definition": "FOREIGN KEY (proposal_id) REFERENCES ai_itinerary_proposals(id)",
+        "validated": true
+      },
+      {
+        "name": "ai_knowledge_sections_document_id_fkey",
+        "child": "public.ai_knowledge_sections",
+        "parent": "public.ai_knowledge_documents",
+        "childcolumns": [
+          "document_id"
+        ],
+        "parentcolumns": [
+          "id"
+        ],
+        "definition": "FOREIGN KEY (document_id) REFERENCES ai_knowledge_documents(id) ON DELETE CASCADE",
         "validated": true
       },
       {

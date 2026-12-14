@@ -2,6 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -34,6 +35,45 @@ class EvalRagHarnessTest(unittest.TestCase):
         self.assertEqual(summary["localeFallbackAccuracy"], 1.0)
         self.assertLessEqual(summary["retrievalLatencyP95Ms"], 300.0)
         self.assertTrue(summary["allTargetsMet"])
+
+    def test_live_ab_rejects_a_turn_without_retrieval_samples(self):
+        with patch.object(self.module, "_post_chat", return_value=(20.0, {"cards": []})):
+            summary = self.module.evaluate_live_ab(
+                "baseline", "pilot", self.repo_root / "DataRAG/evaluation/customer-pilot-fixtures.json",
+                self.repo_root / "DataRAG", "baseline-fixture-token", "pilot-fixture-token",
+            )["summary"]
+        self.assertEqual(summary["ragRetrievalSamples"], 0)
+        self.assertIsNone(summary["ragRetrievalP95Ms"])
+        self.assertFalse(summary["retrievalTargetMet"])
+        self.assertFalse(summary["allTargetsMet"])
+
+    def test_live_ab_checks_cited_section_version_and_authenticated_fixture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fixture_file = Path(folder) / "fixtures.json"
+            fixtures = json.loads((self.repo_root / "DataRAG/evaluation/customer-pilot-fixtures.json").read_text())
+            case = fixtures["cases"][0]
+            case["expectedHits"] = case["expectedHits"][:1]
+            fixtures["cases"] = [case]
+            fixture_file.write_text(json.dumps(fixtures))
+            hit = {**case["expectedHits"][0], "canonicalUrl": "/policy/booking-guide#shared-and-private"}
+            source = {
+                "kind": "KNOWLEDGE_DOCUMENT",
+                "id": f'{hit["docId"]}#{hit["sectionId"]}',
+                "reference": hit["canonicalUrl"],
+            }
+            live = {"cards": [{
+                "type": "KNOWLEDGE_SOURCES", "status": "OK",
+                "facts": {"latencyMs": 17, "results": [hit]}, "sources": [source],
+            }]}
+            for version, expected_success in ((hit["version"], True), ("outdated", False)):
+                hit["version"] = version
+                with patch.object(self.module, "_post_chat", side_effect=[(20, {"cards": []}), (25, live)]) as post:
+                    report = self.module.evaluate_live_ab(
+                        "baseline", "pilot", fixture_file, self.repo_root / "DataRAG",
+                        "baseline-fixture-token", "pilot-fixture-token",
+                    )
+                self.assertEqual(post.call_args.args[-1], "pilot-fixture-token")
+                self.assertEqual(report["summary"]["allTargetsMet"], expected_success)
 
     def test_detects_role_isolation_when_vendor_doc_approved(self):
         with tempfile.TemporaryDirectory() as tmp:
