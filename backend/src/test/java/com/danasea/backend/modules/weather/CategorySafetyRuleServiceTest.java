@@ -294,6 +294,39 @@ class CategorySafetyRuleServiceTest {
             );
             verify(repository, never()).save(any());
         }
+
+        @Test
+        @DisplayName("Chuẩn hóa chuỗi fatalThunderstormCodes hợp lệ (loại khoảng trắng và trùng lặp)")
+        void updateRule_normalizesValidFatalThunderstormCodes() {
+            when(repository.findByCategoryId(categoryId)).thenReturn(Optional.of(sampleEntity));
+            when(repository.save(any(CategorySafetyRuleJpaEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            UpdateCategorySafetyRuleRequest request = UpdateCategorySafetyRuleRequest.builder()
+                    .fatalThunderstormCodes(" 95, 96, 99, 82, 82 ")
+                    .build();
+
+            CategorySafetyRule updated = service.updateRule(categoryId, request);
+            assertEquals("95,96,99,82", updated.getFatalThunderstormCodes());
+        }
+
+        @Test
+        @DisplayName("Từ chối các chuỗi fatalThunderstormCodes rỗng, có dấu phẩy thừa, ngoài phạm vi 0..99 hoặc không phải số")
+        void updateRule_rejectsInvalidFatalThunderstormCodes() {
+            when(repository.findByCategoryId(categoryId)).thenReturn(Optional.of(sampleEntity));
+
+            for (String badCodes : List.of("", "   ", "95,,96", ",95", "95,", "95,abc", "95.5", "-1,95", "+95", "95,100")) {
+                UpdateCategorySafetyRuleRequest request = UpdateCategorySafetyRuleRequest.builder()
+                        .fatalThunderstormCodes(badCodes)
+                        .build();
+
+                assertThrows(
+                        InvalidSafetyRuleThresholdException.class,
+                        () -> service.updateRule(categoryId, request),
+                        "Expected rejection for fatalThunderstormCodes: '" + badCodes + "'"
+                );
+            }
+            verify(repository, never()).save(any());
+        }
     }
 
     @Configuration

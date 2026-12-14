@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "2026.12.13-customer-pilot.1",
+  "files": {
+    "knowledge/admin/cases-refunds-and-risk.en.md": "5b244d2dca5c8b93541d6ad70df2998fe2fb5be9ad21bddd99be1874b31aa75d",
+    "knowledge/admin/cases-refunds-and-risk.md": "ef26f87e2e892091678d40c1253da70ebb46350ecca375f21a08736c1a3472ef",
+    "knowledge/admin/weather-vendor-and-reporting.en.md": "645a1bdeea3615aba97872bcc2e20bcfe85cef60d0a36e9dba9a7847ab5fbcda",
+    "knowledge/admin/weather-vendor-and-reporting.md": "a9e1bc61eea4626095e260ba3292eec6a1fc3c20d9ba5fa5caa7128a09c29cd8",
+    "knowledge/customer/booking-and-check-in.en.md": "eadce7f3180605b874e08218679b86a7d5bd8605fc5f4e4e7175ab46d070930c",
+    "knowledge/customer/booking-and-check-in.vi.md": "3339ee7e90e368bba4ea07d00db4d30851ada3ef02ab100c0e3480b053d3ed26",
+    "knowledge/customer/discovery-and-reviews.en.md": "263054e3f6f843f978bd141e0513a294214b8a159e8983f44f8b3ca84c07dab2",
+    "knowledge/customer/discovery-and-reviews.md": "34d85fefb38d81b34670352e683314d078cc7351a65b128948f0cdfefb298dcb",
+    "knowledge/customer/participation-and-conservation.en.md": "fc0a4e87a68c996ae5c8405ae817acf45ad43ee860c62b2dea5b2d13e5021364",
+    "knowledge/customer/participation-and-conservation.md": "2e1de882dfa12855970489e19dadd233b2d58c25f06b85d59723e180702af9f5",
+    "knowledge/customer/privacy-and-account.en.md": "e1c9d6f5ce64fb2bf27bcbb640d5bbfcca725479a8fb02eef65f02581804b374",
+    "knowledge/customer/privacy-and-account.md": "33fc08b5e7f0b08926135d3fdd91418638e2840b36ac26c285161d65554f28c3",
+    "knowledge/customer/refunds-and-support.en.md": "96fce8e01351f2909507437d9614187d7606740d92bb378411d8b2398a0ddc69",
+    "knowledge/customer/refunds-and-support.vi.md": "467c0f63d132a0ea03985c01a3829cbd5137cd4b9f39a931e580ae19b828ca9b",
+    "knowledge/customer/weather-and-sea-safety.en.md": "47d69e6ff2e4cfe2aaa876a15f524367bcab73c006312de1b12ca8daf69b97a4",
+    "knowledge/customer/weather-and-sea-safety.md": "b9e083ee3c7b6047e93bedfdddab8dee89ada0c630f87a5c2882bc18712f5365",
+    "knowledge/vendor/departure-and-incidents.en.md": "24affb0f47ff796f3dcc737a1f0b284413d1d3ae087913375415be919b886c2e",
+    "knowledge/vendor/departure-and-incidents.md": "38e8bec460ad6d4703a327f181ccd08d06339e7bc655bfc4437a9ea79acd7d8f",
+    "knowledge/vendor/onboarding-and-listings.en.md": "23a6910abfb14daf163d990224134a285825dcf6b2bb3eee22bbfc2f27cc6ee7",
+    "knowledge/vendor/onboarding-and-listings.md": "50b48336ba3a7a2b8ee14b6be0b2b576b739ee160668c88484e91abae4339e6f",
+    "knowledge/vendor/reviews-and-settlement.en.md": "75071ae7c6e60d120898fbe5c3388775eda531066394c06b7c6b6b66007d31be",
+    "knowledge/vendor/reviews-and-settlement.md": "e4c9e7966caee18caa9f5476f2dbd9416a206221ae653607fb5de849fdc48b21",
+    "manifest.json": "6d9603b358a368781ba3df14ad16d1719561d9d8dc47c1992077bf90f42680a6"
+  }
+}

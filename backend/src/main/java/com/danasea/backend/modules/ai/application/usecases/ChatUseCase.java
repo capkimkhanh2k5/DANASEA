@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -36,6 +37,7 @@ import com.danasea.backend.modules.ai.application.tools.ToolExecutor;
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
+import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
@@ -46,6 +48,8 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMess
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -150,7 +154,14 @@ public class ChatUseCase {
     private CustomerPreferenceUseCase customerPreferences;
     private AiEntityReferenceResolver entityResolver;
     private AiEvalFaultInjector evalFaultInjector;
+    private MeterRegistry meterRegistry;
+    private final ThreadLocal<Long> activeTurnStartNs = new ThreadLocal<>();
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    void setMeterRegistry(MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
+    }
 
     @Autowired(required = false)
     void setEvalFaultInjector(AiEvalFaultInjector evalFaultInjector) {
@@ -227,8 +238,11 @@ public class ChatUseCase {
     private LlmResponse processMessageInternal(
             UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId,
             String contextType, String contextId) {
+        activeTurnStartNs.set(System.nanoTime());
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
             return processWithinBudget(conversationId, userMessageContent, language, userId, contextType, contextId);
+        } finally {
+            activeTurnStartNs.remove();
         }
     }
 
@@ -779,8 +793,14 @@ public class ChatUseCase {
     private String runToolExecutor(ToolExecutor executor, String arguments, SupportedLanguage language,
                                    UUID conversationId, UUID userId, ToolCall call) {
         try {
-            return language == null ? executor.execute(arguments)
-                    : executor.execute(arguments, new ToolExecutionContext(language, conversationId, userId));
+            if (language == null) {
+                return executor.execute(arguments);
+            }
+            KnowledgeAccessScope scope = KnowledgeAccessScope.fromSecurityContext();
+            if (scope.role() == KnowledgeAccessScope.Role.GUEST && userId != null) {
+                scope = KnowledgeAccessScope.customer(userId);
+            }
+            return executor.execute(arguments, new ToolExecutionContext(language, conversationId, userId, scope));
         } catch (RuntimeException exception) {
             log.warn("Assistant tool {} failed", call.getName());
             return "{\"errorCode\":\"AI_TOOL_UNAVAILABLE\"}";
@@ -810,6 +830,13 @@ public class ChatUseCase {
         List<String> cardTools = cards.stream().map(AssistantArtifact::tool).filter(Objects::nonNull).toList();
         log.info("AI_CHAT_ROUTE_TRACE role=CUSTOMER conversationId={} route={} toolCount={} tools={}",
                 conversationId, route, cardTools.size(), cardTools);
+        Long startedNs = activeTurnStartNs.get();
+        if (meterRegistry != null && startedNs != null) {
+            Timer.builder("danasea.ai.chat.turn.latency")
+                    .tag("route", route == null || route.isBlank() ? "fast_path" : route)
+                    .register(meterRegistry)
+                    .record(Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L), TimeUnit.MILLISECONDS);
+        }
         response.setCards(List.copyOf(cards));
         Set<String> required = new LinkedHashSet<>();
         cards.forEach(card -> required.addAll(card.requiredInputs()));

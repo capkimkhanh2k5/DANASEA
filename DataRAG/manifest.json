@@ -2,15 +2,16 @@
   "schemaVersion": 1,
   "baselineCommit": "ae0b33eb9ac7bff53dd2a3fea1d4c6da6c81c87d",
   "reviewedOn": "2026-12-13",
+  "corpusVersion": "2026.12.13-customer-pilot.1",
   "documents": [
     {
       "id": "customer-booking-check-in",
       "path": "knowledge/customer/booking-and-check-in.vi.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
         "POL-01",
@@ -26,8 +27,15 @@
       "referenceIds": [
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/booking-guide",
+      "sectionIds": [
+        "select-and-hold",
+        "group-and-waiver",
+        "payment-and-qr",
+        "shared-and-private",
+        "before-departure"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -35,9 +43,9 @@
       "path": "knowledge/customer/booking-and-check-in.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
         "POL-01",
@@ -53,8 +61,15 @@
       "referenceIds": [
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/booking-guide",
+      "sectionIds": [
+        "select-and-hold",
+        "group-and-waiver",
+        "payment-and-qr",
+        "shared-and-private",
+        "before-departure"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -62,9 +77,9 @@
       "path": "knowledge/customer/refunds-and-support.vi.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Customer Ops + Finance",
       "reviewItems": [
         "POL-02",
@@ -81,8 +96,14 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/refund",
+      "sectionIds": [
+        "cancellation-preview",
+        "weather-and-operator-changes",
+        "reschedule-request",
+        "dispute-and-refund-status"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -90,9 +111,9 @@
       "path": "knowledge/customer/refunds-and-support.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Customer Ops + Finance",
       "reviewItems": [
         "POL-02",
@@ -109,8 +130,14 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/refund",
+      "sectionIds": [
+        "cancellation-preview",
+        "weather-and-operator-changes",
+        "reschedule-request",
+        "dispute-and-refund-status"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -118,9 +145,9 @@
       "path": "knowledge/customer/weather-and-sea-safety.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Safety + Customer Ops",
       "reviewItems": [
         "POL-03",
@@ -136,8 +163,14 @@
         "VN-07",
         "REF-01"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/safety",
+      "sectionIds": [
+        "assessment-colours",
+        "forecast-confidence",
+        "marine-measurements",
+        "official-bulletins"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -145,9 +178,9 @@
       "path": "knowledge/customer/weather-and-sea-safety.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Safety + Customer Ops",
       "reviewItems": [
         "POL-03",
@@ -163,8 +196,14 @@
         "VN-07",
         "REF-01"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/safety",
+      "sectionIds": [
+        "assessment-colours",
+        "forecast-confidence",
+        "marine-measurements",
+        "official-bulletins"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -172,9 +211,9 @@
       "path": "knowledge/customer/participation-and-conservation.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Safety + Vendor Ops",
       "reviewItems": [
         "POL-06",
@@ -191,8 +230,12 @@
         "DN-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/conservation",
+      "sectionIds": [
+        "participation-requirements",
+        "coral-and-marine-protection"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -274,9 +317,9 @@
       "path": "knowledge/customer/discovery-and-reviews.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
         "POL-09"
@@ -290,8 +333,13 @@
         "VN-01",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/terms",
+      "sectionIds": [
+        "discovery-search",
+        "compare-promos-itinerary",
+        "reviews-guidelines"
+      ],
       "approvedOn": "2026-12-13"
     },
     {

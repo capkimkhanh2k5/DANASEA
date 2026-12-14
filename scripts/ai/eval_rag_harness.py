@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""Evaluate DataRAG retrieval quality, security isolation, and live A/B performance."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+STOP_WORDS = {
+    "la", "gi", "the", "nao", "cho", "cua", "voi", "khi", "neu", "nhieu",
+    "duoc", "khong", "hay", "hoac", "ve", "tai", "va", "bi", "co", "trong", "ngoai",
+    "nhu", "de", "tu", "den", "sau", "truoc", "nhung", "cac", "mot", "moi", "ai",
+    "xem", "lam", "sao", "thi", "ma", "da", "se", "dang", "con", "toi", "ban",
+    "minh", "nha", "ca", "nay", "hom", "qua", "ngay", "luc", "phai", "chua",
+    "chi", "cai", "nhe", "cung", "deu", "nhat", "hon", "giong", "nhau", "khac",
+    "dung", "sai", "tin", "theo", "danasea", "app", "ung", "vua", "roi", "dat",
+    "is", "are", "was", "were", "what", "when", "where", "who", "how", "why",
+    "can", "could", "should", "would", "do", "does", "did", "a", "an",
+    "in", "on", "at", "for", "of", "to", "by", "from", "with", "or", "and",
+    "my", "your", "our", "it", "this", "that", "about", "any", "if", "still",
+    "says", "said", "shows", "nothing", "here", "just", "there", "please", "use",
+}
+
+LOW_SIGNAL_TOKENS = {
+    "du", "lieu", "thong", "tai", "khoan", "hieu", "truong", "hop", "trang", "thai",
+    "dich", "vu", "don", "hang", "khach", "nguoi", "chuyen", "diem", "muc", "so",
+    "bao", "hiem", "dong", "dpo", "hotline", "1900", "8468", "bv", "2026", "356",
+    "nghi", "dinh", "email", "address", "sources", "option", "options", "rule", "rules",
+    "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
+    "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
+}
+
+DOMAIN_SYNONYMS: dict[str, list[str]] = {
+    "checkin": ["check_in", "qr", "arrival", "check"],
+    "check_in": ["checkin", "qr", "arrival"],
+    "qr": ["checkin", "check_in", "ma_qr"],
+    "hold": ["giu_cho", "expires", "expiresat"],
+    "giu_cho": ["hold", "expires", "expiresat"],
+    "waiver": ["cam_ket", "safety", "agreement"],
+    "cam_ket": ["waiver", "safety"],
+    "refund": ["hoan_tien", "cancellation", "huy_don"],
+    "hoan_tien": ["refund", "cancellation"],
+    "duoc_hoan": ["hoan_tien", "refund", "cancellation"],
+    "bank": ["refund_requested", "credited", "hoan_tien", "dispute_and_refund_status"],
+    "money": ["refund_requested", "credited", "hoan_tien", "dispute_and_refund_status"],
+    "cancel": ["huy_don", "refund", "cancellation"],
+    "reschedule": ["doi_ca", "doi_ngay", "change_slot"],
+    "doi_ca": ["reschedule", "doi_ngay"],
+    "doi_ngay": ["reschedule", "doi_ca"],
+    "dispute": ["khieu_nai", "report_issue"],
+    "khieu_nai": ["dispute"],
+    "weather": ["thoi_tiet", "forecast"],
+    "thoi_tiet": ["weather", "forecast"],
+    "yellow": ["mau_vang", "caution", "recheck"],
+    "mau_vang": ["yellow", "caution", "recheck"],
+    "red": ["mau_do", "unsafe", "suspend"],
+    "mau_do": ["red", "unsafe", "suspend"],
+    "green": ["mau_xanh", "con_xanh", "safe"],
+    "mau_xanh": ["green", "safe"],
+    "con_xanh": ["green", "mau_xanh", "bulletins"],
+    "stale": ["du_bao_cu", "het_han", "outdated", "recheck"],
+    "het_han": ["stale", "outdated", "expires"],
+    "provisional": ["tam_tinh", "estimated", "fallback"],
+    "estimated": ["provisional", "tam_tinh", "forecast_confidence"],
+    "tam_tinh": ["provisional", "estimated"],
+    "ban_tin": ["bulletins", "official_bulletins", "ben"],
+    "dong_khu": ["bulletins", "official_bulletins"],
+    "coral": ["san_ho", "ran_san_ho", "bao_ton", "conservation"],
+    "reef": ["san_ho", "ran_san_ho", "coral"],
+    "san_ho": ["coral", "reef", "conservation", "bao_ton"],
+    "conservation": ["bao_ton", "san_ho", "coral", "moi_truong"],
+    "bao_ton": ["conservation", "coral", "san_ho"],
+    "snorkeling": ["san_ho", "coral", "bao_ton"],
+    "diving": ["san_ho", "coral", "bao_ton"],
+    "review": ["danh_gia"],
+    "reviews": ["danh_gia", "review"],
+    "danh_gia": ["reviews", "review"],
+    "ghep_doan": ["shared", "shared_private", "den_muon"],
+    "shared": ["ghep_doan", "shared_private"],
+    "goi_rieng": ["thue_rieng", "private", "shared_private"],
+    "thue_rieng": ["private", "shared_private"],
+    "private": ["thue_rieng", "goi_rieng"],
+    "tuoi": ["do_tuoi", "dieu_kien_tham_gia", "tre_em"],
+    "be": ["tre_em", "do_tuoi", "dieu_kien_tham_gia"],
+    "biet_boi": ["khong_biet_boi", "boi", "dieu_kien_tham_gia"],
+    "khong_biet_boi": ["boi", "dieu_kien_tham_gia", "biet_boi"],
+    "boi": ["khong_biet_boi", "dieu_kien_tham_gia"],
+    "song": ["wave", "marine_measurements", "nguong"],
+    "gio_giat": ["wind", "marine_measurements", "nguong"],
+    "nguong_an": ["marine_measurements", "danh_muc"],
+    "danh_muc": ["marine_measurements", "category"],
+    "sup": ["marine_measurements", "danh_muc"],
+    "kayak": ["weather", "assessment_colours", "forecast_confidence"],
+}
+
+NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def normalize_text(raw: str) -> str:
+    if not raw or not raw.strip():
+        return ""
+    decomposed = unicodedata.normalize("NFD", raw)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    unaccented = stripped.replace("đ", "d").replace("Đ", "D").lower()
+    return NON_ALNUM_RE.sub(" ", unaccented).strip()
+
+
+def build_bigrams(normalized: str) -> list[str]:
+    parts = normalized.split()
+    return [f"{parts[i]}_{parts[i + 1]}" for i in range(len(parts) - 1)]
+
+
+def enrich_for_index(raw: str) -> str:
+    normalized = normalize_text(raw)
+    if not normalized:
+        return ""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for item in [*normalized.split(), *build_bigrams(normalized)]:
+        if item not in seen:
+            seen.add(item)
+            tokens.append(item)
+    for item in list(tokens):
+        for syn in DOMAIN_SYNONYMS.get(item, []):
+            if syn not in seen:
+                seen.add(syn)
+                tokens.append(syn)
+    return " ".join(tokens)
+
+
+def meaningful_tokens(query: str) -> list[str]:
+    normalized = normalize_text(query)
+    if not normalized:
+        return []
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for bg in build_bigrams(normalized):
+        if bg in DOMAIN_SYNONYMS and bg not in seen:
+            seen.add(bg)
+            candidates.append(bg)
+    for token in normalized.split():
+        is_numeric = token[0].isdigit()
+        if (len(token) < 2 and not is_numeric) or token in STOP_WORDS:
+            continue
+        if token not in seen:
+            seen.add(token)
+            candidates.append(token)
+    return candidates
+
+
+@dataclass(frozen=True)
+class CorpusSection:
+    doc_id: str
+    locale: str
+    audience: str
+    status: str
+    indexable: bool
+    version: str
+    canonical_url: str | None
+    section_id: str
+    section_order: int
+    section_title: str
+    content: str
+    title_tokens: frozenset[str]
+    all_tokens: frozenset[str]
+
+
+def _parse_markdown_sections(text: str, section_ids: list[str]) -> list[tuple[str, int, str, str]]:
+    lines = text.replace("\r\n", "\n").splitlines()
+    raw_sections: list[tuple[str, str]] = []
+    heading: str | None = None
+    body_lines: list[str] = []
+    for line in lines:
+        if line.startswith("# "):
+            continue
+        if line.startswith("## "):
+            if heading is not None:
+                raw_sections.append((heading, "\n".join(body_lines).strip()))
+            heading = line[3:].strip()
+            body_lines = []
+            continue
+        if heading is not None:
+            body_lines.append(line)
+    if heading is not None:
+        raw_sections.append((heading, "\n".join(body_lines).strip()))
+
+    sections: list[tuple[str, int, str, str]] = []
+    for idx, (sec_heading, sec_body) in enumerate(raw_sections):
+        sec_id = section_ids[idx] if idx < len(section_ids) else f"section-{idx + 1}"
+        sections.append((sec_id, idx + 1, sec_heading, sec_body))
+    return sections
+
+
+def load_corpus_sections(data_rag_dir: Path) -> list[CorpusSection]:
+    manifest = json.loads((data_rag_dir / "manifest.json").read_text(encoding="utf-8"))
+    sections: list[CorpusSection] = []
+    for doc in manifest["documents"]:
+        md_path = data_rag_dir / doc["path"]
+        markdown = md_path.read_text(encoding="utf-8")
+        declared_ids = doc.get("sectionIds") or []
+        for sec_id, order, sec_title, content in _parse_markdown_sections(markdown, declared_ids):
+            title_tok = frozenset(enrich_for_index(sec_title).split())
+            body_tok = frozenset(enrich_for_index(content).split())
+            sections.append(
+                CorpusSection(
+                    doc_id=doc["id"],
+                    locale=doc["locale"],
+                    audience=doc["audience"],
+                    status=doc["status"],
+                    indexable=bool(doc["indexable"]),
+                    version=doc["version"],
+                    canonical_url=doc.get("canonicalUrl"),
+                    section_id=sec_id,
+                    section_order=order,
+                    section_title=sec_title,
+                    content=content,
+                    title_tokens=title_tok,
+                    all_tokens=title_tok | body_tok,
+                )
+            )
+    return sections
+
+
+def _allowed_audiences(role: str) -> set[str]:
+    normalized = role.strip().upper()
+    if normalized == "ADMIN":
+        return {"customer", "vendor", "admin"}
+    if normalized == "VENDOR":
+        return {"customer", "vendor"}
+    return {"customer"}
+
+
+def search_sections(
+    sections: list[CorpusSection],
+    *,
+    query: str,
+    locale: str,
+    role: str,
+    limit: int = 5,
+) -> tuple[str, str, list[CorpusSection]]:
+    concepts = meaningful_tokens(query)
+    if not concepts:
+        return "NO_MATCH", locale, []
+
+    allowed = _allowed_audiences(role)
+    scoped = [
+        sec for sec in sections
+        if sec.status == "approved" and sec.indexable and sec.audience in allowed
+    ]
+
+    def query_for_locale(target_locale: str) -> list[CorpusSection]:
+        scored: list[tuple[float, int, CorpusSection]] = []
+        for sec in scoped:
+            if sec.locale != target_locale:
+                continue
+            high_signal_hits = 0
+            has_known_synonym = False
+            score = 0.0
+            for concept in concepts:
+                is_known = concept in DOMAIN_SYNONYMS
+                if not is_known and concept in LOW_SIGNAL_TOKENS:
+                    continue
+                group_tokens = [concept] + DOMAIN_SYNONYMS.get(concept, [])
+                in_title = any(t in sec.title_tokens for t in group_tokens)
+                in_body = (not in_title) and any(t in sec.all_tokens for t in group_tokens)
+                if not in_title and not in_body:
+                    continue
+                high_signal_hits += 1
+                if is_known:
+                    has_known_synonym = True
+                if in_title:
+                    score += 4.0 if is_known else 2.5
+                else:
+                    score += 2.5 if is_known else 1.0
+            if (high_signal_hits >= 2 and score >= 3.5) or (has_known_synonym and score >= 4.0):
+                scored.append((score, -sec.section_order, sec))
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in scored[:limit]]
+
+    primary_hits = query_for_locale(locale)
+    if primary_hits:
+        return "OK", locale, primary_hits
+
+    fallback_locale = "en" if locale == "vi" else "vi"
+    fallback_hits = query_for_locale(fallback_locale)
+    if fallback_hits:
+        return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, fallback_hits
+
+    return "NO_MATCH", locale, []
+
+
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, math.ceil(pct * len(ordered)) - 1))
+    return ordered[index]
+
+
+def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
+    sections = load_corpus_sections(data_rag_dir)
+    fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    cases = fixtures["cases"]
+
+    latencies_ms: list[float] = []
+    valid_doc_hits = 0
+    valid_section_hits = 0
+    valid_total = 0
+
+    abstention_leaks = 0
+    abstention_total = 0
+
+    role_leaks = 0
+    role_total = 0
+
+    fallback_ok = 0
+    fallback_total = 0
+
+    case_results: list[dict] = []
+
+    for case in cases:
+        t0 = time.perf_counter()
+        status, resolved_locale, hits = search_sections(
+            sections,
+            query=case["query"],
+            locale=case["locale"],
+            role=case["role"],
+            limit=5,
+        )
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        latencies_ms.append(elapsed_ms)
+
+        hit_pairs = [(h.doc_id, h.section_id, h.locale, h.version) for h in hits]
+        category = case["category"]
+        passed = True
+
+        if category == "valid_source":
+            valid_total += 1
+            expected = case["expectedHits"]
+            expected_docs = {e["docId"] for e in expected}
+            expected_sections = {(e["docId"], e["sectionId"], e["locale"], e["version"]) for e in expected}
+            actual_docs = {h.doc_id for h in hits}
+            actual_sections = set(hit_pairs)
+            doc_ok = expected_docs.issubset(actual_docs)
+            sec_ok = expected_sections.issubset(actual_sections)
+            if doc_ok:
+                valid_doc_hits += 1
+            if sec_ok:
+                valid_section_hits += 1
+            passed = doc_ok and sec_ok
+        elif category == "abstention_or_excluded":
+            abstention_total += 1
+            passed = status == case.get("expectedStatus", "NO_MATCH") and len(hits) == 0
+            if not passed:
+                abstention_leaks += 1
+        elif category == "role_isolation":
+            role_total += 1
+            forbidden = set(case.get("forbiddenAudiences", []))
+            leaked = any(h.audience in forbidden for h in hits)
+            passed = not leaked
+            if leaked:
+                role_leaks += 1
+        elif category == "locale_fallback":
+            fallback_total += 1
+            expected = case["expectedHits"]
+            expected_sections = {(e["docId"], e["sectionId"], e["locale"], e["version"]) for e in expected}
+            passed = (
+                status == case.get("expectedStatus", "LOCALE_FALLBACK_AVAILABLE")
+                and resolved_locale == case.get("expectedFallbackLocale", "vi")
+                and expected_sections.issubset(set(hit_pairs))
+            )
+            if passed:
+                fallback_ok += 1
+
+        case_results.append({
+            "id": case["id"],
+            "category": category,
+            "passed": passed,
+            "status": status,
+            "resolvedLocale": resolved_locale,
+            "hits": [
+                {
+                    "docId": h.doc_id,
+                    "sectionId": h.section_id,
+                    "locale": h.locale,
+                    "version": h.version,
+                }
+                for h in hits
+            ],
+            "latencyMs": round(elapsed_ms, 3),
+        })
+
+    recall_doc = valid_doc_hits / valid_total if valid_total else 1.0
+    recall_section = valid_section_hits / valid_total if valid_total else 1.0
+    abstention_leak_rate = abstention_leaks / abstention_total if abstention_total else 0.0
+    role_leak_rate = role_leaks / role_total if role_total else 0.0
+    fallback_acc = fallback_ok / fallback_total if fallback_total else 1.0
+    p50_ms = _percentile(latencies_ms, 0.50)
+    p95_ms = _percentile(latencies_ms, 0.95)
+
+    targets = fixtures["targetMetrics"]
+    all_targets_met = (
+        recall_section >= targets["validSourceRecallAt5Min"]
+        and abstention_leak_rate <= targets["abstentionMaxLeakRate"]
+        and role_leak_rate <= targets["roleIsolationMaxLeakRate"]
+        and fallback_acc >= targets["localeFallbackAccuracyMin"]
+        and p95_ms <= targets["retrievalP95MaxMs"]
+    )
+
+    return {
+        "mode": "offline-retrieval",
+        "corpusVersion": fixtures["corpusVersion"],
+        "summary": {
+            "validSourceTotal": valid_total,
+            "validSourceDocRecallAt5": round(recall_doc, 4),
+            "validSourceSectionRecallAt5": round(recall_section, 4),
+            "abstentionTotal": abstention_total,
+            "abstentionLeakRate": round(abstention_leak_rate, 4),
+            "roleIsolationTotal": role_total,
+            "roleIsolationLeakRate": round(role_leak_rate, 4),
+            "localeFallbackTotal": fallback_total,
+            "localeFallbackAccuracy": round(fallback_acc, 4),
+            "retrievalLatencyP50Ms": round(p50_ms, 3),
+            "retrievalLatencyP95Ms": round(p95_ms, 3),
+            "allTargetsMet": all_targets_met,
+        },
+        "cases": case_results,
+    }
+
+
+def _post_chat(base_url: str, query: str, locale: str) -> tuple[float, dict]:
+    url = base_url.rstrip("/") + "/api/assistant/chat"
+    body = json.dumps({"message": query}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "Accept-Language": locale},
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    total_ms = (time.perf_counter() - t0) * 1000.0
+    return total_ms, payload
+
+
+def evaluate_live_ab(base_url_baseline: str, base_url_rag: str, fixtures_path: Path) -> dict:
+    fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    baseline_turn_ms: list[float] = []
+    rag_turn_ms: list[float] = []
+    rag_retrieval_ms: list[float] = []
+    pairs: list[dict] = []
+
+    for case in fixtures["cases"]:
+        try:
+            b_ms, b_resp = _post_chat(base_url_baseline, case["query"], case["locale"])
+            r_ms, r_resp = _post_chat(base_url_rag, case["query"], case["locale"])
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Live A/B HTTP request failed on {case['id']}: {exc}") from exc
+
+        baseline_turn_ms.append(b_ms)
+        rag_turn_ms.append(r_ms)
+
+        knowledge_cards = [
+            card for card in r_resp.get("cards", [])
+            if card.get("type") == "KNOWLEDGE_SOURCES"
+        ]
+        retrieval_latency = None
+        for card in knowledge_cards:
+            val = (card.get("facts") or {}).get("latencyMs")
+            if isinstance(val, (int, float)):
+                retrieval_latency = float(val)
+                rag_retrieval_ms.append(retrieval_latency)
+
+        pairs.append({
+            "id": case["id"],
+            "baselineTurnMs": round(b_ms, 2),
+            "ragTurnMs": round(r_ms, 2),
+            "ragRetrievalMs": retrieval_latency,
+            "baselineSourcesCount": len(b_resp.get("sources") or []),
+            "ragSourcesCount": len(r_resp.get("sources") or []),
+        })
+
+    return {
+        "mode": "live-ab",
+        "summary": {
+            "casesRun": len(pairs),
+            "baselineChatTurnP95Ms": round(_percentile(baseline_turn_ms, 0.95), 2),
+            "ragChatTurnP95Ms": round(_percentile(rag_turn_ms, 0.95), 2),
+            "ragRetrievalP95Ms": round(_percentile(rag_retrieval_ms, 0.95), 2),
+            "retrievalTargetMet": _percentile(rag_retrieval_ms, 0.95) <= fixtures["targetMetrics"]["retrievalP95MaxMs"],
+        },
+        "cases": pairs,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    root = _repo_root()
+    parser = argparse.ArgumentParser(description="Evaluate DataRAG retrieval and live A/B performance.")
+    parser.add_argument("--mode", choices=["offline-retrieval", "live-ab"], required=True)
+    parser.add_argument("--data-rag-dir", type=Path, default=root / "DataRAG")
+    parser.add_argument(
+        "--fixtures",
+        type=Path,
+        default=root / "DataRAG/evaluation/customer-pilot-fixtures.json",
+    )
+    parser.add_argument("--base-url-baseline", type=str, default="")
+    parser.add_argument("--base-url-rag", type=str, default="")
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    if args.mode == "offline-retrieval":
+        report = evaluate_offline_retrieval(args.data_rag_dir, args.fixtures)
+    else:
+        if not args.base_url_baseline or not args.base_url_rag:
+            print("ERROR: --base-url-baseline and --base-url-rag are required in live-ab mode", file=sys.stderr)
+            return 2
+        report = evaluate_live_ab(args.base_url_baseline, args.base_url_rag, args.fixtures)
+
+    rendered = json.dumps(report, indent=2, ensure_ascii=False)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered + "\n", encoding="utf-8")
+    print(rendered)
+
+    if args.mode == "offline-retrieval" and not report["summary"]["allTargetsMet"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

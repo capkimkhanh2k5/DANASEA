@@ -15,12 +15,20 @@ export interface AssistantAction {
   confirmationRequired?: boolean;
 }
 
+export interface AssistantSource {
+  id: string;
+  kind: string;
+  reference: string;
+  retrievedAt?: string;
+}
+
 export interface AssistantCard {
   id: string;
   type: string;
   tool?: string;
   status: string;
   facts: Record<string, unknown>;
+  sources?: AssistantSource[];
   actions?: AssistantAction[];
   requiredInputs?: string[];
   confirmationOutcome?: BookingConfirmOutcome;
@@ -60,7 +68,7 @@ export interface AssistantChatResponse {
   message: string;
   responseStatus: string;
   cards: AssistantCard[];
-  sources: unknown[];
+  sources: AssistantSource[];
   actions: unknown[];
   requiredInputs: string[];
   context: Record<string, unknown>;

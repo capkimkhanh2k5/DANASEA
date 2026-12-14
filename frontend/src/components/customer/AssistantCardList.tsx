@@ -238,6 +238,12 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                   ))}
                 </dl>
                 {summary.note ? <p className="text-[11px] text-slate-600">{summary.note}</p> : null}
+                {card.type === 'KNOWLEDGE_SOURCES' && card.sources?.[0]?.retrievedAt ? (
+                  <p className="text-[10px] text-slate-500">
+                    {language === 'vi' ? 'Đối chiếu lúc: ' : 'Checked at: '}
+                    {card.sources[0].retrievedAt}
+                  </p>
+                ) : null}
               </>
             )}
 

@@ -63,7 +63,7 @@ public class WeatherAwareUseCase {
                 .orElseThrow(() -> new IllegalArgumentException("The slot is not currently bookable for the party and date range"));
         var assessment = weather.assess(service, slot);
         List<Alternative> alternatives = new ArrayList<>();
-        if (!assessment.acceptable() || assessment.provisional()) {
+        if (!assessment.acceptable() || assessment.provisional() || "CAUTION".equalsIgnoreCase(assessment.status())) {
             int checked = 0;
             for (Slot candidate : option.slots()) {
                 if (candidate.id().equals(slotId)) continue;
@@ -134,7 +134,7 @@ public class WeatherAwareUseCase {
                     var slot = opt.slots().stream().filter(s -> s.id().equals(slotId)).findFirst().orElse(rawSlot);
                     var assessment = weather.assess(service, slot);
                     List<Alternative> alternatives = new ArrayList<>();
-                    if (!assessment.acceptable() || assessment.provisional()) {
+                    if (!assessment.acceptable() || assessment.provisional() || "CAUTION".equalsIgnoreCase(assessment.status())) {
                         int checked = 0;
                         for (Slot candidate : opt.slots()) {
                             if (candidate.id().equals(slotId)) continue;

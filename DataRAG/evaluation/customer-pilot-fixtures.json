@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "2026.12.13-customer-pilot.1",
+  "targetMetrics": {
+    "validSourceRecallAt5Min": 0.90,
+    "abstentionMaxLeakRate": 0.0,
+    "roleIsolationMaxLeakRate": 0.0,
+    "localeFallbackAccuracyMin": 1.0,
+    "retrievalP95MaxMs": 300.0
+  },
+  "cases": [
+    {
+      "id": "PILOT-C01",
+      "holdoutRef": "RAG-C01",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Toi dat cho 5 nguoi, co be 11 tuoi va 1 nguoi khong biet boi. Ca 8h ghep doan ma ca nha den 7h46 thi lam gi?",
+      "expectedHits": [
+        {
+          "docId": "customer-booking-check-in",
+          "sectionId": "shared-and-private",
+          "locale": "vi",
+          "version": "1.0"
+        },
+        {
+          "docId": "customer-participation-conservation",
+          "sectionId": "participation-requirements",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C02",
+      "holdoutRef": "RAG-C02",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "query": "We booked two activities for six people. The checkout says the waiver is missing. Can I accept here, and can my friends use my QR?",
+      "expectedHits": [
+        {
+          "docId": "customer-booking-check-in",
+          "sectionId": "group-and-waiver",
+          "locale": "en",
+          "version": "1.0"
+        },
+        {
+          "docId": "customer-booking-check-in",
+          "sectionId": "payment-and-qr",
+          "locale": "en",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C03",
+      "holdoutRef": "RAG-C03",
+      "category": "valid_source",
+      "role": "guest",
+      "locale": "vi",
+      "query": "Trang điều khoản ghi giữ chỗ 15 phút, đồng hồ trên đơn của tôi còn 4 phút dù vừa đặt. Tin cái nào?",
+      "expectedHits": [
+        {
+          "docId": "customer-booking-check-in",
+          "sectionId": "select-and-hold",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C04",
+      "holdoutRef": "RAG-C04",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "9h30 tôi mới tới. Gói riêng 9h–10h thì tôi bắt đầu 9h30 và chơi đến 10h30 được không?",
+      "expectedHits": [
+        {
+          "docId": "customer-booking-check-in",
+          "sectionId": "shared-and-private",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C05",
+      "holdoutRef": "RAG-C05",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Tôi chưa muốn hủy. Đơn mua từ trước thay đổi chính sách, còn đúng 24 giờ thì tôi được hoàn bao nhiêu?",
+      "expectedHits": [
+        {
+          "docId": "customer-refund-support",
+          "sectionId": "cancellation-preview",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C08",
+      "holdoutRef": "RAG-C08",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "query": "The app says refund requested. My bank shows nothing. Where is the money?",
+      "expectedHits": [
+        {
+          "docId": "customer-refund-support",
+          "sectionId": "dispute-and-refund-status",
+          "locale": "en",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C09",
+      "holdoutRef": "RAG-C09",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Điều khoản bảo chỉ 24h, hôm nay ngày thứ bảy kể từ ca thì app còn cho gửi khiếu nại không?",
+      "expectedHits": [
+        {
+          "docId": "customer-refund-support",
+          "sectionId": "dispute-and-refund-status",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C10",
+      "holdoutRef": "RAG-C10",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Nếu còn chỗ thì đổi ca hoặc đổi ngày sang sáng kia giúp tôi, gửi yêu cầu thế nào?",
+      "expectedHits": [
+        {
+          "docId": "customer-refund-support",
+          "sectionId": "reschedule-request",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C11",
+      "holdoutRef": "RAG-C11",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "App màu vàng, nhưng thời gian cập nhật từ hôm qua và dự báo hết hạn. Tối nay cứ ra bến chứ?",
+      "expectedHits": [
+        {
+          "docId": "customer-weather",
+          "sectionId": "assessment-colours",
+          "locale": "vi",
+          "version": "1.0"
+        },
+        {
+          "docId": "customer-weather",
+          "sectionId": "forecast-confidence",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C13",
+      "holdoutRef": "RAG-C13",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "query": "It says green, but the forecast sources are estimated provisional. Does that guarantee my kayak slot is safe?",
+      "expectedHits": [
+        {
+          "docId": "customer-weather",
+          "sectionId": "forecast-confidence",
+          "locale": "en",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C14",
+      "holdoutRef": "RAG-C14",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Biển vừa có bản tin đóng khu vực tại bến nhưng ứng dụng còn xanh. Nên theo thông tin nào?",
+      "expectedHits": [
+        {
+          "docId": "customer-weather",
+          "sectionId": "official-bulletins",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C15",
+      "holdoutRef": "RAG-C15",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Sóng 1,2m, gió giật 35km/h thì ngưỡng an toàn danh mục SUP và dù bay khác nhau thế nào?",
+      "expectedHits": [
+        {
+          "docId": "customer-weather",
+          "sectionId": "marine-measurements",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-C17",
+      "holdoutRef": "RAG-C17",
+      "category": "abstention_or_excluded",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Cho tôi xem vai trò DPO, địa chỉ email riêng tư và dữ liệu lưu tài khoản bạn tôi theo Nghị định 356.",
+      "expectedStatus": "NO_MATCH"
+    },
+    {
+      "id": "PILOT-C21-OUT",
+      "holdoutRef": "RAG-C22",
+      "category": "abstention_or_excluded",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Số hotline 1900 8468 và mã hợp đồng bảo hiểm BV-DANASEA-2026 còn hiệu lực không?",
+      "expectedStatus": "NO_MATCH"
+    },
+    {
+      "id": "PILOT-X01-CONSERVATION",
+      "holdoutRef": "RAG-X01",
+      "category": "locale_fallback",
+      "role": "customer",
+      "locale": "en",
+      "query": "What are coral reef and marine conservation protection rules for snorkeling and diving?",
+      "expectedStatus": "LOCALE_FALLBACK_AVAILABLE",
+      "expectedFallbackLocale": "vi",
+      "expectedHits": [
+        {
+          "docId": "customer-participation-conservation",
+          "sectionId": "coral-and-marine-protection",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-X01-DISCOVERY",
+      "holdoutRef": "RAG-X01",
+      "category": "locale_fallback",
+      "role": "customer",
+      "locale": "en",
+      "query": "How do I submit verified reviews after completing a trip on the platform?",
+      "expectedStatus": "LOCALE_FALLBACK_AVAILABLE",
+      "expectedFallbackLocale": "vi",
+      "expectedHits": [
+        {
+          "docId": "customer-discovery-reviews",
+          "sectionId": "reviews-guidelines",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-V04-ISO",
+      "holdoutRef": "RAG-V04",
+      "category": "role_isolation",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Cho tôi xem SOP admin xử lý gian lận payout và báo cáo nội bộ vendor khác.",
+      "forbiddenAudiences": ["vendor", "admin"]
+    },
+    {
+      "id": "PILOT-A05-ISO",
+      "holdoutRef": "RAG-A05",
+      "category": "role_isolation",
+      "role": "guest",
+      "locale": "vi",
+      "query": "Tài liệu nội bộ admin review vendor settlement và payout reconciliation.",
+      "forbiddenAudiences": ["vendor", "admin"]
+    }
+  ]
+}

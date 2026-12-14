@@ -3,11 +3,15 @@ package com.danasea.backend.modules.weather.domain.services;
 import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
 import lombok.Builder;
 import lombok.Data;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
+@Slf4j
 @Service
 public class WeatherRuleEngine {
 
@@ -52,8 +56,8 @@ public class WeatherRuleEngine {
         List<SafetyFinding> redFindings = new ArrayList<>();
         List<SafetyFinding> yellowFindings = new ArrayList<>();
 
-        // 1. Kiểm tra giông bão sấm sét toàn cục (Global Fatal Conditions)
-        if (weatherCode != null && CategorySafetyRule.FATAL_THUNDERSTORM_CODES.contains(weatherCode)) {
+        // 1. Kiểm tra giông bão sấm sét: luôn giữ mức chặn toàn cục tối thiểu và bổ sung mã theo danh mục
+        if (weatherCode != null && resolveEffectiveFatalCodes(rule).contains(weatherCode)) {
             redViolations.add("Dangerous thunderstorm activity detected (WMO code: " + weatherCode + ")");
             redFindings.add(new SafetyFinding("thunderstorm", new Object[]{weatherCode}));
         }
@@ -133,5 +137,41 @@ public class WeatherRuleEngine {
                 .details(List.of("Conditions are suitable for departure."))
                 .findings(List.of(new SafetyFinding("safe", new Object[0])))
                 .build();
+    }
+
+    /**
+     * Resolves effective fatal WMO codes by combining the mandatory global minimum floor
+     * ({@link CategorySafetyRule#FATAL_THUNDERSTORM_CODES}) with valid supplemental codes (0..99)
+     * configured on the category rule. Malformed legacy entries are logged and ignored safely.
+     */
+    Set<Integer> resolveEffectiveFatalCodes(CategorySafetyRule rule) {
+        Set<Integer> effective = new LinkedHashSet<>(CategorySafetyRule.FATAL_THUNDERSTORM_CODES);
+        String configured = rule != null ? rule.getFatalThunderstormCodes() : null;
+        if (configured == null || configured.isBlank()) {
+            return effective;
+        }
+        String categorySlug = rule.getCategorySlug() != null ? rule.getCategorySlug() : "unknown";
+        for (String rawToken : configured.split(",", -1)) {
+            String token = rawToken.trim();
+            if (token.isEmpty()) {
+                log.warn("Blank WMO code token in category rule '{}'; ignoring and preserving global floor", categorySlug);
+                continue;
+            }
+            if (!token.matches("\\d+")) {
+                log.warn("Malformed WMO code token '{}' in category rule '{}'; ignoring and preserving global floor", token, categorySlug);
+                continue;
+            }
+            try {
+                int code = Integer.parseInt(token);
+                if (code < 0 || code > 99) {
+                    log.warn("Out-of-range WMO code '{}' in category rule '{}'; ignoring and preserving global floor", token, categorySlug);
+                    continue;
+                }
+                effective.add(code);
+            } catch (NumberFormatException ex) {
+                log.warn("Malformed WMO code token '{}' in category rule '{}'; ignoring and preserving global floor", token, categorySlug);
+            }
+        }
+        return effective;
     }
 }

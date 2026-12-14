@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,8 +62,7 @@ final class AssistantArtifactMapper {
                     && (errorMessage.contains("latitude") || errorMessage.contains("longitude") || errorMessage.contains("coordinate"));
             String status = missingCoordinates ? "NEEDS_INPUT"
                     : (error ? "UNAVAILABLE" : node.path("status").asText("AVAILABLE"));
-            List<AssistantArtifact.Source> sources = error ? List.of() : List.of(new AssistantArtifact.Source(
-                    call.getId(), "DANASEA_BACKEND", call.getName() + ":" + call.getId(), OffsetDateTime.now()));
+            List<AssistantArtifact.Source> sources = buildSources(call, node, error);
             List<AssistantArtifact.Action> actions = new ArrayList<>();
             if (!error && "CONFIRMATION_PENDING".equals(status) && node.path("cardId").isTextual()) {
                 actions.add(new AssistantArtifact.Action("CONFIRM_BOOKING", "POST",
@@ -117,8 +117,48 @@ final class AssistantArtifactMapper {
                 Map.of("expectedVersion", baseVersion), true));
     }
 
+    private List<AssistantArtifact.Source> buildSources(ToolCall call, JsonNode node, boolean error) {
+        if (error) {
+            return List.of();
+        }
+        if ("search_knowledge".equals(call.getName())) {
+            List<AssistantArtifact.Source> knowledgeSources = new ArrayList<>();
+            OffsetDateTime retrievedAt = parseOffsetDateTime(node.path("retrievedAt").asText(""));
+            for (JsonNode item : node.path("results")) {
+                String docId = item.path("docId").asText("");
+                String sectionId = item.path("sectionId").asText("");
+                String canonicalUrl = item.path("canonicalUrl").asText("");
+                if (canonicalUrl.startsWith("/policy/")) {
+                    String sourceId = sectionId.isBlank() ? docId : docId + "#" + sectionId;
+                    knowledgeSources.add(new AssistantArtifact.Source(
+                            sourceId.isBlank() ? call.getId() : sourceId,
+                            "KNOWLEDGE_DOCUMENT",
+                            canonicalUrl,
+                            retrievedAt));
+                }
+            }
+            return List.copyOf(knowledgeSources);
+        }
+        return List.of(new AssistantArtifact.Source(
+                call.getId(), "DANASEA_BACKEND", call.getName() + ":" + call.getId(), OffsetDateTime.now()));
+    }
+
+    private OffsetDateTime parseOffsetDateTime(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return OffsetDateTime.now(ZoneOffset.UTC);
+        }
+        try {
+            return OffsetDateTime.parse(raw);
+        } catch (RuntimeException ex) {
+            return OffsetDateTime.now(ZoneOffset.UTC);
+        }
+    }
+
     boolean hasPolicyEvidence(AssistantArtifact card) {
         if (card.sources().isEmpty()) return false;
+        if ("search_knowledge".equals(card.tool())) {
+            return card.facts().get("results") instanceof List<?> results && !results.isEmpty();
+        }
         if (List.of("get_policy", "get_cancellation_policy").contains(card.tool()))
             return card.facts().get("policy") instanceof Map<?, ?> policy && !policy.isEmpty()
                     || card.facts().values().stream().anyMatch(value -> value instanceof String text && !text.isBlank());
@@ -142,6 +182,7 @@ final class AssistantArtifactMapper {
             case "ai_list_orders" -> "ORDER_LIST";
             case "ai_customer_support" -> "CUSTOMER_SUPPORT";
             case "ai_marine_briefing" -> "MARINE_BRIEFING_CARD";
+            case "search_knowledge" -> "KNOWLEDGE_SOURCES";
             default -> "TOOL_RESULT";
         };
     }
