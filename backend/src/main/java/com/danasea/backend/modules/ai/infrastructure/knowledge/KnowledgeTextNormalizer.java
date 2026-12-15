@@ -39,7 +39,8 @@ public final class KnowledgeTextNormalizer {
             "du", "lieu", "thong", "tai", "khoan", "hieu", "truong", "hop", "trang", "thai",
             "dich", "vu", "don", "hang", "khach", "nguoi", "chuyen", "diem", "muc", "so",
             "bao", "hiem", "dong", "dpo", "hotline", "1900", "8468", "bv", "2026", "356",
-            "nghi", "dinh", "email", "address", "sources", "option", "options", "rule", "rules",
+            "nghi", "dinh", "lien", "he", "ho", "tro",
+            "email", "address", "sources", "option", "options", "rule", "rules",
             "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
             "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using");
 
@@ -103,7 +104,26 @@ public final class KnowledgeTextNormalizer {
             Map.entry("nguong_an", List.of("marine_measurements", "danh_muc")),
             Map.entry("danh_muc", List.of("marine_measurements", "category")),
             Map.entry("sup", List.of("marine_measurements", "danh_muc")),
-            Map.entry("kayak", List.of("weather", "assessment_colours", "forecast_confidence")));
+            Map.entry("kayak", List.of("weather", "assessment_colours", "forecast_confidence")),
+            Map.entry("privacy", List.of("rieng_tu", "bao_mat", "personal_data", "data_requests", "capkhanh246")),
+            Map.entry("rieng_tu", List.of("privacy", "quyen_rieng", "du_lieu", "capkhanh246")),
+            Map.entry("xoa_du", List.of("deletion", "delete", "retention", "data_requests", "luu_tru")),
+            Map.entry("luu_tru", List.of("retention", "1_nam", "data_categories", "xoa_du")),
+            Map.entry("retention", List.of("luu_tru", "1_year", "data_categories", "deletion")),
+            Map.entry("deletion", List.of("xoa_du", "delete", "data_requests", "capkhanh246")),
+            Map.entry("personal_data", List.of("privacy", "rieng_tu", "data_categories", "data_requests")),
+            Map.entry("capkhanh246", List.of("privacy", "rieng_tu", "data_requests")),
+            Map.entry("tre_gio", List.of("den_muon", "shared_private", "goi_rieng", "thue_rieng")),
+            Map.entry("den_muon", List.of("tre_gio", "shared_private", "ghep_doan", "thue_rieng")),
+            Map.entry("khung_gio", List.of("shared_private", "thue_rieng", "ghep_doan", "den_muon")),
+            Map.entry("dong_cua", List.of("bulletins", "official_bulletins", "dong_vung", "lenh_dung")),
+            Map.entry("cua_ben", List.of("bulletins", "official_bulletins", "dong_vung", "lenh_dung")),
+            Map.entry("dong_vung", List.of("bulletins", "official_bulletins", "dong_khu", "lenh_dung")),
+            Map.entry("lenh_dung", List.of("bulletins", "official_bulletins", "dong_vung")),
+            Map.entry("tai_ben", List.of("bulletins", "official_bulletins")),
+            Map.entry("tre_em", List.of("do_tuoi", "dieu_kien_tham_gia", "nhom_tuoi")),
+            Map.entry("nhom_tuoi", List.of("do_tuoi", "tre_em", "dieu_kien_tham_gia")),
+            Map.entry("ky_nang_boi", List.of("khong_biet_boi", "dieu_kien_tham_gia")));
 
     private KnowledgeTextNormalizer() {
     }
@@ -240,9 +260,20 @@ public final class KnowledgeTextNormalizer {
             String query,
             String enrichedTitle,
             String enrichedContent) {
+        return relevanceScoreFromEnriched(query, enrichedTitle, enrichedContent) > 0.0;
+    }
+
+    /**
+     * Compute section relevance against enriched title and body tokens, returning {@code 0.0}
+     * when the minimum signal threshold is not satisfied.
+     */
+    public static double relevanceScoreFromEnriched(
+            String query,
+            String enrichedTitle,
+            String enrichedContent) {
         List<String> concepts = extractMeaningfulTokens(query);
         if (concepts.isEmpty()) {
-            return false;
+            return 0.0;
         }
         Set<String> titleSet = toTokenSet(enrichedTitle);
         Set<String> bodySet = toTokenSet(enrichedContent);
@@ -282,8 +313,9 @@ public final class KnowledgeTextNormalizer {
             }
         }
 
-        return (highSignalHits >= 2 && totalWeight >= 3.5)
+        boolean meets = (highSignalHits >= 2 && totalWeight >= 3.5)
                 || (hasKnownSynonymHit && totalWeight >= 4.0);
+        return meets ? totalWeight : 0.0;
     }
 
     private static Set<String> toTokenSet(String enriched) {

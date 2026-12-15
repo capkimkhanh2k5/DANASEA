@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baselineCommit": "ae0b33eb9ac7bff53dd2a3fea1d4c6da6c81c87d",
   "reviewedOn": "2026-12-13",
-  "corpusVersion": "2026.12.13-customer-pilot.1",
+  "corpusVersion": "2026.12.15-full-indexed.3",
   "documents": [
     {
       "id": "customer-booking-check-in",
@@ -243,9 +243,9 @@
       "path": "knowledge/customer/participation-and-conservation.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Safety + Vendor Ops",
       "reviewItems": [
         "POL-06",
@@ -262,17 +262,22 @@
         "DN-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/conservation",
+      "sectionIds": [
+        "participation-requirements",
+        "coral-and-marine-protection"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "customer-privacy-account",
       "path": "knowledge/customer/privacy-and-account.md",
       "audience": "customer",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.1",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Privacy/Legal + Customer Ops",
       "reviewItems": [
         "POL-08"
@@ -285,18 +290,23 @@
         "VN-04",
         "REF-04"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
-      "approvedOn": "2026-12-13"
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/privacy",
+      "sectionIds": [
+        "account-security",
+        "data-categories",
+        "data-requests"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "customer-privacy-account",
       "path": "knowledge/customer/privacy-and-account.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.1",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Privacy/Legal + Customer Ops",
       "reviewItems": [
         "POL-08"
@@ -309,8 +319,14 @@
         "VN-04",
         "REF-04"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/privacy",
+      "sectionIds": [
+        "account-security",
+        "data-categories",
+        "data-requests"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "customer-discovery-reviews",
@@ -347,9 +363,9 @@
       "path": "knowledge/customer/discovery-and-reviews.en.md",
       "audience": "customer",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Product + Customer Ops",
       "reviewItems": [
         "POL-09"
@@ -363,17 +379,23 @@
         "VN-01",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/terms",
+      "sectionIds": [
+        "discovery-search",
+        "compare-promos-itinerary",
+        "reviews-guidelines"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "vendor-onboarding-listings",
       "path": "knowledge/vendor/onboarding-and-listings.md",
       "audience": "vendor",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
         "POL-06",
@@ -393,8 +415,13 @@
         "VN-06",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/onboarding-listings",
+      "sectionIds": [
+        "partner-profile",
+        "prepare-listing",
+        "listing-optimizer"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -402,9 +429,9 @@
       "path": "knowledge/vendor/onboarding-and-listings.en.md",
       "audience": "vendor",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
         "POL-06",
@@ -424,17 +451,23 @@
         "VN-06",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/onboarding-listings",
+      "sectionIds": [
+        "partner-profile",
+        "prepare-listing",
+        "listing-optimizer"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "vendor-departures-incidents",
       "path": "knowledge/vendor/departure-and-incidents.md",
       "audience": "vendor",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
         "POL-03",
@@ -455,8 +488,13 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/departures-incidents",
+      "sectionIds": [
+        "before-opening-slot",
+        "checkin-and-noshow",
+        "stop-departure-emergency"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -464,9 +502,9 @@
       "path": "knowledge/vendor/departure-and-incidents.en.md",
       "audience": "vendor",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Safety",
       "reviewItems": [
         "POL-03",
@@ -487,17 +525,23 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/departures-incidents",
+      "sectionIds": [
+        "before-opening-slot",
+        "checkin-and-noshow",
+        "stop-departure-emergency"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "vendor-reviews-settlement",
       "path": "knowledge/vendor/reviews-and-settlement.md",
       "audience": "vendor",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Finance",
       "reviewItems": [
         "POL-07",
@@ -515,8 +559,13 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/reviews-settlement",
+      "sectionIds": [
+        "respond-reviews",
+        "respond-disputes",
+        "settlements-payouts"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -524,9 +573,9 @@
       "path": "knowledge/vendor/reviews-and-settlement.en.md",
       "audience": "vendor",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Vendor Ops + Finance",
       "reviewItems": [
         "POL-07",
@@ -544,17 +593,23 @@
         "REF-02",
         "REF-03"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/reviews-settlement",
+      "sectionIds": [
+        "respond-reviews",
+        "respond-disputes",
+        "settlements-payouts"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "admin-cases-refunds-risk",
       "path": "knowledge/admin/cases-refunds-and-risk.md",
       "audience": "admin",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Support Ops + Finance",
       "reviewItems": [
         "POL-02",
@@ -573,8 +628,14 @@
         "VN-03",
         "REF-02"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/cases-refunds-risk",
+      "sectionIds": [
+        "intake-routing",
+        "dispute-assessment",
+        "refund-reconciliation",
+        "risk-moderation"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -582,9 +643,9 @@
       "path": "knowledge/admin/cases-refunds-and-risk.en.md",
       "audience": "admin",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Support Ops + Finance",
       "reviewItems": [
         "POL-02",
@@ -603,17 +664,24 @@
         "VN-03",
         "REF-02"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/cases-refunds-risk",
+      "sectionIds": [
+        "intake-routing",
+        "dispute-assessment",
+        "refund-reconciliation",
+        "risk-moderation"
+      ],
+      "approvedOn": "2026-12-15"
     },
     {
       "id": "admin-weather-vendor-reporting",
       "path": "knowledge/admin/weather-vendor-and-reporting.md",
       "audience": "admin",
       "locale": "vi",
-      "version": "0.1",
+      "version": "1.0",
       "status": "approved",
-      "indexable": false,
+      "indexable": true,
       "reviewOwner": "Safety + Admin Ops",
       "reviewItems": [
         "POL-03",
@@ -638,8 +706,14 @@
         "REF-01",
         "REF-04"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null,
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/weather-vendor-reporting",
+      "sectionIds": [
+        "weather-alerts",
+        "vendor-listing-review",
+        "reporting-settlements",
+        "privacy-and-withdrawal"
+      ],
       "approvedOn": "2026-12-13"
     },
     {
@@ -647,9 +721,9 @@
       "path": "knowledge/admin/weather-vendor-and-reporting.en.md",
       "audience": "admin",
       "locale": "en",
-      "version": "0.1",
-      "status": "draft",
-      "indexable": false,
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
       "reviewOwner": "Safety + Admin Ops",
       "reviewItems": [
         "POL-03",
@@ -674,8 +748,15 @@
         "REF-01",
         "REF-04"
       ],
-      "effectiveFrom": null,
-      "canonicalUrl": null
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/weather-vendor-reporting",
+      "sectionIds": [
+        "weather-alerts",
+        "vendor-listing-review",
+        "reporting-settlements",
+        "privacy-and-withdrawal"
+      ],
+      "approvedOn": "2026-12-15"
     }
   ]
 }

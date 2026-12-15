@@ -1,3 +1,4 @@
+import { CopilotKnowledgeSources } from '../../common/CopilotKnowledgeSources';
 import { 
   TrendingUp, 
   Star, 
@@ -43,6 +44,10 @@ interface CopilotArtifactCardProps {
 export function CopilotArtifactCard({ artifact }: CopilotArtifactCardProps) {
   const type = artifact.type || '';
   const data = (artifact.data || {}) as Record<string, unknown>;
+
+  if (type === "KNOWLEDGE_SOURCES") {
+    return <CopilotKnowledgeSources data={data} role="vendor" />;
+  }
 
   // 1. KPI Summary Card
   if (type === 'VENDOR_KPI_SUMMARY_CARD') {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2026.12.13-customer-pilot.1",
+  "corpusVersion": "2026.12.15-full-indexed.3",
   "files": {
     "knowledge/admin/cases-refunds-and-risk.en.md": "5b244d2dca5c8b93541d6ad70df2998fe2fb5be9ad21bddd99be1874b31aa75d",
     "knowledge/admin/cases-refunds-and-risk.md": "ef26f87e2e892091678d40c1253da70ebb46350ecca375f21a08736c1a3472ef",
@@ -12,8 +12,8 @@
     "knowledge/customer/discovery-and-reviews.md": "34d85fefb38d81b34670352e683314d078cc7351a65b128948f0cdfefb298dcb",
     "knowledge/customer/participation-and-conservation.en.md": "fc0a4e87a68c996ae5c8405ae817acf45ad43ee860c62b2dea5b2d13e5021364",
     "knowledge/customer/participation-and-conservation.md": "2e1de882dfa12855970489e19dadd233b2d58c25f06b85d59723e180702af9f5",
-    "knowledge/customer/privacy-and-account.en.md": "e1c9d6f5ce64fb2bf27bcbb640d5bbfcca725479a8fb02eef65f02581804b374",
-    "knowledge/customer/privacy-and-account.md": "33fc08b5e7f0b08926135d3fdd91418638e2840b36ac26c285161d65554f28c3",
+    "knowledge/customer/privacy-and-account.en.md": "138dfddf603f549752bdf05dd2da062db8100d99992cbdada96ca713611150a4",
+    "knowledge/customer/privacy-and-account.md": "34110bc878b6a16b0b7d2d5c8deea7ae01dcb9bcf2d4b7d33a01a2c2ab687193",
     "knowledge/customer/refunds-and-support.en.md": "96fce8e01351f2909507437d9614187d7606740d92bb378411d8b2398a0ddc69",
     "knowledge/customer/refunds-and-support.vi.md": "467c0f63d132a0ea03985c01a3829cbd5137cd4b9f39a931e580ae19b828ca9b",
     "knowledge/customer/weather-and-sea-safety.en.md": "47d69e6ff2e4cfe2aaa876a15f524367bcab73c006312de1b12ca8daf69b97a4",
@@ -24,6 +24,6 @@
     "knowledge/vendor/onboarding-and-listings.md": "50b48336ba3a7a2b8ee14b6be0b2b576b739ee160668c88484e91abae4339e6f",
     "knowledge/vendor/reviews-and-settlement.en.md": "75071ae7c6e60d120898fbe5c3388775eda531066394c06b7c6b6b66007d31be",
     "knowledge/vendor/reviews-and-settlement.md": "e4c9e7966caee18caa9f5476f2dbd9416a206221ae653607fb5de849fdc48b21",
-    "manifest.json": "6d9603b358a368781ba3df14ad16d1719561d9d8dc47c1992077bf90f42680a6"
+    "manifest.json": "237a835e8619f8686903ca6bdf6a1ddfeef05337c6cbec8331c87434d437a5e2"
   }
 }

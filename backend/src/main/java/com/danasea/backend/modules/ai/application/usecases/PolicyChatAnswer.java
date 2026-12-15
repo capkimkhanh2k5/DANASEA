@@ -33,6 +33,8 @@ public class PolicyChatAnswer {
             "chinh sach (?:huy|hoan|doi|doi tra)|quy dinh (?:huy|hoan|doi lich)|"
                     + "refund policy|cancellation policy|return policy|reschedul(?:e|ing) policy");
     private static final Pattern REFUND = CopilotRequest.words("hoan tien|hoan phi|hoan \\d+|refunds?|reimburse");
+    private static final Pattern REFUND_AMOUNT = CopilotRequest.words(
+            "hoan bao nhieu|so tien hoan|how much.*(?:refund|back)|refund amount|amount.*(?:refund|back)");
     private static final Pattern REPORT = CopilotRequest.words("doanh thu|gmv|bao cao|thong ke|ti le huy|ty le huy|"
             + "nguyen nhan nao|risk|rui ro|revenue|report|metrics");
     private static final Pattern CHANGE = CopilotRequest.words("doi lich|doi tra|reschedul(?:e|ing)");
@@ -70,7 +72,8 @@ public class PolicyChatAnswer {
 
     Reply resolve(String message, SupportedLanguage language, UUID actorId, UUID vendorId, boolean admin, UUID orderContext) {
         String text = CopilotRequest.normalize(message);
-        boolean refund = REFUND.matcher(text).find();
+        boolean refundAmount = REFUND_AMOUNT.matcher(text).find();
+        boolean refund = refundAmount || REFUND.matcher(text).find();
         if (vendorId != null && refund && DRAFT.matcher(text).find()) {
             return new Reply(messages.get("ai.policy.vendor_draft_review", language), null, "ANSWERED", Map.of());
         }
@@ -104,6 +107,11 @@ public class PolicyChatAnswer {
         }
         if (orderId != null && (refund || POLICY.matcher(text).find() || HOURS.matcher(text).find())) {
             return preview(orderId, actorId, vendorId, admin, language);
+        }
+        if (orderId == null && refundAmount && EXPLICIT_ORDER_NOUN.matcher(text).find()) {
+            return new Reply(messages.get("ai.policy.order_refund_input", language), "ai_cancellation_preview",
+                    "NEEDS_INPUT", Map.of("requiredInputs", List.of("SELECT_OWNED_ORDER"),
+                            "orderSpecificEligibilityChecked", false));
         }
         if (!POLICY.matcher(text).find()
                 && !HOURS.matcher(text).find()

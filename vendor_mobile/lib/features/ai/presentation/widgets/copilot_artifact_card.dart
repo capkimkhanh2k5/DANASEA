@@ -1,5 +1,6 @@
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/utils/display_code.dart';
+import '../../../../core/widgets/knowledge_sources.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -20,7 +21,9 @@ class CopilotArtifactCard extends StatelessWidget {
     final type = artifact['type']?.toString() ?? '';
     final data = artifact['data'] is Map ? Map<String, dynamic>.from(artifact['data'] as Map) : <String, dynamic>{};
 
-    if (type == 'VENDOR_KPI_SUMMARY_CARD') {
+    if (type == 'KNOWLEDGE_SOURCES') {
+      return KnowledgeSources(results: data['results']);
+    } else if (type == 'VENDOR_KPI_SUMMARY_CARD') {
       return _buildKpiCard(context, data);
     } else if (type == 'VENDOR_REVIEW_COACHING_CARD') {
       return _buildReviewCoachingCard(context, data);

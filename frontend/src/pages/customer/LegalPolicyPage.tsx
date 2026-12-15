@@ -268,14 +268,14 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
 }
 
 // -------------------------------------------------------------------------------------------------
-// 2. PRIVACY NOTICE (POL-08: aligned factually, pending operational attestation)
+// 2. PRIVACY NOTICE (POL-08)
 // -------------------------------------------------------------------------------------------------
 function PrivacyDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
       <div className="space-y-8 text-slate-700 leading-relaxed">
         <p>
-          This Privacy Notice explains how DANASEA processes personal data in alignment with Vietnam&apos;s Law on Personal Data Protection No. 91/2025/QH15, Decree No. 356/2025/ND-CP, and related applicable regulations. Specific processing inventories, retention schedules, and cross-border sub-processor records remain under operational verification.
+          This Privacy Notice explains how DANASEA processes, retains, and handles personal data in alignment with Vietnam&apos;s Law on Personal Data Protection No. 91/2025/QH15, Decree No. 356/2025/ND-CP, and applicable platform regulations.
         </p>
 
         <section id="account-security" className="space-y-3">
@@ -284,30 +284,34 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
             1.1 Never share passwords, one-time verification codes (OTP), payment card details, or QR tickets outside official application flows.
           </p>
           <p>
-            1.2 Booking, order status, and check-in QR codes are only accessible to the authenticated account owner or authorized platform staff for operational verification.
+            1.2 Booking, order status, and check-in QR codes are only accessible to the authenticated account owner or authorized platform staff for operational verification. If you suspect unauthorized access, contact the privacy and support channel promptly.
           </p>
         </section>
 
         <section id="data-categories" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Categories &amp; Purpose of Data Processing</h2>
+          <h2 className="text-base font-bold text-slate-900 uppercase">2. Categories, Third-Party Processors &amp; Retention</h2>
           <p>
-            2.1 <strong>Account &amp; Booking Data:</strong> Name, contact details, booking records, safety waiver acceptance records, and support/dispute history used to provide reservations, check-in, and customer support.
+            2.1 <strong>Account, Booking &amp; Support Data:</strong> Account contact fields (name, email, phone, locale), bookings, safety waiver acceptance records, QR check-in history, and support/dispute records used to confirm departures and handle support requests. Standard user profiles do not collect national ID (CCCD) numbers or store payment card numbers/CVV in plain text.
           </p>
           <p>
-            2.2 <strong>Payment &amp; Personalization Preferences:</strong> Payment references returned by checkout providers (card numbers and CVV are handled on provider checkout flows rather than stored in plain text) and optional recommendation preferences that you can enable or disable in your account settings.
+            2.2 <strong>Integrated Third-Party Services &amp; AI Processing:</strong> Depending on the feature you use, necessary data is processed through integrated services including payment gateways (VNPay, PayOS, ZaloPay, PayPal), Google OAuth2 sign-in, Cloudinary media storage, transactional email delivery, marine weather lookup by coordinates (without personal user data), and AI assistant inference. Do not submit CCCD, passport numbers, health records, or card details into chat messages.
           </p>
           <p>
-            2.3 <strong>AI Assistant Interactions:</strong> Messages and structured tool checks needed to respond to your inquiries. Do not submit sensitive personal identification numbers (such as CCCD or passport numbers) or third-party personal data into chat messages.
+            2.3 <strong>Retention:</strong> Retention depends on the data category, the processing purpose, and legal obligations. Transaction, payment, or invoice records may need to be retained as required by applicable rules. Contact the privacy channel to ask which period applies to your data.
           </p>
         </section>
 
         <section id="data-requests" className="space-y-3">
           <h2 className="text-base font-bold text-slate-900 uppercase">3. Exercising Data Subject Rights</h2>
           <p>
-            3.1 Under applicable Vietnamese data protection law, you may request access, correction, restriction, preference opt-out, or deletion/support regarding your personal data through verified account settings and support channels shown in the application.
+            3.1 Under applicable Vietnamese data protection law, you may inspect or update profile details in your account, manage personalization preferences, or submit a request to access, restrict, or delete personal data by emailing{' '}
+            <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
+              capkhanh246@gmail.com
+            </a>
+            . The privacy team will explain the verification process. Response and completion periods depend on the request and applicable rules, including Article 5 of Decree No. 356/2025/ND-CP.
           </p>
           <p>
-            3.2 Requests relating to another person&apos;s account cannot be fulfilled through the AI assistant or without proper legal authorization.
+            3.2 Requests relating to another person&apos;s account cannot be fulfilled through the AI assistant or without valid legal authorization.
           </p>
         </section>
       </div>
@@ -317,7 +321,7 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
   return (
     <div className="space-y-8 text-slate-700 leading-relaxed">
       <p>
-        Thông báo quyền riêng tư này mô tả cách DANASEA tiếp nhận và xử lý dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định số 356/2025/NĐ-CP và các quy định liên quan. Danh mục kiểm kê chi tiết thời hạn lưu giữ, bên nhận dữ liệu và đầu mối chuyên trách đang được rà soát đối chiếu theo hồ sơ vận hành thực tế.
+        Thông báo quyền riêng tư này mô tả cách DANASEA tiếp nhận, lưu trữ và xử lý dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định số 356/2025/NĐ-CP và các quy định vận hành hiện hành của nền tảng.
       </p>
 
       <section id="account-security" className="space-y-3">
@@ -326,27 +330,31 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
           1.1 Không chia sẻ mật khẩu, mã xác thực OTP, thông tin thẻ thanh toán hoặc mã QR vé ra ngoài các luồng chính thức của ứng dụng.
         </p>
         <p>
-          1.2 Thông tin chi tiết đơn hàng, lịch sử giao dịch và mã QR chỉ hiển thị cho đúng chủ tài khoản đã xác thực hoặc nhân sự có thẩm quyền kiểm tra vận hành.
+          1.2 Thông tin chi tiết đơn hàng, lịch sử giao dịch và mã QR chỉ hiển thị cho đúng chủ tài khoản đã xác thực hoặc nhân sự có thẩm quyền kiểm tra vận hành. Khi nghi ngờ truy cập trái phép, hãy liên hệ ngay qua kênh hỗ trợ quyền riêng tư.
         </p>
       </section>
 
       <section id="data-categories" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Nhóm Dữ Liệu Và Mục Đích Xử Lý</h2>
+        <h2 className="text-base font-bold text-slate-900 uppercase">2. Nhóm Dữ Liệu, Bên Xử Lý Và Thời Hạn Lưu Trữ</h2>
         <p>
-          2.1 <strong>Dữ liệu tài khoản và đơn đặt:</strong> Thông tin liên hệ, chi tiết đặt chỗ, xác nhận cam kết an toàn, lịch sử yêu cầu hỗ trợ/khiếu nại phục vụ xác nhận đơn, check-in và giải quyết yêu cầu của bạn.
+          2.1 <strong>Dữ liệu tài khoản, đơn đặt và hỗ trợ:</strong> Họ tên, email, số điện thoại, ngôn ngữ hiển thị, đơn đặt chỗ, xác nhận cam kết an toàn, lịch sử check-in QR và hồ sơ khiếu nại/hỗ trợ. Hồ sơ người dùng chuẩn không thu thập số CCCD và không lưu số thẻ/CVV dạng văn bản thuần.
         </p>
         <p>
-          2.2 <strong>Dữ liệu thanh toán và cá nhân hóa:</strong> Tham chiếu giao dịch từ cổng thanh toán hiển thị tại bước thanh toán (không gửi số thẻ, CVV qua chat) và tùy chọn cá nhân hóa gợi ý mà bạn có thể bật hoặc tắt trong cài đặt tài khoản.
+          2.2 <strong>Dịch vụ tích hợp thứ ba và xử lý AI:</strong> Tùy tính năng sử dụng, dữ liệu cần thiết được xử lý qua cổng thanh toán (VNPay, PayOS, ZaloPay, PayPal), đăng nhập Google OAuth2, lưu trữ ảnh Cloudinary, dịch vụ gửi email giao dịch, tra cứu thời tiết theo tọa độ (không gửi PII người dùng) và mô hình Trợ lý AI. Không nhập số CCCD/Hộ chiếu, hồ sơ sức khỏe hoặc thông tin thẻ vào khung chat.
         </p>
         <p>
-          2.3 <strong>Tương tác với Trợ lý AI:</strong> Nội dung hội thoại và dữ liệu tra cứu cần thiết để trả lời câu hỏi. Không nhập số CCCD/Hộ chiếu, thông tin sức khỏe chi tiết hoặc dữ liệu cá nhân của người khác vào khung chat.
+          2.3 <strong>Thời hạn lưu giữ:</strong> Thời hạn lưu giữ phụ thuộc vào loại dữ liệu, mục đích xử lý và nghĩa vụ pháp lý. Chứng từ giao dịch, thanh toán hoặc hóa đơn có thể cần được lưu theo quy định áp dụng. Qua kênh quyền riêng tư, bạn có thể hỏi thời hạn áp dụng cho dữ liệu của mình.
         </p>
       </section>
 
       <section id="data-requests" className="space-y-3">
         <h2 className="text-base font-bold text-slate-900 uppercase">3. Gửi Yêu Cầu Về Dữ Liệu Cá Nhân</h2>
         <p>
-          3.1 Theo quy định pháp luật về bảo vệ dữ liệu cá nhân, bạn có thể xem, cập nhật thông tin hồ sơ, tắt cá nhân hóa gợi ý hoặc gửi yêu cầu hỗ trợ về dữ liệu thông qua phần cài đặt tài khoản và kênh hỗ trợ được xác minh trong ứng dụng.
+          3.1 Theo quy định pháp luật về bảo vệ dữ liệu cá nhân, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật/tắt cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, hạn chế xử lý hay xóa dữ liệu tới{' '}
+          <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
+            capkhanh246@gmail.com
+          </a>
+          . Bộ phận phụ trách sẽ hướng dẫn xác minh chính chủ. Thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng, gồm Điều 5 Nghị định 356/2025/NĐ-CP.
         </p>
         <p>
           3.2 Hệ thống không cung cấp dữ liệu tài khoản của người khác qua trợ lý hoặc khi không có thẩm quyền hợp lệ.

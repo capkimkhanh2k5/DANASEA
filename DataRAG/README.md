@@ -7,20 +7,21 @@ Kho tri thức biên soạn ngày 13/12/2026, đối chiếu mã DANASEA tại `
 - [Rà soát chính sách](POLICY-REVIEW.md) ghi điểm lệch, bản diễn đạt thay thế và điều kiện chốt.
 - [Nguồn nghiên cứu](SOURCES.md) ghi mục đích sử dụng văn bản chính thức và thông lệ nền tảng khác.
 - [Kiểm kê dữ liệu](DATA-INVENTORY.md) chỉ định nguồn, đối tượng truy cập, phương thức lấy và tài liệu tương ứng theo từng phân hệ.
-- [Danh mục tài liệu](manifest.json) ghi nhận 14 bản đã duyệt ngày 13/12/2026 và 8 bản dịch EN mới chờ duyệt. Xem [trạng thái đưa vào RAG](#trạng-thái-đưa-vào-rag) để biết khi nào một bản được dùng làm nguồn trả lời.
+- [Danh mục tài liệu](manifest.json) ghi nhận 22 bản VI/EN đã duyệt và được chọn để lập chỉ mục. Xem [trạng thái đưa vào RAG](#trạng-thái-đưa-vào-rag) để biết khi nào một bản được dùng làm nguồn trả lời.
 - [Kế hoạch triển khai](IMPLEMENTATION-PLAN.md) gồm thứ tự sửa chính sách, nghiệm thu nguồn, xây pilot, đo và mở rộng.
 - [Bộ ca đánh giá nâng cao](evaluation/README.md) chỉ dùng để kiểm thử.
+- [Kết quả A/B cục bộ](evaluation/PILOT-REVIEW.md) ghi từng ca, kiểm tra quyền và phần việc trước khi mở pilot.
 
 ## Độ phủ tiếng Anh
 
 - Đủ bản VI/EN cho 11 chủ đề gồm 6 Customer, 3 Vendor và 2 Admin. Hai phiên bản theo ngôn ngữ dùng cùng mã tài liệu và phạm vi truy cập.
-- Bản EN về tài khoản và quyền riêng tư dịch từ cẩm nang VI đã duyệt. Thông báo chính thức, kênh liên hệ và các nội dung liên quan vẫn cần xác minh theo POL-08 trước khi dùng làm nguồn công khai.
-- Khi có câu hỏi ngoài phạm vi bản EN đã duyệt, trợ lý nên nói rõ và chỉ đưa lựa chọn xem nguồn VI nếu người dùng đồng ý.
+- Hai bản về quyền riêng tư và trang chính sách dùng cùng ba mục. Theo dõi xác minh kênh tiếp nhận và quy trình xử lý tại [POL-08](POLICY-REVIEW.md).
+- Khi truy vấn không tìm được mục phù hợp trong ngôn ngữ yêu cầu, backend có thể trả nguồn đã duyệt bằng ngôn ngữ còn lại và đánh dấu `LOCALE_FALLBACK_AVAILABLE`.
 
 ## Trạng thái đưa vào RAG
 
 - `status: approved` ghi nhận nội dung của một bản tài liệu đã được duyệt. Bản dịch có trạng thái riêng.
-- `indexable: false` ghi nhận bản đó chưa được chọn để lập chỉ mục khi triển khai bộ nhập. Repo hiện tại chưa có bộ nhập DataRAG, nên trường này chưa thay đổi hoạt động của trợ lý.
+- Bộ đồng bộ đưa tài liệu vào PostgreSQL theo manifest. Truy xuất kiểm tra `status: approved`, `indexable: true`, ngày hiệu lực, trạng thái thu hồi và quyền truy cập trước khi xếp hạng. Production mặc định tắt; phạm vi Customer, Vendor và Admin có cờ riêng.
 - Khi chuẩn bị cho người dùng thật, ngày hiệu lực giúp chọn đúng phiên bản, URL giúp mở đúng nguồn và phạm vi truy cập quyết định ai có thể nhận đoạn trích. Ví dụ, tài liệu Customer có thể dẫn đến mục hướng dẫn công khai, còn SOP Admin cần đường dẫn nội bộ và quyền tương ứng. Các phát hiện trong rà soát chính sách được xử lý theo [kế hoạch](IMPLEMENTATION-PLAN.md).
 
 ## Nguyên tắc trả lời

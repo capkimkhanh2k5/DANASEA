@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -24,7 +25,8 @@ import com.danasea.backend.shared.i18n.SupportedLanguage;
 @Repository
 public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort {
 
-    private static final int SNIPPET_MAX_CHARS = 380;
+    private static final int SNIPPET_MAX_CHARS = 1200;
+    private static final int RERANK_CANDIDATES = 20;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final AiKnowledgeProperties properties;
@@ -162,14 +164,16 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
             KnowledgeAccessScope scope,
             int limit,
             boolean localeFallback) {
+        int boundedLimit = Math.max(1, Math.min(limit, 5));
         MapSqlParameterSource params = new MapSqlParameterSource();
         params.addValue("locale", locale);
         params.addValue("tsQuery", tsQuery);
-        params.addValue("limit", Math.max(1, Math.min(limit, 5)));
+        params.addValue("candidateLimit", RERANK_CANDIDATES);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT d.doc_id,
                        s.section_id,
+                       s.section_order,
                        s.section_title,
                        d.title AS doc_title,
                        d.locale,
@@ -188,17 +192,27 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                   AND
                 """);
         appendScopePredicate(sql, params, scope);
-        sql.append(" ORDER BY rank_score DESC, s.section_order ASC LIMIT :limit");
+        sql.append(" ORDER BY rank_score DESC, s.section_order ASC, d.doc_id ASC, s.section_id ASC LIMIT :candidateLimit");
 
         List<RowHit> rawHits = jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> mapRow(rs, localeFallback));
-        List<RowHit> filtered = new ArrayList<>();
+        record ScoredHit(double relevanceScore, RowHit row) { }
+        List<ScoredHit> filtered = new ArrayList<>();
         for (RowHit row : rawHits) {
-            if (KnowledgeTextNormalizer.meetsRelevanceThresholdFromEnriched(
-                    rawQuery, row.normalizedTitle(), row.normalizedContent())) {
-                filtered.add(row);
+            double relevanceScore = KnowledgeTextNormalizer.relevanceScoreFromEnriched(
+                    rawQuery, row.normalizedTitle(), row.normalizedContent());
+            if (relevanceScore > 0.0) {
+                filtered.add(new ScoredHit(relevanceScore, row));
             }
         }
-        return filtered;
+        filtered.sort(Comparator.comparingDouble(ScoredHit::relevanceScore).reversed()
+                .thenComparing(Comparator.comparingDouble((ScoredHit s) -> s.row().hit().score()).reversed())
+                .thenComparingInt(s -> s.row().sectionOrder())
+                .thenComparing(s -> s.row().hit().docId())
+                .thenComparing(s -> s.row().hit().sectionId()));
+        return filtered.stream()
+                .limit(boundedLimit)
+                .map(ScoredHit::row)
+                .toList();
     }
 
     private static void appendScopePredicate(
@@ -275,6 +289,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 rs.getString("corpus_version"),
                 rs.getString("normalized_title"),
                 rs.getString("normalized_content"),
+                rs.getInt("section_order"),
                 hit);
     }
 
@@ -342,5 +357,6 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
             String corpusVersion,
             String normalizedTitle,
             String normalizedContent,
+            int sectionOrder,
             KnowledgeSearchHit hit) { }
 }

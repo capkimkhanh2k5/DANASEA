@@ -27,6 +27,8 @@ const Wishlist = lazy(() => import("./pages/customer/Profile/Wishlist").then((m)
 const Inbox = lazy(() => import("./pages/customer/Inbox/Inbox").then((m) => ({ default: m.Inbox })));
 const LegalPolicyPage = lazy(() => import("./pages/customer/LegalPolicyPage").then((m) => ({ default: m.LegalPolicyPage })));
 
+const KnowledgeDocumentPage = lazy(() => import("./pages/shared/KnowledgeDocumentPage").then((m) => ({ default: m.KnowledgeDocumentPage })));
+
 // Vendor Phase 4
 const VendorDashboard = lazy(() => import("./pages/vendor/Dashboard/Dashboard").then((m) => ({ default: m.Dashboard })));
 const BusinessReportDashboard = lazy(() => import("./pages/vendor/BusinessReport/BusinessReportDashboard").then((m) => ({ default: m.BusinessReportDashboard })));
@@ -111,6 +113,8 @@ function App() {
         <Route path="/vendor" element={<VendorLayout />}>
           <Route index element={<VendorDashboard />} />
           <Route path="copilot" element={<VendorCopilotPage />} />
+          <Route path="knowledge/:docId" element={<KnowledgeDocumentPage role="vendor" />} />
+          <Route path="sop/:slug" element={<KnowledgeDocumentPage role="vendor" />} />
           <Route path="analytics" element={<BusinessReportDashboard />} />
           <Route path="reports" element={<BusinessReportDashboard />} />
           <Route path="profile" element={<VendorProfile />} />
@@ -134,6 +138,8 @@ function App() {
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<AdminDashboard />} />
             <Route path="copilot" element={<AdminCopilot />} />
+          <Route path="knowledge/:docId" element={<KnowledgeDocumentPage role="admin" />} />
+          <Route path="sop/:slug" element={<KnowledgeDocumentPage role="admin" />} />
             <Route path="users" element={<Users />} />
             <Route path="role-applications" element={<RoleApplications />} />
             <Route path="vendor-approval" element={<VendorApproval />} />

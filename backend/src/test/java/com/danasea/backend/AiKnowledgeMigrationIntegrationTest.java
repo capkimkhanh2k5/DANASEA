@@ -210,7 +210,20 @@ class AiKnowledgeMigrationIntegrationTest {
                 "customer-booking-check-in".equals(h.docId()) && "select-and-hold".equals(h.sectionId())));
         assertFalse(unaccented.hits().stream().anyMatch(h -> "vendor-internal-sop-test".equals(h.docId())));
 
-        // 2. EN query on coral conservation falls back to VI approved source cleanly.
+        // 2. EN query matches EN approved conservation doc directly, and falls back cleanly to VI when EN is revoked.
+        KnowledgeSearchResult directEn = adapter.search(new KnowledgeSearchQuery(
+                "What are coral reef and marine conservation protection rules?",
+                SupportedLanguage.EN,
+                KnowledgeAccessScope.customer(UUID.randomUUID()),
+                5));
+        assertEquals("OK", directEn.status());
+        assertEquals("en", directEn.resolvedLocale());
+        assertTrue(directEn.hits().stream().anyMatch(h ->
+                "customer-participation-conservation".equals(h.docId())));
+
+        try (Connection conn = ds.getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate("UPDATE ai_knowledge_documents SET status = 'revoked', indexable = false WHERE doc_id = 'customer-participation-conservation' AND locale = 'en'");
+        }
         KnowledgeSearchResult fallback = adapter.search(new KnowledgeSearchQuery(
                 "What are coral reef and marine conservation protection rules?",
                 SupportedLanguage.EN,
@@ -221,10 +234,48 @@ class AiKnowledgeMigrationIntegrationTest {
         assertTrue(fallback.hits().stream().anyMatch(h ->
                 "customer-participation-conservation".equals(h.docId())));
 
-        // 3. Excluded privacy doc & vendor doc both return Optional.empty() for Customer.
-        assertTrue(adapter.findApprovedDocument("customer-privacy-account", "vi", KnowledgeAccessScope.guest()).isEmpty());
+        // 3. Approved privacy doc (VI & EN) is accessible while vendor doc returns Optional.empty() for Customer.
+        assertTrue(adapter.findApprovedDocument("customer-privacy-account", "vi", KnowledgeAccessScope.guest()).isPresent());
+        assertTrue(adapter.findApprovedDocument("customer-privacy-account", "en", KnowledgeAccessScope.guest()).isPresent());
         assertTrue(adapter.findApprovedDocument("vendor-internal-sop-test", "vi", KnowledgeAccessScope.guest()).isEmpty());
         assertTrue(adapter.findApprovedDocument("customer-booking-check-in", "vi", KnowledgeAccessScope.guest()).isPresent());
+
+        KnowledgeSearchResult privacySearch = adapter.search(new KnowledgeSearchQuery(
+                "capkhanh246@gmail.com thoi han luu tru 1 nam va xoa du lieu ca nhan",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.guest(),
+                5));
+        assertEquals("OK", privacySearch.status());
+        assertTrue(privacySearch.hits().stream().anyMatch(h -> "customer-privacy-account".equals(h.docId())));
+
+        // 3b. Synonyms and relevance re-ranking place late-arrival & closure-bulletin queries in top results.
+        KnowledgeSearchResult latePrivateSearch = adapter.search(new KnowledgeSearchQuery(
+                "đổi giờ trễ giờ khung giờ gói riêng ca biển",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.guest(),
+                5));
+        assertEquals("OK", latePrivateSearch.status());
+        assertFalse(latePrivateSearch.hits().isEmpty());
+        assertEquals("customer-booking-check-in", latePrivateSearch.hits().getFirst().docId());
+        assertEquals("shared-and-private", latePrivateSearch.hits().getFirst().sectionId());
+
+        KnowledgeSearchResult portClosureSearch = adapter.search(new KnowledgeSearchQuery(
+                "đóng cửa bến an toàn thời tiết app",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.guest(),
+                5));
+        assertEquals("OK", portClosureSearch.status());
+        assertFalse(portClosureSearch.hits().isEmpty());
+        assertEquals("customer-weather", portClosureSearch.hits().getFirst().docId());
+        assertEquals("official-bulletins", portClosureSearch.hits().getFirst().sectionId());
+
+        KnowledgeSearchResult genericHotlineSearch = adapter.search(new KnowledgeSearchQuery(
+                "liên hệ hỗ trợ hotline",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.guest(),
+                5));
+        assertEquals("NO_MATCH", genericHotlineSearch.status());
+        assertTrue(genericHotlineSearch.hits().isEmpty());
 
         // 4. Revocation removes doc immediately from both search and findApprovedDocument.
         try (Connection conn = ds.getConnection(); Statement stmt = conn.createStatement()) {

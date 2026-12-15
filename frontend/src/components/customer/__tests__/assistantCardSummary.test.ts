@@ -168,7 +168,10 @@ describe('assistantCardSummary — RAG citations and weather caution', () => {
 
     const summary = summarizeAssistantCard(card, 'vi');
     assert.ok(summary);
+    assert.equal(summary.title, 'Nguồn');
+    assert.equal(summary.note, undefined);
     assert.equal(summary.rows.length, 3);
+    assert.equal(summary.rows[0].label, 'Policy · Chọn dịch vụ và giữ chỗ');
     assert.equal(summary.rows[0].href, '/policy/booking-guide#select-and-hold');
     assert.equal(summary.rows[0].value, 'v1.0');
     assert.equal(summary.rows[1].href, undefined);
@@ -201,6 +204,8 @@ describe('assistantCardSummary — RAG citations and weather caution', () => {
 
     const summary = summarizeAssistantCard(card, 'en');
     assert.ok(summary);
+    assert.equal(summary.title, 'Source');
+    assert.equal(summary.rows[0].label, 'Policy · Bảo vệ rạn san hô và khu vực biển');
     assert.equal(summary.rows[0].href, '/policy/conservation#coral-and-marine-protection');
     assert.match(summary.note ?? '', /Vietnamese source/i);
   });

@@ -48,22 +48,24 @@ class KnowledgeManifestAndSyncTest {
     private final KnowledgeMetadataValidator validator = new KnowledgeMetadataValidator();
 
     @Test
-    void bundledManifestEnforcesCustomerPilotIndexableBoundaries() {
+    void bundledManifestEnforcesFullIndexedInventoryIncludingPrivacy() {
         var corpus = loader.load("");
         validator.validate(corpus);
 
-        assertEquals("2026.12.13-customer-pilot.1", corpus.corpusVersion());
+        assertEquals("2026.12.15-full-indexed.3", corpus.corpusVersion());
         assertEquals(22, corpus.documents().size());
 
         List<KnowledgeManifestLoader.LoadedDocument> indexable = corpus.documents().stream()
                 .filter(KnowledgeManifestLoader.LoadedDocument::indexable)
                 .toList();
-        assertEquals(8, indexable.size());
+        assertEquals(22, indexable.size());
+        assertEquals(12, indexable.stream().filter(doc -> "customer".equals(doc.audience())).count());
+        assertEquals(6, indexable.stream().filter(doc -> "vendor".equals(doc.audience())).count());
+        assertEquals(4, indexable.stream().filter(doc -> "admin".equals(doc.audience())).count());
         assertTrue(indexable.stream().allMatch(doc ->
-                "customer".equals(doc.audience())
-                        && "approved".equals(doc.status())
+                "approved".equals(doc.status())
                         && doc.canonicalUrl() != null
-                        && doc.canonicalUrl().startsWith("/policy/")
+                        && (!"customer".equals(doc.audience()) || doc.canonicalUrl().startsWith("/policy/"))
                         && doc.effectiveFrom() != null
                         && !doc.sections().isEmpty()));
 
@@ -71,14 +73,12 @@ class KnowledgeManifestAndSyncTest {
                 .filter(doc -> "customer-privacy-account".equals(doc.docId()))
                 .toList();
         assertEquals(2, privacyDocs.size());
-        assertTrue(privacyDocs.stream().noneMatch(KnowledgeManifestLoader.LoadedDocument::indexable),
-                "POL-08 / RAG-C17: customer-privacy-account must stay excluded from pilot retrieval");
-
-        Set<String> nonCustomerIndexable = corpus.documents().stream()
-                .filter(doc -> !"customer".equals(doc.audience()) && doc.indexable())
-                .map(KnowledgeManifestLoader.LoadedDocument::compositeKey)
-                .collect(Collectors.toSet());
-        assertTrue(nonCustomerIndexable.isEmpty());
+        assertTrue(privacyDocs.stream().allMatch(doc ->
+                "approved".equals(doc.status())
+                        && doc.indexable()
+                        && "/policy/privacy".equals(doc.canonicalUrl())
+                        && doc.sections().size() == 3),
+                "POL-08: customer-privacy-account VI and EN must be approved, indexable, and carry 3 sections");
     }
 
     @Test

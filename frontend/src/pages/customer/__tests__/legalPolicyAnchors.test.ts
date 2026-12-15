@@ -86,15 +86,10 @@ describe('LegalPolicyPage — canonical anchors & POL P0 parity', () => {
     const indexableCustomerDocs = manifest.documents.filter(
       (doc) => doc.audience === 'customer' && doc.indexable,
     );
-    assert.ok(indexableCustomerDocs.length >= 8, 'Expected at least 8 approved customer documents in pilot');
+    assert.equal(indexableCustomerDocs.length, 12, 'Expected all 12 VI/EN approved customer documents indexed');
 
     for (const doc of indexableCustomerDocs) {
       assert.equal(doc.status, 'approved', `Indexable doc ${doc.id} (${doc.locale}) must be approved`);
-      assert.notEqual(
-        doc.id,
-        'customer-privacy-account',
-        'POL-08 / RAG-C17: customer-privacy-account must stay excluded from indexable set',
-      );
       const canonicalUrl = doc.canonicalUrl ?? '';
       assert.ok(canonicalUrl.startsWith('/policy/'), `${doc.id} must have a /policy/... canonicalUrl`);
       assert.ok(doc.effectiveFrom, `${doc.id} (${doc.locale}) must declare effectiveFrom`);

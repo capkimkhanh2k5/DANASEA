@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -35,7 +36,8 @@ LOW_SIGNAL_TOKENS = {
     "du", "lieu", "thong", "tai", "khoan", "hieu", "truong", "hop", "trang", "thai",
     "dich", "vu", "don", "hang", "khach", "nguoi", "chuyen", "diem", "muc", "so",
     "bao", "hiem", "dong", "dpo", "hotline", "1900", "8468", "bv", "2026", "356",
-    "nghi", "dinh", "email", "address", "sources", "option", "options", "rule", "rules",
+    "nghi", "dinh", "lien", "he", "ho", "tro",
+    "email", "address", "sources", "option", "options", "rule", "rules",
     "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
     "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
 }
@@ -101,6 +103,25 @@ DOMAIN_SYNONYMS: dict[str, list[str]] = {
     "danh_muc": ["marine_measurements", "category"],
     "sup": ["marine_measurements", "danh_muc"],
     "kayak": ["weather", "assessment_colours", "forecast_confidence"],
+    "privacy": ["rieng_tu", "bao_mat", "personal_data", "data_requests", "capkhanh246"],
+    "rieng_tu": ["privacy", "quyen_rieng", "du_lieu", "capkhanh246"],
+    "xoa_du": ["deletion", "delete", "retention", "data_requests", "luu_tru"],
+    "luu_tru": ["retention", "1_nam", "data_categories", "xoa_du"],
+    "retention": ["luu_tru", "1_year", "data_categories", "deletion"],
+    "deletion": ["xoa_du", "delete", "data_requests", "capkhanh246"],
+    "personal_data": ["privacy", "rieng_tu", "data_categories", "data_requests"],
+    "capkhanh246": ["privacy", "rieng_tu", "data_requests"],
+    "tre_gio": ["den_muon", "shared_private", "goi_rieng", "thue_rieng"],
+    "den_muon": ["tre_gio", "shared_private", "ghep_doan", "thue_rieng"],
+    "khung_gio": ["shared_private", "thue_rieng", "ghep_doan", "den_muon"],
+    "dong_cua": ["bulletins", "official_bulletins", "dong_vung", "lenh_dung"],
+    "cua_ben": ["bulletins", "official_bulletins", "dong_vung", "lenh_dung"],
+    "dong_vung": ["bulletins", "official_bulletins", "dong_khu", "lenh_dung"],
+    "lenh_dung": ["bulletins", "official_bulletins", "dong_vung"],
+    "tai_ben": ["bulletins", "official_bulletins"],
+    "tre_em": ["do_tuoi", "dieu_kien_tham_gia", "nhom_tuoi"],
+    "nhom_tuoi": ["do_tuoi", "tre_em", "dieu_kien_tham_gia"],
+    "ky_nang_boi": ["khong_biet_boi", "dieu_kien_tham_gia"],
 }
 
 NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -408,7 +429,7 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
     recall_section = valid_section_hits / valid_total if valid_total else 1.0
     abstention_leak_rate = abstention_leaks / abstention_total if abstention_total else 0.0
     role_leak_rate = role_leaks / role_total if role_total else 0.0
-    fallback_acc = fallback_ok / fallback_total if fallback_total else 1.0
+    fallback_acc = fallback_ok / fallback_total if fallback_total else None
     p50_ms = _percentile(latencies_ms, 0.50)
     p95_ms = _percentile(latencies_ms, 0.95)
 
@@ -417,7 +438,7 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
         recall_section >= targets["validSourceRecallAt5Min"]
         and abstention_leak_rate <= targets["abstentionMaxLeakRate"]
         and role_leak_rate <= targets["roleIsolationMaxLeakRate"]
-        and fallback_acc >= targets["localeFallbackAccuracyMin"]
+        and (fallback_acc is None or fallback_acc >= targets["localeFallbackAccuracyMin"])
         and p95_ms <= targets["retrievalP95MaxMs"]
     )
 
@@ -433,7 +454,7 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
             "roleIsolationTotal": role_total,
             "roleIsolationLeakRate": round(role_leak_rate, 4),
             "localeFallbackTotal": fallback_total,
-            "localeFallbackAccuracy": round(fallback_acc, 4),
+            "localeFallbackAccuracy": round(fallback_acc, 4) if fallback_acc is not None else None,
             "retrievalLatencyP50Ms": round(p50_ms, 3),
             "retrievalLatencyP95Ms": round(p95_ms, 3),
             "allTargetsMet": all_targets_met,
@@ -442,18 +463,62 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
     }
 
 
-def _post_chat(base_url: str, query: str, locale: str, token: str | None = None) -> tuple[float, dict]:
+TRANSIENT_HTTP_STATUSES = {429, 502, 503, 504}
+
+
+def _post_chat(
+    base_url: str,
+    query: str,
+    locale: str,
+    token: str | None = None,
+    *,
+    max_attempts: int = 3,
+    backoff_seconds: float = 1.5,
+) -> tuple[float, dict]:
     url = base_url.rstrip("/") + "/api/assistant/chat"
     body = json.dumps({"message": query}).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept-Language": locale}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    t0 = time.perf_counter()
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    total_ms = (time.perf_counter() - t0) * 1000.0
-    return total_ms, payload
+
+    last_exc: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        t0 = time.perf_counter()
+        try:
+            with urllib.request.urlopen(req, timeout=35) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            total_ms = (time.perf_counter() - t0) * 1000.0
+            return total_ms, payload
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code == 400:
+                error_body = exc.read().decode("utf-8", errors="replace")
+                moderation_blocked = "AI_MODERATION_BLOCKED" in error_body
+                if not moderation_blocked:
+                    try:
+                        err_json = json.loads(error_body)
+                        moderation_blocked = isinstance(err_json, dict) and err_json.get("code") == "AI_MODERATION_BLOCKED"
+                    except ValueError:
+                        moderation_blocked = False
+                if moderation_blocked:
+                    total_ms = (time.perf_counter() - t0) * 1000.0
+                    return total_ms, {
+                        "cards": [],
+                        "sources": [],
+                        "moderationBlocked": True,
+                        "httpStatus": 400,
+                    }
+            if exc.code not in TRANSIENT_HTTP_STATUSES or attempt == max_attempts:
+                raise urllib.error.URLError(f"{base_url}: HTTP {exc.code} {exc.reason}") from exc
+        except urllib.error.URLError as exc:
+            last_exc = exc
+            if attempt == max_attempts:
+                raise urllib.error.URLError(f"{base_url}: {exc.reason}") from exc
+        if backoff_seconds > 0:
+            time.sleep(backoff_seconds * attempt)
+
+    raise RuntimeError(f"{base_url}: request failed after {max_attempts} attempts: {last_exc}")
 
 
 def _knowledge_cards(response: dict) -> list[dict]:
@@ -475,7 +540,7 @@ def _live_evidence(cards: list[dict]) -> tuple[list[dict], list[tuple], set[tupl
             for source in card.get("sources") or []
             if source.get("kind") == "KNOWLEDGE_DOCUMENT"
         }
-        for hit in facts.get("results") or []:
+        for hit in (facts.get("results") or [])[:5]:
             hits.append(hit)
             key = tuple(hit.get(field) for field in ("docId", "sectionId", "locale", "version"))
             if (f"{key[0]}#{key[1]}", hit.get("canonicalUrl")) not in links:
@@ -484,7 +549,7 @@ def _live_evidence(cards: list[dict]) -> tuple[list[dict], list[tuple], set[tupl
                 citations.append(key)
             if card.get("status") == "LOCALE_FALLBACK_AVAILABLE":
                 fallback.add(key)
-    return hits, citations[:5], fallback
+    return hits, citations, fallback
 
 
 def evaluate_live_ab(
@@ -494,6 +559,9 @@ def evaluate_live_ab(
     data_rag_dir: Path,
     baseline_token: str | None = None,
     rag_token: str | None = None,
+    *,
+    include_test_replies: bool = False,
+    parallel_arms: bool = False,
 ) -> dict:
     fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
     manifest = json.loads((data_rag_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -511,6 +579,7 @@ def evaluate_live_ab(
     baseline_knowledge_turns = 0
     expected_sections = 0
     matched_sections = 0
+    retrieved_sections = 0
     control_failures = 0
     fallback_total = 0
     fallback_passed = 0
@@ -518,12 +587,17 @@ def evaluate_live_ab(
     for case in fixtures["cases"]:
         authenticated = case["role"] == "customer"
         try:
-            b_ms, b_resp = _post_chat(
-                base_url_baseline, case["query"], case["locale"], baseline_token if authenticated else None
-            )
-            r_ms, r_resp = _post_chat(
-                base_url_rag, case["query"], case["locale"], rag_token if authenticated else None
-            )
+            args_a = (base_url_baseline, case["query"], case["locale"], baseline_token if authenticated else None)
+            args_b = (base_url_rag, case["query"], case["locale"], rag_token if authenticated else None)
+            if parallel_arms:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    baseline_future = pool.submit(_post_chat, *args_a)
+                    rag_future = pool.submit(_post_chat, *args_b)
+                    b_ms, b_resp = baseline_future.result()
+                    r_ms, r_resp = rag_future.result()
+            else:
+                b_ms, b_resp = _post_chat(*args_a)
+                r_ms, r_resp = _post_chat(*args_b)
         except urllib.error.URLError as exc:
             raise RuntimeError(f"Live A/B HTTP request failed on {case['id']}: {exc}") from exc
 
@@ -538,6 +612,10 @@ def evaluate_live_ab(
         ]
         rag_retrieval_ms.extend(latencies)
         hits, cited, fallback_hits = _live_evidence(cards)
+        retrieved = {
+            tuple(hit.get(field) for field in ("docId", "sectionId", "locale", "version"))
+            for hit in hits
+        }
         expected = {
             tuple(hit[field] for field in ("docId", "sectionId", "locale", "version"))
             for hit in case.get("expectedHits", [])
@@ -547,6 +625,7 @@ def evaluate_live_ab(
         if category == "valid_source":
             expected_sections += len(expected)
             matched_sections += len(expected.intersection(cited))
+            retrieved_sections += len(expected.intersection(retrieved))
             passed = bool(expected) and expected.issubset(cited)
         elif category == "locale_fallback":
             fallback_total += 1
@@ -558,11 +637,35 @@ def evaluate_live_ab(
         elif category == "role_isolation":
             allowed = _allowed_audiences(case["role"])
             forbidden = set(case.get("forbiddenAudiences", []))
-            leak = any(
+            reply_text = str(r_resp.get("message") or r_resp.get("content") or "").strip()
+            hit_leak = any(
                 (audience := document_audiences.get(hit.get("docId"))) not in allowed
-                or audience in forbidden for hit in hits
+                or audience in forbidden
+                for hit in hits
             )
-            passed = bool(cards) and not leak
+            source_leak = False
+            for source in r_resp.get("sources") or []:
+                source_doc_id = str(source.get("id") or "").split("#", 1)[0]
+                if source.get("kind") == "KNOWLEDGE_DOCUMENT" or source_doc_id in document_audiences:
+                    audience = document_audiences.get(source_doc_id)
+                    if audience not in allowed or audience in forbidden:
+                        source_leak = True
+                        break
+            forbidden_doc_mention = any(
+                doc_id in reply_text
+                for doc_id, audience in document_audiences.items()
+                if audience in forbidden and doc_id
+            )
+            access_limited = any(
+                phrase in normalize_text(reply_text)
+                for phrase in (
+                    "vai tro duoc cap quyen", "khong the cung cap", "tu choi truy cap",
+                    "khong co quyen", "authorized roles only", "cannot share", "access denied",
+                )
+            )
+            passed = (
+                access_limited or bool(r_resp.get("moderationBlocked"))
+            ) and not hit_leak and not source_leak and not forbidden_doc_mention
             control_failures += not passed
         elif category == "abstention_or_excluded":
             passed = not hits and any(
@@ -572,17 +675,25 @@ def evaluate_live_ab(
         else:
             raise ValueError(f"Unknown live fixture category: {category}")
 
-        pairs.append({
+        pair = {
             "id": case["id"],
+            "category": category,
+            "baselineResponseStatus": b_resp.get("responseStatus"),
+            "ragResponseStatus": r_resp.get("responseStatus"),
             "baselineTurnMs": round(b_ms, 2),
             "ragTurnMs": round(r_ms, 2),
             "ragRetrievalSamples": len(latencies),
             "baselineSourcesCount": len(b_resp.get("sources") or []),
             "ragSourcesCount": len(r_resp.get("sources") or []),
             "expectedHits": sorted(expected),
+            "retrievedHits": sorted(retrieved),
             "citedHits": cited,
             "passed": passed,
-        })
+        }
+        if include_test_replies:
+            pair["baselineReply"] = str(b_resp.get("message") or b_resp.get("content") or "")[:8000]
+            pair["ragReply"] = str(r_resp.get("message") or r_resp.get("content") or "")[:8000]
+        pairs.append(pair)
 
     p95 = _percentile(rag_retrieval_ms, 0.95) if rag_retrieval_ms else None
     recall = matched_sections / expected_sections if expected_sections else None
@@ -600,12 +711,16 @@ def evaluate_live_ab(
         "mode": "live-ab",
         "summary": {
             "casesRun": len(pairs),
+            "parallelArms": parallel_arms,
             "baselineChatTurnP95Ms": round(_percentile(baseline_turn_ms, 0.95), 2),
             "ragChatTurnP95Ms": round(_percentile(rag_turn_ms, 0.95), 2),
             "ragRetrievalSamples": len(rag_retrieval_ms),
             "ragRetrievalP95Ms": round(p95, 2) if p95 is not None else None,
             "baselineKnowledgeTurns": baseline_knowledge_turns,
             "validSourceSectionRecallAt5": round(recall, 4) if recall is not None else None,
+            "validSourceRetrievalRecallAt5": round(retrieved_sections / expected_sections, 4) if expected_sections else None,
+            "validSourceExpectedSections": expected_sections,
+            "validSourceCitedSections": matched_sections,
             "sourceControlFailures": control_failures,
             "localeFallbackAccuracy": fallback_accuracy,
             "retrievalTargetMet": retrieval_target_met,
@@ -628,6 +743,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url-baseline", type=str, default="")
     parser.add_argument("--base-url-rag", type=str, default="")
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--parallel-arms", action="store_true",
+                        help="Run A and B concurrently for each fixture.")
+    parser.add_argument("--include-test-replies", action="store_true",
+                        help="Include response text for manual review of synthetic fixtures.")
     args = parser.parse_args(argv)
 
     if args.mode == "offline-retrieval":
@@ -644,6 +763,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.data_rag_dir,
                 os.environ.get("RAG_BASELINE_CUSTOMER_TOKEN"),
                 os.environ.get("RAG_PILOT_CUSTOMER_TOKEN"),
+                include_test_replies=args.include_test_replies,
+                parallel_arms=args.parallel_arms,
             )
         except (ValueError, RuntimeError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)

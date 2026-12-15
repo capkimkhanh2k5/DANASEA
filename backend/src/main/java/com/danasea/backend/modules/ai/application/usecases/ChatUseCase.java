@@ -73,6 +73,23 @@ public class ChatUseCase {
                     + "khong co (?:du lieu )?du bao|forecast (?:is )?(?:down|unavailable|stale|expired)|"
                     + "no (?:usable |fresh )?forecast|"
                     + "(?:weather(?: api)?|cache) (?:dang )?(?:loi|hong|het han|down|unavailable|stale|expired)");
+    private static final Pattern PRIVATE_KNOWLEDGE = CopilotRequest.words("noi bo|internal|confidential");
+    private static final Pattern OPERATIONS_AUDIENCE = CopilotRequest.words(
+            "admin|vendor|quan tri|doi tac|operator");
+    private static final Pattern OPERATIONS_DOCUMENT = CopilotRequest.words(
+            "sop|tai lieu|quy trinh|cam nang|thu tuc|procedure|policy|playbook|handbook|documentation");
+    private static final Pattern SHARED_DEPARTURE = CopilotRequest.words(
+            "ghep doan|shared (?:departure|trip|tour|booking)|group departure");
+    private static final Pattern CHECKIN_TIMING = CopilotRequest.words(
+            "(?:den|toi) (?:luc |vao )?\\d+[a-z0-9]*|tre gio|den muon|toi muon|check[ -]?in|arriv\\w*|late");
+    private static final Pattern PARTICIPATION_REQUIREMENTS = CopilotRequest.words(
+            "tre em|be \\d+ tuoi|do tuoi|khong biet boi|child|children|non[ -]?swimmer|cannot swim|can t swim|year old");
+    private static final Pattern COMPARE_MARINE_THRESHOLDS = CopilotRequest.words(
+            "nguong (?:an toan|gio|song)|safety thresholds?|wind limit|wave limit");
+    private static final Pattern COMPARE_CATEGORIES = CopilotRequest.words(
+            "khac nhau|so sanh|compare|differ\\w*");
+    private static final Pattern WEATHER_COLOUR_CUE = CopilotRequest.words(
+            "mau vang|mau xanh|mau do|yellow|green|red|mau danh gia|canh bao vang|canh bao do");
     private static final Pattern TRIP_SAFETY = CopilotRequest.words(
             "co nen|an toan de|co an toan|co dam bao|dam bao an toan|safe to|is it safe|should i");
     private static final Pattern TRIP_BRIEFING = CopilotRequest.words(
@@ -278,7 +295,15 @@ public class ChatUseCase {
         UUID processing = language == null ? null : chatHistoryService.beginProcessing(conversationId);
         try {
             chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, effectiveContent, null);
-            if (CopilotRequest.isRevenue(CopilotRequest.normalize(effectiveContent))) {
+            String query = CopilotRequest.normalize(effectiveContent);
+            if (language != null && PRIVATE_KNOWLEDGE.matcher(query).find()
+                    && OPERATIONS_AUDIENCE.matcher(query).find()
+                    && OPERATIONS_DOCUMENT.matcher(query).find()) {
+                var answer = new LlmResponse();
+                answer.setContent(messages.get("ai.customer.internal_knowledge_scope", language));
+                return finish(conversationId, answer, List.of(), readContext(conversationId));
+            }
+            if (CopilotRequest.isRevenue(query)) {
                 var answer = new LlmResponse();
                 answer.setContent(messages.get("ai.customer.finance_scope", language == null ? SupportedLanguage.EN : language));
                 return finish(conversationId, answer, List.of(), readContext(conversationId));
@@ -293,9 +318,8 @@ public class ChatUseCase {
                 if (policyReply != null) return finishPolicyReply(conversationId, language, userId, policyReply);
             }
             if (language != null) {
-                String query = CopilotRequest.normalize(effectiveContent);
                 if (FORECAST_UNAVAILABLE.matcher(query).find()) {
-                    return finishWeatherUnknown(conversationId, language, query);
+                    return finishWeatherUnknown(conversationId, language, userId, query);
                 }
                 if (PREFERENCE_OPT_OUT.matcher(query).find() && !BUDGET_SEARCH.matcher(query).find()) {
                     return finishPreferenceOptOut(conversationId, userId, language);
@@ -369,6 +393,24 @@ public class ChatUseCase {
                         return finishCustomerOrderList(conversationId, userId, language, initialState);
                     }
                 }
+                if (orderId == null && contextId == null && !hasExplicitUnresolvedOrderRef(effectiveContent, query)) {
+                    if (SHARED_DEPARTURE.matcher(query).find() && CHECKIN_TIMING.matcher(query).find()
+                            && PARTICIPATION_REQUIREMENTS.matcher(query).find()) {
+                        var citations = new ArrayList<>(knowledgeCitation(
+                                conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
+                        citations.addAll(knowledgeCitation(conversationId, language, userId,
+                                "customer-participation-conservation", "participation-requirements"));
+                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
+                                "ai.checkin.shared_participation", Map.of("topic", "SHARED_CHECKIN_PARTICIPATION",
+                                        "checkinVerified", false, "eligibilityVerified", false), citations);
+                    }
+                    if (COMPARE_MARINE_THRESHOLDS.matcher(query).find() && COMPARE_CATEGORIES.matcher(query).find()) {
+                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
+                                "ai.weather.compare_thresholds", Map.of("topic", "CATEGORY_WEATHER_THRESHOLDS",
+                                        "bookingAuthorized", false), knowledgeCitation(conversationId, language, userId,
+                                        "customer-weather", "marine-measurements"));
+                    }
+                }
             }
             return executeChatLoop(conversationId, language, userId, effectiveContent);
         } finally {
@@ -438,13 +480,19 @@ public class ChatUseCase {
         var cards = new ArrayList<AssistantArtifact>();
         if (!reply.facts().isEmpty()) {
             var facts = objectMapper.convertValue(reply.facts(), new TypeReference<Map<String, Object>>() { });
+            boolean answered = "ANSWERED".equals(reply.status());
+            List<AssistantArtifact.Source> sources = answered
+                    ? List.of(new AssistantArtifact.Source(reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now()))
+                    : List.of();
+            List<String> required = facts.get("requiredInputs") instanceof List<?> values
+                    ? values.stream().filter(String.class::isInstance).map(String.class::cast).toList()
+                    : List.of();
             cards.add(new AssistantArtifact(UUID.randomUUID().toString(),
                     "ai_cancellation_preview".equals(reply.tool()) ? "CUSTOMER_SUPPORT" : "POLICY",
-                    reply.tool(), "AVAILABLE", facts, List.of(new AssistantArtifact.Source(
-                    reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now())),
-                    List.of(), List.of(), false));
+                    reply.tool(), answered ? "AVAILABLE" : reply.status(), facts, sources, List.of(), required, false));
         }
-        if ("get_policy".equals(reply.tool())) {
+        if ("get_policy".equals(reply.tool())
+                || ("ai_cancellation_preview".equals(reply.tool()) && "NEEDS_INPUT".equals(reply.status()))) {
             String section = reply.facts().containsKey("disputeWindowDays")
                     ? "dispute-and-refund-status" : "cancellation-preview";
             cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", section));
@@ -468,7 +516,8 @@ public class ChatUseCase {
         }
     }
 
-    private LlmResponse finishWeatherUnknown(UUID conversationId, SupportedLanguage language, String normalizedQuery) {
+    private LlmResponse finishWeatherUnknown(
+            UUID conversationId, SupportedLanguage language, UUID userId, String normalizedQuery) {
         var response = new LlmResponse();
         String base = messages.get("ai.weather.unconfirmed", language);
         if (normalizedQuery != null && (normalizedQuery.contains("quyet") || normalizedQuery.contains("rui ro") || normalizedQuery.contains("low risk"))) {
@@ -477,10 +526,15 @@ public class ChatUseCase {
                     : " Điểm rủi ro thấp từ Quyet tuyệt đối không thể dùng để vượt qua yêu cầu xác minh dữ liệu thời tiết còn hiệu lực (weatherStatus=UNKNOWN, bookingAuthorized=false).");
         }
         response.setContent(base);
-        var card = new AssistantArtifact(UUID.randomUUID().toString(), "WEATHER", "ai_weather_slot", "UNKNOWN",
+        List<AssistantArtifact> cards = new ArrayList<>();
+        cards.add(new AssistantArtifact(UUID.randomUUID().toString(), "WEATHER", "ai_weather_slot", "UNKNOWN",
                 Map.of("status", "UNKNOWN", "bookingAuthorized", false, "requiresRevalidation", true),
-                List.of(), List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
+                List.of(), List.of(), List.of(), false));
+        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "forecast-confidence"));
+        if (normalizedQuery != null && WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "assessment-colours"));
+        }
+        return finish(conversationId, response, cards, readContext(conversationId));
     }
 
     private LlmResponse finishMarineBriefing(UUID conversationId, UUID userId, SupportedLanguage language, UUID orderId) {
@@ -689,6 +743,11 @@ public class ChatUseCase {
                     String slotPrompt = messages.get("ai.weather.slot_required", language);
                     response.setContent(areaSummary == null ? slotPrompt : areaSummary + "\n\n" + slotPrompt);
                     response.setResponseStatus("NEEDS_INPUT");
+                    return finish(conversationId, response, cards, state, "llm");
+                }
+                if (language != null && !cards.isEmpty() && cards.stream().allMatch(card ->
+                        SearchKnowledgeTool.NAME.equals(card.tool()) && "NO_MATCH".equals(card.status()))) {
+                    response.setContent(messages.get("ai.knowledge.no_match", language));
                     return finish(conversationId, response, cards, state, "llm");
                 }
                 if (containsPolicyKeywords(response.getContent())) {

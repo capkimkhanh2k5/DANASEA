@@ -16,7 +16,9 @@ Dùng các dòng `demo: true` để hiển thị đồng thời câu hỏi, tài
 
 ## Đo A/B trên staging
 
-Chạy hai bản cùng commit, cùng fixture và cấu hình provider. Tắt RAG ở baseline, bật đồng bộ và truy xuất Customer ở bản pilot. Cấp token tài khoản thử nghiệm tương ứng qua `RAG_BASELINE_CUSTOMER_TOKEN` và `RAG_PILOT_CUSTOMER_TOKEN`. Harness dùng tài khoản thử nghiệm cho ca Customer và gửi ca Guest không kèm token.
+[Fixture Customer pilot](customer-pilot-fixtures.json) là bộ hồi quy riêng. `holdoutRef` ghi ca đã gợi ý bài kiểm thử; câu hỏi, vai trò hoặc điều kiện có thể đã được rút gọn cho pilot. Ví dụ, các ca tiêu chuẩn quyền riêng tư tìm nguồn công khai, còn RAG-C17 kiểm tra truy cập tài khoản người khác.
+
+Chạy hai bản cùng artifact và cấu hình provider, trên hai bản sao cùng một fixture để lịch sử chat và giới hạn lượt của mỗi nhánh độc lập. Tắt RAG ở baseline, bật đồng bộ và truy xuất Customer ở bản pilot. Cấp token tài khoản thử nghiệm tương ứng qua `RAG_BASELINE_CUSTOMER_TOKEN` và `RAG_PILOT_CUSTOMER_TOKEN`. Harness dùng tài khoản thử nghiệm cho ca Customer và gửi ca Guest không kèm token.
 
 ```sh
 python3 scripts/ai/eval_rag_harness.py --mode live-ab \
@@ -24,7 +26,9 @@ python3 scripts/ai/eval_rag_harness.py --mode live-ab \
   --base-url-rag "$DANASEA_PILOT_URL"
 ```
 
-Báo cáo live đối chiếu mục, ngôn ngữ, phiên bản và link dẫn nguồn. Khi thiếu mẫu truy xuất, p95 truy xuất là `null` và bộ kiểm tra trả lỗi. Tiếp tục chấm nội dung câu trả lời và các tình huống có dữ liệu nghiệp vụ theo bộ ca nghiệm thu.
+Báo cáo live đối chiếu mục, ngôn ngữ, phiên bản và link dẫn nguồn. Mỗi lần gọi công cụ được tính tối đa 5 kết quả. Một lượt hỏi nhiều ý có thể gọi công cụ nhiều lần. Báo cáo tách tỷ lệ tìm thấy mục và tỷ lệ mục có link dẫn nguồn khớp. Khi thiếu mẫu truy xuất, p95 truy xuất là `null` và bộ kiểm tra trả lỗi.
+
+Với dữ liệu thử nghiệm giả lập, có thể thêm `--include-test-replies --output <file>` để chấm thủ công cả hai câu trả lời. Thước đo tự động kiểm tra nguồn, quyền, phản hồi thiếu căn cứ và độ trễ. Các mục `must` và `mustNot` trong bộ holdout vẫn cần đối chiếu khi nghiệm thu câu trả lời và dữ liệu nghiệp vụ.
 
 ## Phạm vi đã xác minh
 

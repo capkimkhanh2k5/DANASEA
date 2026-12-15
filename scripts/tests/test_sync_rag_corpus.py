@@ -95,7 +95,10 @@ class SyncRagCorpusTest(unittest.TestCase):
         privacy_docs = [doc for doc in docs if doc["id"] == "customer-privacy-account"]
         self.assertEqual(len(privacy_docs), 2)
         for doc in privacy_docs:
-            self.assertFalse(doc["indexable"], "customer-privacy-account must remain non-indexable for pilot")
+            self.assertEqual(doc["status"], "approved")
+            self.assertTrue(doc["indexable"], "customer-privacy-account must be indexable once POL-08 is synced")
+            self.assertEqual(doc["canonicalUrl"], "/policy/privacy")
+            self.assertEqual(doc["sectionIds"], ["account-security", "data-categories", "data-requests"])
 
         target = self.repo_root / "backend" / "src" / "main" / "resources" / "rag"
         if target.is_dir():

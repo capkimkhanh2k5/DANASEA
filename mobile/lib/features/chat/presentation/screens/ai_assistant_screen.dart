@@ -12,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/display_code.dart';
+import '../../../../core/widgets/knowledge_sources.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 import '../../../experience_detail/presentation/screens/experience_detail_screen.dart';
 
@@ -2072,7 +2073,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     for (final card in cards) {
       final type = card.type.toUpperCase();
       final raw = card.raw;
-      if (type.contains('COMPARE') || raw['matrix'] is List) {
+      if (type == 'KNOWLEDGE_SOURCES') {
+        final facts = raw['facts'];
+        if (facts is Map) widgets.add(KnowledgeSources(results: facts['results']));
+      } else if (type.contains('COMPARE') || raw['matrix'] is List) {
         final rows = (raw['matrix'] as List? ?? raw['items'] as List? ?? [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))

@@ -369,33 +369,27 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
       const results = list(facts.results).map(object);
       if (!results.length) {
         return {
-          title: copy('Nguồn tham khảo chính sách', 'Policy & platform references'),
-          rows: [
-            {
-              label: copy('Trạng thái', 'Status'),
-              value: copy('Chưa có mục đã duyệt khớp trực tiếp', 'No directly matching approved section'),
-            },
-          ],
+          title: copy('Nguồn', 'Source'),
+          rows: [],
           note: copy(
-            'Trợ lý không suy đoán hoặc tự bịa điều khoản chưa được xác minh trong tài liệu chính thức.',
-            'The assistant will not invent unverified or unpublished terms.',
+            'Chưa có mục chính sách đã duyệt khớp trực tiếp; trợ lý không suy đoán điều khoản chưa xác minh.',
+            'No directly matching approved policy section found; the assistant will not invent unverified terms.',
           ),
         };
       }
 
       let usedLocaleFallback = status === 'LOCALE_FALLBACK_AVAILABLE';
       results.forEach((item) => {
-        const docTitle = string(item.title) ?? string(item.docId) ?? copy('Tài liệu chính sách', 'Policy guide');
         const sectionTitle = string(item.sectionTitle);
         const version = string(item.version);
         if (item.localeFallback === true) {
           usedLocaleFallback = true;
         }
-        const label = sectionTitle ? `${docTitle} — ${sectionTitle}` : docTitle;
+        const label = sectionTitle ? `Policy · ${sectionTitle}` : 'Policy';
         const href = safePolicyHref(item.canonicalUrl, item.sectionId);
         rows.push({
           label,
-          value: version ? `v${version}` : copy('Đã duyệt', 'Approved'),
+          value: version ? `v${version}` : '',
           href,
         });
       });
@@ -412,14 +406,9 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         );
 
       return {
-        title: copy('Nguồn tham khảo chính sách', 'Policy & platform references'),
+        title: copy('Nguồn', 'Source'),
         rows,
-        note: usedLocaleFallback
-          ? fallbackNote
-          : copy(
-            'Chọn từng mục để mở đúng đoạn quy định trên trang Chính sách.',
-            'Select an item to jump directly to the matching section on the Policy page.',
-          ),
+        note: usedLocaleFallback ? fallbackNote : undefined,
       };
     }
     default:
