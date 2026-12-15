@@ -11,6 +11,19 @@ import com.danasea.backend.modules.order.application.dtos.CancellationPreviewRes
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 public interface CustomerOrderReadPort {
+    record RefundRecord(
+            UUID id,
+            String refundCode,
+            UUID subOrderId,
+            String status,
+            String reason,
+            BigDecimal amount,
+            BigDecimal refundPercentage,
+            String provider,
+            OffsetDateTime createdAt,
+            OffsetDateTime processedAt
+    ) {}
+
     record Item(
             UUID id,
             String subOrderCode,
@@ -24,11 +37,24 @@ public interface CustomerOrderReadPort {
             LocalTime slotStartTime,
             LocalTime slotEndTime,
             String meetingLocation,
-            OffsetDateTime checkedInAt
+            OffsetDateTime checkedInAt,
+            UUID slotId,
+            Boolean waiverRequired,
+            Boolean waiverAccepted,
+            String optionType,
+            String cancellationPolicyVersion
     ) {
+        public Item(UUID id, String subOrderCode, UUID serviceId, String serviceName, int quantity,
+                    BigDecimal unitPrice, BigDecimal subtotal, String status, LocalDate slotDate,
+                    LocalTime slotStartTime, LocalTime slotEndTime, String meetingLocation, OffsetDateTime checkedInAt) {
+            this(id, subOrderCode, serviceId, serviceName, quantity, unitPrice, subtotal, status,
+                    slotDate, slotStartTime, slotEndTime, meetingLocation, checkedInAt,
+                    null, null, null, null, null);
+        }
+
         public Item(UUID id, UUID serviceId, int quantity, BigDecimal unitPrice, BigDecimal subtotal, String status) {
             this(id, DisplayCodeFormatter.format(id, "SUB"), serviceId, null, quantity, unitPrice, subtotal,
-                    status, null, null, null, null, null);
+                    status, null, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -39,15 +65,25 @@ public interface CustomerOrderReadPort {
             String paymentStatus,
             BigDecimal totalAmount,
             OffsetDateTime createdAt,
-            List<Item> items
+            List<Item> items,
+            OffsetDateTime paymentDeadline
     ) {
+        public OwnedOrder(UUID id, String orderCode, String status, String paymentStatus,
+                          BigDecimal totalAmount, OffsetDateTime createdAt, List<Item> items) {
+            this(id, orderCode, status, paymentStatus, totalAmount, createdAt, items, null);
+        }
+
         public OwnedOrder(UUID id, String status, String paymentStatus, BigDecimal totalAmount, List<Item> items) {
-            this(id, DisplayCodeFormatter.format(id, "ORD"), status, paymentStatus, totalAmount, null, items);
+            this(id, DisplayCodeFormatter.format(id, "ORD"), status, paymentStatus, totalAmount, null, items, null);
         }
     }
 
     OwnedOrder read(UUID userId, UUID orderId);
     CancellationPreviewResult previewCancellation(UUID userId, UUID orderId);
+
+    default List<RefundRecord> readRefunds(UUID userId, UUID orderId) {
+        return List.of();
+    }
 
     default List<OwnedOrder> listRecent(UUID userId, int limit) {
         return List.of();

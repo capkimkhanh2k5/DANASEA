@@ -81,6 +81,14 @@ public final class TravelQueryParser {
             BUDGET_PREFIX + "\\b(mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\\s+(trieu|cu|xi|lit|tram\\s+(?:nghin|ngan))(?:\\s+(ruoi))?(?![\\p{L}\\d])");
     private static final Pattern STANDALONE_BUDGET = Pattern.compile(
             BUDGET_NUMBER + "\\s*(" + BUDGET_UNITS + ")(?![\\p{L}\\d])" + MILLION_SUFFIX);
+    private static final Pattern PER_PERSON_STANDALONE_BUDGET = Pattern.compile(
+            BUDGET_NUMBER + "\\s*(" + BUDGET_UNITS + ")\\s*(?:/|\\s+(?:moi|per|each|1|mot)?\\s*)(?:nguoi|ng|khach|dau nguoi|person|pax|guest)s?(?![\\p{L}\\d])");
+    private static final Pattern OPTION_PRIVATE_CUE = Pattern.compile(
+            "\\b(?:private|goi rieng|thue rieng|rieng tu|bao tron|charter)\\b");
+    private static final Pattern OPTION_SHARED_CUE = Pattern.compile(
+            "\\b(?:shared|ghep doan|ghep khach)\\b");
+    private static final Pattern PROMO_QUESTION_CUE = Pattern.compile(
+            "\\b(?:promo|promotion|khuyen mai|uu dai|flash sale|giam gia|cheaper)\\b");
     private static final Pattern STANDALONE_SHORTHAND_TR = Pattern.compile(
             "(?<![\\d.,])(\\d+)(tr|cu)(\\d{1,3})(?![\\p{L}\\d])");
     private static final Pattern STANDALONE_WORD_AMOUNT = Pattern.compile(
@@ -125,7 +133,7 @@ public final class TravelQueryParser {
     private static final Pattern NEGATION_CUE = Pattern.compile(
             "\\b(?:khong|tranh|tru|ngoai tru|dung|bo qua|thay vi|not|except|no|without|dont|don't|avoid|dislike|never|instead of)\\b");
     private static final Pattern LOGISTICS_TIME_CLAUSE = Pattern.compile(
-            "(?<!du\\s)\\bbay\\b|\\b(?:chuyen bay|may bay|san bay|flight|airport|check[- ]?in|check[- ]?out|tra phong|nhan phong)\\b");
+            "(?<!du\\s)\\bbay\\b|\\b(?:chuyen bay|may bay|san bay|flight|airport|check[- ]?in\\s+(?:khach san|hotel|resort|homestay|phong|san bay|airport|chuyen bay|flight)|check[- ]?out|tra phong|nhan phong)\\b");
     private static final Pattern CLAUSE_SPLIT = Pattern.compile(
             "[,.;?!\\n]+|(?i)(?<=\\s)(?:và|va|rồi|roi|sau đó|sau do|nhưng|nhung|mà|ma|chỉ|chi|thì|thi|vì|vi|and|then|plus|but|only|because)(?=\\s|$)");
 
@@ -149,7 +157,7 @@ public final class TravelQueryParser {
             "\\b(hai|ba|bon|nam|sau|bay|tam|chin|muoi|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:nguoi|khach|vo chong|dua|ban|people|pax|guests?|travelers?|persons?)\\b");
     private static final Pattern SOLO_PARTY_SIZE = Pattern.compile(
             "\\b(?:mot minh|1 minh|di minh|di mot minh|solo|alone|just me|only me)\\b");
-    private static final Pattern COUPLE_PARTY_SIZE = Pattern.compile("\\b(?:cap doi|couple)\\b");
+    private static final Pattern COUPLE_PARTY_SIZE = Pattern.compile("\\b(?:cap doi|couple|for us both|us both|both of us)\\b");
     private static final Pattern COLLECTIVE_GROUP = Pattern.compile(
             ".*\\b(gia dinh|nhom|hoi ban|ban be|doan|cong ty|team|family|group|friends)\\b.*");
     private static final Pattern SELF_CORRECTION_CUE = Pattern.compile(
@@ -217,6 +225,7 @@ public final class TravelQueryParser {
                 Map.entry("mo to nuoc", "mô tô nước"),
                 Map.entry("jetski", "mô tô nước"),
                 Map.entry("jet ski", "mô tô nước"),
+                Map.entry("jet-ski", "mô tô nước"),
                 Map.entry("du bay", "dù bay"),
                 Map.entry("parasailing", "dù bay"),
                 Map.entry("parasail", "dù bay"),
@@ -232,6 +241,24 @@ public final class TravelQueryParser {
             entries.add(new ActivityEntry(normalize(entry.getValue()), pattern));
         }
         return List.copyOf(entries);
+    }
+
+    public static String requestedOptionType(String text) {
+        String normalized = normalize(text).replace('-', ' ');
+        if (normalized.isBlank()) return null;
+        if (OPTION_PRIVATE_CUE.matcher(normalized).find()) return "PRIVATE";
+        if (OPTION_SHARED_CUE.matcher(normalized).find()) return "SHARED";
+        return null;
+    }
+
+    public static String locationKeyword(String text) {
+        List<String> areas = coastalAreas(text);
+        return areas.size() == 1 ? areas.getFirst() : null;
+    }
+
+    public static boolean asksAboutPromotion(String text) {
+        String normalized = normalize(text);
+        return !normalized.isBlank() && PROMO_QUESTION_CUE.matcher(normalized).find();
     }
 
     public static void setUsdToVndRate(BigDecimal rate) {
@@ -261,7 +288,7 @@ public final class TravelQueryParser {
 
     private static List<String> activities(String text, boolean negative) {
         String prepared = text == null ? "" : ACCENTED_DIVING.matcher(text.toLowerCase(Locale.ROOT)).replaceAll("lan bien");
-        String normalized = ACTIVITY_CLAUSE_BOUNDARY.matcher(normalize(prepared)).replaceAll(",");
+        String normalized = ACTIVITY_CLAUSE_BOUNDARY.matcher(normalize(prepared).replace('-', ' ')).replaceAll(",");
         List<String> found = new ArrayList<>();
         for (ActivityEntry entry : ACTIVITY_ENTRIES) {
             Matcher matcher = entry.pattern().matcher(normalized);
@@ -382,10 +409,15 @@ public final class TravelQueryParser {
                     Integer.parseInt(dashLocal.group(2)), Integer.parseInt(dashLocal.group(1)));
             return new LocalDate[]{date, date};
         }
-        if (normalized.contains("ngay kia") || normalized.contains("ngay mot") || normalized.contains("day after tomorrow")) {
+        if (normalized.contains("ngay kia") || normalized.contains("ngay mot")
+                || normalized.contains("sang kia") || normalized.contains("chieu kia") || normalized.contains("toi kia")
+                || normalized.contains("sang mot") || normalized.contains("chieu mot")
+                || normalized.contains("day after tomorrow")) {
             return new LocalDate[]{today.plusDays(2), today.plusDays(2)};
         }
-        if (normalized.contains("ngay mai") || normalized.contains("tomorrow")) {
+        if (normalized.contains("ngay mai") || normalized.contains("sang mai")
+                || normalized.contains("chieu mai") || normalized.contains("toi mai") || normalized.contains("trua mai")
+                || normalized.contains("tomorrow")) {
             return new LocalDate[]{today.plusDays(1), today.plusDays(1)};
         }
         if (normalized.contains("hom nay") || normalized.contains("today")) return new LocalDate[]{today, today};
@@ -565,11 +597,29 @@ public final class TravelQueryParser {
             best = pickLater(best, lastVndMatch(BUDGET.matcher(normalized), 2));
             best = pickLater(best, lastSimpleMillionMatch(BUDGET_M.matcher(normalized), 2));
             best = pickLater(best, lastWordMatch(BUDGET_WORD_AMOUNT.matcher(normalized), 2));
+            best = pickLater(best, lastPerPersonVndMatch(PER_PERSON_STANDALONE_BUDGET.matcher(normalized), 2));
             return best;
         }
         best = pickLater(best, lastShorthandMatch(STANDALONE_SHORTHAND_TR.matcher(normalized), 2));
         best = pickLater(best, lastVndMatch(STANDALONE_BUDGET.matcher(normalized), 1));
         return pickLater(best, lastWordMatch(STANDALONE_WORD_AMOUNT.matcher(normalized), 1));
+    }
+
+    private static BudgetMatch lastPerPersonVndMatch(Matcher matcher, int priority) {
+        BudgetMatch last = null;
+        while (matcher.find()) {
+            String number = matcher.group(1);
+            String unit = WHITESPACE_RUN.matcher(matcher.group(2)).replaceAll(" ");
+            BigDecimal base = THOUSANDS_GROUPED_NUMBER.matcher(number).matches() && CURRENCY_UNITS.contains(unit)
+                    ? new BigDecimal(number.replace(".", "").replace(",", ""))
+                    : new BigDecimal(number.replace(',', '.'));
+            BigDecimal amount = MILLION_UNITS.contains(unit) ? base.multiply(ONE_MILLION)
+                    : HUNDRED_THOUSAND_UNITS.contains(unit) ? base.multiply(ONE_HUNDRED_THOUSAND)
+                    : THOUSAND_UNITS.contains(unit) ? base.multiply(ONE_THOUSAND)
+                    : base;
+            last = new BudgetMatch(matcher.end(), priority, amount);
+        }
+        return last;
     }
 
     private static BudgetMatch pickLater(BudgetMatch current, BudgetMatch candidate) {

@@ -12,18 +12,34 @@ public interface AiCatalogReadApi {
     record Query(String keyword, UUID categoryId, LocalDate from, LocalDate to, int partySize,
                  Double latitude, Double longitude, Double radiusKm, int limit, SupportedLanguage language,
                  BigDecimal totalBudget, LocalTime dayStart, LocalTime dayEnd, List<String> includedActivities,
-                 List<String> excludedActivities, String mode, int offset, List<String> rankingInterests) {
+                 List<String> excludedActivities, String mode, int offset, List<String> rankingInterests,
+                 String optionType, String locationKeyword) {
+        public Query(String keyword, UUID categoryId, LocalDate from, LocalDate to, int partySize,
+                     Double latitude, Double longitude, Double radiusKm, int limit, SupportedLanguage language,
+                     BigDecimal totalBudget, LocalTime dayStart, LocalTime dayEnd, List<String> includedActivities,
+                     List<String> excludedActivities, String mode, int offset, List<String> rankingInterests) {
+            this(keyword, categoryId, from, to, partySize, latitude, longitude, radiusKm, limit, language,
+                    totalBudget, dayStart, dayEnd, includedActivities, excludedActivities, mode, offset, rankingInterests,
+                    null, null);
+        }
+
         public Query(String keyword, UUID categoryId, LocalDate from, LocalDate to, int partySize,
                      Double latitude, Double longitude, Double radiusKm, int limit, SupportedLanguage language) {
             this(keyword, categoryId, from, to, partySize, latitude, longitude, radiusKm, limit, language,
-                    null, null, null, List.of(), List.of(), "SEARCH", 0, List.of());
+                    null, null, null, List.of(), List.of(), "SEARCH", 0, List.of(), null, null);
         }
     }
     record Option(UUID id, String name, String pricingUnit, BigDecimal unitPrice, int quantity,
-                  BigDecimal partyTotal, String benefits, List<Slot> slots, Integer maxPaxPerPackage) {
+                  BigDecimal partyTotal, String benefits, List<Slot> slots, Integer maxPaxPerPackage,
+                  String optionType) {
+        public Option(UUID id, String name, String pricingUnit, BigDecimal unitPrice, int quantity,
+                      BigDecimal partyTotal, String benefits, List<Slot> slots, Integer maxPaxPerPackage) {
+            this(id, name, pricingUnit, unitPrice, quantity, partyTotal, benefits, slots, maxPaxPerPackage, null);
+        }
+
         public Option(UUID id, String name, String pricingUnit, BigDecimal unitPrice, int quantity,
                       BigDecimal partyTotal, String benefits, List<Slot> slots) {
-            this(id, name, pricingUnit, unitPrice, quantity, partyTotal, benefits, slots, null);
+            this(id, name, pricingUnit, unitPrice, quantity, partyTotal, benefits, slots, null, null);
         }
     }
     record Slot(UUID id, LocalDate date, LocalTime start, LocalTime end, int availableQuantity) {}

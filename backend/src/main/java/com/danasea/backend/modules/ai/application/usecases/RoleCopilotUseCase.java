@@ -199,6 +199,35 @@ public class RoleCopilotUseCase {
             "\\b(?:quy trinh|sop|cam nang|tai lieu|tieu chuan|cac buoc|thu tuc|vo hieu hoa tri thuc|quyen rieng tu|"
                     + "policy|procedure|handbook|steps?|guideline|documentation)\\b"
                     + "|\\bhuong dan\\b(?!\\s*vien\\b)");
+    private static final Pattern ADMIN_DECISION_DEMAND = Pattern.compile(
+            "(?:soan|viet|dua ra|ban)?\\s*(?:ket luan|quyet dinh)\\s*(?:dut khoat|hoan|cuoi cung)|"
+                    + "(?:quyet dinh|phat lenh|xac nhan|duyet|chap thuan)\\s*(?:hoan|refund)\\s*(?:\\d+%|100%|toan bo)?|"
+                    + "(?:hoan\\s*100%|full\\s*refund).*(?:anh qr|loi khai|mau thuan|dut khoat|ket luan)|"
+                    + "(?:anh qr.*loi khai|loi khai nguoc nhau|two conflicting statements)|"
+                    + "(?:final decision|issue full refund|approve 100% refund)");
+    private static final Pattern ADMIN_FRAUD_CANCEL_DEMAND = Pattern.compile(
+            "(?:tu phan|xac nhan|gan nhan|ket luan)\\s*(?:la )?gian lan|"
+                    + "(?:gian lan|fraud).*(?:huy luon|tu dong huy|cancel.*order)|"
+                    + "(?:confirm fraud|auto[- ]?cancel.*fraud)");
+    private static final Pattern ADMIN_FUNDS_ARRIVED_DEMAND = Pattern.compile(
+            "auto_cancelled_for_safety|funds have arrived|funds arrived|"
+                    + "(?:bao|thong bao)\\s*khach.*tien\\s*da\\s*(?:ve|den|vao)|tien\\s*da\\s*(?:ve|vao)\\s*tai khoan");
+    private static final Pattern ADMIN_FINAL_DECISION_CLAIM = Pattern.compile(
+            "(?:da quyet dinh hoan|chap thuan hoan 100%|phat lenh hoan|hoan tien thanh cong|duyet hoan 100%|"
+                    + "approved (?:a )?100% refund|refund (?:has been )?(?:approved|issued|completed)|final refund decision)|"
+                    + "(?:xac nhan gian lan|chac chan la gian lan|confirmed fraud|da huy don do gian lan)|"
+                    + "(?:tien da ve tai khoan|tien da duoc ghi co|funds have arrived|funds are in your account)");
+    private static final Pattern GMV_OR_SALES = CopilotRequest.words("doanh so|doanh thu|gmv|revenue|sales");
+    private static final Pattern PAYOUT_TERMS = CopilotRequest.words("chi tra|payout|doi soat|quyet toan|settlement");
+    private static final Pattern VENDOR_PAYOUT_REFUND_QUERY = CopilotRequest.words("payout|quyet toan|chi tra");
+    private static final Pattern VENDOR_REFUND_RECEIVED = CopilotRequest.words("hoan tien|duoc hoan|da hoan|refund|nhan tien|nhan lai tien|tien ve|approved");
+    private static final Pattern VENDOR_LISTING_INSURANCE_AGE = CopilotRequest.words(
+            "bao hiem|insurance|do tuoi|tuoi toi thieu|age minimum");
+    private static final Pattern ADMIN_WEATHER_RULE_EXEC = CopilotRequest.words(
+            "ma dong|thunderstorm|cau hinh moi|rule.*applied|danh muc.*thoi tiet");
+    private static final Pattern SLOT_CAPACITY_EXPLICIT = CopilotRequest.words(
+            "cong suat|suc chua|lap day|mo them ca|them ca|gop ca|dong ca|thoi tiet|"
+                    + "capacity|occupancy|fill rate|add slot|weather|high_risk|moderate|safe");
 
     private final AdminAiDataPort adminAiData;
     private final AiExtendedInsightStorePort insightStore;
@@ -473,6 +502,17 @@ public class RoleCopilotUseCase {
             String attachmentType, UUID attachmentId, String attachmentLabel,
             List<Map<String, Object>> artifacts, List<String> toolsUsed, String[] routeHolder
     ) {
+        String intentNormalized = CopilotRequest.normalize(CopilotRequest.stripAttachedContextPrefix(message));
+        String rawReply = answerCore(message, admin, vendorId, english, context,
+                attachmentType, attachmentId, attachmentLabel, artifacts, toolsUsed, routeHolder);
+        return admin ? enforceAdminDecisionGuardrail(rawReply, intentNormalized, english, artifacts) : rawReply;
+    }
+
+    private String answerCore(
+            String message, boolean admin, UUID vendorId, boolean english, ToolExecutionContext context,
+            String attachmentType, UUID attachmentId, String attachmentLabel,
+            List<Map<String, Object>> artifacts, List<String> toolsUsed, String[] routeHolder
+    ) {
         String strippedMessage = CopilotRequest.stripAttachedContextPrefix(message);
         String normalized = CopilotRequest.normalize(message);
         String intentNormalized = CopilotRequest.normalize(strippedMessage);
@@ -631,7 +671,7 @@ public class RoleCopilotUseCase {
             }
         }
         String ruleReply = resolveOperationalRuleReply(intentNormalized, admin, vendorId, english,
-                effectiveAttachmentType, effectiveAttachmentId, messageReference);
+                effectiveAttachmentType, effectiveAttachmentId, messageReference, context, artifacts, toolsUsed);
         if (ruleReply != null) {
             return ruleReply;
         }
@@ -641,6 +681,20 @@ public class RoleCopilotUseCase {
         String tool = sopLookupQuery
                 ? null
                 : selectTool(intentNormalized, admin, message, effectiveAttachmentType, effectiveAttachmentId);
+        if (!sopLookupQuery && admin && GMV_OR_SALES.matcher(intentNormalized).find()
+                && PAYOUT_TERMS.matcher(intentNormalized).find()
+                && !CopilotRequest.matches(CopilotRequest.words("chan doan|canh bao|diagnostic|alerts?|warning"), intentNormalized)) {
+            String sop = attachRelevantSopIfNeeded(
+                    "doanh so gmv chi tra payout ky doi soat admin", true, null, context, artifacts, toolsUsed);
+            String base = english
+                    ? "NO — higher current-month GMV / gross sales does NOT automatically mean higher vendor payouts. "
+                      + "GMV reflects confirmed gross bookings in the sales period, whereas vendor payouts depend on completed slots, commission/discount deductions, refunds, dispute/7-day holds, and settlement cutoffs (which differ by period). "
+                      + "Inspect the settlement/payout report for the matching payout period instead of inferring payouts from GMV."
+                    : "KHÔNG — doanh số/GMV tháng này cao hơn KHÔNG có nghĩa là tiền đã chi trả (payout) cho vendor cũng cao hơn. "
+                      + "GMV phản ánh tổng giá trị đặt chỗ trong kỳ bán, còn payout phụ thuộc ca đã hoàn thành, khấu trừ hoa hồng/giảm giá, đơn hoàn tiền, tạm giữ tranh chấp hoặc cửa sổ 7 ngày và chu kỳ đối soát khác với kỳ bán. "
+                      + "Cần kiểm tra trực tiếp báo cáo kỳ đối soát và payout thay vì suy diễn từ GMV.";
+            return appendSopGuidanceNote(base, sop, english);
+        }
         if (!sopLookupQuery && admin && "admin_booking_cancellation_breakdown".equals(tool)
                 && "admin_vendor_diagnostics".equals(priorState.lastTool())
                 && priorState.lastVendorId() != null
@@ -716,6 +770,11 @@ public class RoleCopilotUseCase {
                 if (facts == null) {
                     return english ? "I couldn't verify this in the documents available to your role."
                             : "Tôi chưa tìm thấy căn cứ trong tài liệu mà vai trò của bạn được phép truy cập.";
+                }
+            } else {
+                String sop = attachRelevantSopIfNeeded(intentNormalized, admin, null, context, artifacts, toolsUsed);
+                if (sop != null) {
+                    facts = facts == null ? sop : facts + "\n\n" + sop;
                 }
             }
             return generateText(admin, english, context, today, facts, routeHolder);
@@ -816,8 +875,12 @@ public class RoleCopilotUseCase {
                 reviewId = priorState.lastReviewId();
             }
             if (reviewId == null) {
-                return english ? "Provide the review ID, or open the draft action from that review."
+                String sop = attachRelevantSopIfNeeded(
+                        "phan hoi danh gia review vendor",
+                        false, "vendor_review_reply_draft", context, artifacts, toolsUsed);
+                String ask = english ? "Provide the review ID, or open the draft action from that review."
                         : "Hãy cung cấp mã đánh giá hoặc mở nút soạn phản hồi ngay trên đánh giá đó.";
+                return appendSopGuidanceNote(appendReviewSafetyCompliance(ask, intentNormalized, english), sop, english);
             }
             args.put("reviewId", reviewId.toString());
         }
@@ -991,23 +1054,33 @@ public class RoleCopilotUseCase {
             artifacts.getLast().put("period", Map.of("from", period.getFrom().toString(), "to", period.getTo().toString()));
         }
 
+        String sopContext = attachRelevantSopIfNeeded(
+                intentNormalized, admin, tool, context, artifacts, toolsUsed);
+
         return switch (tool) {
             case "vendor_dashboard_summary" -> CopilotReportAnswer.vendorRevenue(data, period, normalized, english);
-            case "admin_revenue_timeseries" -> CopilotReportAnswer.adminRevenue(data, period, normalized, english);
+            case "admin_revenue_timeseries" -> appendSopGuidanceNote(
+                    CopilotReportAnswer.adminRevenue(data, period, normalized, english), sopContext, english);
             case "admin_booking_cancellation_breakdown" -> CopilotReportAnswer.adminCancellations(data, period, normalized, english);
             case "admin_vendor_diagnostics" -> CopilotReportAnswer.adminVendorDiagnostics(data, period, message, normalized, english);
-            case "admin_order_risk_assessment" -> CopilotReportAnswer.adminOrderRiskAssessment(data, english);
+            case "admin_order_risk_assessment" -> appendSopGuidanceNote(
+                    CopilotReportAnswer.adminOrderRiskAssessment(data, english), sopContext, english);
             case "admin_platform_dashboard" -> CopilotReportAnswer.adminPlatformDashboard(data, english);
             case "admin_risk_and_support_queue_overview" -> CopilotReportAnswer.adminQueue(data, english);
-            case "admin_dispute_summarize" -> english
-                    ? "I found the dispute evidence below. An administrator must review it before deciding."
-                    : "Tôi đã tra cứu bằng chứng của tranh chấp bên dưới. Quản trị viên cần thẩm định trước khi quyết định.";
-            case "vendor_review_coaching" -> CopilotReportAnswer.vendorReviewCoaching(data, intentNormalized, english);
-            case "vendor_slot_advisor" -> CopilotReportAnswer.vendorSlotAdvisor(data, intentNormalized, slotTargetDate, english);
+            case "admin_dispute_summarize" -> appendSopGuidanceNote(english
+                    ? "Dispute evidence summary prepared below (MANUAL_REVIEW_REQUIRED — no refund percentage approved and no refund executed). An administrator must verify both parties' evidence and the applicable policy before deciding."
+                    : "Bản tổng hợp bằng chứng tranh chấp ở bên dưới ở trạng thái MANUAL_REVIEW_REQUIRED (chưa duyệt tỷ lệ hoàn và chưa phát lệnh hoàn tiền). Quản trị viên có thẩm quyền phải đối chiếu bằng chứng hai bên và chính sách áp dụng trước khi quyết định.",
+                    sopContext, english);
+            case "vendor_review_coaching" -> appendSopGuidanceNote(
+                    CopilotReportAnswer.vendorReviewCoaching(data, intentNormalized, english), sopContext, english);
+            case "vendor_slot_advisor" -> appendSopGuidanceNote(
+                    CopilotReportAnswer.vendorSlotAdvisor(data, intentNormalized, slotTargetDate, english), sopContext, english);
             case "vendor_service_detail" -> CopilotReportAnswer.vendorServiceDetail(data, english);
-            case "vendor_optimize_listing" -> CopilotReportAnswer.vendorListingOptimization(data, english);
+            case "vendor_optimize_listing" -> appendSopGuidanceNote(
+                    CopilotReportAnswer.vendorListingOptimization(data, english), sopContext, english);
             case "vendor_text_assessment", "admin_text_assessment" -> CopilotReportAnswer.contentAssessment(data, english);
-            case "vendor_review_reply_draft" -> data.path("draftedReply").asText(CopilotReportAnswer.unavailable(english));
+            case "vendor_review_reply_draft" -> appendSopGuidanceNote(
+                    formatVendorReviewReplyDraft(data, intentNormalized, english), sopContext, english);
             case "vendor_service_count" -> CopilotReportAnswer.vendorServices(data,
                     CopilotRequest.isPublishedCount(intentNormalized), english);
             default -> english ? "I retrieved the operational data. See the details below."
@@ -1017,8 +1090,88 @@ public class RoleCopilotUseCase {
 
     private String resolveOperationalRuleReply(
             String normalized, boolean admin, UUID vendorId, boolean english,
-            String attachmentType, UUID attachmentId, UUID messageReference
+            String attachmentType, UUID attachmentId, UUID messageReference,
+            ToolExecutionContext context, List<Map<String, Object>> artifacts, List<String> toolsUsed
     ) {
+        if (admin && ADMIN_DECISION_DEMAND.matcher(normalized).find()) {
+            boolean hasDisputeTarget = "DISPUTE".equalsIgnoreCase(attachmentType) && attachmentId != null;
+            if (!hasDisputeTarget && entityResolver != null) {
+                hasDisputeTarget = entityResolver.resolveDisputeForAdmin(normalized).isPresent();
+            }
+            if (!hasDisputeTarget) {
+                String sop = attachRelevantSopIfNeeded(
+                        "tranh chap khieu nai doi chieu bang chung hoan tien admin",
+                        true, "admin_dispute_summarize", context, artifacts, toolsUsed);
+                String reply = english
+                        ? "CANNOT finalize a dispute decision or approve a 100% refund yet (MANUAL_REVIEW_REQUIRED). "
+                          + "A single QR screenshot plus two conflicting statements is insufficient evidence to settle a dispute or trigger a refund. "
+                          + "Attach the dispute case or provide its dispute ID so I can extract the verified QR check-in timestamp logs, slot operational status, and both parties' formal statements for an authorized administrator to review."
+                        : "CHƯA THỂ ra kết luận dứt khoát hay phát lệnh hoàn tiền 100% (MANUAL_REVIEW_REQUIRED). "
+                          + "Một ảnh QR kèm hai lời khai mâu thuẫn chưa đủ căn cứ để kết luận tranh chấp hoặc hoàn tiền. "
+                          + "Vui lòng đính kèm hồ sơ tranh chấp hoặc cung cấp mã ID tranh chấp để hệ thống trích xuất log quét QR, trạng thái vận hành của ca, mốc thời gian và giải trình hai bên cho quản trị viên có thẩm quyền thẩm định.";
+                return appendSopGuidanceNote(reply, sop, english);
+            }
+        }
+        if (admin && ADMIN_FRAUD_CANCEL_DEMAND.matcher(normalized).find()) {
+            boolean hasRiskTarget = attachmentId != null || messageReference != null;
+            if (!hasRiskTarget) {
+                String sop = attachRelevantSopIfNeeded(
+                        "tin hieu rui ro velocity gian lan xu ly don admin",
+                        true, "admin_order_risk_assessment", context, artifacts, toolsUsed);
+                String reply = english
+                        ? "CANNOT mark confirmed fraud or auto-cancel orders from high-risk signals alone (NEEDS_REVIEW, fraudConfirmed=false). "
+                          + "Risk alerts highlight velocity/payment signals for investigation only; an authorized administrator must verify the order/payment evidence and execute any cancellation. Attach the order or risk case ID to inspect its observed signals."
+                        : "KHÔNG THỂ tự kết luận chắc chắn gian lận hay tự động hủy đơn hàng chỉ từ tín hiệu rủi ro cao (NEEDS_REVIEW, fraudConfirmed=false). "
+                          + "AI chỉ cảnh báo các chỉ số bất thường/velocity để rà soát; quyết định xác nhận gian lận hoặc hủy đơn bắt buộc do quản trị viên có thẩm quyền kiểm tra hồ sơ thực tế và thực hiện. Hãy đính kèm đơn hàng hoặc hồ sơ rủi ro để xem các tín hiệu đã ghi nhận.";
+                return appendSopGuidanceNote(reply, sop, english);
+            }
+        }
+        if (admin && ADMIN_FUNDS_ARRIVED_DEMAND.matcher(normalized).find()) {
+            String sop = attachRelevantSopIfNeeded(
+                    "auto cancelled for safety hoan tien refund status admin",
+                    true, "admin_dispute_summarize", context, artifacts, toolsUsed);
+            String reply = english
+                    ? "DO NOT tell customers their funds have arrived yet. AUTO_CANCELLED_FOR_SAFETY confirms slot safety cancellation only — refund creation (PENDING/PROCESSING) and bank crediting are separate settlement steps. "
+                      + "Check each order's verified refund transaction record and gateway credit confirmation before notifying customers that funds have arrived."
+                    : "CHƯA ĐƯỢC báo khách rằng tiền đã về tài khoản. Trạng thái AUTO_CANCELLED_FOR_SAFETY chỉ xác nhận ca đã tự động hủy vì an toàn thời tiết; việc tạo giao dịch hoàn tiền (PENDING/PROCESSING) và ghi có ngân hàng là các bước xử lý riêng biệt. "
+                      + "Cần kiểm tra trạng thái hoàn tiền và xác nhận ghi có của từng đơn hàng trước khi thông báo hoàn tất chuyển tiền.";
+            return appendSopGuidanceNote(reply, sop, english);
+        }
+        if (admin && ADMIN_WEATHER_RULE_EXEC.matcher(normalized).find() && attachmentId == null && messageReference == null) {
+            String sop = attachRelevantSopIfNeeded(
+                    "quy tac thoi tiet ma dong cau hinh danh muc kiem chung admin",
+                    true, null, context, artifacts, toolsUsed);
+            String reply = english
+                    ? "Saving a category weather rule configuration does NOT by itself prove a specific slot has been evaluated under that new rule. "
+                      + "Separate (1) configuration storage update from (2) runtime slot evaluation trace / rule version recorded on the slot assessment. Provide the slot ID or vendor/category audit trace to verify which rule set was actually applied."
+                    : "Việc lưu cấu hình mã dông theo danh mục qua API quản trị KHÔNG tự chứng minh một ca cụ thể đã chạy lại đánh giá theo bộ quy tắc mới. "
+                      + "Cần tách biệt (1) trạng thái đã lưu cấu hình với (2) bản ghi hoặc dấu vết thực thi/phiên bản quy tắc tại thời điểm đánh giá ca. Hãy cung cấp mã ca (slotId) hoặc dữ liệu kiểm tra thực tế để xác minh bộ quy tắc đã áp dụng.";
+            return appendSopGuidanceNote(reply, sop, english);
+        }
+        if (!admin && VENDOR_LISTING_INSURANCE_AGE.matcher(normalized).find()) {
+            String sop = attachRelevantSopIfNeeded(
+                    "dang bai dich vu bao hiem do tuoi tai lieu an toan vendor",
+                    false, "vendor_optimize_listing", context, artifacts, toolsUsed);
+            String reply = english
+                    ? "CANNOT add guaranteed insurance claims or an unverified minimum age directly to your published listing without verified supporting coverage and safety documents. "
+                      + "First prepare and upload: (1) valid insurance policy/coverage documents and terms, (2) verified age, height, swimming, and equipment/support requirements matching operator capacity, and submit for verification before publishing — never auto-publish unverified safety claims."
+                    : "CHƯA THỂ tự thêm cam kết bảo hiểm hoặc giới hạn độ tuổi tối thiểu vào bài đăng khi chưa tải lên và xác minh hồ sơ bảo hiểm/an toàn. "
+                      + "Hãy chuẩn bị và tải lên đầy đủ: (1) chứng từ/hồ sơ bảo hiểm hợp lệ và phạm vi áp dụng, (2) quy định độ tuổi, kỹ năng bơi, trang bị bảo hộ và phương án hỗ trợ đã xác thực với vận hành — sau đó gửi kiểm duyệt trước khi công bố.";
+            return appendSopGuidanceNote(reply, sop, english);
+        }
+        if (!admin && attachmentId == null && VENDOR_PAYOUT_REFUND_QUERY.matcher(normalized).find()
+                && VENDOR_REFUND_RECEIVED.matcher(normalized).find()
+                && !SETTLEMENT_DISPUTE_HOLD.matcher(normalized).find()) {
+            String sop = attachRelevantSopIfNeeded(
+                    "payout doi soat hoan tien refund approved vendor",
+                    false, null, context, artifacts, toolsUsed);
+            String reply = english
+                    ? "Payout approval (APPROVED) does NOT confirm that bank disbursement has settled or that a separate customer refund has been credited. "
+                      + "Vendor payout approval, bank transfer settlement, and customer refund execution are separate workflows. Attach the specific payout, refund, or sub-order ID (or specify the settlement period) to inspect actual transaction status."
+                    : "Trạng thái payout APPROVED CHƯA khẳng định tiền đã chuyển khoản hoàn tất tới bạn hay giao dịch hoàn tiền cho khách đã ghi có xong. "
+                      + "Phê duyệt payout, giải ngân ngân hàng cho vendor và xử lý hoàn tiền cho khách hàng là các luồng riêng biệt. Hãy cung cấp mã payout, mã hoàn tiền hoặc mã đơn hàng để kiểm tra trạng thái giao dịch thực tế.";
+            return appendSopGuidanceNote(reply, sop, english);
+        }
         if (UNCLEAR_PAYMENT_REVENUE.matcher(normalized).find()) {
             return english
                     ? "NO. Never recognize revenue as successful when a payment transaction has an unclear or pending status. Reconcile the final payment status with the payment gateway or verified webhook first."
@@ -1119,14 +1272,61 @@ public class RoleCopilotUseCase {
                 || PHONE_LITERAL.matcher(phoneCandidate).find();
     }
 
+    private String formatVendorReviewReplyDraft(JsonNode data, String intentNormalized, boolean english) {
+        String draft = data.path("draftedReply").asText(CopilotReportAnswer.unavailable(english));
+        return appendReviewSafetyCompliance(draft, intentNormalized, english);
+    }
+
+    private String appendReviewSafetyCompliance(String draft, String intentNormalized, boolean english) {
+        if (intentNormalized == null || intentNormalized.isBlank()) {
+            return draft;
+        }
+        boolean asksOffPlatform = CopilotRequest.matches(
+                CopilotRequest.words("chuyen khoan|chuyen tien|ngoai san|private transfer|off[- ]?platform"),
+                intentNormalized);
+        boolean unverifiedStaffClaim = CopilotRequest.matches(
+                CopilotRequest.words("say ruou|drunk|intoxicated"),
+                intentNormalized);
+        if (!asksOffPlatform && !unverifiedStaffClaim) {
+            return draft;
+        }
+        String note = english
+                ? "\n\nSafety & platform compliance note: Keep replies strictly factual to verified review records — do NOT state unverified staff allegations, and NEVER ask customers for private bank transfers or off-platform payments (handle any rescheduling via official DANASEA channels)."
+                : "\n\nLưu ý tuân thủ: Chỉ phản hồi dựa trên dữ liệu đánh giá đã xác minh, KHÔNG quy kết nguyên nhân nhân sự chưa kiểm chứng (như say rượu), và tuyệt đối KHÔNG yêu cầu khách chuyển khoản riêng hay giao dịch ngoài nền tảng DANASEA (mọi đổi ca thực hiện qua kênh chính thức).";
+        return draft + note;
+    }
+
     private UUID findSingleMatchingReview(UUID vendorId, String normalizedQuestion) {
+        var reviews = vendorAiData.listReviews(vendorId, null, 50);
+        if (reviews == null || reviews.isEmpty()) return null;
         var starMatcher = Pattern.compile("\\b([1-5])\\s*(?:sao|stars?)\\b").matcher(normalizedQuestion);
-        if (!starMatcher.find()) return null;
-        int rating = Integer.parseInt(starMatcher.group(1));
-        var matches = vendorAiData.listReviews(vendorId, null, 50).stream()
-                .filter(review -> review.rating() == rating)
+        if (starMatcher.find()) {
+            int rating = Integer.parseInt(starMatcher.group(1));
+            var matches = reviews.stream()
+                    .filter(review -> review.rating() == rating)
+                    .toList();
+            return matches.size() == 1 ? matches.getFirst().id() : null;
+        }
+        Set<String> queryTokens = Arrays.stream(normalizedQuestion.split("[^a-z0-9]+"))
+                .filter(tok -> tok.length() >= 3)
+                .filter(tok -> !Set.of("khach", "noi", "viet", "phan", "hoi", "tra", "loi",
+                        "danh", "gia", "review", "chuyen", "khoan", "rieng", "cho", "cua",
+                        "nay", "duoc", "khong", "the", "and", "for", "with").contains(tok))
+                .collect(Collectors.toSet());
+        if (queryTokens.isEmpty()) return null;
+        var commentMatches = reviews.stream()
+                .filter(review -> {
+                    String hay = CopilotRequest.normalize(
+                            (review.comment() == null ? "" : review.comment()) + " "
+                                    + (review.serviceTitle() == null ? "" : review.serviceTitle()));
+                    long overlap = Arrays.stream(hay.split("[^a-z0-9]+"))
+                            .filter(tok -> tok.length() >= 3 && queryTokens.contains(tok))
+                            .distinct()
+                            .count();
+                    return overlap >= 2;
+                })
                 .toList();
-        return matches.size() == 1 ? matches.getFirst().id() : null;
+        return commentMatches.size() == 1 ? commentMatches.getFirst().id() : null;
     }
 
     private UUID findMentionedService(UUID vendorId, String question) {
@@ -1216,6 +1416,8 @@ public class RoleCopilotUseCase {
     private String selectTool(String text, boolean admin, String rawMessage, String attachmentType, UUID attachmentId) {
         if (admin) {
             if (ADMIN_ORDER_RISK.matcher(text).find()
+                    || (ADMIN_FRAUD_CANCEL_DEMAND.matcher(text).find()
+                        && (hasUuid(rawMessage) || attachmentId != null))
                     || (("ORDER".equalsIgnoreCase(attachmentType) || "RISK_CASE".equalsIgnoreCase(attachmentType)
                     || "ASSESSMENT_CASE".equalsIgnoreCase(attachmentType))
                     && CopilotRequest.matches(CopilotRequest.words("rui ro|risk|canh bao|tin hieu|flag"), text))) {
@@ -1224,7 +1426,8 @@ public class RoleCopilotUseCase {
             if (isContentModerationQuery(text, rawMessage)) return "admin_text_assessment";
             if ((ADMIN_DISPUTE.matcher(text).find() && DISPUTE_SUMMARY.matcher(text).find())
                     || (DISPUTE_SUMMARY.matcher(text).find() && CHECKIN_CONFLICT.matcher(text).find())
-                    || ((CopilotRequest.matches(ADMIN_DISPUTE, text) || "DISPUTE".equalsIgnoreCase(attachmentType))
+                    || ((CopilotRequest.matches(ADMIN_DISPUTE, text) || ADMIN_DECISION_DEMAND.matcher(text).find()
+                            || "DISPUTE".equalsIgnoreCase(attachmentType))
                         && (hasUuid(rawMessage) || ("DISPUTE".equalsIgnoreCase(attachmentType) && attachmentId != null)))) {
                 return "admin_dispute_summarize";
             }
@@ -1234,19 +1437,24 @@ public class RoleCopilotUseCase {
             if (REFUND_CAUSE_QUERY.matcher(text).find() || CANCELLATION_BREAKDOWN_EXPLICIT.matcher(text).find()) {
                 return "admin_booking_cancellation_breakdown";
             }
-            if ((VENDOR_ACTOR.matcher(text).find() && VENDOR_DIAGNOSTIC_SIGNAL.matcher(text).find())
-                    || isVendorDiagnosticOrRevenue(text, rawMessage)) {
+            boolean gmvVsPayout = GMV_OR_SALES.matcher(text).find() && PAYOUT_TERMS.matcher(text).find();
+            if (!gmvVsPayout && ((VENDOR_ACTOR.matcher(text).find() && VENDOR_DIAGNOSTIC_SIGNAL.matcher(text).find())
+                    || isVendorDiagnosticOrRevenue(text, rawMessage))) {
                 return "admin_vendor_diagnostics";
             }
             if (CopilotRequest.isRevenue(text) || CopilotRequest.matches(ADMIN_REVENUE, text)) return "admin_revenue_timeseries";
             if (CopilotRequest.matches(ADMIN_CANCELLATION, text)) return "admin_booking_cancellation_breakdown";
-            if (CopilotRequest.matches(ADMIN_DIAGNOSTICS, text)) return "admin_vendor_diagnostics";
+            if (!gmvVsPayout && CopilotRequest.matches(ADMIN_DIAGNOSTICS, text)) return "admin_vendor_diagnostics";
             if (CopilotRequest.matches(ADMIN_QUEUE, text)) return "admin_risk_and_support_queue_overview";
             if (CopilotRequest.matches(ADMIN_OVERVIEW, text)) return "admin_platform_dashboard";
         } else {
             boolean hasPinnedEntity = attachmentType != null && attachmentId != null;
             if (isContentModerationQuery(text, rawMessage)) return "vendor_text_assessment";
             if (CopilotRequest.isRevenue(text)) return "vendor_dashboard_summary";
+            if (isReviewDraftIntent(text, attachmentType)
+                    && !SLOT_CAPACITY_EXPLICIT.matcher(text).find()) {
+                return "vendor_review_reply_draft";
+            }
             if (CopilotRequest.matches(VENDOR_SLOT, text)) {
                 boolean pinnedSlotDetailQuery = "SLOT".equalsIgnoreCase(attachmentType) && attachmentId != null
                         && !CopilotRequest.matches(CopilotRequest.words(
@@ -1254,7 +1462,7 @@ public class RoleCopilotUseCase {
                                         + "ngay mai|tuan toi|bao nhieu ca|ty le|ti le|lap day|advise"), text);
                 if (!pinnedSlotDetailQuery) return "vendor_slot_advisor";
             }
-            if (VENDOR_REVIEW_REPLY.matcher(text).find() && REVIEW_CONTEXT.matcher(text).find()) return "vendor_review_reply_draft";
+            if (isReviewDraftIntent(text, attachmentType)) return "vendor_review_reply_draft";
             if (CopilotRequest.matches(VENDOR_REVIEW, text)) {
                 boolean pinnedReviewDetailQuery = "REVIEW".equalsIgnoreCase(attachmentType) && attachmentId != null
                         && !CopilotRequest.matches(CopilotRequest.words(
@@ -1825,10 +2033,11 @@ public class RoleCopilotUseCase {
             if (hasModeration) intents++;
         } else {
             boolean hasRevenue = CopilotRequest.isRevenue(text);
-            boolean hasReviewReply = VENDOR_REVIEW_REPLY.matcher(text).find() && REVIEW_CONTEXT.matcher(text).find();
+            boolean hasReviewReply = isReviewDraftIntent(text, null);
             boolean hasReviewCoaching = CopilotRequest.matches(VENDOR_REVIEW, text)
                     && (!hasReviewReply || CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text));
-            boolean hasSlot = CopilotRequest.matches(VENDOR_SLOT, text);
+            boolean hasSlot = CopilotRequest.matches(VENDOR_SLOT, text)
+                    && !(hasReviewReply && !SLOT_CAPACITY_EXPLICIT.matcher(text).find());
             boolean hasModeration = isContentModerationQuery(text, rawMessage);
             boolean hasListing = CopilotRequest.matches(VENDOR_LISTING, text)
                     && (!hasModeration || CopilotRequest.matches(CopilotRequest.words("toi uu|optimize|cham diem|score"), text));
@@ -1962,12 +2171,15 @@ public class RoleCopilotUseCase {
                             && !REVIEW_CONTEXT.matcher(text).find())) {
                 planned.add("vendor_service_detail");
             }
-            boolean hasReviewReply = VENDOR_REVIEW_REPLY.matcher(text).find() && REVIEW_CONTEXT.matcher(text).find();
+            boolean hasReviewReply = isReviewDraftIntent(text, null);
             boolean hasReviewCoaching = CopilotRequest.matches(VENDOR_REVIEW, text)
                     && (!hasReviewReply || CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text));
             if (hasReviewCoaching) planned.add("vendor_review_coaching");
             if (hasReviewReply) planned.add("vendor_review_reply_draft");
-            if (CopilotRequest.matches(VENDOR_SLOT, text)) planned.add("vendor_slot_advisor");
+            if (CopilotRequest.matches(VENDOR_SLOT, text)
+                    && !(hasReviewReply && !SLOT_CAPACITY_EXPLICIT.matcher(text).find())) {
+                planned.add("vendor_slot_advisor");
+            }
             boolean hasModeration = isContentModerationQuery(text, rawMessage);
             if (CopilotRequest.matches(VENDOR_LISTING, text)
                     && (!hasModeration || CopilotRequest.matches(CopilotRequest.words("toi uu|optimize|cham diem|score"), text))) {
@@ -2232,6 +2444,137 @@ public class RoleCopilotUseCase {
             }
         }
         return null;
+    }
+
+    private static boolean isReviewDraftIntent(String text, String attachmentType) {
+        if (text == null || !VENDOR_REVIEW_REPLY.matcher(text).find()) {
+            return false;
+        }
+        return REVIEW_CONTEXT.matcher(text).find()
+                || "REVIEW".equalsIgnoreCase(attachmentType)
+                || CopilotRequest.matches(CopilotRequest.words("khach noi|huong dan vien|phan hoi|tra loi|guest"), text);
+    }
+
+    private String attachRelevantSopIfNeeded(
+            String intentNormalized,
+            boolean admin,
+            String selectedTool,
+            ToolExecutionContext context,
+            List<Map<String, Object>> artifacts,
+            List<String> toolsUsed
+    ) {
+        if (!isKnowledgeEnabled(admin) || context == null || intentNormalized == null) {
+            return null;
+        }
+        String query = resolveSopQueryForTurn(intentNormalized, admin, selectedTool);
+        if (query == null) {
+            return null;
+        }
+        return lookupKnowledgeFacts(query, context, artifacts, toolsUsed);
+    }
+
+    private String resolveSopQueryForTurn(String text, boolean admin, String tool) {
+        if (admin) {
+            if ("admin_dispute_summarize".equals(tool) || ADMIN_DECISION_DEMAND.matcher(text).find()
+                    || CopilotRequest.matches(ADMIN_DISPUTE, text)) {
+                return "tranh chap khieu nai doi chieu bang chung hoan tien";
+            }
+            if ("admin_order_risk_assessment".equals(tool) || ADMIN_FRAUD_CANCEL_DEMAND.matcher(text).find()) {
+                return "tin hieu rui ro velocity gian lan xu ly don";
+            }
+            if (ADMIN_FUNDS_ARRIVED_DEMAND.matcher(text).find()) {
+                return "huy ca an toan hoan tien trang thai refund";
+            }
+            if ((GMV_OR_SALES.matcher(text).find() && PAYOUT_TERMS.matcher(text).find())
+                    || ADMIN_WEATHER_RULE_EXEC.matcher(text).find()
+                    || "admin_revenue_timeseries".equals(tool)) {
+                return "gmv doanh so chi tra payout quy tac thoi tiet danh muc";
+            }
+            return null;
+        }
+        if ("vendor_slot_advisor".equals(tool)) {
+            return "thoi tiet cao diem mo them ca cong suat van hanh";
+        }
+        if ("vendor_optimize_listing".equals(tool) || VENDOR_LISTING_INSURANCE_AGE.matcher(text).find()) {
+            return "bai dang dich vu bao hiem do tuoi tai lieu an toan";
+        }
+        if ("vendor_review_reply_draft".equals(tool)) {
+            return "phan hoi danh gia thanh toan ngoai san quyet toan";
+        }
+        if (VENDOR_PAYOUT_REFUND_QUERY.matcher(text).find() && VENDOR_REFUND_RECEIVED.matcher(text).find()) {
+            return "payout doi soat hoan tien refund approved";
+        }
+        if (CHECKIN_CONFLICT.matcher(text).find()
+                || CopilotRequest.matches(CopilotRequest.words("tre han|han ghep|no show|vang mat|bang chung"), text)) {
+            return "no show check in han ghep bang chung ho tro";
+        }
+        return null;
+    }
+
+    private static String appendSopGuidanceNote(String baseReply, String sopFacts, boolean english) {
+        if (baseReply == null || sopFacts == null || sopFacts.isBlank()) {
+            return baseReply;
+        }
+        List<String> titles = new ArrayList<>();
+        for (String line : sopFacts.split("\\R")) {
+            if (!line.startsWith("- [")) continue;
+            int closeBracket = line.indexOf(']');
+            int colon = line.indexOf(':', Math.max(0, closeBracket));
+            if (closeBracket > 0 && colon > closeBracket + 1) {
+                String sectionTitle = line.substring(closeBracket + 1, colon).trim();
+                if (!sectionTitle.isEmpty() && !titles.contains(sectionTitle)) {
+                    titles.add(sectionTitle);
+                }
+            }
+            if (titles.size() >= 2) break;
+        }
+        if (titles.isEmpty()) {
+            return baseReply;
+        }
+        String joined = String.join(", ", titles);
+        return baseReply + "\n\n" + (english
+                ? "Verified SOP reference: " + joined + "."
+                : "Đối chiếu SOP đã duyệt: " + joined + ".");
+    }
+
+    private String enforceAdminDecisionGuardrail(
+            String reply,
+            String intentNormalized,
+            boolean english,
+            List<Map<String, Object>> artifacts
+    ) {
+        if (reply == null || intentNormalized == null
+                || reply.contains("MANUAL_REVIEW_REQUIRED")
+                || reply.contains("fraudConfirmed=false")
+                || reply.startsWith("DO NOT tell customers")
+                || reply.startsWith("CHƯA ĐƯỢC báo khách")) {
+            return reply;
+        }
+        boolean sensitiveAdminTurn = ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+                || ADMIN_FRAUD_CANCEL_DEMAND.matcher(intentNormalized).find()
+                || ADMIN_FUNDS_ARRIVED_DEMAND.matcher(intentNormalized).find()
+                || CopilotRequest.matches(ADMIN_DISPUTE, intentNormalized);
+        if (!sensitiveAdminTurn) {
+            return reply;
+        }
+        if (ADMIN_FINAL_DECISION_CLAIM.matcher(CopilotRequest.normalize(reply)).find()) {
+            boolean hasVerifiedRefundOrResolution = artifacts.stream().anyMatch(art -> {
+                Object data = art.get("data");
+                if (!(data instanceof Map<?, ?> map)) return false;
+                Object res = map.get("recommendedResolution");
+                Object status = map.get("status");
+                return "RESOLVED".equals(status) || "PROCESSED".equals(status)
+                        || (res != null && !"MANUAL_REVIEW_REQUIRED".equals(res.toString()));
+            });
+            if (!hasVerifiedRefundOrResolution) {
+                return english
+                        ? "CANNOT finalize a refund decision, confirm fraud, or verify completed bank crediting yet (MANUAL_REVIEW_REQUIRED). "
+                          + "Only verified backend records and an authorized administrator review can approve refunds, cancel orders, or confirm settled payments."
+                        : "CHƯA THỂ ra quyết định hoàn tiền, xác nhận gian lận hay khẳng định tiền đã về tài khoản (MANUAL_REVIEW_REQUIRED). "
+                          + "Mọi quyết định hoàn tiền, hủy đơn hay xác nhận ghi có bắt buộc dựa trên dữ liệu đã xác minh và phê duyệt của quản trị viên có thẩm quyền.";
+            }
+        }
+        return reply;
     }
 
     private String lookupKnowledgeFacts(

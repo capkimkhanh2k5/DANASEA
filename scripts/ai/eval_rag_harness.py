@@ -30,6 +30,8 @@ STOP_WORDS = {
     "in", "on", "at", "for", "of", "to", "by", "from", "with", "or", "and",
     "my", "your", "our", "it", "this", "that", "about", "any", "if", "still",
     "says", "said", "shows", "nothing", "here", "just", "there", "please", "use",
+    "you", "we", "they", "them", "their", "its", "have", "has", "had",
+    "not", "but", "be", "been", "will", "as",
 }
 
 LOW_SIGNAL_TOKENS = {
@@ -40,11 +42,14 @@ LOW_SIGNAL_TOKENS = {
     "email", "address", "sources", "option", "options", "rule", "rules",
     "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
     "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
+    "approved", "section", "sections", "available", "english", "vietnamese", "explain",
+    "version", "only", "exists", "mau", "gui", "lai", "cu", "bang",
+    "policy", "sop", "document", "template", "wording",
 }
 
 DOMAIN_SYNONYMS: dict[str, list[str]] = {
-    "checkin": ["check_in", "qr", "arrival", "check"],
-    "check_in": ["checkin", "qr", "arrival"],
+    "checkin": ["check_in", "qr", "arrival", "ghep_doan", "den_muon"],
+    "check_in": ["checkin", "qr", "arrival", "ghep_doan", "den_muon"],
     "qr": ["checkin", "check_in", "ma_qr"],
     "hold": ["giu_cho", "expires", "expiresat"],
     "giu_cho": ["hold", "expires", "expiresat"],
@@ -125,6 +130,7 @@ DOMAIN_SYNONYMS: dict[str, list[str]] = {
 }
 
 NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+ACCENTED_TEMPLATE_THAT_RE = re.compile(r"(?i)\bmẫu\s+(?:đó|này|kia)\b")
 
 
 def _repo_root() -> Path:
@@ -167,9 +173,12 @@ def meaningful_tokens(query: str) -> list[str]:
     normalized = normalize_text(query)
     if not normalized:
         return []
+    exclude_mau_do = bool(query and ACCENTED_TEMPLATE_THAT_RE.search(query))
     candidates: list[str] = []
     seen: set[str] = set()
     for bg in build_bigrams(normalized):
+        if exclude_mau_do and bg == "mau_do":
+            continue
         if bg in DOMAIN_SYNONYMS and bg not in seen:
             seen.add(bg)
             candidates.append(bg)
@@ -283,7 +292,7 @@ def search_sections(
         if sec.status == "approved" and sec.indexable and sec.audience in allowed
     ]
 
-    def query_for_locale(target_locale: str) -> list[CorpusSection]:
+    def query_for_locale(target_locale: str) -> list[tuple[float, CorpusSection]]:
         scored: list[tuple[float, int, CorpusSection]] = []
         for sec in scoped:
             if sec.locale != target_locale:
@@ -310,16 +319,21 @@ def search_sections(
             if (high_signal_hits >= 2 and score >= 3.5) or (has_known_synonym and score >= 4.0):
                 scored.append((score, -sec.section_order, sec))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [item[2] for item in scored[:limit]]
+        return [(item[0], item[2]) for item in scored[:limit]]
 
     primary_hits = query_for_locale(locale)
-    if primary_hits:
-        return "OK", locale, primary_hits
+    primary_best = primary_hits[0][0] if primary_hits else 0.0
+    if primary_hits and primary_best >= 5.0:
+        return "OK", locale, [item[1] for item in primary_hits]
 
     fallback_locale = "en" if locale == "vi" else "vi"
     fallback_hits = query_for_locale(fallback_locale)
-    if fallback_hits:
-        return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, fallback_hits
+    fallback_best = fallback_hits[0][0] if fallback_hits else 0.0
+    if (not primary_hits and fallback_hits) or (fallback_hits and fallback_best >= primary_best + 2.5):
+        return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, [item[1] for item in fallback_hits]
+
+    if primary_hits:
+        return "OK", locale, [item[1] for item in primary_hits]
 
     return "NO_MATCH", locale, []
 

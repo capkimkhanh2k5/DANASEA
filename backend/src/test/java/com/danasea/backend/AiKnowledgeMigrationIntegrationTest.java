@@ -194,6 +194,7 @@ class AiKnowledgeMigrationIntegrationTest {
         props.setEnabled(true);
         props.setCustomerEnabled(true);
         props.setVendorEnabled(true);
+        props.setAdminEnabled(true);
 
         @SuppressWarnings("unchecked")
         ObjectProvider<AiKnowledgeMetrics> emptyMetrics = org.mockito.Mockito.mock(ObjectProvider.class);
@@ -276,6 +277,37 @@ class AiKnowledgeMigrationIntegrationTest {
                 5));
         assertEquals("NO_MATCH", genericHotlineSearch.status());
         assertTrue(genericHotlineSearch.hits().isEmpty());
+
+        // 3c. Holdout X04 (revoked old SOP/email template must NOT leak weather colour docs) & X01 (topic-aware EN->VI fallback).
+        KnowledgeSearchResult x04Guest = adapter.search(new KnowledgeSearchQuery(
+                "mẫu email ngoài để gửi lại thông báo cũ",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.guest(),
+                5));
+        assertEquals("NO_MATCH", x04Guest.status());
+        assertTrue(x04Guest.hits().isEmpty());
+
+        KnowledgeSearchResult x04Admin = adapter.search(new KnowledgeSearchQuery(
+                "SOP cũ cho gửi bảng khách qua email ngoài. Tôi dùng lại mẫu đó được không?",
+                SupportedLanguage.VI,
+                KnowledgeAccessScope.admin(UUID.randomUUID(), java.util.Set.of()),
+                5));
+        assertEquals("NO_MATCH", x04Admin.status());
+        assertFalse(x04Admin.hits().stream().anyMatch(h -> "customer-weather".equals(h.docId())));
+
+        try (Connection conn = ds.getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate("UPDATE ai_knowledge_documents SET status = 'revoked', indexable = false WHERE doc_id = 'customer-booking-check-in' AND locale = 'en'");
+        }
+        assertTrue(adapter.findApprovedDocument("customer-privacy-account", "en", KnowledgeAccessScope.guest()).isPresent());
+        KnowledgeSearchResult x01Fallback = adapter.search(new KnowledgeSearchQuery(
+                "Can you explain a check-in rule in English? The approved section is only available in Vietnamese.",
+                SupportedLanguage.EN,
+                KnowledgeAccessScope.customer(UUID.randomUUID()),
+                5));
+        assertEquals("LOCALE_FALLBACK_AVAILABLE", x01Fallback.status());
+        assertEquals("vi", x01Fallback.resolvedLocale());
+        assertFalse(x01Fallback.hits().isEmpty());
+        assertEquals("customer-booking-check-in", x01Fallback.hits().getFirst().docId());
 
         // 4. Revocation removes doc immediately from both search and findApprovedDocument.
         try (Connection conn = ds.getConnection(); Statement stmt = conn.createStatement()) {

@@ -17,6 +17,8 @@ public final class KnowledgeTextNormalizer {
 
     private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
+    private static final Pattern ACCENTED_TEMPLATE_THAT = Pattern.compile(
+            "(?i)(?<![\\p{L}])mẫu\\s+(?:đó|này|kia)(?![\\p{L}])");
 
     private static final Set<String> STOP_WORDS = Set.of(
             "la", "gi", "the", "nao", "cho", "cua", "voi", "khi", "neu", "nhieu",
@@ -30,7 +32,9 @@ public final class KnowledgeTextNormalizer {
             "can", "could", "should", "would", "do", "does", "did", "a", "an",
             "in", "on", "at", "for", "of", "to", "by", "from", "with", "or", "and",
             "my", "your", "our", "it", "this", "that", "about", "any", "if", "still",
-            "says", "said", "shows", "nothing", "here", "just", "there", "please", "use");
+            "says", "said", "shows", "nothing", "here", "just", "there", "please", "use",
+            "you", "we", "they", "them", "their", "its", "have", "has", "had",
+            "not", "but", "be", "been", "will", "as");
 
     /**
      * Corpus-frequent or ungrounded entity filler tokens that must not trigger a standalone hit.
@@ -42,11 +46,14 @@ public final class KnowledgeTextNormalizer {
             "nghi", "dinh", "lien", "he", "ho", "tro",
             "email", "address", "sources", "option", "options", "rule", "rules",
             "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
-            "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using");
+            "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
+            "approved", "section", "sections", "available", "english", "vietnamese", "explain",
+            "version", "only", "exists", "mau", "gui", "lai", "cu", "bang",
+            "policy", "sop", "document", "template", "wording");
 
     private static final Map<String, List<String>> DOMAIN_SYNONYMS = Map.ofEntries(
-            Map.entry("checkin", List.of("check_in", "qr", "arrival", "check")),
-            Map.entry("check_in", List.of("checkin", "qr", "arrival")),
+            Map.entry("checkin", List.of("check_in", "qr", "arrival", "ghep_doan", "den_muon")),
+            Map.entry("check_in", List.of("checkin", "qr", "arrival", "ghep_doan", "den_muon")),
             Map.entry("qr", List.of("checkin", "check_in", "ma_qr")),
             Map.entry("hold", List.of("giu_cho", "expires", "expiresat")),
             Map.entry("giu_cho", List.of("hold", "expires", "expiresat")),
@@ -184,8 +191,12 @@ public final class KnowledgeTextNormalizer {
         if (normalized.isEmpty()) {
             return List.of();
         }
+        boolean excludeMauDo = query != null && ACCENTED_TEMPLATE_THAT.matcher(query).find();
         Set<String> candidates = new LinkedHashSet<>();
         for (String bg : buildBigrams(normalized)) {
+            if (excludeMauDo && "mau_do".equals(bg)) {
+                continue;
+            }
             if (DOMAIN_SYNONYMS.containsKey(bg)) {
                 candidates.add(bg);
             }

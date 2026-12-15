@@ -79,7 +79,9 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
                 interests, limit == null ? 15 : limit, resolvedMaxActivities,
                 Boolean.TRUE.equals(weatherSafeOnly), new TravelCriteria(basis, TravelQueryParser.includedActivities(query),
                 exclusions.stream().distinct().toList(), defaults, unsupported, questions, offset == null ? 0 : offset,
-                Boolean.TRUE.equals(useSavedPreferences)));
+                Boolean.TRUE.equals(useSavedPreferences),
+                TravelQueryParser.requestedOptionType(query),
+                latitude == null ? TravelQueryParser.locationKeyword(query) : null));
         context.validateCurrentDates();
         return context;
     }

@@ -63,18 +63,23 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         }
 
         List<RowHit> primaryRows = queryLocale(query.query(), tsQuery, requestedLocale, scope, limit, false);
+        double primaryBest = primaryRows.isEmpty() ? 0.0 : primaryRows.getFirst().relevanceScore();
         String resolvedLocale = requestedLocale;
         String status;
         List<RowHit> selectedRows = primaryRows;
 
-        if (!primaryRows.isEmpty()) {
+        if (!primaryRows.isEmpty() && primaryBest >= 5.0) {
             status = "OK";
         } else {
             List<RowHit> fallbackRows = queryLocale(query.query(), tsQuery, fallbackLocale, scope, limit, true);
-            if (!fallbackRows.isEmpty()) {
+            double fallbackBest = fallbackRows.isEmpty() ? 0.0 : fallbackRows.getFirst().relevanceScore();
+            if ((primaryRows.isEmpty() && !fallbackRows.isEmpty())
+                    || (!fallbackRows.isEmpty() && fallbackBest >= primaryBest + 2.5)) {
                 selectedRows = fallbackRows;
                 resolvedLocale = fallbackLocale;
                 status = "LOCALE_FALLBACK_AVAILABLE";
+            } else if (!primaryRows.isEmpty()) {
+                status = "OK";
             } else {
                 selectedRows = List.of();
                 status = "NO_MATCH";
@@ -211,7 +216,13 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 .thenComparing(s -> s.row().hit().sectionId()));
         return filtered.stream()
                 .limit(boundedLimit)
-                .map(ScoredHit::row)
+                .map(s -> new RowHit(
+                        s.row().corpusVersion(),
+                        s.row().normalizedTitle(),
+                        s.row().normalizedContent(),
+                        s.row().sectionOrder(),
+                        s.relevanceScore(),
+                        s.row().hit()))
                 .toList();
     }
 
@@ -290,6 +301,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 rs.getString("normalized_title"),
                 rs.getString("normalized_content"),
                 rs.getInt("section_order"),
+                0.0,
                 hit);
     }
 
@@ -358,5 +370,6 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
             String normalizedTitle,
             String normalizedContent,
             int sectionOrder,
+            double relevanceScore,
             KnowledgeSearchHit hit) { }
 }

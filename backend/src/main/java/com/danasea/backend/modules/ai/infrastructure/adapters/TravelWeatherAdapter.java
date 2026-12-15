@@ -5,23 +5,35 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
+import com.danasea.backend.modules.ai.application.tools.AiEvalFaultInjector;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot;
 import com.danasea.backend.modules.weather.application.usecases.CheckAdvanceBookingSafetyUseCase;
 
-import lombok.RequiredArgsConstructor;
-
 @Component
-@RequiredArgsConstructor
 public class TravelWeatherAdapter implements TravelWeatherPort {
     private final CheckAdvanceBookingSafetyUseCase safety;
+    @Autowired(required = false)
+    private AiEvalFaultInjector evalFaultInjector;
+
+    public TravelWeatherAdapter(CheckAdvanceBookingSafetyUseCase safety) {
+        this.safety = safety;
+    }
+
+    public void setEvalFaultInjector(AiEvalFaultInjector evalFaultInjector) {
+        this.evalFaultInjector = evalFaultInjector;
+    }
 
     @Override
     public Assessment assess(PublishedService service, Slot slot) {
+        if (evalFaultInjector != null && evalFaultInjector.isWeatherTimeoutActive()) {
+            return unknown("UNKNOWN", "Weather forecast service timed out before returning slot conditions");
+        }
         if (!service.weatherSensitive()) return new Assessment("NOT_REQUIRED", true, false, null, null, null);
         if (service.latitude() == null || service.longitude() == null) return unknown("UNKNOWN", "Service coordinates are unavailable");
         if (slot.date().isAfter(LocalDate.now(TravelContext.ZONE).plusDays(16))) return unknown("WAITING_FOR_FORECAST", "The slot is outside the direct forecast horizon");
