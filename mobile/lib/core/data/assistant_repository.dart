@@ -1,6 +1,23 @@
+import 'dart:convert';
 import 'dart:math';
 import '../auth/auth_session.dart';
 import '../models/danasea_models.dart';
+
+List<dynamic> historyCards(Map<String, dynamic> message) {
+  final direct = message['cards'];
+  if (direct is List && direct.isNotEmpty) return direct;
+  dynamic payload = message['responsePayload'];
+  if (payload is String) {
+    try {
+      payload = jsonDecode(payload);
+    } on FormatException {
+      return const [];
+    }
+  }
+  return payload is Map && payload['cards'] is List
+      ? payload['cards']
+      : const [];
+}
 
 class AssistantCardModel {
   final String id;
@@ -27,6 +44,7 @@ class AssistantCardModel {
 class AssistantChatReply {
   final String conversationId;
   final String message;
+  final int? guestRemainingTurns;
   final String responseStatus;
   final List<AssistantCardModel> cards;
   final List<String> requiredInputs;
@@ -35,6 +53,7 @@ class AssistantChatReply {
   const AssistantChatReply({
     required this.conversationId,
     required this.message,
+    this.guestRemainingTurns,
     required this.responseStatus,
     this.cards = const [],
     this.requiredInputs = const [],
@@ -145,6 +164,15 @@ class AssistantRepository {
     return '$prefix-${DateTime.now().millisecondsSinceEpoch}-$randPart';
   }
 
+  Future<void> claimGuestConversation(String id) async {
+    await _session.requestJson(
+      '/api/assistant/conversations/${Uri.encodeComponent(id)}/claim',
+      method: 'POST',
+      authenticated: true,
+      retry: false,
+    );
+  }
+
   /// POST /api/assistant/chat
   Future<AssistantChatReply> chat({
     required String message,
@@ -210,6 +238,7 @@ class AssistantRepository {
     return AssistantChatReply(
       conversationId: convId,
       message: replyText,
+      guestRemainingTurns: _asInt(map['guestRemainingTurns']),
       responseStatus: respStatus,
       cards: cards,
       requiredInputs: reqInputs,
@@ -301,6 +330,31 @@ class AssistantRepository {
     );
 
     if (body is! List) return const [];
+    return _decodeMessages(body);
+  }
+
+  static const _guestKey='ai.guest.thread.v1';
+
+  Future<void> saveGuestHistory(String id,List<AiMessageModel> messages) =>
+    _session.storage.write(key:_guestKey,value:jsonEncode({
+      'conversationId':id,
+      'messages':[for(final m in messages) {
+        'id':m.id,'role':m.role.name,'content':m.content,'createdAt':m.createdAt.toIso8601String(),
+        'cards':[for(final card in m.cards.whereType<AssistantCardModel>())card.raw],
+      }]
+    }));
+
+  Future<void> clearGuestHistory()=>_session.storage.delete(key:_guestKey);
+
+  Future<List<AiMessageModel>> guestHistory(String id) async {
+    final text=await _session.storage.read(key:_guestKey);
+    if(text==null)return [];
+    final data=jsonDecode(text);
+    if(data is! Map || data['conversationId']!=id || data['messages'] is! List)return [];
+    return _decodeMessages(data['messages']);
+  }
+
+  List<AiMessageModel> _decodeMessages(List body) {
     return body.whereType<Map>().map((raw) {
       final map = Map<String, dynamic>.from(raw);
       final roleRaw = (_asString(map['role']) ?? 'assistant').toLowerCase();
@@ -310,10 +364,10 @@ class AssistantRepository {
               : roleRaw == 'tool'
               ? AiRole.tool
               : AiRole.assistant;
-      final cardsRaw = map['cards'];
+      final cardsRaw = historyCards(map);
       final cards = <AssistantCardModel>[];
       ServiceModel? firstRecommended;
-      if (cardsRaw is List) {
+      if (cardsRaw.isNotEmpty) {
         for (final cardRaw in cardsRaw.whereType<Map>()) {
           final card = _mapCard(Map<String, dynamic>.from(cardRaw));
           cards.add(card);

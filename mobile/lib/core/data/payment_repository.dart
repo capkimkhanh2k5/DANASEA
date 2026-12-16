@@ -110,9 +110,16 @@ class PaymentRepository {
   }
 
   Future<List<PaymentProvider>> getAvailableProviders() async {
-    final raw = await session.requestJson('/api/payments/providers');
+    final dynamic raw;
+    try {
+      raw = await session.requestJson('/api/payments/providers');
+    } on AuthFailure catch (error) {
+      if (error.status != 404) rethrow;
+      return const [PaymentProvider.vnpay, PaymentProvider.paypal];
+    }
     if (raw is! List) throw AuthFailure('Dữ liệu cổng thanh toán không hợp lệ.');
-    return raw.whereType<String>().map(providerFromBackend).toSet().toList();
+    return raw.whereType<String>().where((name) => PaymentProvider.values.any(
+      (p) => providerToBackend(p)==name.toUpperCase())).map(providerFromBackend).toSet().toList();
   }
 
   static PaymentStatus statusFromBackend(String? raw) {

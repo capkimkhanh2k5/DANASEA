@@ -61,8 +61,12 @@ class CatalogRepository {
     String? sortBy,
     String? badgeTier,
     bool? onSale,
+    DateTime? date,
+    int? guests,
   }) async {
     final query = <String, String>{
+      if (date != null) 'date': date.toIso8601String().split('T').first,
+      if (guests != null && guests > 0) 'guests': '$guests',
       'page': '$page',
       'size': '$size',
       if (keyword != null && keyword.trim().isNotEmpty)
@@ -88,17 +92,22 @@ class CatalogRepository {
     );
   }
 
+  Future<ServiceModel> summary(String id) async => serviceFromJson(
+    await session.request('/api/services/${Uri.encodeComponent(id)}'),
+  );
+
   Future<ServiceModel> detail(String id) async {
-    final service = serviceFromJson(
-      await session.request('/api/services/${Uri.encodeComponent(id)}'),
-    );
-    // Multiple active options require explicit option IDs on the slots API.
-    final available = service.options.isEmpty
+    final service = await summary(id);
+    return service.copyWith(catalogSlots: await slotsForService(service));
+  }
+
+  Future<List<CatalogSlot>> slotsForService(ServiceModel service) async {
+    final id = service.id;
+    return service.options.isEmpty
         ? await slots(id)
         : (await Future.wait(
             service.options.map((option) => slots(id, optionId: option.id)),
           )).expand((items) => items).toList();
-    return service.copyWith(catalogSlots: available);
   }
 
   Future<List<CatalogSlot>> slots(String id, {String? optionId}) async {

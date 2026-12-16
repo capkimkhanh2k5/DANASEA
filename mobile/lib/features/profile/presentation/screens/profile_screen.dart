@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'help_screen.dart';
+import 'partner_application_screen.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../auth/presentation/screens/login_register_screen.dart';
+import '../../../home/presentation/screens/home_screen.dart';
+import '../../../cart/data/cart_manager.dart';
 import '../../../chat/presentation/screens/ai_assistant_screen.dart';
 import '../../../chat/presentation/screens/conversations_screen.dart';
 import '../../../notifications/presentation/screens/notifications_screen.dart';
@@ -311,12 +314,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 try {
                   await AuthSession.instance.logout();
                 } catch (_) {}
+                CartManager.instance.clear();
                 if (!context.mounted) return;
                 Navigator.pop(context);
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => const LoginRegisterScreen(),
+                    builder: (_) => const HomeScreen(),
                   ),
                   (_) => false,
                 );
@@ -513,6 +517,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               child: Column(
                 children: [
+                  _buildMenuTile(
+                    icon: Icons.storefront_outlined,
+                    title: Localizations.localeOf(context).languageCode=='en' ? 'Become a partner' : 'Đăng ký đối tác',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PartnerApplicationScreen())),
+                  ),
+                  const Divider(height: 1),
+                  _buildMenuTile(
+                    icon: Icons.help_outline_rounded,
+                    title: Localizations.localeOf(context).languageCode == 'en'
+                        ? 'Help & policies'
+                        : 'Trợ giúp và chính sách',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HelpScreen()),
+                    ),
+                  ),
+                  const Divider(height: 1),
                   _buildMenuTile(
                     icon: Icons.chat_bubble_outline_rounded,
                     title: 'Tin nhắn với nhà cung cấp',

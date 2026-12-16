@@ -7,12 +7,18 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../home/presentation/screens/home_screen.dart';
 import 'forgot_password_screen.dart';
+import '../../../chat/presentation/screens/ai_assistant_screen.dart';
 import '../../../../shared/widgets/danasea_logo.dart';
 
 class LoginRegisterScreen extends StatefulWidget {
   final bool initialIsLogin;
+  final bool showGuestChat;
 
-  const LoginRegisterScreen({super.key, this.initialIsLogin = true});
+  const LoginRegisterScreen({
+    super.key,
+    this.initialIsLogin = true,
+    this.showGuestChat = true,
+  });
 
   @override
   State<LoginRegisterScreen> createState() => _LoginRegisterScreenState();
@@ -313,6 +319,27 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                                 color: AppColors.outline,
                               ).copyWith(fontSize: 11),
                             ),
+                            if (_isLogin && widget.showGuestChat)
+                              TextButton.icon(
+                                icon: const Icon(Icons.auto_awesome_outlined),
+                                label: Text(
+                                  Localizations.localeOf(
+                                            context,
+                                          ).languageCode ==
+                                          'en'
+                                      ? 'Try AI as a guest'
+                                      : 'Dùng thử AI không cần đăng nhập',
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AiAssistantScreen(),
+                                        ),
+                                      ),
+                              ),
                             const SizedBox(height: 40),
                             const Spacer(),
                             Wrap(
@@ -422,6 +449,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   const DanaSeaLogo(
+                                    key: ValueKey('login-brand-symbol'),
                                     size: 64,
                                   ),
                                   const SizedBox(height: 12),
@@ -477,6 +505,13 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                           ),
                         ),
                       ),
+                    ),
+                  if (Navigator.canPop(context))
+                    Positioned(
+                      top: top + 4,
+                      left: 8,
+                      child: BackButton(color: Colors.white,
+                        onPressed: _busy ? () {} : () => Navigator.maybePop(context)),
                     ),
                 ],
               );

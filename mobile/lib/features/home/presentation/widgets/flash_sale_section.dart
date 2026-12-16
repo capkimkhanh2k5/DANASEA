@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'flash_sale_rating.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -7,12 +8,14 @@ import '../../../../core/theme/app_typography.dart';
 
 class FlashSaleSection extends StatefulWidget {
   final List<FlashSaleModel> items;
+  final SaleRatings? ratings;
   final ValueChanged<FlashSaleModel>? onItemTap;
   final VoidCallback? onSeeAll;
 
   const FlashSaleSection({
     super.key,
     required this.items,
+    this.ratings,
     this.onItemTap,
     this.onSeeAll,
   });
@@ -22,6 +25,7 @@ class FlashSaleSection extends StatefulWidget {
 }
 
 class _FlashSaleSectionState extends State<FlashSaleSection> {
+  late final _ratings = widget.ratings ?? SaleRatings();
   Timer? _timer;
   Timer? _autoScrollTimer;
   final ScrollController _scrollController = ScrollController();
@@ -158,78 +162,45 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. HEADER ROW: ⚡ FLASH SALE + COUNTDOWN TIMER
+          // Flash Sale header and countdown
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AppShapes.gutterMobile,
             ),
             child: Row(
               children: [
-                // Bolt Icon
-                Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFFFF3D00), Color(0xFFFF9100)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.bolt_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Text(
-                            'FLASH SALE',
-                            style: AppTypography.headlineSm(
-                              color: const Color(0xFFD32F2F),
-                              fontWeight: FontWeight.w800,
-                            ).copyWith(
-                              letterSpacing: 0.6,
-                              fontSize: 16.5,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFEBEE),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: const Color(0xFFFFCDD2),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: const Text(
-                              'GIỜ VÀNG',
-                              style: TextStyle(
-                                color: Color(0xFFD32F2F),
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
                       Text(
-                        'Ưu đãi thể thao biển số lượng có hạn',
-                        style: AppTypography.bodySm(
-                          color: AppColors.onSurfaceVariant,
-                        ).copyWith(fontSize: 11),
+                        'FLASH SALE',
+                        style: AppTypography.headlineSm(
+                          color: const Color(0xFFD32F2F),
+                          fontWeight: FontWeight.w800,
+                        ).copyWith(letterSpacing: 0.6, fontSize: 16.5),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFEBEE),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: const Color(0xFFFFCDD2),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: const Text(
+                          'GIỜ VÀNG',
+                          style: TextStyle(
+                            color: Color(0xFFD32F2F),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -308,7 +279,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
               return false;
             },
             child: SizedBox(
-              height: 242,
+              height: 258,
               child: ListView.builder(
                 controller: _scrollController,
                 physics: const BouncingScrollPhysics(),
@@ -399,7 +370,9 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                            color: const Color(
+                              0xFFFF1744,
+                            ).withValues(alpha: 0.4),
                             blurRadius: 4,
                             offset: const Offset(0, 2),
                           ),
@@ -473,12 +446,10 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                       style: AppTypography.labelMd(
                         color: AppColors.onSurface,
                         fontWeight: FontWeight.w700,
-                      ).copyWith(
-                        fontSize: 12.5,
-                        height: 1.25,
-                      ),
+                      ).copyWith(fontSize: 12.5, height: 1.25),
                     ),
 
+                    FlashSaleRating(serviceId: item.serviceId, ratings: _ratings),
                     // PRICES & PROGRESS
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,20 +460,19 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                           style: AppTypography.labelLg(
                             color: const Color(0xFFD32F2F),
                             fontWeight: FontWeight.w900,
-                          ).copyWith(
-                            fontSize: 14.5,
-                          ),
+                          ).copyWith(fontSize: 14.5),
                         ),
                         // ORIGINAL PRICE (Strikethrough)
                         if (item.originalPrice > item.salePrice)
                           Text(
                             _formatPrice(item.originalPrice),
-                            style: AppTypography.bodySm(
-                              color: AppColors.onSurfaceVariant,
-                            ).copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              fontSize: 10.5,
-                            ),
+                            style:
+                                AppTypography.bodySm(
+                                  color: AppColors.onSurfaceVariant,
+                                ).copyWith(
+                                  decoration: TextDecoration.lineThrough,
+                                  fontSize: 10.5,
+                                ),
                           ),
                         const SizedBox(height: 5),
                         // PROGRESS BAR

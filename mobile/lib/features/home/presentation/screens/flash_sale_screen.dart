@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/flash_sale_rating.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/models/danasea_models.dart';
@@ -10,13 +11,15 @@ import '../../../experience_detail/presentation/screens/catalog_detail_screen.da
 class FlashSaleScreen extends StatefulWidget {
   final List<FlashSaleModel>? initialItems;
 
-  const FlashSaleScreen({super.key, this.initialItems});
+  final SaleRatings? ratings;
+  const FlashSaleScreen({super.key, this.initialItems, this.ratings});
 
   @override
   State<FlashSaleScreen> createState() => _FlashSaleScreenState();
 }
 
 class _FlashSaleScreenState extends State<FlashSaleScreen> {
+  late final _ratings = widget.ratings ?? SaleRatings();
   final CatalogRepository _catalogRepository = CatalogRepository();
   List<FlashSaleModel> _items = [];
   bool _loading = false;
@@ -418,7 +421,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                       crossAxisCount: 2,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 14,
-                      childAspectRatio: 0.65,
+                      mainAxisExtent: 286,
                     ),
                     itemBuilder: (context, index) {
                       final item = _items[index];
@@ -584,6 +587,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                         height: 1.25,
                       ),
                     ),
+                    FlashSaleRating(serviceId: item.serviceId, ratings: _ratings),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

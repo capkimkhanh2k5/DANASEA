@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:mobile/features/auth/presentation/screens/login_register_screen.dart';
+import 'package:mobile/features/cart/data/cart_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/data/catalog_repository.dart';
@@ -12,9 +14,12 @@ ServiceModel service(String id) =>
 class FakeCatalog extends CatalogRepository {
   final pending = <Completer<CatalogPage>>[];
   final pages = <int>[];
+  final dates = <DateTime?>[];
+  final guestCounts = <int?>[];
   final badgeTiers = <String?>[];
   final onSales = <bool?>[];
   bool failDetail = false;
+  List<CatalogSlot> slotsForDetail = [];
   @override
   Future<List<CategoryModel>> categories() async => [];
   @override
@@ -27,8 +32,12 @@ class FakeCatalog extends CatalogRepository {
     String? sortBy,
     String? badgeTier,
     bool? onSale,
+    DateTime? date,
+    int? guests,
   }) {
     pages.add(page);
+    dates.add(date);
+    guestCounts.add(guests);
     badgeTiers.add(badgeTier);
     onSales.add(onSale);
     final completer = Completer<CatalogPage>();
@@ -39,11 +48,36 @@ class FakeCatalog extends CatalogRepository {
   @override
   Future<ServiceModel> detail(String id) async {
     if (failDetail) throw Exception('Unavailable');
-    return service(id);
+    return service(id).copyWith(catalogSlots: slotsForDetail);
   }
 }
 
 void main() {
+  testWidgets('date and guests reach catalog and can be cleared', (
+    tester,
+  ) async {
+    final repo = FakeCatalog();
+    final date = DateTime(2027, 1, 2);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SearchScreen(
+          repository: repo,
+          initialDate: date,
+          initialGuests: 5,
+        ),
+      ),
+    );
+    expect(repo.dates.single, date);
+    expect(repo.guestCounts.single, 5);
+    repo.pending.first.complete(const CatalogPage([], 0, 0));
+    await tester.pumpAndSettle();
+    final reset = find.byKey(const ValueKey('clear-search-filters'));
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await tester.pump();
+    expect(repo.dates.last, isNull);
+    expect(repo.guestCounts.last, isNull);
+  });
   testWidgets('Late search cannot replace newest query; next page appends', (
     tester,
   ) async {
@@ -57,12 +91,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('new-result'), findsOneWidget);
     expect(find.text('old-result'), findsNothing);
-    await tester.tap(find.byType(TextButton));
+    final results = find.byType(ListView).last;
+    final more = find.byType(TextButton);
+    await tester.scrollUntilVisible(
+      more,
+      150,
+      scrollable: find
+          .descendant(of: results, matching: find.byType(Scrollable))
+          .first,
+    );
+    await tester.tap(more);
     await tester.pump();
     expect(repo.pages.last, 1);
     repo.pending.last.complete(CatalogPage([service('second-result')], 1, 2));
     await tester.pumpAndSettle();
     expect(find.text('new-result'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
     expect(find.text('second-result'), findsOneWidget);
   });
   testWidgets('Detail failure can retry and render server service', (
@@ -81,6 +126,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('real-service'), findsOneWidget);
     expect(find.text('Exception: Unavailable'), findsNothing);
+  });
+
+  testWidgets('Sold out slots disable both booking and cart', (tester) async {
+    final repo = FakeCatalog()
+      ..slotsForDetail = [
+        CatalogSlot(
+          id: 'sold',
+          date: DateTime.now().toIso8601String().split('T').first,
+          startTime: '08:00',
+          endTime: '09:00',
+          availableCapacity: 0,
+          bookable: false,
+        ),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CatalogDetailScreen(serviceId: 'closed', repository: repo),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final icon in [Icons.add_shopping_cart_rounded, Icons.arrow_forward]) {
+      final button = find
+          .ancestor(of: find.byIcon(icon).last, matching: find.byType(InkWell))
+          .first;
+      expect(tester.widget<InkWell>(button).onTap, isNull);
+    }
+  });
+
+  testWidgets('Guests can view a service but adding to cart requires login', (
+    tester,
+  ) async {
+    final count = CartManager.instance.count;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CatalogDetailScreen(
+          serviceId: 'public-service',
+          repository: FakeCatalog()
+            ..slotsForDetail = [
+              CatalogSlot(
+                id: 'open',
+                date: DateTime.now()
+                    .add(const Duration(days: 1))
+                    .toIso8601String()
+                    .split('T')
+                    .first,
+                startTime: '08:00',
+                endTime: '09:00',
+                availableCapacity: 5,
+                bookable: true,
+              ),
+            ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('public-service'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_shopping_cart_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginRegisterScreen), findsOneWidget);
+    expect(CartManager.instance.count, count);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('public-service'), findsOneWidget);
   });
 
   testWidgets('tapping on-sale chip sends onSale: true', (tester) async {

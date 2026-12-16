@@ -11,18 +11,23 @@ void main() {
   late AuthSession session;
   late CatalogRepository repository;
   late Uri requested;
+  final paths = <String>[];
   var invalid = false;
   setUp(() async {
     HttpOverrides.global = null;
+    paths.clear();
     invalid = false;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     session = AuthSession(baseUrl: 'http://127.0.0.1:${server.port}');
     repository = CatalogRepository(session: session);
     server.listen((request) async {
       requested = request.uri;
+      paths.add(requested.path);
       request.response.headers.contentType = ContentType.json;
       if (invalid) {
         request.response.write('<html>not JSON</html>');
+      } else if (request.uri.path.endsWith('/slots')) {
+        request.response.write('[]');
       } else if (request.uri.path == '/api/categories') {
         request.response.write(
           jsonEncode([
@@ -106,11 +111,15 @@ void main() {
         keyword: '  chèo & biển  ',
         categoryId: 'sup',
         maxPrice: 500000,
+        date: DateTime(2027, 1, 2),
+        guests: 5,
         page: 1,
       );
       expect(requested.queryParameters['keyword'], 'chèo & biển');
       expect(requested.queryParameters['categoryId'], 'sup');
       expect(requested.queryParameters['maxPrice'], '500000');
+      expect(requested.queryParameters['date'], '2027-01-02');
+      expect(requested.queryParameters['guests'], '5');
       expect(page.page, 1);
       expect(page.total, 41);
       expect(page.items.single.id, 'real-id');
@@ -127,7 +136,7 @@ void main() {
   );
   test('Detail uses server description, images and category', () async {
     final service = await repository.detail('real-id');
-    expect(requested.path, '/api/services/real-id');
+    expect(paths, ['/api/services/real-id', '/api/services/real-id/slots']);
     expect(service.description, 'Real description');
     expect(service.categoryId, 'sup');
     expect(service.ratingCount, 8);

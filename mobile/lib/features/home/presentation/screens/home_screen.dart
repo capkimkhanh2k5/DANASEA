@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../auth/presentation/account_access.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/data/library_store.dart';
@@ -21,6 +22,7 @@ import 'flash_sale_screen.dart';
 import '../widgets/ai_assistant_section.dart';
 import '../widgets/experience_card.dart';
 import '../widgets/flash_sale_section.dart';
+import '../widgets/flash_sale_rating.dart';
 import '../widgets/hero_search_widget.dart';
 import '../widgets/home_footer.dart';
 import '../widgets/home_header.dart';
@@ -41,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<ExperienceItem> _experiences = [];
   List<FlashSaleModel> _flashSales = [];
   final _catalog = CatalogRepository();
+  final _ratings = SaleRatings();
   final _library = LibraryStore.instance;
   bool _loading = true;
   String? _error;
@@ -74,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final apiFlashSales = results[1] as List<FlashSaleModel>;
       setState(() {
         _flashSales = apiFlashSales;
+        _ratings.seed(apiServices);
         _experiences = apiServices
             .take(7)
             .map((s) {
@@ -137,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _toggleFavorite(int index) async {
+    if (!requireCustomerAccount(context)) return;
     final item = _experiences[index];
     try {
       await _library.toggle(
@@ -164,12 +169,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openSearch([String? query, String? category]) {
+  void _openSearch({
+    String? query,
+    String? category,
+    DateTime? date,
+    int? guests,
+    String? location,
+  }) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            SearchScreen(initialQuery: query, initialCategory: category),
+        builder: (_) => SearchScreen(
+          initialQuery: query,
+          initialCategory: category,
+          initialDate: date,
+          initialGuests: guests,
+          initialLocation: location,
+        ),
       ),
     );
   }
@@ -184,6 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openNotifications() {
+    if (!requireCustomerAccount(context)) return;
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -191,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openCart() {
+    if (!requireCustomerAccount(context)) return;
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const CartScreen()),
@@ -214,6 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: AppBottomNavBar(
         currentIndex: _currentNavIndex,
         onTap: (index) {
+          if (index != 0 && !requireCustomerAccount(context)) return;
           if (index == 2) {
             _ordersKey.currentState?.reload();
           }
@@ -221,15 +240,17 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
       body: IndexedStack(
-        index: _currentNavIndex,
+        index: hasCustomerAccount ? _currentNavIndex : 0,
         children: [
           _buildExploreBody(),
-          WishlistScreen(onExplore: () => setState(() => _currentNavIndex = 0)),
-          MyOrdersScreen(
-            key: _ordersKey,
-            onExplore: () => setState(() => _currentNavIndex = 0),
-          ),
-          const ProfileScreen(),
+          if (hasCustomerAccount) ...[
+            WishlistScreen(onExplore: () => setState(() => _currentNavIndex = 0)),
+            MyOrdersScreen(
+              key: _ordersKey,
+              onExplore: () => setState(() => _currentNavIndex = 0),
+            ),
+            const ProfileScreen(),
+          ],
         ],
       ),
     );
@@ -252,7 +273,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       location != 'Tất cả khu vực biển')
                   ? location
                   : null;
-              _openSearch(query);
+              _openSearch(
+                date: date,
+                guests: guests,
+                location: query?.replaceFirst(
+                  RegExp(r'^(Bãi biển|Bán đảo) '),
+                  '',
+                ),
+              );
             },
           ),
 
@@ -260,6 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_flashSales.isNotEmpty)
             FlashSaleSection(
               items: _flashSales.take(7).toList(),
+              ratings: _ratings,
               onItemTap: (item) {
                 Navigator.push(
                   context,
@@ -274,7 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => FlashSaleScreen(initialItems: _flashSales),
+                    builder: (_) => FlashSaleScreen(initialItems: _flashSales, ratings: _ratings),
                   ),
                 );
               },
@@ -350,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: AppShapes.spaceLg),
 
           // 8. RECENTLY VIEWED CAROUSEL
-          RecentlyViewedSection(
+          if (hasCustomerAccount) RecentlyViewedSection(
             store: _library,
             onItemTap: (item) => Navigator.push(
               context,

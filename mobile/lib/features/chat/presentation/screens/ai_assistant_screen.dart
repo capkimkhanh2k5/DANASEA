@@ -1,5 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../auth/presentation/screens/login_register_screen.dart';
+import 'assistant_hold_card.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -37,6 +40,75 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   late List<AiMessageModel> _messages;
   String? _conversationId;
   bool _isSending = false;
+  bool _requiresLogin = false;
+  int _remaining = 5;
+  bool get _guest => AuthSession.instance.profile == null;
+  String get _lastKey =>
+      'ai.last.${AuthSession.instance.profile?["id"] ?? "guest"}';
+  static const _quotaKey = 'ai.guest.remaining';
+  static String? _pendingClaim;
+  SharedPreferences? _preferences;
+  late final Future<void> _ready;
+
+  Future<void> _restoreChat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _preferences = prefs;
+      if (_guest) {
+        setState(() {
+          _remaining = prefs.getInt(_quotaKey) ?? 5;
+          _conversationId = prefs.getString(_lastKey);
+        });
+        final guestId=_conversationId;
+        if(guestId!=null){
+          final messages=await _repository.guestHistory(guestId);
+          if(mounted && _conversationId==guestId && _messages.isEmpty){
+            setState(()=>_messages=messages);
+            _scrollToBottom();
+          }
+        }
+        return;
+      }
+      final claim = _pendingClaim;
+      _pendingClaim = null;
+      if (claim != null) {
+        await _repository.claimGuestConversation(claim);
+        await prefs.setString(_lastKey, claim);
+      }
+      await _repository.clearGuestHistory();
+      await prefs.remove('ai.last.guest');
+      await prefs.remove(_quotaKey);
+      final id = prefs.getString(_lastKey);
+      if (!mounted ||
+          id == null ||
+          widget.initialPrompt?.trim().isNotEmpty == true) {
+        return;
+      }
+      final history = await _repository.getConversationHistory(id);
+      if (!mounted || _conversationId != null || _messages.isNotEmpty) return;
+      setState(() {
+        _conversationId = id;
+        _messages = history;
+      });
+      _scrollToBottom();
+    } catch (_) {
+      // A history outage must not prevent starting a new conversation.
+    }
+  }
+
+  void _login() {
+    _pendingClaim = _conversationId;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const LoginRegisterScreen(showGuestChat: false),
+      ),
+    ).then((_) {
+      if (mounted) _pendingClaim = null;
+    });
+  }
+
   List<Map<String, dynamic>> _savedConversations = [];
   bool _isLoadingHistory = false;
 
@@ -49,9 +121,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   bool _isCanceling = false;
   int _recordingSeconds = 0;
   Timer? _recordingTimer;
-  Timer? _waveTimer;
+  final _speech = SpeechToText();
+  String _draftBeforeVoice='';
+  int _voiceSession=0;
   final List<double> _waveLevels = List.generate(6, (_) => 0.2);
-  final math.Random _random = math.Random();
   Offset _longPressStartPosition = Offset.zero;
 
   String _formatRecordDuration(int totalSeconds) {
@@ -98,66 +171,74 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     }
   }
 
-  void _startVoiceRecording() {
-    if (_isSending) return;
-    setState(() {
-      _isRecording = true;
-      _isCanceling = false;
-      _recordingSeconds = 0;
+  Future<void> _startVoiceRecording() async {
+    if(_isSending || _isRecording) return;
+    final session=++_voiceSession;
+    final en=Localizations.localeOf(context).languageCode=='en';
+    _draftBeforeVoice=_controller.text;
+    setState((){
+      _isRecording=true;
+      _isCanceling=false;
+      _recordingSeconds=0;
     });
-
-    _recordingTimer?.cancel();
-    _recordingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() => _recordingSeconds++);
-    });
-
-    _waveTimer?.cancel();
-    _waveTimer = Timer.periodic(const Duration(milliseconds: 90), (_) {
-      if (!mounted) return;
-      setState(() {
-        for (int i = 0; i < _waveLevels.length; i++) {
-          _waveLevels[i] = 0.15 + _random.nextDouble() * 0.85;
-        }
-      });
-    });
-
-    if (_controller.text.trim().isEmpty) {
-      final defaultQuery = (_pinnedContextTitle != null && _pinnedContextTitle!.isNotEmpty)
-          ? 'Tour này giá bao nhiêu và lịch trình cụ thể thế nào?'
-          : 'Gợi ý cho tôi các trải nghiệm biển hot nhất ở Đà Nẵng';
-      _injectSpeechText(defaultQuery);
+    void unavailable() {
+      if(!mounted || session!=_voiceSession)return;
+      _finishVoice();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(en
+          ? 'Could not recognize speech. Check microphone permission and try again.'
+          : 'Không nhận được giọng nói. Kiểm tra quyền micro và thử lại.')));
     }
+    try {
+      final ready=await _speech.initialize(options:[SpeechToText.androidNoBluetooth]);
+      if(!mounted || session!=_voiceSession)return;
+      if(!ready){unavailable();return;}
+      if(!_isRecording)return;
+      _speech.errorListener=(_)=>unavailable();
+      _speech.statusListener=(status){
+        if(mounted && session==_voiceSession && status==SpeechToText.doneStatus) _finishVoice();
+      };
+      _recordingTimer=Timer.periodic(const Duration(seconds:1),(_){
+        if(mounted && _isRecording)setState(()=>_recordingSeconds++);
+      });
+      await _speech.listen(
+        listenOptions:SpeechListenOptions(localeId:en?'en_US':'vi_VN',cancelOnError:true,listenMode:ListenMode.dictation),
+        onSoundLevelChange:(level){
+          if(!mounted || !_isRecording || session!=_voiceSession)return;
+          setState((){
+            _waveLevels.removeAt(0);
+            _waveLevels.add(((level+2)/12).clamp(0.05,1.0));
+          });
+        },
+        onResult:(result){
+          if(!mounted || session!=_voiceSession || _isCanceling || _isSending)return;
+          final words=result.recognizedWords.trim();
+          if(words.isEmpty)return;
+          final text='$_draftBeforeVoice${_draftBeforeVoice.isEmpty?"":" "}$words';
+          _controller.value=TextEditingValue(text:text,selection:TextSelection.collapsed(offset:text.length));
+          if(result.finalResult)_finishVoice();
+        });
+    } catch(_){unavailable();}
   }
 
-  void _injectSpeechText(String text) {
-    setState(() {
-      _controller.text = text;
-      _controller.selection = TextSelection.fromPosition(
-        TextPosition(offset: _controller.text.length),
-      );
-    });
-  }
-
-  void _stopVoiceRecording() {
+  void _finishVoice(){
     _recordingTimer?.cancel();
-    _waveTimer?.cancel();
-    setState(() {
-      _isRecording = false;
-      _isCanceling = false;
-      _recordingSeconds = 0;
+    if(mounted)setState((){
+      _isRecording=false;
+      _isCanceling=false;
+      _recordingSeconds=0;
     });
   }
 
-  void _cancelVoiceRecording() {
-    _recordingTimer?.cancel();
-    _waveTimer?.cancel();
-    setState(() {
-      _isRecording = false;
-      _isCanceling = false;
-      _recordingSeconds = 0;
-      _controller.clear();
-    });
+  void _stopVoiceRecording(){
+    _finishVoice();
+    unawaited(_speech.stop().catchError((_){ }));
+  }
+
+  void _cancelVoiceRecording(){
+    _voiceSession++;
+    _finishVoice();
+    _controller.text=_draftBeforeVoice;
+    unawaited(_speech.cancel().catchError((_){ }));
   }
 
   String _formatShortCode(String raw, {String prefix = 'ORD'}) {
@@ -176,6 +257,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       CurvedAnimation(parent: _orbAnimController, curve: Curves.easeInOutSine),
     );
     _messages = [];
+    _ready = _restoreChat();
     if (widget.initialPrompt != null &&
         widget.initialPrompt!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -187,7 +269,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   @override
   void dispose() {
     _recordingTimer?.cancel();
-    _waveTimer?.cancel();
+    _voiceSession++;
+    _speech.errorListener=null;
+    _speech.statusListener=null;
+    if(_speech.isListening)unawaited(_speech.cancel().catchError((_){ }));
     _orbAnimController.dispose();
     _controller.dispose();
     _scrollController.dispose();
@@ -206,6 +291,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   }
 
   Future<void> _sendQuery(String query) async {
+    await _ready;
+    if (!mounted) return;
+    if (_guest && _remaining <= 0) {
+      _login();
+      return;
+    }
     final trimmed = query.trim();
     if (trimmed.isEmpty || _isSending) return;
 
@@ -238,6 +329,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         ),
       ];
     });
+    _voiceSession++;
     _controller.clear();
     _scrollToBottom();
 
@@ -252,6 +344,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       setState(() {
         if (reply.conversationId.isNotEmpty) {
           _conversationId = reply.conversationId;
+          _preferences?.setString(_lastKey, reply.conversationId);
+        }
+        if (_guest) {
+          _requiresLogin = reply.requiredInputs.contains('AUTHENTICATION');
+          final next = reply.guestRemainingTurns ?? _remaining - 1;
+          _remaining = next.clamp(0, _remaining - 1);
+          _preferences?.setInt(_quotaKey, _remaining);
         }
         _messages = [
           ..._messages,
@@ -272,9 +371,25 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         ];
       });
       _scrollToBottom();
+      if(_guest && _conversationId!=null) {
+        try {
+          await _repository.saveGuestHistory(_conversationId!,_messages);
+        } catch (_) {
+          if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+            Localizations.localeOf(context).languageCode=='en'?'Unable to save this chat locally.':'Không thể lưu hội thoại trên thiết bị.')));
+        }
+      }
     } catch (e) {
       if (!mounted) return;
-      final fallbackText = (e is AuthFailure &&
+      if (_guest &&
+          e is AuthFailure &&
+          (e.status == 401 ||
+              e.payload?['code'] == 'GUEST_CHAT_LIMIT_REACHED')) {
+        _remaining = 0;
+        _preferences?.setInt(_quotaKey, 0);
+      }
+      final fallbackText =
+          (e is AuthFailure &&
               e.message.isNotEmpty &&
               e.message != 'Đã xảy ra lỗi không mong muốn.' &&
               e.message != 'Không thể thực hiện yêu cầu. Vui lòng thử lại.')
@@ -302,6 +417,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     if (_isSending) return;
     setState(() {
       _conversationId = null;
+      _preferences?.remove(_lastKey);
+      if(_guest) unawaited(_repository.clearGuestHistory().catchError((_){}));
+      _requiresLogin = false;
       _messages.clear();
       _pinnedContextId = null;
       _pinnedContextType = null;
@@ -443,15 +561,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
 
   Future<void> _selectConversation(String id) async {
     Navigator.of(context).pop(); // Close drawer
-    if (_conversationId == id) return;
+    if (_conversationId == id || _isSending) return;
     setState(() {
-      _conversationId = id;
       _isSending = true;
     });
     try {
       final history = await _repository.getConversationHistory(id);
       if (mounted) {
+        _preferences?.setString(_lastKey, id);
         setState(() {
+          _conversationId = id;
           _messages = history;
           _isSending = false;
         });
@@ -493,6 +612,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         setState(() {
           _savedConversations.removeWhere((c) => c['id']?.toString() == id);
           if (_conversationId == id) {
+            _preferences?.remove(_lastKey);
             _conversationId = null;
             _messages = [];
           }
@@ -575,10 +695,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               child: ElevatedButton.icon(
                 onPressed: () {
                   Navigator.pop(context);
-                  setState(() {
-                    _conversationId = null;
-                    _messages = [];
-                  });
+                  _resetConversation();
                 },
                 icon: const Icon(Icons.add_rounded, size: 20, color: Colors.white),
                 label: const Text(
@@ -782,6 +899,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                       ),
                     ),
 
+                  if (_guest)
+                    TextButton(
+                      onPressed: _isSending ? null : _login,
+                      child: Text(
+                        Localizations.localeOf(context).languageCode == 'en'
+                            ? (_remaining == 0 || _requiresLogin
+                                  ? 'Sign in to continue'
+                                  : '$_remaining free messages left · Sign in')
+                            : (_remaining == 0 || _requiresLogin
+                                  ? 'Đăng nhập để tiếp tục'
+                                  : 'Còn $_remaining lượt miễn phí · Đăng nhập'),
+                      ),
+                    ),
                   // 3. FLOATING INPUT BAR
                   _buildFloatingInputBar(),
                 ],
@@ -862,6 +992,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 color: AppColors.onSurface,
               ),
               onPressed: () {
+                if (_guest) {
+                  _login();
+                  return;
+                }
                 _loadSavedConversations();
                 _scaffoldKey.currentState?.openDrawer();
               },
@@ -1163,6 +1297,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
 
   void _openContextPickerSheet({required String type}) {
     final isOrder = type == 'ORDER';
+    if (isOrder && _guest) {
+      _login();
+      return;
+    }
     int activeTab = isOrder ? 0 : 1;
     final searchCtrl = TextEditingController();
     bool isLoading = true;
@@ -1178,11 +1316,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           builder: (ctx, setSheetState) {
             void loadData() async {
               try {
-                final oResult = await OrderRepository().list(page: 0, size: 20);
+                final oResult = _guest ? null : await OrderRepository().list(page: 0, size: 20);
                 final sResult = await CatalogRepository().search(page: 0);
                 if (ctx.mounted) {
                   setSheetState(() {
-                    orders = oResult.content;
+                    orders = oResult?.content ?? [];
                     services = sResult.items;
                     isLoading = false;
                   });
@@ -2076,6 +2214,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       if (type == 'KNOWLEDGE_SOURCES') {
         final facts = raw['facts'];
         if (facts is Map) widgets.add(KnowledgeSources(results: facts['results']));
+      } else if (_conversationId != null &&
+          (type == 'BOOKING_CONFIRMATION' || confirmationTarget(raw) != null)) {
+        widgets.add(
+          AssistantHoldCard(
+            key: ObjectKey(raw),
+            raw: raw,
+            conversationId: _conversationId!,
+            onLogin: _login,
+          ),
+        );
       } else if (type.contains('COMPARE') || raw['matrix'] is List) {
         final rows = (raw['matrix'] as List? ?? raw['items'] as List? ?? [])
             .whereType<Map>()

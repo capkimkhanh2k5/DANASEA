@@ -138,9 +138,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             _buildFieldGroup(
               label: 'Số điện thoại',
               controller: _phoneController,
+              readOnly: true,
               icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
             ),
+            Text(Localizations.localeOf(context).languageCode == 'en'
+                ? 'Phone number updates are not available yet.'
+                : 'Hệ thống chưa hỗ trợ đổi số điện thoại.',
+              style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 16),
             _buildFieldGroup(
               label: 'Email (Đã xác minh)',

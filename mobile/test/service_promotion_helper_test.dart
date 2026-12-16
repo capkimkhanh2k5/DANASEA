@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/auth/auth_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/data/catalog_repository.dart';
 import 'package:mobile/core/models/danasea_models.dart';
@@ -13,7 +14,7 @@ class _FakeSlotsCatalogRepository extends CatalogRepository {
 
   @override
   Future<List<CatalogSlot>> slots(String id, {String? optionId}) async {
-    return mockSlots;
+    return mockSlots.where((slot) => slot.optionId == optionId).toList();
   }
 }
 
@@ -284,9 +285,12 @@ void main() {
   testWidgets(
     'ExperienceDetailScreen loads 650k slot from API when catalogSlots is empty and adds 650k to cart',
     (tester) async {
+      final previousProfile = AuthSession.instance.profile;
+      AuthSession.instance.profile = {'id': 'customer'};
+      addTearDown(() => AuthSession.instance.profile = previousProfile);
       CartManager.instance.items.clear();
-      final now = DateTime.now();
-      final todayStr =
+      final now = DateTime.now().add(const Duration(days: 2));
+      final slotDate =
           '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
       final service = ServiceModel(
@@ -316,7 +320,7 @@ void main() {
       final fakeRepo = _FakeSlotsCatalogRepository([
         CatalogSlot(
           id: 'slot-api-650',
-          date: todayStr,
+          date: slotDate,
           startTime: '09:00',
           endTime: '11:00',
           optionId: 'opt-premium',

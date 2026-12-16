@@ -1,5 +1,7 @@
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'slot_selection.dart';
+import '../../../auth/presentation/account_access.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/assistant_repository.dart';
@@ -81,6 +83,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   // Inline Schedule & Booking State
   DateTime _selectedDate = DateTime.now();
 
+  bool _datePickedManually = false;
+
   String _formatWeekdayFull(DateTime dt) {
     const days = [
       'Thứ 2',
@@ -105,10 +109,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         onTap: !slot.isAvailable ? null : () {
           HapticFeedback.selectionClick();
           setState(() {
-            _selectedSlot = slot;
-            if (_guestCount > slot.remainingSlots && slot.remainingSlots > 0) {
-              _guestCount = slot.remainingSlots;
-            }
+            _selectSlot(slot);
           });
         },
         borderRadius: BorderRadius.circular(12),
@@ -141,7 +142,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              _formatSlotTime(slot),
+              widget.service.options.length > 1
+                  ? '${_formatSlotTime(slot)} · ${widget.service.options.where((option)=>option.id==slot.optionId).firstOrNull?.name ?? ""}'
+                  : _formatSlotTime(slot),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
@@ -199,10 +202,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     if (_catalogSlots.isEmpty) {
       _fetchLiveCatalogSlots();
     } else {
-      _loadSlotsForDate(_selectedDate);
+      _showInitialSlots();
     }
     _loadReviews();
-    _loadAiReviewSummary();
+    if (hasCustomerAccount) _loadAiReviewSummary();
   }
 
   Future<void> _loadAiReviewSummary() async {
@@ -430,6 +433,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   Future<void> _openFlagReviewDialog(ReviewModel rev) async {
+    if (!requireCustomerAccount(context)) return;
     if (_reviewActionBusy) return;
     final reasonCtrl = TextEditingController();
     final submitted = await showDialog<bool>(
@@ -546,9 +550,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     return start;
   }
 
-  int? _resolveSlotPrice(String slotId) {
+  int? _resolveSlotPrice(ServiceSlotModel slot) {
     return _catalogSlots
-        .where((s) => s.id == slotId)
+        .where((s) => s.id == slot.id && s.optionId == slot.optionId)
         .firstOrNull
         ?.price
         ?.round();
@@ -557,13 +561,21 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   Future<void> _fetchLiveCatalogSlots() async {
     try {
       final repo = widget.catalogRepository ?? CatalogRepository();
-      final liveSlots = await repo.slots(widget.service.id);
+      final liveSlots = await repo.slotsForService(widget.service);
       if (!mounted) return;
-      setState(() {
-        _catalogSlots = liveSlots;
-        _loadSlotsForDate(_selectedDate);
-      });
+      _catalogSlots = liveSlots;
+      _showInitialSlots();
     } catch (_) {}
+  }
+
+  void _showInitialSlots() {
+    if (!_datePickedManually && _catalogSlots.isNotEmpty) {
+      final first = _catalogSlots.where((s) => s.bookable &&
+          (s.availableCapacity ?? widget.service.capacityPerSlot) > 0).firstOrNull;
+      _selectedDate = DateTime.tryParse((first ?? _catalogSlots.first).date) ??
+          _selectedDate;
+    }
+    _loadSlotsForDate(_selectedDate);
   }
 
   void _loadSlotsForDate(DateTime date) {
@@ -592,20 +604,36 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
     setState(() {
       _availableSlots = slots;
-      if (slots.isNotEmpty) {
-        final matching = slots
-            .where((s) => s.startTime == _selectedSlot?.startTime && s.isAvailable)
-            .firstOrNull;
-        _selectedSlot = matching ??
-            slots.where((s) => s.isAvailable).firstOrNull ??
-            slots.first;
-      } else {
-        _selectedSlot = null;
-      }
+      _selectSlot(selectAvailableSlot(slots, _selectedSlot));
     });
   }
 
+  void _selectSlot(ServiceSlotModel? slot) {
+    _selectedSlot = slot;
+    if (slot == null || _guestCount <= slot.remainingSlots) return;
+    _guestCount = slot.remainingSlots;
+    final count = _guestCount;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _notify(Localizations.localeOf(context).languageCode == 'en'
+        ? 'Only $count spots left. Guest count adjusted to $count.'
+        : 'Ca này chỉ còn $count chỗ. Đã điều chỉnh số khách xuống $count.');
+    });
+  }
+
+  void _notify(String text) {
+    ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content:Text(text)));
+  }
+
+  bool get _canBook => _selectedSlot?.isAvailable == true &&
+      _guestCount <= _selectedSlot!.remainingSlots;
+
+  void _cartLimit() => _notify(Localizations.localeOf(context).languageCode == 'en'
+      ? 'Cart quantity exceeds the remaining spots for this slot.'
+      : 'Tổng số khách trong giỏ vượt quá số chỗ còn lại của ca này.');
+
   Future<void> _handleBookNow({bool isInstantCheckout = true}) async {
+    if (!requireCustomerAccount(context)) return;
     final slot = _selectedSlot;
     if (slot == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -625,6 +653,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       return;
     }
 
+    if (!_canBook) return;
     if (!isInstantCheckout) {
       if (widget.onAddToCart != null) {
         widget.onAddToCart!();
@@ -646,9 +675,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         final promo = ServicePromotionHelper.summarize(
           widget.service,
           optionId: optId,
-          overrideBasePrice: _resolveSlotPrice(slot.id),
+          overrideBasePrice: _resolveSlotPrice(slot),
         );
-        CartManager.instance.addItem(
+        final added = CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
           quantity: _guestCount,
@@ -657,6 +686,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           unitPrice: promo.effectivePrice,
           originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
         );
+        if (!added) { _cartLimit(); return; }
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -685,7 +715,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       final promo = ServicePromotionHelper.summarize(
         widget.service,
         optionId: optId,
-        overrideBasePrice: _resolveSlotPrice(slot.id),
+        overrideBasePrice: _resolveSlotPrice(slot),
       );
       final flashSaleId = promo.bestFlashSale?.flashSaleId;
       final signature = '${slot.id}|$optId|$_guestCount|${flashSaleId ?? ''}';
@@ -738,6 +768,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   void _handleAddToCartWithFlyAnimation() {
+    if (!requireCustomerAccount(context)) return;
     final slot = _selectedSlot;
     if (slot == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -757,6 +788,12 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       return;
     }
 
+    if (!_canBook) return;
+    final quantity = _guestCount;
+    if (quantity > CartManager.instance.remainingFor(widget.service.id, slot.id, slot.remainingSlots)) {
+      _cartLimit();
+      return;
+    }
     HapticFeedback.lightImpact();
 
     final imageUrl = widget.service.imageUrls.isNotEmpty
@@ -789,12 +826,12 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         final promo = ServicePromotionHelper.summarize(
           widget.service,
           optionId: optId,
-          overrideBasePrice: _resolveSlotPrice(slot.id),
+          overrideBasePrice: _resolveSlotPrice(slot),
         );
-        CartManager.instance.addItem(
+        final added = CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
-          quantity: _guestCount,
+          quantity: quantity,
           optionId: optId,
           flashSaleId: promo.bestFlashSale?.flashSaleId,
           unitPrice: promo.effectivePrice,
@@ -802,6 +839,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         );
 
         HapticFeedback.selectionClick();
+        if (!added) { _cartLimit(); return; }
         _cartBounceController.forward(from: 0.0);
       },
     );
@@ -946,7 +984,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   Widget _buildInlineScheduleSection() {
     final maxAllowed = (_selectedSlot != null && _selectedSlot!.remainingSlots > 0)
         ? _selectedSlot!.remainingSlots
-        : 10;
+        : 0;
 
     return Container(
       key: _scheduleSectionKey,
@@ -982,6 +1020,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                       );
                       if (picked != null && mounted) {
                         setState(() {
+                          _datePickedManually = true;
                           _selectedDate = picked;
                           _loadSlotsForDate(picked);
                         });
@@ -1631,7 +1670,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         ],
                       ),
                       const SizedBox(height: 12),
-                      _buildAiReviewSummarySection(),
+                      if (hasCustomerAccount) _buildAiReviewSummarySection(),
                       const SizedBox(height: 12),
 
                       if (_loadingReviews)
@@ -1986,6 +2025,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                             onTap: widget.favoriteBusy
                                 ? null
                                 : () async {
+                                    if (!requireCustomerAccount(context)) return;
                                     if (widget.onToggleFavorite != null) {
                                       await widget.onToggleFavorite!();
                                     } else {
@@ -2045,7 +2085,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         ),
                         const SizedBox(height: 1),
                         LocalizedText(
-                          _formatPrice(service.price * _guestCount),
+                          _formatPrice(ServicePromotionHelper.summarize(
+                            service, optionId: _selectedSlot?.optionId,
+                            overrideBasePrice: _selectedSlot == null ? null : _resolveSlotPrice(_selectedSlot!),
+                          ).effectivePrice * _guestCount),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -2062,7 +2105,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   // NÚT 1: THÊM VÀO GIỎ HÀNG (🛒+) CÓ HIỆU ỨNG FLY-TO-CART
                   InkWell(
                     key: _addToCartButtonKey,
-                    onTap: () => _handleAddToCartWithFlyAnimation(),
+                    onTap: _canBook ? _handleAddToCartWithFlyAnimation : null,
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
                       width: 44,
@@ -2087,7 +2130,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
                   // NÚT 2: ĐẶT CHỖ NGAY (PRIMARY CTA)
                   InkWell(
-                    onTap: _isBookingSubmitting
+                    onTap: !_canBook || _isBookingSubmitting
                         ? null
                         : () => _handleBookNow(isInstantCheckout: true),
                     borderRadius: BorderRadius.circular(22),
@@ -2095,7 +2138,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                       height: 44,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
-                        color: AppColors.secondary,
+                        color: _canBook ? AppColors.secondary : AppColors.outline,
                         borderRadius: BorderRadius.circular(22),
                         boxShadow: [
                           BoxShadow(
@@ -2110,7 +2153,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           LocalizedText(
-                            _isBookingSubmitting ? 'Đang xử lý...' : 'Đặt chỗ ngay',
+                            _isBookingSubmitting ? 'Đang xử lý...' : _canBook ? 'Đặt chỗ ngay' : 'Chọn ca',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 13.5,
@@ -2549,7 +2592,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     return ListenableBuilder(
       listenable: CartManager.instance,
       builder: (context, _) {
-        final count = CartManager.instance.count;
+        final count = hasCustomerAccount ? CartManager.instance.count : 0;
         return ScaleTransition(
           scale: _cartBounceAnimation,
           child: SizedBox(
@@ -2562,6 +2605,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 _buildTopNavButton(
                   icon: Icons.shopping_bag_outlined,
                   onTap: () {
+                    if (!requireCustomerAccount(context)) return;
                     Navigator.push(
                       context,
                       MaterialPageRoute(
