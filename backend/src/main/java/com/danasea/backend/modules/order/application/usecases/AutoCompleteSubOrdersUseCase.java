@@ -18,7 +18,6 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderDisruptionRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
-import com.danasea.backend.modules.service.domain.models.OperationType;
 import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
@@ -329,21 +328,14 @@ public class AutoCompleteSubOrdersUseCase {
                 OffsetDateTime startDateTime = LocalDateTime.of(slotDate, startTime).atZone(VIETNAM_ZONE).toOffsetDateTime();
                 OffsetDateTime endDateTime = LocalDateTime.of(endDate, endTime).atZone(VIETNAM_ZONE).toOffsetDateTime();
 
-                // Xác định OperationType của dịch vụ
-                OperationType opType = OperationType.FIXED_DEPARTURE;
                 String serviceName = "Dịch vụ";
-                Integer durationMinutes = null;
                 if (serviceRepository != null && subOrder.getServiceId() != null) {
                     var serviceOpt = serviceRepository.findById(subOrder.getServiceId());
                     if (serviceOpt.isPresent()) {
                         ServiceJpaEntity serviceEntity = serviceOpt.get();
-                        if (serviceEntity.getOperationType() != null) {
-                            opType = serviceEntity.getOperationType();
-                        }
                         if (serviceEntity.getName() != null && !serviceEntity.getName().isBlank()) {
                             serviceName = serviceEntity.getName();
                         }
-                        durationMinutes = serviceEntity.getDurationMinutes();
                     }
                 }
 

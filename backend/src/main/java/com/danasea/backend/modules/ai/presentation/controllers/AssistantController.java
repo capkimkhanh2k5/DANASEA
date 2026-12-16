@@ -36,7 +36,6 @@ import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
-import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiConversationRepository;
 import com.danasea.backend.modules.ai.presentation.dtos.ChatRequest;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
@@ -64,7 +63,6 @@ public class AssistantController {
     private final ChatUseCase chatUseCase;
     private final ConfirmBookingUseCase confirmBookingUseCase;
     private final AssistantAuditLogService auditLogService;
-    private final JpaAiConversationRepository conversationRepository;
     private final RateLimiterPort rateLimiter;
     private final LocalizedMessageService messages;
     private ChatIdempotencyService chatIdempotency;

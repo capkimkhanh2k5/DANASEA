@@ -8,7 +8,6 @@ import com.danasea.backend.modules.ai.domain.exceptions.AiConversationLocaleMism
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
-import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiConversationRepository;
 import com.danasea.backend.modules.ai.presentation.controllers.AssistantController;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import org.junit.jupiter.api.AfterEach;
@@ -37,7 +36,6 @@ class AssistantControllerLocaleTest {
     @Mock private ChatUseCase chatUseCase;
     @Mock private ConfirmBookingUseCase confirmBookingUseCase;
     @Mock private AssistantAuditLogService auditLogService;
-    @Mock private JpaAiConversationRepository conversationRepository;
     @Mock private RateLimiterPort rateLimiter;
 
     @AfterEach
@@ -61,7 +59,6 @@ class AssistantControllerLocaleTest {
                 chatUseCase,
                 confirmBookingUseCase,
                 auditLogService,
-                conversationRepository,
                 rateLimiter,
                 LocalizedMessageService.standalone());
         MockHttpServletRequest request = new MockHttpServletRequest();

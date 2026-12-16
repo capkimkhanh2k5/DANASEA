@@ -98,7 +98,7 @@ class AssistantControllerCccdRedactionTest {
 
         AssistantController controller = new AssistantController(
                 historyService, chatUseCase, mock(ConfirmBookingUseCase.class),
-                auditService, convRepo, rateLimiter, LocalizedMessageService.standalone());
+                auditService, rateLimiter, LocalizedMessageService.standalone());
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
         LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag("vi"));

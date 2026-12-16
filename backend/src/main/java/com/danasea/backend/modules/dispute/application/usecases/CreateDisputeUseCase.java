@@ -13,7 +13,6 @@ import com.danasea.backend.modules.dispute.infrastructure.persistence.repositori
 import com.danasea.backend.modules.dispute.presentation.dtos.CreateDisputeRequest;
 import com.danasea.backend.modules.dispute.presentation.dtos.DisputeResponse;
 import com.danasea.backend.modules.order.domain.exceptions.OrderNotFoundException;
-import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;

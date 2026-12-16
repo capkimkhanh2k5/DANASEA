@@ -96,7 +96,6 @@ class AssistantOwnershipHttpRegressionTest {
                 chatUseCase,
                 confirmBookingUseCase,
                 auditLogService,
-                conversationRepository,
                 rateLimiter,
                 LocalizedMessageService.standalone()
         );
