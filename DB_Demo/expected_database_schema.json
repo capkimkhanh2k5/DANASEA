@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V67",
+  "reviewedMigrations": "V1-V68",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -4354,6 +4354,24 @@
             "findings_json",
             "jsonb",
             true,
+            ""
+          ],
+          [
+            "applied_category_slug",
+            "character varying(120)",
+            false,
+            ""
+          ],
+          [
+            "applied_rule_updated_at",
+            "timestamp with time zone",
+            false,
+            ""
+          ],
+          [
+            "applied_thunderstorm_codes",
+            "character varying(255)",
+            false,
             ""
           ]
         ]

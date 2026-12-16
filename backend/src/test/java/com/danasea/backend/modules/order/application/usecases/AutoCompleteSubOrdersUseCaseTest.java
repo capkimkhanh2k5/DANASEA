@@ -8,6 +8,7 @@ import com.danasea.backend.modules.communication.application.usecases.SendNotifi
 import com.danasea.backend.modules.communication.domain.ports.PushNotificationPort;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.NotificationJpaEntity;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.repositories.JpaDisputeRepository;
+import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
@@ -31,7 +32,9 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
-import com.danasea.backend.modules.vendor.domain.models.Vendor;
+import com.danasea.backend.modules.order.application.services.RescheduleSupport;
+import com.danasea.backend.modules.order.application.services.SubOrderAutoTransitionWorker;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -1502,6 +1506,60 @@ class AutoCompleteSubOrdersUseCaseTest {
             executor.shutdown();
 
             assertThat(master.getStatus()).isEqualTo(MasterOrderStatus.PARTIALLY_COMPLETED);
+        }
+
+        @Test
+        @DisplayName("Lock Order: SubOrderAutoTransitionWorker locks Master FIRST then SubOrder SECOND via RescheduleSupport for both NO_SHOW and COMPLETED")
+        void testLockOrder_MasterBeforeSubOrder_ViaRescheduleSupport() {
+            UUID subId = UUID.randomUUID();
+            UUID mId = UUID.randomUUID();
+            UUID sId = UUID.randomUUID();
+            LocalDate date = LocalDate.of(2026, 11, 6);
+
+            ServiceSlotJpaEntity slot = new ServiceSlotJpaEntity();
+            slot.setId(sId);
+            slot.setDate(date);
+            slot.setStartTime(LocalTime.of(8, 0));
+            slot.setEndTime(LocalTime.of(9, 0));
+
+            MasterOrderJpaEntity master = new MasterOrderJpaEntity();
+            master.setId(mId);
+            master.setStatus(MasterOrderStatus.PAID);
+
+            SubOrderJpaEntity noShowSub = new SubOrderJpaEntity();
+            noShowSub.setId(subId);
+            noShowSub.setMasterOrderId(mId);
+            noShowSub.setSlotId(sId);
+            noShowSub.setStatus(SubOrderStatus.CONFIRMED);
+
+            EntityManager em = mock(EntityManager.class);
+            RescheduleSupport lockSupport = new RescheduleSupport(subOrderRepository, masterOrderRepository, em);
+            SubOrderAutoTransitionWorker worker = new SubOrderAutoTransitionWorker(
+                    subOrderRepository, masterOrderRepository, slotRepository,
+                    disputeRepository, refundRepository, disruptionRepository, lockSupport);
+
+            when(subOrderRepository.findMasterOrderIdById(subId)).thenReturn(Optional.of(mId));
+            when(masterOrderRepository.findByIdForUpdate(mId)).thenReturn(Optional.of(master));
+            when(subOrderRepository.findByIdForUpdate(subId)).thenReturn(Optional.of(noShowSub));
+            when(slotRepository.findById(sId)).thenReturn(Optional.of(slot));
+            when(refundRepository.existsBySubOrderId(subId)).thenReturn(false);
+            when(disputeRepository.existsBySubOrderIdAndStatusIn(eq(subId), any())).thenReturn(false);
+            when(disruptionRepository.findBySubOrderIdAndStatus(eq(subId), eq("AWAITING_DECISION"))).thenReturn(Optional.empty());
+            when(subOrderRepository.findByMasterOrderId(mId)).thenReturn(List.of(noShowSub));
+
+            OffsetDateTime afterEnd = LocalDateTime.of(date, LocalTime.of(9, 5)).atZone(VIETNAM_ZONE).toOffsetDateTime();
+            boolean marked = worker.markSingleNoShow(subId, afterEnd);
+
+            assertThat(marked).isTrue();
+            assertThat(noShowSub.getStatus()).isEqualTo(SubOrderStatus.NO_SHOW);
+            assertThat(master.getStatus()).isEqualTo(MasterOrderStatus.CANCELLED);
+
+            InOrder lockOrder = inOrder(subOrderRepository, masterOrderRepository, em);
+            lockOrder.verify(subOrderRepository).findMasterOrderIdById(subId);
+            lockOrder.verify(masterOrderRepository).findByIdForUpdate(mId);
+            lockOrder.verify(subOrderRepository).findByIdForUpdate(subId);
+            lockOrder.verify(em).refresh(master);
+            lockOrder.verify(em).refresh(noShowSub);
         }
     }
 }

@@ -160,6 +160,7 @@ app:
     booking-cleanup-delay: ${APP_BOOKING_CLEANUP_DELAY:1m}
     weather-fetch-rate: ${APP_WEATHER_FETCH_RATE:30m}
     sub-order-completion-delay: ${APP_SUB_ORDER_COMPLETION_DELAY:60s}
+    sub-order-completion-dry-run: ${APP_SUB_ORDER_COMPLETION_DRY_RUN:false}
   weather:
     monitoring-cron: ${APP_WEATHER_MONITORING_CRON:0 */30 * * * *}
   transactional-email:
