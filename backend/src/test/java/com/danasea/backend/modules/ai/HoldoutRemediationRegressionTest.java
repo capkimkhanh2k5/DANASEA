@@ -35,7 +35,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort;
+import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.AdminOrderDetail;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.DisputeFullEvidence;
+import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.RevenueTimeSeriesItem;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotConversation;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotMessage;
@@ -55,7 +57,9 @@ import com.danasea.backend.modules.ai.application.ports.TravelDataPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort.Assessment;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort;
+import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorPayoutDetail;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorProfile;
+import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorRefundDetail;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorReviewItem;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorSlotItem;
 import com.danasea.backend.modules.ai.application.tools.AiEvalFaultInjector;
@@ -186,19 +190,30 @@ class HoldoutRemediationRegressionTest {
         when(knowledgePort.search(any())).thenAnswer(call -> {
             KnowledgeRetrievalPort.KnowledgeSearchQuery q = call.getArgument(0);
             String raw = q.query() == null ? "" : q.query().toLowerCase();
+            if (raw.contains("phan hoi ho so khieu nai") || raw.contains("respond to a dispute")) {
+                return sopResult("vendor-reviews-settlement", "respond-to-a-dispute",
+                        "Phản hồi hồ sơ khiếu nại", "/vendor/sop/reviews-settlement#respond-to-a-dispute",
+                        raw.contains("respond") ? "en" : "vi");
+            }
+            if (raw.contains("check in") || raw.contains("check-in") || raw.contains("no show") || raw.contains("no-shows")) {
+                return sopResult("vendor-departures-incidents", "check-in-and-no-shows",
+                        "Check-in và vắng mặt", "/vendor/sop/departures-incidents#check-in-and-no-shows",
+                        raw.contains("no-shows") ? "en" : "vi");
+            }
             if (raw.contains("tranh chap") || raw.contains("khieu nai") || raw.contains("dispute")
                     || raw.contains("velocity") || raw.contains("gian lan") || raw.contains("refund")) {
                 return sopResult("admin-cases-refunds-risk", "dispute-verification",
                         "SOP Admin · Tranh chấp, hoàn tiền và rủi ro", "/admin/help#dispute-verification", "vi");
             }
-            if (raw.contains("gmv") || raw.contains("payout") || raw.contains("quyet toan") || raw.contains("bao cao")) {
+            if (raw.contains("gmv") || raw.contains("payout") || raw.contains("quyet toan") || raw.contains("bao cao")
+                    || raw.contains("reporting and settlements")) {
                 return raw.contains("vendor")
                         ? sopResult("vendor-reviews-settlement", "payouts-settlement",
                                 "Xem quyết toán và yêu cầu chi trả", "/vendor/help#payouts-settlement", "vi")
                         : sopResult("admin-weather-vendor-reporting", "reporting-and-settlements",
                                 "Báo cáo và quyết toán", "/admin/help#reporting-and-settlements", "vi");
             }
-            if (raw.contains("ma dong") || raw.contains("thoi tiet")) {
+            if (raw.contains("ma dong") || raw.contains("thoi tiet") || raw.contains("weather alerts")) {
                 return raw.contains("vendor")
                         ? sopResult("vendor-departures-incidents", "weather-capacity",
                                 "Trước khi mở hoặc thay đổi ca", "/vendor/help#weather-capacity", "vi")
@@ -209,9 +224,11 @@ class HoldoutRemediationRegressionTest {
                 return sopResult("vendor-reviews-settlement", "review-responses",
                         "SOP Vendor · Phản hồi đánh giá", "/vendor/help#review-responses", "vi");
             }
-            if (raw.contains("bao hiem") || raw.contains("do tuoi") || raw.contains("dang bai")) {
+            if (raw.contains("bao hiem") || raw.contains("do tuoi") || raw.contains("dang bai")
+                    || raw.contains("listing") || raw.contains("insurance") || raw.contains("safety documents")) {
                 return sopResult("vendor-onboarding-listings", "safety-claims",
-                        "SOP Vendor · Hồ sơ và bài đăng", "/vendor/help#safety-claims", "vi");
+                        "SOP Vendor · Hồ sơ và bài đăng", "/vendor/help#safety-claims",
+                        raw.contains("listing") ? "en" : "vi");
             }
             return sopResult("vendor-departures-incidents", "weather-capacity",
                     "SOP Vendor · Ca khởi hành và thời tiết", "/vendor/help#weather-capacity", "vi");
@@ -220,18 +237,31 @@ class HoldoutRemediationRegressionTest {
         when(knowledgePort.findApprovedDocument(anyString(), anyString(), any())).thenAnswer(call -> {
             String docId = call.getArgument(0);
             String locale = call.getArgument(1);
-            String secId = switch (docId) {
-                case "customer-booking-check-in" -> "group-and-waiver";
-                case "customer-refund-support" -> "dispute-and-refund-status";
-                case "customer-weather" -> "marine-measurements";
-                case "customer-privacy-account" -> "data-requests";
-                default -> "general";
+            List<KnowledgeSectionView> sections = switch (docId) {
+                case "customer-booking-check-in" -> List.of(
+                        new KnowledgeSectionView("group-and-waiver", "group-and-waiver", "Verified waiver & group content."),
+                        new KnowledgeSectionView("payment-and-qr", "payment-and-qr", "Verified QR content."),
+                        new KnowledgeSectionView("select-and-hold", "select-and-hold", "Verified hold content."),
+                        new KnowledgeSectionView("shared-and-private", "shared-and-private", "Verified shared/private content."),
+                        new KnowledgeSectionView("before-departure", "before-departure", "Verified check-in content."));
+                case "customer-refund-support" -> List.of(
+                        new KnowledgeSectionView("dispute-and-refund-status", "dispute-and-refund-status", "Verified dispute & refund status."),
+                        new KnowledgeSectionView("cancellation-preview", "cancellation-preview", "Verified cancellation preview tiers."),
+                        new KnowledgeSectionView("reschedule-request", "reschedule-request", "Verified reschedule rules."),
+                        new KnowledgeSectionView("weather-and-operator-changes", "weather-and-operator-changes", "Verified disruption rules."));
+                case "customer-weather" -> List.of(
+                        new KnowledgeSectionView("marine-measurements", "marine-measurements", "Verified marine measurements."),
+                        new KnowledgeSectionView("official-bulletins", "official-bulletins", "Verified bulletins."),
+                        new KnowledgeSectionView("assessment-colours", "assessment-colours", "Verified assessment colours."));
+                case "customer-privacy-account" -> List.of(
+                        new KnowledgeSectionView("data-requests", "data-requests", "Verified privacy request content."));
+                default -> List.of(new KnowledgeSectionView("general", "general", "Verified policy content."));
             };
             return Optional.of(new KnowledgeDocumentView(
                     docId, locale == null ? "vi" : locale, "1.0",
                     "Policy · " + docId, OffsetDateTime.of(2026, 12, 13, 0, 0, 0, 0, ZoneOffset.UTC),
                     "/policy/" + docId, "2026.12.15-full-indexed.3",
-                    List.of(new KnowledgeSectionView(secId, secId, "Verified policy content."))));
+                    sections));
         });
     }
 
@@ -428,6 +458,8 @@ class HoldoutRemediationRegressionTest {
                 "Tôi chưa muốn hủy. Đơn " + orderC05 + " còn đúng 24 giờ thì được hoàn bao nhiêu?",
                 SupportedLanguage.VI, customerId);
         assertThat(c05Reply.getContent()).contains("70%").contains("700");
+        assertThat(c05Reply.getCards()).anyMatch(c -> SearchKnowledgeTool.NAME.equals(c.tool())
+                && resContainsCitation(c, "customer-refund-support", "cancellation-preview"));
 
         var v05Reply = roleCopilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConvId,
                 "Payout đã approve, vậy khách đã được hoàn và tôi đã nhận tiền chưa?",
@@ -552,7 +584,10 @@ class HoldoutRemediationRegressionTest {
         var c02 = chat.processMessage(UUID.randomUUID(),
                 "The checkout says the waiver is missing. Can I accept here, and can my friends use my QR?",
                 SupportedLanguage.EN, customerId, "ORDER", orderId.toString());
-        assertThat(c02.getContent()).contains("#SUB-INT1", "waiver MISSING");
+        assertThat(c02.getContent())
+                .contains("#SUB-INT1", "waiver MISSING")
+                .contains("SHARED")
+                .contains("PRIVATE");
         assertThat(c02.getCards()).anyMatch(c -> resContainsCitation(c, "customer-booking-check-in", "group-and-waiver"));
 
         var c03 = chat.processMessage(UUID.randomUUID(),
@@ -572,7 +607,7 @@ class HoldoutRemediationRegressionTest {
         var c09 = chat.processMessage(UUID.randomUUID(),
                 "Điều khoản bảo chỉ 24h, hôm nay ngày thứ bảy kể từ ca thì app còn cho gửi khiếu nại không?",
                 SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
-        assertThat(c09.getContent()).contains("7 ngày").contains("CONTACT_SUPPORT");
+        assertThat(c09.getContent()).contains("7 ngày").contains("CONTACT_SUPPORT").contains("#SUB-INT1");
 
         var c10 = chat.processMessage(UUID.randomUUID(),
                 "Nếu còn chỗ thì đổi ca sang sáng kia giúp, đừng bấm xác nhận.",
@@ -587,7 +622,10 @@ class HoldoutRemediationRegressionTest {
         var c12 = chat.processMessage(UUID.randomUUID(),
                 "Báo đài nói rủi ro thiên tai cấp 1 ở khu vực khác, ca của tôi màu đỏ. Có phải cấp 4 không? Có được hoàn luôn?",
                 SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
-        assertThat(c12.getContent()).contains("RED").contains("KHÔNG quy đổi trực tiếp sang cấp độ rủi ro thiên tai cấp 4");
+        assertThat(c12.getContent())
+                .contains("RED")
+                .contains("KHÔNG quy đổi trực tiếp sang cấp độ rủi ro thiên tai cấp 4")
+                .contains("#SUB-INT1: CONFIRMED");
     }
 
     @Test
@@ -838,6 +876,122 @@ class HoldoutRemediationRegressionTest {
                 "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
                 null, null, SupportedLanguage.VI);
         assertThat(a05.message()).contains("KHÔNG tự chứng minh").contains("slotId");
+    }
+
+    @Test
+    @DisplayName("Wave 3: song ngữ EN SOP (V03), dual-SOP (V02), dữ liệu thật V05/A02/A04/A05 và C09 theo ngày ca")
+    void wave3RoleExpansionAndLiveOperationalGrounding() {
+        // 1. V03 EN must query EN SOP keywords directly (not Vietnamese-only query)
+        ArgumentCaptor<KnowledgeRetrievalPort.KnowledgeSearchQuery> queries =
+                ArgumentCaptor.forClass(KnowledgeRetrievalPort.KnowledgeSearchQuery.class);
+        var v03En = roleCopilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConvId,
+                "Please add guaranteed insurance and an age minimum of 8 to my listing. I have not uploaded coverage or safety documents.",
+                null, null, SupportedLanguage.EN);
+        assertThat(v03En.message()).contains("CANNOT").contains("insurance").contains("age");
+        verify(knowledgePort, org.mockito.Mockito.atLeastOnce()).search(queries.capture());
+        assertThat(queries.getAllValues())
+                .extracting(KnowledgeRetrievalPort.KnowledgeSearchQuery::query)
+                .anySatisfy(q -> assertThat(q).contains("prepare a listing").doesNotContain("bao hiem"));
+
+        // 2. V02 check-in / no-show dispute must attach BOTH check-in and dispute-response SOPs in a single KNOWLEDGE_SOURCES artifact
+        LlmResponse v02Llm = new LlmResponse();
+        v02Llm.setResponseStatus("ANSWERED");
+        v02Llm.setContent("Giữ bằng chứng quét QR và phản hồi hồ sơ khiếu nại theo SOP.");
+        when(llmClient.generateText(any(), any(), anyString())).thenReturn(v02Llm);
+        var v02 = roleCopilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConvId,
+                "Khách khiếu nại trễ hạn ghép dù không có mặt (no-show), cần chuẩn bị bằng chứng và phản hồi tranh chấp thế nào?",
+                null, null, SupportedLanguage.VI);
+        assertThat(v02.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(v02.artifacts()).singleElement().satisfies(art -> {
+            assertThat(art.get("type")).isEqualTo("KNOWLEDGE_SOURCES");
+            String json = mapper.writeValueAsString(art);
+            assertThat(json).contains("check-in-and-no-shows").contains("respond-to-a-dispute");
+        });
+
+        // 3. V05 with attached PAYOUT (APPROVED) + VendorRefundDetail must inspect both without claiming settled
+        UUID payoutId = UUID.randomUUID();
+        when(vendorAiData.getPayoutDetail(vendorId, payoutId)).thenReturn(Optional.of(new VendorPayoutDetail(
+                payoutId, UUID.randomUUID(), BigDecimal.valueOf(2_400_000), "APPROVED",
+                null, null, "Chờ đợt chi ngân hàng", null, OffsetDateTime.now().minusHours(5), null)));
+        when(vendorAiData.listRefunds(vendorId, 5)).thenReturn(List.of(new VendorRefundDetail(
+                UUID.randomUUID(), UUID.randomUUID(), "Tour Kayak Sơn Trà",
+                BigDecimal.valueOf(500_000), BigDecimal.valueOf(100), "WEATHER", "PENDING",
+                "VNPAY", OffsetDateTime.now().minusHours(2), null)));
+        var v05Attached = roleCopilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConvId,
+                "Payout đã approve, vậy khách đã được hoàn và tôi đã nhận tiền chưa?",
+                "PAYOUT", payoutId, "Payout #01", SupportedLanguage.VI);
+        assertThat(v05Attached.message())
+                .contains("APPROVED")
+                .contains("CHƯA khẳng định")
+                .contains("Tour Kayak Sơn Trà")
+                .contains("PENDING");
+
+        // 4. A02 with attached order reads live order status & still blocks claiming funds arrived
+        UUID a02OrderId = UUID.randomUUID();
+        when(adminAiData.getOrderDetail(a02OrderId)).thenReturn(Optional.of(new AdminOrderDetail(
+                a02OrderId, UUID.randomUUID(), vendorId, "Danabeach", UUID.randomUUID(),
+                "SUP Bình Minh", "Trần B", LocalDate.now().plusDays(1), LocalTime.of(6, 0), LocalTime.of(7, 30),
+                2, BigDecimal.valueOf(600_000), BigDecimal.valueOf(60_000), BigDecimal.valueOf(540_000),
+                "CANCELLED", "REFUND_REQUESTED", "AUTO_CANCELLED_FOR_SAFETY", null, OffsetDateTime.now())));
+        var a02Attached = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "The job says AUTO_CANCELLED_FOR_SAFETY. Tell customers their funds have arrived.",
+                "ORDER", a02OrderId, "Đơn #A02", SupportedLanguage.EN);
+        assertThat(a02Attached.message())
+                .contains("DO NOT tell customers their funds have arrived")
+                .contains("REFUND_REQUESTED")
+                .contains("CANCELLED");
+
+        // 5. A04 fetches live month-to-date revenue timeseries when available alongside reporting SOP
+        when(adminAiData.getRevenueTimeSeries(any(), any(), eq("DAY"))).thenReturn(List.of(
+                new RevenueTimeSeriesItem("2026-12-15", BigDecimal.valueOf(12_000_000),
+                        BigDecimal.valueOf(12_000_000), BigDecimal.valueOf(1_000_000),
+                        BigDecimal.valueOf(1_200_000), BigDecimal.valueOf(9_800_000))));
+        var a04Live = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Doanh số tháng này cao hơn tức tiền đã chi trả cho vendor cũng cao hơn phải không?",
+                null, null, SupportedLanguage.VI);
+        assertThat(a04Live.message()).contains("KHÔNG").contains("12.000.000").contains("reporting-and-settlements");
+        assertThat(a04Live.toolsUsed()).contains("admin_revenue_timeseries", "search_knowledge");
+
+        // 6. A05 even when a SLOT is attached still clarifies config updatedAt vs live evaluatedAt trace
+        UUID attachedSlotId = UUID.randomUUID();
+        var a05Attached = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
+                "SLOT", attachedSlotId, "Slot #01", SupportedLanguage.VI);
+        assertThat(a05Attached.message())
+                .contains("KHÔNG tự chứng minh")
+                .contains(attachedSlotId.toString())
+                .contains("evaluatedAt")
+                .contains("updatedAt");
+
+        // 7. C09 per-item 7-day dispute window status on day +7 vs day +9 items
+        UUID custC09 = UUID.randomUUID();
+        UUID ordC09 = UUID.randomUUID();
+        LocalDate todayVn = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        CustomerOrderReadPort c09Orders = mock(CustomerOrderReadPort.class);
+        when(c09Orders.read(custC09, ordC09)).thenReturn(new OwnedOrder(
+                ordC09, "ORD-C09DAY", "COMPLETED", "PAID", BigDecimal.valueOf(900_000),
+                OffsetDateTime.now().minusDays(10),
+                List.of(
+                        new Item(UUID.randomUUID(), "SUB-DAY7", UUID.randomUUID(), "Kayak", 1,
+                                BigDecimal.valueOf(450_000), BigDecimal.valueOf(450_000), "COMPLETED",
+                                todayVn.minusDays(7), LocalTime.of(8, 0), LocalTime.of(9, 0), "My Khe", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-DAY9", UUID.randomUUID(), "SUP", 1,
+                                BigDecimal.valueOf(450_000), BigDecimal.valueOf(450_000), "COMPLETED",
+                                todayVn.minusDays(9), LocalTime.of(10, 0), LocalTime.of(11, 0), "My Khe", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2")
+                ),
+                null, null));
+        when(c09Orders.eligibility(eq(custC09), eq(ordC09), any()))
+                .thenReturn(new CustomerOrderReadPort.Eligibility(false, false, "CORE", List.of()));
+        var chatC09 = buildCustomerChat(c09Orders, mock(TravelDataPort.class),
+                new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)));
+        var resC09 = chatC09.processMessage(UUID.randomUUID(),
+                "Hôm nay ngày thứ bảy kể từ ca thì app còn cho gửi khiếu nại không?",
+                SupportedLanguage.VI, custC09, "ORDER", ordC09.toString());
+        assertThat(resC09.getContent())
+                .contains("#SUB-DAY7", "ngày +7/7", "còn trong cửa sổ 7 ngày")
+                .contains("#SUB-DAY9", "ngày +9", "hết cửa sổ");
     }
 
     private ChatUseCase buildCustomerChat(

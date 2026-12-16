@@ -12,9 +12,31 @@ interface KnowledgeDocument {
   sections: { sectionId: string; sectionTitle: string; content: string }[];
 }
 
+export function scrollToKnowledgeAnchor(
+  hash: string,
+  lookupElement: (id: string) => { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null = (id) =>
+    typeof document === 'undefined' ? null : document.getElementById(id),
+): boolean {
+  if (!hash) return false;
+  const raw = hash.replace(/^#/, '');
+  if (!raw) return false;
+  let targetId = raw;
+  try {
+    targetId = decodeURIComponent(raw);
+  } catch {
+    targetId = raw;
+  }
+  const element = lookupElement(targetId);
+  if (element && typeof element.scrollIntoView === 'function') {
+    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+  }
+  return false;
+}
+
 export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
   const { docId, slug } = useParams();
-  const { search } = useLocation();
+  const { search, hash } = useLocation();
   const { language } = useLanguageStore();
   const user = useAuthStore((state) => state.user);
   const requestedLocale = new URLSearchParams(search).get('locale');
@@ -37,6 +59,17 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
     });
     return () => controller.abort();
   }, [allowed, id, key, locale]);
+
+  const currentDoc = result?.key === key ? result.doc : null;
+  useEffect(() => {
+    if (!currentDoc || !hash) return;
+    if (!scrollToKnowledgeAnchor(hash)) {
+      const rafId = window.requestAnimationFrame(() => {
+        scrollToKnowledgeAnchor(hash);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [currentDoc, hash]);
 
   const unavailable = language === 'vi' ? 'Tài liệu không khả dụng.' : 'Document unavailable.';
   if (!allowed) return <p role="status" className="p-6">{unavailable}</p>;

@@ -578,8 +578,7 @@ public class ChatUseCase {
                     "ai_cancellation_preview".equals(reply.tool()) ? "CUSTOMER_SUPPORT" : "POLICY",
                     reply.tool(), answered ? "AVAILABLE" : reply.status(), facts, sources, List.of(), required, false));
         }
-        if ("get_policy".equals(reply.tool())
-                || ("ai_cancellation_preview".equals(reply.tool()) && "NEEDS_INPUT".equals(reply.status()))) {
+        if ("get_policy".equals(reply.tool()) || "ai_cancellation_preview".equals(reply.tool())) {
             String section = reply.facts().containsKey("disputeWindowDays")
                     ? "dispute-and-refund-status" : "cancellation-preview";
             cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", section));
@@ -2041,17 +2040,20 @@ public class ChatUseCase {
             NumberFormat fmt, boolean isEn, String q) {
         if (WAIVER_OR_QR_CUE.matcher(q).find()) {
             sb.append("\n\n").append(isEn
-                    ? "Safety waiver & QR check-in: A chat message cannot sign a waiver. Open each sub-order/item in your account to accept any pending safety waiver before checkout/departure, and use the QR ticket stored in the booking account (separate items require checking each item's QR/ticket rule):"
-                    : "Cam kết an toàn & mã QR: Tin nhắn trong chat không thay thế bước ký cam kết. Hãy mở từng hạng mục trong đơn để xác nhận cam kết an toàn còn thiếu trước khi thanh toán/khởi hành; mã QR nằm trong tài khoản đặt đơn và áp dụng theo đúng từng hạng mục:");
+                    ? "Safety waiver & QR check-in: A chat message cannot sign a waiver. Open each sub-order/item in your account to accept any pending safety waiver before checkout/departure. "
+                      + "QR ticket sharing depends on option/item rules: each separate sub-order has its own QR ticket in the booking account — SHARED items apply per guest/ticket quantity on that item, while PRIVATE packages apply to that private party only (separate items cannot automatically share one QR):"
+                    : "Cam kết an toàn & mã QR: Tin nhắn trong chat không thay thế bước ký cam kết. Hãy mở từng hạng mục trong đơn để xác nhận cam kết an toàn còn thiếu trước khi thanh toán/khởi hành. "
+                      + "Quy tắc dùng chung mã QR phụ thuộc từng hạng mục/gói: mỗi đơn con có mã QR riêng trong tài khoản đặt đơn — gói SHARED (ghép) gắn theo số lượng vé của đúng mục đó, còn gói PRIVATE (thuê riêng) áp dụng cho nhóm thuê riêng (không tự động dùng chéo QR của một mục cho hạng mục khác):");
             for (Object itemObj : itemsList) {
                 if (!(itemObj instanceof Map<?, ?> item)) continue;
                 String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
                 Boolean req = item.get("waiverRequired") instanceof Boolean b ? b : null;
                 Boolean acc = item.get("waiverAccepted") instanceof Boolean b ? b : null;
+                String optType = item.get("optionType") instanceof String ot && !ot.isBlank() ? " [" + ot + "]" : "";
                 String state = Boolean.TRUE.equals(req)
                         ? (Boolean.TRUE.equals(acc) ? (isEn ? "waiver signed" : "đã ký cam kết") : (isEn ? "waiver MISSING" : "CHƯA ký cam kết"))
                         : (Boolean.FALSE.equals(acc) ? (isEn ? "waiver pending" : "chờ xác nhận cam kết") : (isEn ? "check item details" : "xem trong chi tiết mục"));
-                sb.append("\n  - ").append(subCode).append(": ").append(state);
+                sb.append("\n  - ").append(subCode).append(optType).append(": ").append(state);
             }
         }
         if (HOLD_DEADLINE_CUE.matcher(q).find()) {
@@ -2109,9 +2111,38 @@ public class ChatUseCase {
         }
         if (DISPUTE_FILING_CUE.matcher(q).find()) {
             int windowDays = DisputeWindowService.filingWindowDays();
+            LocalDate todayVn = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
             sb.append("\n\n").append(isEn
-                    ? "In-app dispute submission window is " + windowDays + " days in backend rules (subject to each item's current status). If the in-app button is unavailable or expired, use the official support channel (`CONTACT_SUPPORT`)."
-                    : "Cửa sổ kỹ thuật gửi khiếu nại trên ứng dụng hiện là " + windowDays + " ngày theo cấu hình backend (phụ thuộc trạng thái từng hạng mục). Nếu nút gửi trên ứng dụng không khả dụng, bạn vẫn có thể liên hệ kênh hỗ trợ chính thức (`CONTACT_SUPPORT`).");
+                    ? "In-app dispute submission window is " + windowDays + " days in backend rules (evaluated per sub-order from departure date & item status). If the in-app button is unavailable or expired, use `CONTACT_SUPPORT`:"
+                    : "Cửa sổ kỹ thuật gửi khiếu nại trên ứng dụng là " + windowDays + " ngày theo cấu hình backend (xét theo ngày khởi hành và trạng thái từng hạng mục). Nếu nút gửi trên ứng dụng không khả dụng, bạn vẫn có thể liên hệ kênh hỗ trợ chính thức (`CONTACT_SUPPORT`):");
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
+                String itemStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                LocalDate slotDate = parseSlotLocalDate(item.get("slotDate"));
+                String eligibilityLabel;
+                if (slotDate == null) {
+                    eligibilityLabel = isEn
+                            ? "status=" + itemStatus + " (check departure date in item details)"
+                            : "trạng thái=" + itemStatus + " (kiểm tra ngày ca trong chi tiết mục)";
+                } else {
+                    long daysSince = java.time.temporal.ChronoUnit.DAYS.between(slotDate, todayVn);
+                    if (daysSince < 0) {
+                        eligibilityLabel = isEn
+                                ? "status=" + itemStatus + ", upcoming departure " + slotDate + " — in-app post-trip dispute opens only after service/departure"
+                                : "trạng thái=" + itemStatus + ", ca sắp tới (" + slotDate + ") — khiếu nại sau ca chỉ mở theo trạng thái sau khởi hành";
+                    } else if (daysSince <= windowDays) {
+                        eligibilityLabel = isEn
+                                ? "status=" + itemStatus + ", day +" + daysSince + "/" + windowDays + " — within " + windowDays + "-day in-app window (subject to item status eligibility)"
+                                : "trạng thái=" + itemStatus + ", ngày +" + daysSince + "/" + windowDays + " — còn trong cửa sổ " + windowDays + " ngày trên app (tùy thuộc trạng thái từng mục)";
+                    } else {
+                        eligibilityLabel = isEn
+                                ? "status=" + itemStatus + ", day +" + daysSince + " (> " + windowDays + "d) — in-app window expired; use CONTACT_SUPPORT"
+                                : "trạng thái=" + itemStatus + ", ngày +" + daysSince + " (> " + windowDays + " ngày) — hết cửa sổ gửi trực tiếp trên app; hãy dùng CONTACT_SUPPORT";
+                    }
+                }
+                sb.append("\n  - ").append(subCode).append(": ").append(eligibilityLabel);
+            }
         }
         if (RESCHEDULE_INTENT_CUE.matcher(q).find()) {
             sb.append("\n\n").append(isEn
@@ -2120,8 +2151,17 @@ public class ChatUseCase {
         }
         if (RED_WEATHER_ISSUE_CUE.matcher(q).find()) {
             sb.append("\n\n").append(isEn
-                    ? "Weather assessment vs. official bulletin: DANASEA RED alert indicates high operational risk and does NOT directly convert to meteorological disaster level 4; refunds depend on actual disruption/policy rules, not automatic approval from chat."
-                    : "Màu cảnh báo vs. cấp thiên tai: Màu ĐỎ (RED) trên DANASEA là đánh giá rủi ro dịch vụ, KHÔNG quy đổi trực tiếp sang cấp độ rủi ro thiên tai cấp 4; việc hủy hay hoàn tiền phụ thuộc trạng thái xử lý ca thực tế chứ không tự động hoàn qua chat.");
+                    ? "Weather assessment vs. official bulletin: DANASEA RED alert indicates high operational risk and does NOT directly convert to meteorological disaster level 4; refunds depend on actual disruption/policy rules, not automatic approval from chat. Check live slot status and official port/operator notices:"
+                    : "Màu cảnh báo vs. cấp thiên tai: Màu ĐỎ (RED) trên DANASEA là đánh giá rủi ro dịch vụ, KHÔNG quy đổi trực tiếp sang cấp độ rủi ro thiên tai cấp 4; việc hủy hay hoàn tiền phụ thuộc trạng thái xử lý ca thực tế và thông báo chính thức của vận hành/cảng vụ chứ không tự động hoàn qua chat:");
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
+                String itemStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                String statusNote = "CANCELLED".equalsIgnoreCase(itemStatus)
+                        ? (isEn ? "CANCELLED (check refund record & operator notice)" : "ĐÃ HỦY (kiểm tra hồ sơ hoàn tiền & thông báo vận hành)")
+                        : (isEn ? itemStatus + " (not yet cancelled by weather job/operator — verify live departure alert)" : itemStatus + " (chưa chuyển hủy tự động — kiểm tra trạng thái ca & lệnh đóng vùng thực tế)");
+                sb.append("\n  - ").append(subCode).append(": ").append(statusNote);
+            }
         }
         if (facts.get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number refund) {
             String refundStr = fmt.format(refund) + (isEn ? " VND" : " ₫");
@@ -2262,6 +2302,26 @@ public class ChatUseCase {
             return "Earlier knowledge sources need a fresh lookup before relying on that answer.";
         }
         return content;
+    }
+
+    private static LocalDate parseSlotLocalDate(Object dateVal) {
+        if (dateVal == null) return null;
+        if (dateVal instanceof LocalDate ld) return ld;
+        if (dateVal instanceof List<?> parts && parts.size() >= 3) {
+            try {
+                return LocalDate.of(
+                        ((Number) parts.get(0)).intValue(),
+                        ((Number) parts.get(1)).intValue(),
+                        ((Number) parts.get(2)).intValue());
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        try {
+            return LocalDate.parse(String.valueOf(dateVal).trim());
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static String resolvePreviewSubOrderCode(Map<?, ?> pi, List<?> itemsList) {
