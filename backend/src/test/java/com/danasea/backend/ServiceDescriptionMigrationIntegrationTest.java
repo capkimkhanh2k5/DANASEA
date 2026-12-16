@@ -140,6 +140,7 @@ class ServiceDescriptionMigrationIntegrationTest {
                 .dataSource(url, "migration_user", "migration_password")
                 .schemas(schema)
                 .defaultSchema(schema)
+                .target("66")
                 .locations("classpath:db/migration")
                 .load();
         assertTrue(flyway.migrate().success);

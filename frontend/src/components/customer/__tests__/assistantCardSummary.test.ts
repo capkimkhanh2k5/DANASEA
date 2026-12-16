@@ -1,6 +1,7 @@
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { summarizeAssistantCard } from '../assistantCardSummary.ts';
+import type { AssistantCard } from '../../../services/aiService.ts';
 
 test('reads platform refund tiers and stays distinct from an order-specific quote', () => {
   const summary = summarizeAssistantCard({
@@ -122,4 +123,135 @@ test('summarizes CUSTOMER_SUPPORT order details with or without cancellation pre
   }, 'vi');
   assert.equal(orderList?.title, 'Đơn hàng của bạn');
   assert.equal(orderList?.rows[0]?.label, '#ORD-7A2F1C4D');
+});
+
+describe('assistantCardSummary — RAG citations and weather caution', () => {
+  it('renders KNOWLEDGE_SOURCES with safe canonical /policy/ anchor links only', () => {
+    const card: AssistantCard = {
+      id: 'tool-1',
+      type: 'KNOWLEDGE_SOURCES',
+      tool: 'search_knowledge',
+      status: 'OK',
+      facts: {
+        status: 'OK',
+        results: [
+          {
+            docId: 'customer-booking-check-in',
+            sectionId: 'select-and-hold',
+            title: 'Đặt trải nghiệm, cam kết an toàn và check-in',
+            sectionTitle: 'Chọn dịch vụ và giữ chỗ',
+            version: '1.0',
+            canonicalUrl: '/policy/booking-guide#select-and-hold',
+            localeFallback: false,
+          },
+          {
+            docId: 'malicious',
+            sectionId: 'xss',
+            title: 'Unsafe Link Test',
+            sectionTitle: 'Should strip unsafe href',
+            version: '1.0',
+            canonicalUrl: 'javascript:alert(1)',
+            localeFallback: false,
+          },
+          {
+            docId: 'external',
+            sectionId: 'ext',
+            title: 'External Link Test',
+            sectionTitle: 'Should strip external host',
+            version: '1.0',
+            canonicalUrl: 'https://evil.example/phish#a',
+            localeFallback: false,
+          },
+        ],
+      },
+    };
+
+    const summary = summarizeAssistantCard(card, 'vi');
+    assert.ok(summary);
+    assert.equal(summary.title, 'Nguồn');
+    assert.equal(summary.note, undefined);
+    assert.equal(summary.rows.length, 3);
+    assert.equal(summary.rows[0].label, 'Policy · Chọn dịch vụ và giữ chỗ');
+    assert.equal(summary.rows[0].href, '/policy/booking-guide#select-and-hold');
+    assert.equal(summary.rows[0].value, 'v1.0');
+    assert.equal(summary.rows[1].href, undefined);
+    assert.equal(summary.rows[2].href, undefined);
+  });
+
+  it('explains LOCALE_FALLBACK_AVAILABLE transparently when EN uses approved VI source', () => {
+    const card: AssistantCard = {
+      id: 'tool-2',
+      type: 'KNOWLEDGE_SOURCES',
+      tool: 'search_knowledge',
+      status: 'LOCALE_FALLBACK_AVAILABLE',
+      facts: {
+        status: 'LOCALE_FALLBACK_AVAILABLE',
+        requestedLocale: 'en',
+        resolvedLocale: 'vi',
+        results: [
+          {
+            docId: 'customer-participation-conservation',
+            sectionId: 'coral-and-marine-protection',
+            title: 'Điều kiện tham gia và bảo vệ môi trường biển',
+            sectionTitle: 'Bảo vệ rạn san hô và khu vực biển',
+            version: '1.0',
+            canonicalUrl: '/policy/conservation',
+            localeFallback: true,
+          },
+        ],
+      },
+    };
+
+    const summary = summarizeAssistantCard(card, 'en');
+    assert.ok(summary);
+    assert.equal(summary.title, 'Source');
+    assert.equal(summary.rows[0].label, 'Policy · Bảo vệ rạn san hô và khu vực biển');
+    assert.equal(summary.rows[0].href, '/policy/conservation#coral-and-marine-protection');
+    assert.match(summary.note ?? '', /Vietnamese source/i);
+  });
+
+  it('shows honest NO_MATCH state and hides DISABLED state', () => {
+    const noMatch = summarizeAssistantCard(
+      {
+        id: 'tool-3',
+        type: 'KNOWLEDGE_SOURCES',
+        tool: 'search_knowledge',
+        status: 'NO_MATCH',
+        facts: { status: 'NO_MATCH', results: [] },
+      },
+      'vi',
+    );
+    assert.ok(noMatch);
+    assert.match(noMatch.note ?? '', /không suy đoán/i);
+
+    const disabled = summarizeAssistantCard(
+      {
+        id: 'tool-4',
+        type: 'KNOWLEDGE_SOURCES',
+        tool: 'search_knowledge',
+        status: 'DISABLED',
+        facts: { status: 'DISABLED', results: [] },
+      },
+      'vi',
+    );
+    assert.equal(disabled, null);
+  });
+
+  it('renders WEATHER CAUTION label cleanly for POL-13 yellow caution', () => {
+    const summary = summarizeAssistantCard(
+      {
+        id: 'tool-5',
+        type: 'WEATHER',
+        status: 'CAUTION',
+        facts: {
+          status: 'CAUTION',
+          location: 'Sơn Trà',
+          assessment: { status: 'CAUTION' },
+        },
+      },
+      'vi',
+    );
+    assert.ok(summary);
+    assert.ok(summary.rows.some((row) => /xác nhận lại/i.test(row.value)));
+  });
 });

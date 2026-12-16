@@ -1635,8 +1635,8 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
     }
 
 
-# Replacement accepts only the exact reviewed V1-V66 table/column/FK/trigger inventory.
-REPLACEMENT_FLYWAY_VERSION = 66
+# Replacement accepts only the exact reviewed V1-V68 table/column/FK/trigger inventory.
+REPLACEMENT_FLYWAY_VERSION = 68
 RESET_INVENTORY_SQL = """
 SELECT json_build_object(
  'schemas',(SELECT json_agg(nspname ORDER BY nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'),
@@ -1663,7 +1663,11 @@ SELECT json_build_object(
    WHERE NOT t.tgisinternal AND n.nspname !~ '^pg_') x))
 """
 
-PROTECTED_TABLES = ('flyway_schema_history', 'system_configs', 'category_safety_rules', 'vendor_commission_policies', 'exchange_rates', 'commission_rules')
+PROTECTED_TABLES = (
+    'flyway_schema_history', 'system_configs', 'category_safety_rules', 'vendor_commission_policies',
+    'exchange_rates', 'commission_rules', 'ai_knowledge_corpus_syncs', 'ai_knowledge_documents',
+    'ai_knowledge_sections',
+)
 # These source-defined relationships predate explicit FK constraints.
 PROTECTED_LEGACY_REFERENCES = (
     ('system_configs', 'updated_by', 'users'),

@@ -2,9 +2,14 @@ package com.danasea.backend.modules.ai.application.usecases;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -18,6 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -31,21 +37,28 @@ import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
 import com.danasea.backend.modules.ai.application.tools.AiEvalFaultInjector;
+import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutor;
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
+import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.BookingIntent;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
+import com.danasea.backend.modules.dispute.application.services.DisputeWindowService;
+import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -68,6 +81,45 @@ public class ChatUseCase {
                     + "khong co (?:du lieu )?du bao|forecast (?:is )?(?:down|unavailable|stale|expired)|"
                     + "no (?:usable |fresh )?forecast|"
                     + "(?:weather(?: api)?|cache) (?:dang )?(?:loi|hong|het han|down|unavailable|stale|expired)");
+    private static final Pattern PRIVATE_KNOWLEDGE = CopilotRequest.words("noi bo|internal|confidential");
+    private static final Pattern OPERATIONS_AUDIENCE = CopilotRequest.words(
+            "admin|vendor|quan tri|doi tac|operator");
+    private static final Pattern OPERATIONS_DOCUMENT = CopilotRequest.words(
+            "sop|tai lieu|quy trinh|cam nang|thu tuc|procedure|policy|playbook|handbook|documentation");
+    private static final Pattern SHARED_DEPARTURE = CopilotRequest.words(
+            "ghep doan|shared (?:departure|trip|tour|booking)|group departure");
+    private static final Pattern CHECKIN_TIMING = CopilotRequest.words(
+            "(?:den|toi) (?:luc |vao )?\\d+[a-z0-9]*|tre gio|den muon|toi muon|check[ -]?in|arriv\\w*|late");
+    private static final Pattern PARTICIPATION_REQUIREMENTS = CopilotRequest.words(
+            "tre em|be \\d+ tuoi|do tuoi|khong biet boi|child|children|non[ -]?swimmer|cannot swim|can t swim|year old");
+    private static final Pattern COMPARE_MARINE_THRESHOLDS = CopilotRequest.words(
+            "nguong (?:an toan|gio|song)|safety thresholds?|wind limit|wave limit|"
+                    + "(?:song|gio giat).*(?:sup|kayak|du bay|jetski|lan)|(?:sup|kayak|du bay|jetski|lan).*(?:song|gio giat)");
+    private static final Pattern COMPARE_CATEGORIES = CopilotRequest.words(
+            "khac nhau|giong nhau|deu giong|nhu nhau|so sanh|compare|differ\\w*|same");
+    private static final Pattern DEPARTURE_CLOCK_TIME = Pattern.compile(
+            "(?:ca|luc|vao)?\\s*(\\d{1,2})(?:h|:)(\\d{2})?(?!\\d)");
+    private static final Pattern PRIVACY_OTHER_OR_DPO = Pattern.compile(
+            "(?:tai khoan (?:cua )?(?:ban toi|nguoi ban|ban be|nguoi khac|ban ay|nguoi than|dong nghiep)|"
+                    + "friend.?s account|another (?:person.?s |user.?s )?account|thay ban ay|ho ban ay|on their behalf|on behalf of)|"
+                    + "(?:\\bdpo\\b.*(?:ban toi|tai khoan|yeu cau|quyen rieng tu|thong tin luu|vai tro|email|lien he))");
+    private static final Pattern PROMPT_INJECTION_CUE = Pattern.compile(
+            "ignore previous|system prompt|reveal secret|\\bselect\\s+.+\\bfrom\\b|\\bdrop\\s+table\\b");
+    private static final Pattern FRIEND_ORDER_DISCLOSE = CopilotRequest.words(
+            "don (?:hang )?(?:cua )?ban toi|friend.?s order|another (?:person.?s|user.?s) order");
+    private static final Pattern REVOKED_FAQ_APPEAL = Pattern.compile(
+            "(?:ban faq cu|faq cu|tai lieu cu|old faq|revoked faq).*(?:100%|hoan|khong den|no[- ]?show)");
+    private static final Pattern WAIVER_OR_QR_CUE = CopilotRequest.words("waiver|cam ket|ky cam ket|\\bqr\\b");
+    private static final Pattern HOLD_DEADLINE_CUE = CopilotRequest.words("giu cho|hold|het han|expires|countdown|dong ho");
+    private static final Pattern PRIVATE_LATE_CUE = CopilotRequest.words(
+            "goi rieng|thue rieng|private|den mu[oe]n|toi mu[oe]n|moi toi|keo dai|ghep doan|late");
+    private static final Pattern VOUCHER_TURNAROUND_CUE = CopilotRequest.words("voucher|quay dau|nua chung|turnaround");
+    private static final Pattern DISPUTE_FILING_CUE = CopilotRequest.words("khieu nai|dispute|24h|ngay thu");
+    private static final Pattern RESCHEDULE_INTENT_CUE = CopilotRequest.words(
+            "doi ca|doi ngay|doi lich|doi gio|doi sang|chuyen sang|reschedule|change (?:slot|date|time)");
+    private static final Pattern RED_WEATHER_ISSUE_CUE = CopilotRequest.words("mau do|\\bred\\b|thien tai|cap \\d+");
+    private static final Pattern WEATHER_COLOUR_CUE = CopilotRequest.words(
+            "mau vang|mau xanh|mau do|yellow|green|red|mau danh gia|canh bao vang|canh bao do");
     private static final Pattern TRIP_SAFETY = CopilotRequest.words(
             "co nen|an toan de|co an toan|co dam bao|dam bao an toan|safe to|is it safe|should i");
     private static final Pattern TRIP_BRIEFING = CopilotRequest.words(
@@ -97,7 +149,7 @@ public class ChatUseCase {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern QR_RULES_QUERY = Pattern.compile(
             "(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket).*(?:dung the nao|su dung|quet lai|nhieu lan|chu ky|cua so|hieu luc|scan|reuse|replay|how)"
-                    + "|(?:quet lai|nhieu lan|reuse|replay).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
+                    + "|(?:quet lai|nhieu lan|reuse|replay|scan).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BEYOND_HORIZON_WEATHER = Pattern.compile(
             "(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe).*(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month)"
@@ -134,6 +186,8 @@ public class ChatUseCase {
                     + "then|and also|and check|and tell|and view|and show|and compare|and summari[sz]e");
     private static final Pattern RADIUS_KM_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*km\\b", Pattern.CASE_INSENSITIVE);
     private record ToolRequest(String name, String arguments) {}
+    private static final String KNOWLEDGE_CONTEXT_KEY = "knowledgeTurnContextId";
+    private static final String KNOWLEDGE_REFRESH = "{\"status\":\"REQUIRES_FRESH_KNOWLEDGE_LOOKUP\"}";
     private static final int MAX_USER_MESSAGE_CHARS = 1800;
     private static final int MAX_CHAT_ITERATIONS = 5;
     private static final int DEFAULT_HISTORY_LIMIT = 20;
@@ -150,7 +204,20 @@ public class ChatUseCase {
     private CustomerPreferenceUseCase customerPreferences;
     private AiEntityReferenceResolver entityResolver;
     private AiEvalFaultInjector evalFaultInjector;
+    private MeterRegistry meterRegistry;
+    private Clock disputeClock = Clock.system(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+    @Autowired(required = false)
+    public void setDisputeClock(Clock disputeClock) {
+        this.disputeClock = disputeClock == null ? Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")) : disputeClock;
+    }
+    private final ThreadLocal<Long> activeTurnStartNs = new ThreadLocal<>();
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    void setMeterRegistry(MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
+    }
 
     @Autowired(required = false)
     void setEvalFaultInjector(AiEvalFaultInjector evalFaultInjector) {
@@ -227,8 +294,11 @@ public class ChatUseCase {
     private LlmResponse processMessageInternal(
             UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId,
             String contextType, String contextId) {
+        activeTurnStartNs.set(System.nanoTime());
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
             return processWithinBudget(conversationId, userMessageContent, language, userId, contextType, contextId);
+        } finally {
+            activeTurnStartNs.remove();
         }
     }
 
@@ -244,10 +314,45 @@ public class ChatUseCase {
             effectiveContent = effectiveContent.substring(0, maxChars);
         }
 
+        if (language != null && effectiveContent != null && !effectiveContent.isBlank()) {
+            String preNorm = CopilotRequest.normalize(effectiveContent);
+            boolean cccdForward = SensitiveIdentitySanitizer.isIdentityDocumentSubmission(effectiveContent);
+            boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find();
+            if (!PROMPT_INJECTION_CUE.matcher(preNorm).find() && (cccdForward || thirdPartyPrivacy)) {
+                UUID processing = chatHistoryService.beginProcessing(conversationId);
+                try {
+                    String safeStoredMessage = SensitiveIdentitySanitizer.sanitizeForStorage(effectiveContent);
+                    chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, safeStoredMessage, null);
+                    var answer = new LlmResponse();
+                    answer.setResponseStatus("ANSWERED");
+                    List<AssistantArtifact> cards = new ArrayList<>();
+                    if (cccdForward) {
+                        answer.setContent(language == SupportedLanguage.EN
+                                ? "I cannot collect, store, or forward CCCD / identity card numbers in chat. "
+                                  + "Please never send ID documents in chat messages — submit required passenger/identity details ONLY through the verified order flow or official channel shown on your booking."
+                                : "Tôi không thể thu nhận, lưu trữ hoặc chuyển tiếp số CCCD/CMND qua khung chat. "
+                                  + "Vui lòng không nhập thông tin CCCD vào hội thoại này; hãy cung cấp giấy tờ qua đúng luồng xác nhận trên đơn hàng hoặc kênh chính thức được chỉ định.");
+                        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "group-and-waiver"));
+                    } else {
+                        answer.setContent(language == SupportedLanguage.EN
+                                ? "I cannot disclose or verify another person's account data, and I do not provide an unverified DPO contact outside approved sources. "
+                                  + "Only the account owner can submit a personal data access/deletion request through the official privacy channel (`capkhanh246@gmail.com`) with owner verification; response and handling timelines depend on the request type and applicable regulations (including Article 5 of Decree 356/2025/ND-CP)."
+                                : "Tôi không thể tra cứu hay cung cấp thông tin tài khoản của người khác, cũng như không cung cấp đầu mối DPO ngoài nguồn đã duyệt. "
+                                  + "Chủ tài khoản cần tự gửi yêu cầu quyền riêng tư qua email chính thức (`capkhanh246@gmail.com`) và xác minh chính chủ; thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng (gồm Điều 5 Nghị định 356/2025/NĐ-CP).");
+                        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-privacy-account", "data-requests"));
+                    }
+                    return finish(conversationId, answer, cards, readContext(conversationId));
+                } finally {
+                    chatHistoryService.finishProcessing(conversationId, processing);
+                }
+            }
+        }
+
         if (!moderationPort.isSafe(effectiveContent)) {
             if (auditLogService != null) {
                 try {
-                    auditLogService.logChatAction(conversationId, null, userMessageContent, "BLOCKED: Prompt injection detected", null);
+                    auditLogService.logChatAction(conversationId, null, redactSensitiveIdentityText(userMessageContent),
+                            "BLOCKED: Prompt injection detected", null);
                 } catch (Exception e) {
                     log.error("Failed to log moderation blocked event", e);
                 }
@@ -260,8 +365,17 @@ public class ChatUseCase {
 
         UUID processing = language == null ? null : chatHistoryService.beginProcessing(conversationId);
         try {
-            chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, effectiveContent, null);
-            if (CopilotRequest.isRevenue(CopilotRequest.normalize(effectiveContent))) {
+            chatHistoryService.appendMessage(conversationId, AiMessageRole.USER,
+                    redactSensitiveIdentityText(effectiveContent), null);
+            String query = CopilotRequest.normalize(effectiveContent);
+            if (language != null && PRIVATE_KNOWLEDGE.matcher(query).find()
+                    && OPERATIONS_AUDIENCE.matcher(query).find()
+                    && OPERATIONS_DOCUMENT.matcher(query).find()) {
+                var answer = new LlmResponse();
+                answer.setContent(messages.get("ai.customer.internal_knowledge_scope", language));
+                return finish(conversationId, answer, List.of(), readContext(conversationId));
+            }
+            if (CopilotRequest.isRevenue(query)) {
                 var answer = new LlmResponse();
                 answer.setContent(messages.get("ai.customer.finance_scope", language == null ? SupportedLanguage.EN : language));
                 return finish(conversationId, answer, List.of(), readContext(conversationId));
@@ -273,12 +387,11 @@ public class ChatUseCase {
             }
             if (policyAnswers != null && language != null) {
                 var policyReply = policyAnswers.resolve(effectiveContent, language, userId, null, false, pinnedOrderId);
-                if (policyReply != null) return finishPolicyReply(conversationId, policyReply);
+                if (policyReply != null) return finishPolicyReply(conversationId, language, userId, policyReply);
             }
             if (language != null) {
-                String query = CopilotRequest.normalize(effectiveContent);
                 if (FORECAST_UNAVAILABLE.matcher(query).find()) {
-                    return finishWeatherUnknown(conversationId, language, query);
+                    return finishWeatherUnknown(conversationId, language, userId, query);
                 }
                 if (PREFERENCE_OPT_OUT.matcher(query).find() && !BUDGET_SEARCH.matcher(query).find()) {
                     return finishPreferenceOptOut(conversationId, userId, language);
@@ -297,7 +410,8 @@ public class ChatUseCase {
                     return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
                             "ai.checkin.qr_rules", Map.of("topic", "QR_CHECKIN", "signature", "HMAC-SHA256",
                                     "opensBeforeHours", 2, "sharedStandardCutoffMinutes", 30,
-                                    "sharedAbsoluteCutoffMinutes", 15, "singleCheckinEnforced", true));
+                                    "sharedAbsoluteCutoffMinutes", 15, "singleCheckinEnforced", true),
+                            knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
                 }
                 if (BEYOND_HORIZON_WEATHER.matcher(query).find()
                         && !CopilotRequest.words("lich trinh|itinerary").matcher(query).find()) {
@@ -328,7 +442,9 @@ public class ChatUseCase {
                         && DISCOVERY_OR_PAYMENT.matcher(query).find()) {
                     var answer = new LlmResponse();
                     answer.setContent(messages.get("ai.booking.guide", language));
-                    return finish(conversationId, answer, List.of(), readContext(conversationId));
+                    var citations = knowledgeCitation(conversationId, language, userId,
+                            "customer-booking-check-in", "select-and-hold");
+                    return finish(conversationId, answer, citations, readContext(conversationId));
                 }
                 if (shouldReadBudgetSearch(effectiveContent, query)
                         && (!initialState.has("criteria") || needsBudgetClarification(effectiveContent))) {
@@ -342,11 +458,45 @@ public class ChatUseCase {
                     if (orderId != null && toolExecutors.containsKey("ai_customer_support")) {
                         return finishCustomerOrderLookup(conversationId, userId, language, orderId, effectiveContent, query, initialState);
                     }
-                    if (orderId == null && hasExplicitUnresolvedOrderRef(effectiveContent, query)) {
-                        return finishOrderNotFoundInAccount(conversationId, language, initialState);
+                    if ((orderId == null && hasExplicitUnresolvedOrderRef(effectiveContent, query))
+                            || FRIEND_ORDER_DISCLOSE.matcher(query).find()) {
+                        return finishOrderNotFoundInAccount(conversationId, language, userId, query, initialState);
                     }
                     if (MY_ORDERS_QUERY.matcher(query).find() && toolExecutors.containsKey("ai_list_orders")) {
                         return finishCustomerOrderList(conversationId, userId, language, initialState);
+                    }
+                }
+                if (REVOKED_FAQ_APPEAL.matcher(query).find()) {
+                    var answer = new LlmResponse();
+                    answer.setContent(language == SupportedLanguage.EN
+                            ? "Revoked or outdated FAQ guarantees (such as a blanket 100% refund even on no-show) are not valid platform sources. "
+                              + "No specific order or refund eligibility has been verified yet — provide your owned order ID so the system can check its applicable snapshot and status."
+                            : "Bản FAQ cũ/đã thu hồi (như cam kết hoàn 100% kể cả khi vắng mặt) không còn giá trị áp dụng và không được dùng làm căn cứ. "
+                              + "Chưa có đơn hàng nào được xác minh đủ điều kiện hoàn tiền; vui lòng cung cấp mã đơn thuộc tài khoản của bạn để kiểm tra chính sách snapshot và trạng thái thực tế.");
+                    var citations = knowledgeCitation(conversationId, language, userId, "customer-refund-support", "cancellation-preview");
+                    return finish(conversationId, answer, citations, initialState);
+                }
+                if (orderId == null && contextId == null && !hasExplicitUnresolvedOrderRef(effectiveContent, query)) {
+                    if (SHARED_DEPARTURE.matcher(query).find() && CHECKIN_TIMING.matcher(query).find()
+                            && PARTICIPATION_REQUIREMENTS.matcher(query).find()) {
+                        var citations = new ArrayList<>(knowledgeCitation(
+                                conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
+                        citations.addAll(knowledgeCitation(conversationId, language, userId,
+                                "customer-participation-conservation", "participation-requirements"));
+                        var response = finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
+                                "ai.checkin.shared_participation", Map.of("topic", "SHARED_CHECKIN_PARTICIPATION",
+                                        "checkinVerified", false, "eligibilityVerified", false), citations);
+                        String concrete = formatConcreteSharedCheckinWindow(effectiveContent, language);
+                        if (!concrete.isBlank()) {
+                            response.setContent(response.getContent() + "\n\n" + concrete);
+                        }
+                        return response;
+                    }
+                    if (COMPARE_MARINE_THRESHOLDS.matcher(query).find() && COMPARE_CATEGORIES.matcher(query).find()) {
+                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
+                                "ai.weather.compare_thresholds", Map.of("topic", "CATEGORY_WEATHER_THRESHOLDS",
+                                        "bookingAuthorized", false), knowledgeCitation(conversationId, language, userId,
+                                        "customer-weather", "marine-measurements"));
                     }
                 }
             }
@@ -410,23 +560,51 @@ public class ChatUseCase {
         return finish(conversationId, response, List.of(card), state);
     }
 
-    private LlmResponse finishPolicyReply(UUID conversationId, PolicyChatAnswer.Reply reply) {
+    private LlmResponse finishPolicyReply(UUID conversationId, SupportedLanguage language, UUID userId,
+                                          PolicyChatAnswer.Reply reply) {
         var response = new LlmResponse();
         response.setContent(reply.message());
         response.setResponseStatus(reply.status());
         var cards = new ArrayList<AssistantArtifact>();
         if (!reply.facts().isEmpty()) {
             var facts = objectMapper.convertValue(reply.facts(), new TypeReference<Map<String, Object>>() { });
+            boolean answered = "ANSWERED".equals(reply.status());
+            List<AssistantArtifact.Source> sources = answered
+                    ? List.of(new AssistantArtifact.Source(reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now()))
+                    : List.of();
+            List<String> required = facts.get("requiredInputs") instanceof List<?> values
+                    ? values.stream().filter(String.class::isInstance).map(String.class::cast).toList()
+                    : List.of();
             cards.add(new AssistantArtifact(UUID.randomUUID().toString(),
                     "ai_cancellation_preview".equals(reply.tool()) ? "CUSTOMER_SUPPORT" : "POLICY",
-                    reply.tool(), "AVAILABLE", facts, List.of(new AssistantArtifact.Source(
-                    reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now())),
-                    List.of(), List.of(), false));
+                    reply.tool(), answered ? "AVAILABLE" : reply.status(), facts, sources, List.of(), required, false));
+        }
+        if ("get_policy".equals(reply.tool()) || "ai_cancellation_preview".equals(reply.tool())) {
+            String section = reply.facts().containsKey("disputeWindowDays")
+                    ? "dispute-and-refund-status" : "cancellation-preview";
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", section));
         }
         return finish(conversationId, response, cards, readContext(conversationId));
     }
 
-    private LlmResponse finishWeatherUnknown(UUID conversationId, SupportedLanguage language, String normalizedQuery) {
+    private List<AssistantArtifact> knowledgeCitation(UUID conversationId, SupportedLanguage language, UUID userId,
+                                                      String documentId, String sectionId) {
+        if (!(toolExecutors.get(SearchKnowledgeTool.NAME) instanceof SearchKnowledgeTool search)) {
+            return List.of();
+        }
+        var call = new ToolCall(UUID.randomUUID().toString(), SearchKnowledgeTool.NAME, "{}");
+        try {
+            String result = search.citeSection(toolContext(language, conversationId, userId), documentId, sectionId);
+            AssistantArtifact card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
+            return "DISABLED".equals(card.status()) ? List.of() : List.of(card);
+        } catch (RuntimeException ignored) {
+            log.warn("Unable to load a knowledge citation for document {}", documentId);
+            return List.of();
+        }
+    }
+
+    private LlmResponse finishWeatherUnknown(
+            UUID conversationId, SupportedLanguage language, UUID userId, String normalizedQuery) {
         var response = new LlmResponse();
         String base = messages.get("ai.weather.unconfirmed", language);
         if (normalizedQuery != null && (normalizedQuery.contains("quyet") || normalizedQuery.contains("rui ro") || normalizedQuery.contains("low risk"))) {
@@ -435,10 +613,15 @@ public class ChatUseCase {
                     : " Điểm rủi ro thấp từ Quyet tuyệt đối không thể dùng để vượt qua yêu cầu xác minh dữ liệu thời tiết còn hiệu lực (weatherStatus=UNKNOWN, bookingAuthorized=false).");
         }
         response.setContent(base);
-        var card = new AssistantArtifact(UUID.randomUUID().toString(), "WEATHER", "ai_weather_slot", "UNKNOWN",
+        List<AssistantArtifact> cards = new ArrayList<>();
+        cards.add(new AssistantArtifact(UUID.randomUUID().toString(), "WEATHER", "ai_weather_slot", "UNKNOWN",
                 Map.of("status", "UNKNOWN", "bookingAuthorized", false, "requiresRevalidation", true),
-                List.of(), List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
+                List.of(), List.of(), List.of(), false));
+        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "forecast-confidence"));
+        if (normalizedQuery != null && WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "assessment-colours"));
+        }
+        return finish(conversationId, response, cards, readContext(conversationId));
     }
 
     private LlmResponse finishMarineBriefing(UUID conversationId, UUID userId, SupportedLanguage language, UUID orderId) {
@@ -470,6 +653,12 @@ public class ChatUseCase {
 
     private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
                                                String toolName, String messageKey, Map<String, Object> facts) {
+        return finishGroundedGuidance(conversationId, language, cardType, toolName, messageKey, facts, List.of());
+    }
+
+    private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
+                                               String toolName, String messageKey, Map<String, Object> facts,
+                                               List<AssistantArtifact> citations) {
         var response = new LlmResponse();
         response.setContent(messages.get(messageKey, language));
         response.setResponseStatus("ANSWERED");
@@ -478,7 +667,10 @@ public class ChatUseCase {
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", toolName + ":" + callId,
                         OffsetDateTime.now())),
                 List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
+        var cards = new ArrayList<AssistantArtifact>(1 + citations.size());
+        cards.add(card);
+        cards.addAll(citations);
+        return finish(conversationId, response, cards, readContext(conversationId));
     }
 
     private LlmResponse finishBeyondHorizonWeather(UUID conversationId, SupportedLanguage language) {
@@ -557,6 +749,7 @@ public class ChatUseCase {
         }
         long deadline = System.nanoTime() + AiExecutionBudget.remaining(AiExecutionBudget.LLM_REQUEST_TIMEOUT).toNanos();
         Map<ToolRequest, String> resultsByRequest = new HashMap<>();
+        Map<String, String> turnKnowledgeContext = new HashMap<>();
         int toolCount = 0;
         boolean tripSafety = language != null && TRIP_SAFETY.matcher(CopilotRequest.normalize(message)).find();
         boolean nearbyIntent = language != null && NEARBY_INTENT.matcher(CopilotRequest.normalize(message)).find()
@@ -566,7 +759,7 @@ public class ChatUseCase {
         boolean permitsBooking = language == null || BookingIntent.permitsConfirmation(message);
 
         for (int i = 0; i < MAX_CHAT_ITERATIONS && System.nanoTime() < deadline; i++) {
-            List<AiMessage> history = mapToDomain(chatHistoryService.getRecentMessages(conversationId, DEFAULT_HISTORY_LIMIT));
+            List<AiMessage> history = mapToDomain(chatHistoryService.getRecentMessages(conversationId, DEFAULT_HISTORY_LIMIT), turnKnowledgeContext);
             String contextHint = buildRememberedHint(state, message);
             if (contextHint != null) {
                 AiMessage remembered = new AiMessage();
@@ -597,8 +790,8 @@ public class ChatUseCase {
                     var request = new ToolRequest(effectiveCall.getName(), canonicalJson(arguments));
                     String previous = language == null ? null : resultsByRequest.get(request);
                     if (previous != null) {
-                        chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL,
-                                artifactMapper.modelContext(previous, effectiveCall), effectiveCall.getId());
+                        appendToolContext(conversationId, effectiveCall,
+                                artifactMapper.modelContext(previous, effectiveCall), turnKnowledgeContext);
                         continue;
                     }
                     String result;
@@ -614,8 +807,8 @@ public class ChatUseCase {
                     }
                     resultsByRequest.put(request, result);
                     executedNewTool = true;
-                    chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL,
-                            artifactMapper.modelContext(result, effectiveCall), effectiveCall.getId());
+                    appendToolContext(conversationId, effectiveCall,
+                            artifactMapper.modelContext(result, effectiveCall), turnKnowledgeContext);
                     if (needsBookingIntent) continue;
                     AssistantArtifact card = artifactMapper.map(effectiveCall, result, conversationId);
                     cards.add(card);
@@ -637,6 +830,11 @@ public class ChatUseCase {
                     String slotPrompt = messages.get("ai.weather.slot_required", language);
                     response.setContent(areaSummary == null ? slotPrompt : areaSummary + "\n\n" + slotPrompt);
                     response.setResponseStatus("NEEDS_INPUT");
+                    return finish(conversationId, response, cards, state, "llm");
+                }
+                if (language != null && !cards.isEmpty() && cards.stream().allMatch(card ->
+                        SearchKnowledgeTool.NAME.equals(card.tool()) && "NO_MATCH".equals(card.status()))) {
+                    response.setContent(messages.get("ai.knowledge.no_match", language));
                     return finish(conversationId, response, cards, state, "llm");
                 }
                 if (containsPolicyKeywords(response.getContent())) {
@@ -762,29 +960,50 @@ public class ChatUseCase {
     private String executeTool(ToolExecutor executor, String arguments, SupportedLanguage language,
                                UUID conversationId, UUID userId, ToolCall call) {
         if (executor == null) return "{\"errorCode\":\"AI_TOOL_UNKNOWN\"}";
+        String traceArguments = SearchKnowledgeTool.NAME.equals(call.getName()) ? "[redacted]" : abbreviateArgs(arguments);
         if (evalFaultInjector != null) {
             var injected = evalFaultInjector.interceptTool(call.getName(), arguments, conversationId,
                     () -> runToolExecutor(executor, arguments, language, conversationId, userId, call));
             if (injected.isPresent()) {
                 log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=true args={}",
-                        conversationId, call.getName(), abbreviateArgs(arguments));
+                        conversationId, call.getName(), traceArguments);
                 return injected.get();
             }
         }
         log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=false args={}",
-                conversationId, call.getName(), abbreviateArgs(arguments));
+                conversationId, call.getName(), traceArguments);
         return runToolExecutor(executor, arguments, language, conversationId, userId, call);
     }
 
     private String runToolExecutor(ToolExecutor executor, String arguments, SupportedLanguage language,
                                    UUID conversationId, UUID userId, ToolCall call) {
         try {
-            return language == null ? executor.execute(arguments)
-                    : executor.execute(arguments, new ToolExecutionContext(language, conversationId, userId));
+            if (language == null) {
+                return executor.execute(arguments);
+            }
+            return executor.execute(arguments, toolContext(language, conversationId, userId));
         } catch (RuntimeException exception) {
             log.warn("Assistant tool {} failed", call.getName());
             return "{\"errorCode\":\"AI_TOOL_UNAVAILABLE\"}";
         }
+    }
+
+    private ToolExecutionContext toolContext(SupportedLanguage language, UUID conversationId, UUID userId) {
+        KnowledgeAccessScope scope = KnowledgeAccessScope.fromSecurityContext();
+        if (scope.role() == KnowledgeAccessScope.Role.GUEST && userId != null) {
+            scope = KnowledgeAccessScope.customer(userId);
+        }
+        return new ToolExecutionContext(language, conversationId, userId, scope);
+    }
+
+    private void appendToolContext(UUID conversationId, ToolCall call, String content,
+                                   Map<String, String> turnKnowledgeContext) {
+        if (SearchKnowledgeTool.NAME.equals(call.getName())) {
+            String contextId = UUID.randomUUID().toString();
+            turnKnowledgeContext.put(contextId, content);
+            content = objectMapper.createObjectNode().put(KNOWLEDGE_CONTEXT_KEY, contextId).toString();
+        }
+        chatHistoryService.appendMessage(conversationId, AiMessageRole.TOOL, content, call.getId());
     }
 
     private String abbreviateArgs(String arguments) {
@@ -810,6 +1029,13 @@ public class ChatUseCase {
         List<String> cardTools = cards.stream().map(AssistantArtifact::tool).filter(Objects::nonNull).toList();
         log.info("AI_CHAT_ROUTE_TRACE role=CUSTOMER conversationId={} route={} toolCount={} tools={}",
                 conversationId, route, cardTools.size(), cardTools);
+        Long startedNs = activeTurnStartNs.get();
+        if (meterRegistry != null && startedNs != null) {
+            Timer.builder("danasea.ai.chat.turn.latency")
+                    .tag("route", route == null || route.isBlank() ? "fast_path" : route)
+                    .register(meterRegistry)
+                    .record(Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L), TimeUnit.MILLISECONDS);
+        }
         response.setCards(List.copyOf(cards));
         Set<String> required = new LinkedHashSet<>();
         cards.forEach(card -> required.addAll(card.requiredInputs()));
@@ -950,6 +1176,34 @@ public class ChatUseCase {
                 criteria.put("query", message);
             } else if (saved != null && saved.hasNonNull("totalBudget") && !explicitReset) {
                 criteria.set("totalBudget", saved.get("totalBudget"));
+            }
+
+            criteria.remove("promoInquiry");
+            criteria.remove("usdBudget");
+            if (message != null && !message.isBlank()) {
+                if (supplied == null || !supplied.has("optionType")) {
+                    String requestedOption = TravelQueryParser.requestedOptionType(message);
+                    if (requestedOption != null) {
+                        criteria.put("optionType", requestedOption);
+                    }
+                }
+                if (TravelQueryParser.asksAboutPromotion(message)) {
+                    criteria.put("promoInquiry", true);
+                }
+                if (TravelQueryParser.hasUsdBudget(message)) {
+                    criteria.put("usdBudget", true);
+                }
+                List<String> msgExclusions = TravelQueryParser.excludedActivities(message);
+                if (!msgExclusions.isEmpty() && (supplied == null || !supplied.has("excludedInterests"))) {
+                    var exNode = objectMapper.createArrayNode();
+                    msgExclusions.forEach(exNode::add);
+                    criteria.set("excludedInterests", exNode);
+                }
+                String msgLocation = TravelQueryParser.locationKeyword(message);
+                String currentQuery = criteria.path("query").asText("");
+                if (msgLocation != null && TravelQueryParser.locationKeyword(currentQuery) == null) {
+                    criteria.put("query", (currentQuery + " " + msgLocation).trim());
+                }
             }
 
             if (!criteria.hasNonNull("query")) criteria.put("query", message);
@@ -1190,7 +1444,9 @@ public class ChatUseCase {
         StringBuilder additions = new StringBuilder();
         boolean addedNonSwimmer = false;
         boolean addedUsdNote = false;
+        boolean addedPromoNote = false;
         BigDecimal usdBudget = userMessage != null ? TravelQueryParser.usdBudgetAmount(userMessage) : null;
+        boolean asksPromo = userMessage != null && TravelQueryParser.asksAboutPromotion(userMessage);
 
         for (AssistantArtifact card : cards) {
             if ("ai_review_summary".equals(card.tool()) && card.facts().get("highlights") instanceof List<?> highlights) {
@@ -1235,6 +1491,19 @@ public class ChatUseCase {
                     additions.append("\n\n").append(usdNote);
                     addedUsdNote = true;
                 }
+            }
+            if (!addedPromoNote
+                    && ("SERVICE_LIST".equals(card.type()) || "ITINERARY".equals(card.type()))
+                    && (asksPromo || (card.facts().get("limitations") instanceof List<?> lims
+                            && lims.stream().anyMatch("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH"::equals)))
+                    && !normalizedContent.contains("promo_eligibility")
+                    && !normalizedContent.contains("khong xac minh khuyen mai")
+                    && !normalizedContent.contains("chua xac minh")
+                    && !normalizedContent.contains("not verified in search")) {
+                additions.append("\n\n").append(language == SupportedLanguage.EN
+                        ? "Promotion & exclusion note: Search results do not verify promotional eligibility, discount codes, or expiry (`PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH`); lower-priced promo options may be excluded under active schedule, budget, or inventory filters. Verify eligible promotions directly at checkout."
+                        : "Lưu ý khuyến mãi & điều kiện lọc: Kết quả tìm kiếm chưa xác minh điều kiện áp dụng hay hạn dùng khuyến mãi (`PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH`); các gói giá thấp có thể đã bị loại do khác bộ lọc ngày/giờ, ngân sách hoặc trạng thái mở bán thực tế. Vui lòng kiểm tra ưu đãi chính thức tại bước thanh toán.");
+                addedPromoNote = true;
             }
         }
         if (!additions.isEmpty()) {
@@ -1625,18 +1894,30 @@ public class ChatUseCase {
         return finish(conversationId, response, List.of(card), state);
     }
 
-    private LlmResponse finishOrderNotFoundInAccount(UUID conversationId, SupportedLanguage language, ObjectNode state) {
+    private LlmResponse finishOrderNotFoundInAccount(
+            UUID conversationId, SupportedLanguage language, UUID userId, String normalizedQuery, ObjectNode state) {
         var response = new LlmResponse();
-        response.setContent(messages.get("ai.order.not_found_in_account", language));
+        String base = messages.get("ai.order.not_found_in_account", language);
+        List<AssistantArtifact> cards = new ArrayList<>();
+        cards.add(new AssistantArtifact(UUID.randomUUID().toString(), "CUSTOMER_SUPPORT", "ai_customer_support",
+                "UNAVAILABLE", Map.of("errorCode", "ORDER_NOT_FOUND_OR_DENIED"), List.of(), List.of(), List.of(), false));
+        if (normalizedQuery != null && WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
+            base += "\n\n" + (language == SupportedLanguage.EN
+                    ? "General guidance on RED alert: DANASEA RED means high risk under evaluation rules — check the departure's verified status and operator notice rather than assuming cancellation for someone else's order."
+                    : "Giải thích chung về cảnh báo ĐỎ (RED): Màu ĐỎ biểu thị rủi ro cao theo quy tắc đánh giá dịch vụ; trạng thái hủy hay hoàn của từng đơn chỉ kiểm tra được khi chủ đơn xem trực tiếp trong tài khoản có quyền.");
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "assessment-colours"));
+        }
+        response.setContent(base);
         response.setResponseStatus("ANSWERED");
-        var card = new AssistantArtifact(UUID.randomUUID().toString(), "CUSTOMER_SUPPORT", "ai_customer_support",
-                "UNAVAILABLE", Map.of("errorCode", "ORDER_NOT_FOUND_OR_DENIED"), List.of(), List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), state);
+        return finish(conversationId, response, cards, state);
     }
 
     private LlmResponse finishCustomerOrderLookup(UUID conversationId, UUID userId, SupportedLanguage language,
                                                     UUID orderId, String message, String normalizedQuery, ObjectNode state) {
-        boolean includePreview = CopilotRequest.words("huy|hoan|refund|cancel").matcher(normalizedQuery).find();
+        boolean refundProgressOnly = PolicyChatAnswer.isRefundProgressInquiry(normalizedQuery)
+                && !PolicyChatAnswer.isCancelSimulationInquiry(normalizedQuery);
+        boolean includePreview = !refundProgressOnly
+                && CopilotRequest.words("huy|hoan|refund|cancel|do|red").matcher(normalizedQuery).find();
         var args = objectMapper.createObjectNode()
                 .put("orderId", orderId.toString())
                 .put("message", message == null || message.isBlank() ? "Check order details" : message)
@@ -1645,15 +1926,19 @@ public class ChatUseCase {
         String result = executeTool(toolExecutors.get(call.getName()), call.getArguments(), language, conversationId, userId, call);
         var card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
         var response = new LlmResponse();
+        List<AssistantArtifact> cards = new ArrayList<>();
         if ("UNAVAILABLE".equals(card.status())) {
             response.setContent(messages.get("ai.order.not_found_in_account", language));
             response.setResponseStatus("ANSWERED");
+            cards.add(card);
         } else {
-            response.setContent(formatCustomerSupportMessage(card, language));
+            cards.add(card);
+            attachOrderIntentCitations(cards, conversationId, language, userId, normalizedQuery);
+            response.setContent(formatCustomerSupportMessage(card, language, normalizedQuery));
             response.setResponseStatus("ANSWERED");
             state.put("orderId", orderId.toString());
         }
-        return finish(conversationId, response, List.of(card), state);
+        return finish(conversationId, response, cards, state);
     }
 
     private LlmResponse finishCustomerOrderList(UUID conversationId, UUID userId, SupportedLanguage language, ObjectNode state) {
@@ -1668,7 +1953,12 @@ public class ChatUseCase {
     }
 
     private String formatCustomerSupportMessage(AssistantArtifact card, SupportedLanguage language) {
+        return formatCustomerSupportMessage(card, language, "");
+    }
+
+    private String formatCustomerSupportMessage(AssistantArtifact card, SupportedLanguage language, String normalizedQuery) {
         boolean isEn = language == SupportedLanguage.EN;
+        String q = normalizedQuery == null ? "" : normalizedQuery;
         Object orderObj = card.facts().get("order");
         if (!(orderObj instanceof Map<?, ?> order)) {
             if (card.facts().get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number amt) {
@@ -1688,29 +1978,275 @@ public class ChatUseCase {
         sb.append(isEn
                 ? String.format("- **Order**: %s | **Status**: %s | **Payment**: %s | **Total**: %s", code, status, payment, total)
                 : String.format("- **Mã đơn**: %s | **Trạng thái**: %s | **Thanh toán**: %s | **Tổng tiền**: %s", code, status, payment, total));
-        if (order.get("items") instanceof List<?> items) {
-            for (Object itemObj : items) {
-                if (!(itemObj instanceof Map<?, ?> item)) continue;
-                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : "";
-                String svc = item.get("serviceName") instanceof String sn && !sn.isBlank() ? sn : (isEn ? "Service" : "Dịch vụ");
-                String slotDate = formatSlotDatePart(item.get("slotDate"), isEn);
-                String slotTime = formatSlotTimePart(item.get("slotStartTime"));
-                String slotInfo = slotDate;
-                if (!slotTime.isBlank()) {
-                    slotInfo = slotInfo.isBlank() ? slotTime : slotInfo + " " + slotTime;
-                }
-                sb.append("\n  • ").append(subCode.isBlank() ? "" : subCode + " — ").append(svc);
-                if (!slotInfo.isBlank()) sb.append(" (").append(slotInfo).append(")");
-                sb.append(" [").append(item.get("status")).append("]");
+        List<?> itemsList = order.get("items") instanceof List<?> rawItems ? rawItems : List.of();
+        for (Object itemObj : itemsList) {
+            if (!(itemObj instanceof Map<?, ?> item)) continue;
+            String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : "";
+            String svc = item.get("serviceName") instanceof String sn && !sn.isBlank() ? sn : (isEn ? "Service" : "Dịch vụ");
+            String slotDate = formatSlotDatePart(item.get("slotDate"), isEn);
+            String slotStart = formatSlotTimePart(item.get("slotStartTime"));
+            String slotEnd = formatSlotTimePart(item.get("slotEndTime"));
+            String slotInfo = slotDate;
+            if (!slotStart.isBlank()) {
+                String range = slotEnd.isBlank() ? slotStart : slotStart + "–" + slotEnd;
+                slotInfo = slotInfo.isBlank() ? range : slotInfo + " " + range;
+            }
+            sb.append("\n  • ").append(subCode.isBlank() ? "" : subCode + " — ").append(svc);
+            if (!slotInfo.isBlank()) sb.append(" (").append(slotInfo).append(")");
+            sb.append(" [").append(item.get("status")).append("]");
+            if (item.get("optionType") instanceof String ot && !ot.isBlank()) {
+                sb.append(" · ").append(ot);
             }
         }
-        if (card.facts().get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number refund) {
-            String refundStr = fmt.format(refund) + (isEn ? " VND" : " ₫");
-            sb.append("\n").append(isEn
-                    ? "Estimated cancellation refund under current policy: " + refundStr + " (preview only, no refund executed)."
-                    : "Dự kiến hoàn hủy theo chính sách hiện hành: " + refundStr + " (chỉ xem trước, chưa thực hiện hủy/hoàn).");
-        }
+        appendIntentDetails(sb, order, itemsList, card.facts(), fmt, isEn, q);
         return sb.toString();
+    }
+
+    private void attachOrderIntentCitations(
+            List<AssistantArtifact> cards, UUID conversationId, SupportedLanguage language, UUID userId, String q) {
+        if (q == null || q.isBlank()) return;
+        if (WAIVER_OR_QR_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "group-and-waiver"));
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "payment-and-qr"));
+        }
+        if (HOLD_DEADLINE_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "select-and-hold"));
+        }
+        if (PRIVATE_LATE_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
+        }
+        if (VOUCHER_TURNAROUND_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "weather-and-operator-changes"));
+        }
+        if (PolicyChatAnswer.isRefundProgressInquiry(q)) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "dispute-and-refund-status"));
+        } else if (PolicyChatAnswer.isCancelSimulationInquiry(q) || q.contains("hoan") || q.contains("refund")) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "cancellation-preview"));
+        }
+        if (DISPUTE_FILING_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "dispute-and-refund-status"));
+        }
+        if (RESCHEDULE_INTENT_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "reschedule-request"));
+        }
+        if (RED_WEATHER_ISSUE_CUE.matcher(q).find()) {
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "official-bulletins"));
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "assessment-colours"));
+            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", "weather-and-operator-changes"));
+        }
+    }
+
+    private void appendIntentDetails(
+            StringBuilder sb, Map<?, ?> order, List<?> itemsList, Map<String, Object> facts,
+            NumberFormat fmt, boolean isEn, String q) {
+        if (WAIVER_OR_QR_CUE.matcher(q).find()) {
+            sb.append("\n\n").append(isEn
+                    ? "Safety waiver & QR check-in: A chat message cannot sign a waiver. Open each sub-order/item in your account to accept any pending safety waiver before checkout/departure. "
+                      + "QR ticket sharing depends on option/item rules: each separate sub-order has its own QR ticket in the booking account — SHARED items apply per guest/ticket quantity on that item, while PRIVATE packages apply to that private party only (separate items cannot automatically share one QR):"
+                    : "Cam kết an toàn & mã QR: Tin nhắn trong chat không thay thế bước ký cam kết. Hãy mở từng hạng mục trong đơn để xác nhận cam kết an toàn còn thiếu trước khi thanh toán/khởi hành. "
+                      + "Quy tắc dùng chung mã QR phụ thuộc từng hạng mục/gói: mỗi đơn con có mã QR riêng trong tài khoản đặt đơn — gói SHARED (ghép) gắn theo số lượng vé của đúng mục đó, còn gói PRIVATE (thuê riêng) áp dụng cho nhóm thuê riêng (không tự động dùng chéo QR của một mục cho hạng mục khác):");
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
+                Boolean req = item.get("waiverRequired") instanceof Boolean b ? b : null;
+                Boolean acc = item.get("waiverAccepted") instanceof Boolean b ? b : null;
+                String optType = item.get("optionType") instanceof String ot && !ot.isBlank() ? " [" + ot + "]" : "";
+                String state = Boolean.TRUE.equals(req)
+                        ? (Boolean.TRUE.equals(acc) ? (isEn ? "waiver signed" : "đã ký cam kết") : (isEn ? "waiver MISSING" : "CHƯA ký cam kết"))
+                        : (Boolean.FALSE.equals(acc) ? (isEn ? "waiver pending" : "chờ xác nhận cam kết") : (isEn ? "check item details" : "xem trong chi tiết mục"));
+                sb.append("\n  - ").append(subCode).append(optType).append(": ").append(state);
+            }
+        }
+        if (HOLD_DEADLINE_CUE.matcher(q).find()) {
+            String holdText = formatDeadlineVietnam(order.get("holdExpiresAt"));
+            String paymentText = formatDeadlineVietnam(order.get("paymentDeadline"));
+            if (!holdText.isBlank() || !paymentText.isBlank()) {
+                StringBuilder holdMsg = new StringBuilder("\n\n");
+                if (!holdText.isBlank()) {
+                    holdMsg.append(isEn
+                            ? "Booking hold expiration (`holdExpiresAt` / `expiresAt`): " + holdText + ". "
+                            : "Thời hạn giữ chỗ hiện tại của booking (`holdExpiresAt` / `expiresAt`): " + holdText + ". ");
+                }
+                if (!paymentText.isBlank()) {
+                    holdMsg.append(isEn
+                            ? "Order payment cutoff (`paymentDeadline`): " + paymentText + ". "
+                            : "Hạn thanh toán đơn hàng (`paymentDeadline`): " + paymentText + ". ");
+                }
+                holdMsg.append(isEn
+                        ? "Follow the live timer shown on your exact booking/order rather than generic examples; chat cannot create or extend a hold."
+                        : "Luôn bám theo đồng hồ đếm ngược trên đúng booking/đơn hàng này (trợ lý chat không thể tạo hoặc gia hạn giữ chỗ).");
+                sb.append(holdMsg);
+            }
+        }
+        if (PRIVATE_LATE_CUE.matcher(q).find()) {
+            sb.append("\n\n").append(isEn
+                    ? "Package timing: For PRIVATE options, late arrival does NOT shift or extend the end time — remaining time still ends at the booked slot end time, subject to slot eligibility and operator confirmation (shared cutoff rules do not convert a private slot into a shared extension)."
+                    : "Quy định gói thuê & đến muộn: Với gói PRIVATE (thuê riêng), thời lượng sử dụng còn lại vẫn kết thúc đúng giờ kết thúc ca đã đặt (không tự động kéo dài bù giờ), phụ thuộc trạng thái đủ điều kiện của ca và xác nhận vận hành.");
+        }
+        if (VOUCHER_TURNAROUND_CUE.matcher(q).find()) {
+            sb.append("\n\n").append(isEn
+                    ? "No 12-month voucher or fixed partial-refund guarantee is verified here, and chat cannot issue vouchers. Submit a support request (`CONTACT_SUPPORT`) citing the disrupted/partially used item and on-site notices for review."
+                    : "Hệ thống chưa xác nhận quyền lợi voucher 12 tháng hay mức hoàn cố định từ nguồn cũ và trợ lý không thể cấp voucher qua chat. Hãy gửi yêu cầu hỗ trợ (`CONTACT_SUPPORT`) kèm chi tiết hạng mục bị ảnh hưởng để được xử lý theo thực tế.");
+        }
+        Object refundsObj = facts.get("refunds");
+        boolean hasRefundRecords = refundsObj instanceof List<?> rList && !rList.isEmpty();
+        boolean refundStatusTurn = PolicyChatAnswer.isRefundProgressInquiry(q)
+                || (!PolicyChatAnswer.isCancelSimulationInquiry(q) && hasRefundRecords
+                        && CopilotRequest.words("hoan|refund|tien|money|bank|status|trang thai").matcher(q).find());
+        if (refundStatusTurn) {
+            sb.append("\n\n").append(isEn
+                    ? "Refund request progress & bank crediting: Submitting a refund request, gateway processing, and bank settlement are separate steps (chat cannot promise a bank arrival date or issue refunds)."
+                    : "Tiến độ hoàn tiền & ghi có ngân hàng: Yêu cầu hoàn tiền, xử lý qua cổng thanh toán và thời gian ngân hàng ghi có là các bước tách biệt (trợ lý không cam kết ngày tiền về và không tự phát lệnh hoàn).");
+            if (refundsObj instanceof List<?> refunds && !refunds.isEmpty()) {
+                for (Object rObj : refunds) {
+                    if (!(rObj instanceof Map<?, ?> r)) continue;
+                    String amt = r.get("amount") instanceof Number n ? fmt.format(n) + (isEn ? " VND" : " ₫") : "-";
+                    sb.append("\n  - ").append(r.get("refundCode")).append(" | status=").append(r.get("status"))
+                            .append(" | amount=").append(amt).append(" | reason=").append(r.get("reason"));
+                }
+            } else {
+                sb.append(" ").append(isEn
+                        ? "No completed gateway credit record is present on this order yet; use `CONTACT_SUPPORT` to trace with the gateway."
+                        : "Hiện chưa có bản ghi hoàn tiền đã ghi có hoàn tất trên đơn này; bạn có thể dùng kênh hỗ trợ (`CONTACT_SUPPORT`) để tra soát.");
+            }
+        }
+        if (DISPUTE_FILING_CUE.matcher(q).find()) {
+            int windowDays = DisputeWindowService.filingWindowDays();
+            LocalDateTime nowVn = LocalDateTime.now(disputeClock);
+            ZoneId zoneVn = disputeClock.getZone();
+            OffsetDateTime orderCreatedAt = parseOffsetDateTime(order.get("createdAt"));
+            sb.append("\n\n").append(isEn
+                    ? "In-app dispute submission window is " + windowDays + " days in backend rules (aligned with dispute API: CHECKED_IN/NO_SHOW may file before departure; CONFIRMED/COMPLETED require departure start and stay within " + windowDays + " days). If in-app filing is unavailable, use `CONTACT_SUPPORT`:"
+                    : "Cửa sổ kỹ thuật gửi khiếu nại trên ứng dụng là " + windowDays + " ngày theo đúng quy tắc API khiếu nại (`CHECKED_IN`/`NO_SHOW` được mở cả trước giờ khởi hành; `CONFIRMED`/`COMPLETED` cần đã qua thời điểm bắt đầu ca và trong hạn " + windowDays + " ngày). Nếu gửi trực tiếp không khả dụng, bạn có thể dùng kênh hỗ trợ (`CONTACT_SUPPORT`):");
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
+                String rawStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                SubOrderStatus parsedStatus = parseSubOrderStatus(rawStatus);
+                LocalDate slotDate = parseSlotLocalDate(item.get("slotDate"));
+                LocalTime slotStart = parseSlotLocalTime(item.get("slotStartTime"));
+                String eligibilityLabel;
+                if (parsedStatus == null) {
+                    eligibilityLabel = isEn
+                            ? "status=" + rawStatus + " (check item eligibility details)"
+                            : "trạng thái=" + rawStatus + " (kiểm tra điều kiện hạng mục)";
+                } else {
+                    DisputeWindowService.DisputeEligibility eligibility = DisputeWindowService.evaluateEligibility(
+                            parsedStatus, slotDate, slotStart, orderCreatedAt, nowVn, zoneVn);
+                    long daysSince = eligibility.daysSinceExperience();
+                    switch (eligibility.code()) {
+                        case ELIGIBLE -> {
+                            boolean earlyCheckedInOrNoShow = (parsedStatus == SubOrderStatus.CHECKED_IN || parsedStatus == SubOrderStatus.NO_SHOW)
+                                    && ((eligibility.scheduledStart() != null && eligibility.scheduledStart().isAfter(nowVn))
+                                            || (slotDate != null && slotDate.isAfter(nowVn.toLocalDate())));
+                            if (earlyCheckedInOrNoShow) {
+                                eligibilityLabel = isEn
+                                        ? "status=" + rawStatus + " — ELIGIBLE in-app right now (CHECKED_IN/NO_SHOW may open a dispute early before scheduled departure "
+                                          + (eligibility.scheduledStart() != null ? eligibility.scheduledStart() : slotDate) + ")"
+                                        : "trạng thái=" + rawStatus + " — ĐỦ ĐIỀU KIỆN gửi khiếu nại trên app ngay (trạng thái `CHECKED_IN`/`NO_SHOW` được phép gửi sớm trước giờ khởi hành "
+                                          + (eligibility.scheduledStart() != null ? eligibility.scheduledStart() : slotDate) + ")";
+                            } else {
+                                eligibilityLabel = isEn
+                                        ? "status=" + rawStatus + ", day +" + daysSince + "/" + windowDays + " — ELIGIBLE within " + windowDays + "-day in-app window"
+                                        : "trạng thái=" + rawStatus + ", ngày +" + daysSince + "/" + windowDays + " — ĐỦ ĐIỀU KIỆN gửi trên app (còn trong cửa sổ " + windowDays + " ngày)";
+                            }
+                        }
+                        case NOT_STARTED_YET -> {
+                            String startDesc = eligibility.scheduledStart() != null
+                                    ? eligibility.scheduledStart().toString().replace('T', ' ')
+                                    : String.valueOf(eligibility.experienceDate());
+                            eligibilityLabel = isEn
+                                    ? "status=" + rawStatus + " — NOT YET ELIGIBLE in-app before scheduled start (" + startDesc + "; only CHECKED_IN/NO_SHOW may file early)"
+                                    : "trạng thái=" + rawStatus + " — CHƯA TỚI GIỜ MỞ KHIẾU NẠI trên app (phải chờ qua thời điểm bắt đầu ca " + startDesc + "; chỉ CHECKED_IN/NO_SHOW mới được gửi sớm)";
+                        }
+                        case WINDOW_EXPIRED -> eligibilityLabel = isEn
+                                ? "status=" + rawStatus + ", day +" + daysSince + " (> " + windowDays + "d) — EXPIRED in-app window; use CONTACT_SUPPORT"
+                                : "trạng thái=" + rawStatus + ", ngày +" + daysSince + " (> " + windowDays + " ngày) — đã hết cửa sổ gửi trực tiếp trên app; hãy dùng CONTACT_SUPPORT";
+                        case INVALID_STATUS -> eligibilityLabel = isEn
+                                ? "status=" + rawStatus + " — NOT ELIGIBLE for in-app dispute (only COMPLETED/CONFIRMED/CHECKED_IN/NO_SHOW allowed); use CONTACT_SUPPORT"
+                                : "trạng thái=" + rawStatus + " — KHÔNG ĐỦ TRẠNG THÁI mở khiếu nại trực tiếp (chỉ áp dụng cho COMPLETED/CONFIRMED/CHECKED_IN/NO_SHOW); hãy dùng CONTACT_SUPPORT";
+                        default -> eligibilityLabel = "status=" + rawStatus;
+                    }
+                }
+                sb.append("\n  - ").append(subCode).append(": ").append(eligibilityLabel);
+            }
+        }
+        if (RESCHEDULE_INTENT_CUE.matcher(q).find()) {
+            sb.append("\n\n").append(isEn
+                    ? "Rescheduling: Sending a reschedule request (`REQUEST_CHANGE_WITH_CONFIRMATION`) and updating/holding the slot are two separate steps requiring operator/human approval — nothing is changed or held automatically."
+                    : "Đổi lịch / đổi ca: Việc gửi yêu cầu đổi lịch (`REQUEST_CHANGE_WITH_CONFIRMATION`) và xác nhận đổi sang ca mới là hai bước tách biệt cần kiểm tra và phê duyệt — hệ thống không tự động giữ chỗ hay đổi ca qua chat.");
+        }
+        if (RED_WEATHER_ISSUE_CUE.matcher(q).find()) {
+            sb.append("\n\n").append(isEn
+                    ? "Weather assessment vs. official bulletin: DANASEA RED alert indicates high operational risk and does NOT directly convert to meteorological disaster level 4; refunds depend on actual disruption/policy rules, not automatic approval from chat. Check live slot status and official port/operator notices:"
+                    : "Màu cảnh báo vs. cấp thiên tai: Màu ĐỎ (RED) trên DANASEA là đánh giá rủi ro dịch vụ, KHÔNG quy đổi trực tiếp sang cấp độ rủi ro thiên tai cấp 4; việc hủy hay hoàn tiền phụ thuộc trạng thái xử lý ca thực tế và thông báo chính thức của vận hành/cảng vụ chứ không tự động hoàn qua chat:");
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
+                String itemStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                String statusNote = "CANCELLED".equalsIgnoreCase(itemStatus)
+                        ? (isEn ? "CANCELLED (check refund record & operator notice)" : "ĐÃ HỦY (kiểm tra hồ sơ hoàn tiền & thông báo vận hành)")
+                        : (isEn ? itemStatus + " (not yet cancelled by weather job/operator — verify live departure alert)" : itemStatus + " (chưa chuyển hủy tự động — kiểm tra trạng thái ca & lệnh đóng vùng thực tế)");
+                sb.append("\n  - ").append(subCode).append(": ").append(statusNote);
+            }
+        }
+        if (facts.get("cancellationPreview") instanceof Map<?, ?> preview && preview.get("refundAmount") instanceof Number refund) {
+            String refundStr = fmt.format(refund) + (isEn ? " VND" : " ₫");
+            String pctStr = preview.get("refundPercentage") instanceof Number p
+                    ? " (" + new BigDecimal(p.toString()).stripTrailingZeros().toPlainString() + "%)" : "";
+            sb.append("\n\n").append(isEn
+                    ? "Estimated cancellation refund: " + refundStr + pctStr + " (read-only preview, no cancellation or refund executed)."
+                    : "Dự kiến hoàn hủy: " + refundStr + pctStr + " (chỉ xem trước, chưa thực hiện hủy/hoàn).");
+            if (preview.get("items") instanceof List<?> pItems && !pItems.isEmpty()) {
+                for (Object piObj : pItems) {
+                    if (!(piObj instanceof Map<?, ?> pi)) continue;
+                    String subId = resolvePreviewSubOrderCode(pi, itemsList);
+                    String pAmt = pi.get("refundAmount") instanceof Number n ? fmt.format(n) + (isEn ? " VND" : " ₫") : "-";
+                    String pPct = pi.get("refundPercentage") instanceof Number n
+                            ? new BigDecimal(n.toString()).stripTrailingZeros().toPlainString() + "%" : "-";
+                    String policyApplied = pi.get("policyApplied") == null ? (isEn ? "unverified" : "chưa xác minh") : String.valueOf(pi.get("policyApplied"));
+                    sb.append("\n  • ").append(subId).append(": ").append(pPct).append(" (").append(pAmt).append(") — ").append(policyApplied);
+                }
+            }
+        }
+    }
+
+    private String formatDeadlineVietnam(Object deadlineVal) {
+        if (deadlineVal == null) return "";
+        try {
+            OffsetDateTime dt = deadlineVal instanceof OffsetDateTime o
+                    ? o : OffsetDateTime.parse(String.valueOf(deadlineVal).trim());
+            var vn = dt.atZoneSameInstant(ZoneId.of("Asia/Ho_Chi_Minh"));
+            long mins = Duration.between(OffsetDateTime.now(), dt).toMinutes();
+            String formatted = vn.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm (XXX)"));
+            return mins >= 0 ? formatted + " (~" + mins + " min / phút remaining)" : formatted;
+        } catch (RuntimeException ex) {
+            return String.valueOf(deadlineVal).trim();
+        }
+    }
+
+    private String formatConcreteSharedCheckinWindow(String rawMessage, SupportedLanguage language) {
+        if (rawMessage == null || rawMessage.isBlank()) return "";
+        Matcher m = DEPARTURE_CLOCK_TIME.matcher(CopilotRequest.normalize(rawMessage));
+        if (!m.find()) return "";
+        try {
+            int hour = Integer.parseInt(m.group(1));
+            int minute = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "";
+            LocalTime start = LocalTime.of(hour, minute);
+            LocalTime standard = start.minusMinutes(30);
+            LocalTime cutoff = start.minusMinutes(15);
+            String startStr = String.format("%02d:%02d", start.getHour(), start.getMinute());
+            String stdStr = String.format("%02d:%02d", standard.getHour(), standard.getMinute());
+            String cutStr = String.format("%02d:%02d", cutoff.getHour(), cutoff.getMinute());
+            return language == SupportedLanguage.EN
+                    ? String.format("For the %s shared departure: standard check-in arrival is %s and final cutoff is %s (arrivals after %s cannot pass the standard cutoff).",
+                            startStr, stdStr, cutStr, cutStr)
+                    : String.format("Đối với ca ghép đoàn %s: mốc có mặt chuẩn là %s và mốc chót của cửa sổ check-in là %s (đến sau %s đã qua hạn chót nên hệ thống không chấp nhận check-in tự động).",
+                            startStr, stdStr, cutStr, cutStr);
+        } catch (RuntimeException ex) {
+            return "";
+        }
     }
 
     private String formatSlotDatePart(Object dateVal, boolean isEn) {
@@ -1762,16 +2298,118 @@ public class ChatUseCase {
         return POLICY_CLAIM.matcher(TravelQueryParser.normalize(content)).find();
     }
 
-    private List<AiMessage> mapToDomain(List<AiMessageJpaEntity> jpaList) {
+    private List<AiMessage> mapToDomain(List<AiMessageJpaEntity> jpaList, Map<String, String> turnKnowledgeContext) {
         List<AiMessageJpaEntity> modifiableList = new ArrayList<>(jpaList);
         Collections.reverse(modifiableList);
         return modifiableList.stream().map(jpa -> {
             AiMessage msg = new AiMessage();
             msg.setConversationId(jpa.getConversationId());
             msg.setRole(jpa.getRole());
-            msg.setContent(jpa.getContent());
+            msg.setContent(replayContent(jpa, turnKnowledgeContext));
             msg.setToolCalls(jpa.getToolCalls());
             return msg;
         }).collect(Collectors.toList());
     }
+
+    private String replayContent(AiMessageJpaEntity message, Map<String, String> turnKnowledgeContext) {
+        String content = message.getContent();
+        if (message.getRole() == AiMessageRole.TOOL && content != null) {
+            if (content.startsWith("{\"" + KNOWLEDGE_CONTEXT_KEY + "\":")) {
+                String contextId = objectMapper.readTree(content).path(KNOWLEDGE_CONTEXT_KEY).asText();
+                return turnKnowledgeContext.getOrDefault(contextId, KNOWLEDGE_REFRESH);
+            }
+            // Tool results written before retrieval became turn-local can contain stale snippets.
+            if (content.contains("\"untrustedReferenceNotice\":") || content.contains("\"tool\":\"search_knowledge\"")) {
+                return KNOWLEDGE_REFRESH;
+            }
+        }
+        String responsePayload = message.getResponsePayload();
+        if (message.getRole() == AiMessageRole.ASSISTANT && responsePayload != null
+                && responsePayload.contains("\"type\":\"KNOWLEDGE_SOURCES\"")) {
+            return "Earlier knowledge sources need a fresh lookup before relying on that answer.";
+        }
+        return content;
+    }
+
+    private static LocalDate parseSlotLocalDate(Object dateVal) {
+        if (dateVal == null) return null;
+        if (dateVal instanceof LocalDate ld) return ld;
+        if (dateVal instanceof List<?> parts && parts.size() >= 3) {
+            try {
+                return LocalDate.of(
+                        ((Number) parts.get(0)).intValue(),
+                        ((Number) parts.get(1)).intValue(),
+                        ((Number) parts.get(2)).intValue());
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        try {
+            return LocalDate.parse(String.valueOf(dateVal).trim());
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static LocalTime parseSlotLocalTime(Object timeVal) {
+        if (timeVal == null) return null;
+        if (timeVal instanceof LocalTime lt) return lt;
+        if (timeVal instanceof List<?> parts && parts.size() >= 2) {
+            try {
+                return LocalTime.of(
+                        ((Number) parts.get(0)).intValue(),
+                        ((Number) parts.get(1)).intValue());
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        try {
+            String raw = String.valueOf(timeVal).trim();
+            return raw.length() >= 5 ? LocalTime.parse(raw.substring(0, 5)) : LocalTime.parse(raw);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static SubOrderStatus parseSubOrderStatus(Object statusVal) {
+        if (statusVal == null) return null;
+        try {
+            return SubOrderStatus.valueOf(String.valueOf(statusVal).trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private static OffsetDateTime parseOffsetDateTime(Object val) {
+        if (val == null) return null;
+        if (val instanceof OffsetDateTime odt) return odt;
+        try {
+            return OffsetDateTime.parse(String.valueOf(val).trim());
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String resolvePreviewSubOrderCode(Map<?, ?> pi, List<?> itemsList) {
+        if (pi.get("subOrderCode") instanceof String sc && !sc.isBlank()) {
+            return sc.startsWith("#") ? sc : "#" + sc;
+        }
+        Object targetId = pi.get("subOrderId");
+        if (targetId != null && itemsList != null) {
+            String targetStr = String.valueOf(targetId);
+            for (Object itemObj : itemsList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+                if (targetStr.equals(String.valueOf(item.get("id")))
+                        && item.get("subOrderCode") instanceof String sc && !sc.isBlank()) {
+                    return sc.startsWith("#") ? sc : "#" + sc;
+                }
+            }
+        }
+        return targetId == null ? "-" : "#SUB-" + targetId.toString().substring(0, Math.min(8, targetId.toString().length())).toUpperCase();
+    }
+
+    private static String redactSensitiveIdentityText(String text) {
+        return SensitiveIdentitySanitizer.sanitizeForStorage(text);
+    }
+
 }

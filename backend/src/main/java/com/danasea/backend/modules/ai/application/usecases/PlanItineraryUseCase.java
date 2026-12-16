@@ -410,6 +410,9 @@ public class PlanItineraryUseCase {
             }
             if (!preserved.isEmpty()) constraints.add("UNAFFECTED_ITEMS_PRESERVED_REVALIDATE_BEFORE_ACCEPTANCE");
             if (path.items().stream().anyMatch(Item::provisionalWeather)) constraints.add("WEATHER_REVALIDATION_REQUIRED");
+            if (path.items().stream().anyMatch(item -> "CAUTION".equalsIgnoreCase(item.weatherStatus()))) {
+                constraints.add("WEATHER_CAUTION_RECHECK_REQUIRED");
+            }
             String status = !found.requiredInputs().isEmpty() ? "NEEDS_INPUT" : path.items().isEmpty() ? "NEEDS_REVIEW"
                     : path.items().stream().anyMatch(item -> "WAITING_FOR_FORECAST".equals(item.weatherStatus())) ? "WAITING_FOR_FORECAST"
                     : path.items().stream().anyMatch(Item::provisionalWeather) ? "PROVISIONAL" : "PROPOSED";

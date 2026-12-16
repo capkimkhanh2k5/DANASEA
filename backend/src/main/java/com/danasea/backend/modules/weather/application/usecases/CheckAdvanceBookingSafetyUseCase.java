@@ -296,14 +296,14 @@ public class CheckAdvanceBookingSafetyUseCase {
         }
 
         // Evaluate using rule engine
-        WeatherRuleEngine.SafetyEvaluationResult evalResult = weatherRuleEngine.evaluate(
+        WeatherRuleEngine.SafetyEvaluationResult evalResult = weatherRuleEngine.evaluateWindow(
                 rule,
                 peakWave,
                 peakWind,
                 peakGust,
                 !marineCutoffExceeded ? peakCurrent : null,
                 minVis,
-                severeWeatherCode
+                forecast.weatherCodesForEvaluation()
         );
 
         SupportedLanguage language = LocaleContextHolder.getLocaleContext() == null

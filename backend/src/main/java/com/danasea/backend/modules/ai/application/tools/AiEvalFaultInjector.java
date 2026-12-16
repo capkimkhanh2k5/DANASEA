@@ -71,6 +71,10 @@ public class AiEvalFaultInjector {
         return activeProfile().map("policy_unavailable"::equals).orElse(false);
     }
 
+    public boolean isWeatherTimeoutActive() {
+        return activeProfile().map("weather_timeout"::equals).orElse(false);
+    }
+
     public Optional<String> interceptTool(
             String toolName,
             String argumentsJson,

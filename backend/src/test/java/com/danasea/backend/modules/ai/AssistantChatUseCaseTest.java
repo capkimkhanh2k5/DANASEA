@@ -107,6 +107,29 @@ public class AssistantChatUseCaseTest {
     }
 
     @Test
+    void sharedDepartureCheckinAndEligibilityUsesGroundedGuidance() {
+        var response = chatUseCase.processMessage(conversationId,
+                "Ca 9h ghép đoàn, tới 8h46 với trẻ em không biết bơi thì sao?", SupportedLanguage.VI);
+
+        assertTrue(response.getContent().contains("30 phút"));
+        assertTrue(response.getContent().contains("15 phút"));
+        assertTrue(response.getContent().contains("không chấp nhận check-in"));
+        assertTrue(response.getContent().contains("điều kiện độ tuổi và kỹ năng bơi"));
+        verifyNoInteractions(llmClientPort);
+    }
+
+    @Test
+    void marineThresholdComparisonDoesNotAuthorizeDepartures() {
+        var response = chatUseCase.processMessage(conversationId,
+                "Ngưỡng sóng giữa SUP và dù bay khác nhau thế nào?", SupportedLanguage.VI);
+
+        assertTrue(response.getContent().contains("khác theo danh mục"));
+        assertTrue(response.getContent().contains("chưa đủ để kết luận"));
+        assertTrue(response.getCards().stream().anyMatch(c -> Boolean.FALSE.equals(c.facts().get("bookingAuthorized"))));
+        verifyNoInteractions(llmClientPort);
+    }
+
+    @Test
     void moderationAndChatShareTwoMinuteBudgetEvenWithoutHttpFilter() {
         when(moderationPort.isSafe(any())).thenAnswer(invocation -> {
             assertFalse(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(121)));

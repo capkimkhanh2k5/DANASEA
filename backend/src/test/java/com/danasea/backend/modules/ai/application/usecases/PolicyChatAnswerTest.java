@@ -77,6 +77,17 @@ class PolicyChatAnswerTest {
     }
 
     @Test
+    void asksForOrderBeforeEstimatingTheRefundForAnExistingBooking() {
+        var reply = answer.resolve("Đơn mua trước thay đổi chính sách được hoàn bao nhiêu?",
+                SupportedLanguage.VI, UUID.randomUUID(), null, false, null);
+
+        assertThat(reply.status()).isEqualTo("NEEDS_INPUT");
+        assertThat(reply.message()).isEqualTo("ai.policy.order_refund_input");
+        assertThat(reply.facts()).containsEntry("requiredInputs", List.of("SELECT_OWNED_ORDER"))
+                .doesNotContainKey("policy");
+    }
+
+    @Test
     void guestAskingPolicyWithOrderCodeRequiresLogin() {
         when(entityResolver.containsOrderLikeReference("Hoàn tiền đơn #ORD-7A2F1C4D")).thenReturn(true);
 

@@ -1,7 +1,9 @@
 package com.danasea.backend.modules.weather.domain.services;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -120,7 +122,8 @@ public class CategorySafetyRuleService {
             entity.setMinVisibilityM(request.getMinVisibilityM());
         }
         if (request.getFatalThunderstormCodes() != null) {
-            entity.setFatalThunderstormCodes(request.getFatalThunderstormCodes());
+            entity.setFatalThunderstormCodes(
+                    validateAndNormalizeFatalThunderstormCodes(request.getFatalThunderstormCodes()));
         }
 
         CategorySafetyRuleJpaEntity saved = repository.save(entity);
@@ -160,6 +163,45 @@ public class CategorySafetyRuleService {
             throw new InvalidSafetyRuleThresholdException(String.format(
                     "The caution sustained-wind threshold (%.2f km/h) must not exceed the danger threshold (%.2f km/h)", mergedCautionWind, mergedMaxWind));
         }
+
+        // 4. Kiểm tra định dạng danh sách mã WMO giông bão
+        if (request.getFatalThunderstormCodes() != null) {
+            validateAndNormalizeFatalThunderstormCodes(request.getFatalThunderstormCodes());
+        }
+    }
+
+    /**
+     * Validates comma-separated WMO thunderstorm weather codes (0..99) and normalizes whitespace and duplicates.
+     */
+    private String validateAndNormalizeFatalThunderstormCodes(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw.isBlank()) {
+            throw new InvalidSafetyRuleThresholdException("Fatal thunderstorm codes must not be blank");
+        }
+        String[] tokens = raw.split(",", -1);
+        Set<Integer> codes = new LinkedHashSet<>();
+        for (String rawToken : tokens) {
+            String trimmed = rawToken.trim();
+            if (trimmed.isEmpty()) {
+                throw new InvalidSafetyRuleThresholdException("Fatal thunderstorm codes must not contain empty entries");
+            }
+            if (!trimmed.matches("\\d+")) {
+                throw new InvalidSafetyRuleThresholdException("Invalid WMO weather code: " + trimmed);
+            }
+            final int code;
+            try {
+                code = Integer.parseInt(trimmed);
+            } catch (NumberFormatException ex) {
+                throw new InvalidSafetyRuleThresholdException("Invalid WMO weather code: " + trimmed);
+            }
+            if (code < 0 || code > 99) {
+                throw new InvalidSafetyRuleThresholdException("WMO weather code must be between 0 and 99: " + code);
+            }
+            codes.add(code);
+        }
+        return codes.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     public CategorySafetyRule mapToDomain(CategorySafetyRuleJpaEntity entity) {

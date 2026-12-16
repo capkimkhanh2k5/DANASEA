@@ -192,9 +192,28 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
     }
   };
 
+  const regularCards = cards.filter((card) => card.type !== 'KNOWLEDGE_SOURCES');
+  const seenKnowledgeHrefs = new Set<string>();
+  const knowledgePills: Array<{ href: string; label: string; title: string }> = [];
+  for (const card of cards) {
+    if (card.type !== 'KNOWLEDGE_SOURCES') continue;
+    const summary = summarizeAssistantCard(card, language);
+    if (!summary) continue;
+    const retrievedAt = card.sources?.[0]?.retrievedAt;
+    for (const row of summary.rows) {
+      if (!row.href || seenKnowledgeHrefs.has(row.href)) continue;
+      seenKnowledgeHrefs.add(row.href);
+      knowledgePills.push({
+        href: row.href,
+        label: row.label,
+        title: [row.label, row.value, summary.note, retrievedAt].filter(Boolean).join(' · '),
+      });
+    }
+  }
+
   return (
     <>
-      {cards.map((card) => {
+      {regularCards.map((card) => {
         const summary = summarizeAssistantCard(card, language);
         const confirmAction = card.actions?.find((a) => a.type === 'CONFIRM_BOOKING');
         const targetCardId = String(confirmAction?.parameters?.cardId || card.facts?.cardId || '');
@@ -403,6 +422,25 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
           </section>
         );
       })}
+      {knowledgePills.length > 0 && (
+        <section className="mt-2 border-t border-slate-200/80 pt-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-slate-500 font-medium">
+              {language === 'vi' ? 'Nguồn:' : 'Source:'}
+            </span>
+            {knowledgePills.map((pill) => (
+              <Link
+                key={pill.href}
+                to={pill.href}
+                title={pill.title}
+                className="inline-block max-w-[240px] truncate align-middle rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition-colors"
+              >
+                {pill.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 };

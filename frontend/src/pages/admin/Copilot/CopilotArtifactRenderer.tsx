@@ -1,3 +1,4 @@
+import { CopilotKnowledgeSources } from '../../../components/common/CopilotKnowledgeSources';
 import React, { useState } from 'react';
 import {
   Database,
@@ -51,6 +52,9 @@ export const CopilotArtifactRenderer: React.FC<ArtifactRendererProps> = ({ artif
         const type = artifact.type || '';
         const tool = artifact.tool || '';
 
+        if (type === "KNOWLEDGE_SOURCES") {
+          return <CopilotKnowledgeSources key={key} data={artifact.data} role="admin" />;
+        }
         if (type === 'ADMIN_REVENUE_CHART_CARD' || tool === 'admin_revenue_timeseries') {
           return <RevenueChartCard key={key} artifact={artifact} />;
         }

@@ -9,7 +9,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -157,6 +159,7 @@ public class WeatherProviderAdapter implements WeatherProviderPort {
         Double peakCurrent = null;
         Double minVis = null;
         Integer maxWeatherCode = null;
+        Set<Integer> observedWeatherCodes = new LinkedHashSet<>();
         double totalPrecip = 0.0;
         Double maxUv = null;
         double humiditySum = 0.0;
@@ -187,6 +190,7 @@ public class WeatherProviderAdapter implements WeatherProviderPort {
                         }
                         if (hourly.getWeatherCode() != null && i < hourly.getWeatherCode().size() && hourly.getWeatherCode().get(i) != null) {
                             int code = hourly.getWeatherCode().get(i);
+                            observedWeatherCodes.add(code);
                             if (code == 95 || code == 96 || code == 99) {
                                 maxWeatherCode = code;
                             } else if (maxWeatherCode == null || (maxWeatherCode != 95 && maxWeatherCode != 96 && maxWeatherCode != 99 && code > maxWeatherCode)) {
@@ -249,6 +253,7 @@ public class WeatherProviderAdapter implements WeatherProviderPort {
                 .peakOceanCurrent(peakCurrent)
                 .minVisibility(minVis)
                 .severeWeatherCode(maxWeatherCode)
+                .observedWeatherCodes(Set.copyOf(observedWeatherCodes))
                 .totalPrecipitation(totalPrecip)
                 .maxUvIndex(maxUv)
                 .avgHumidity(humidityCount > 0 ? (double) Math.round(humiditySum / humidityCount) : null)

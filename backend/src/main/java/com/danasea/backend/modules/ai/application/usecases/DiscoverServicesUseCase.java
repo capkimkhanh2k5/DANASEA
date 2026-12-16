@@ -109,19 +109,28 @@ public class DiscoverServicesUseCase {
         exclusions.addAll(context.criteria().excludedActivities());
         if (signals != null && signals.personalizationEnabled()) exclusions.addAll(signals.exclusions().stream().map(TravelQueryParser::normalize).toList());
         boolean strictSupSearch = !widenForMulti && requestedIncluded.equals(List.of("sup")) && !exclusions.contains("sup");
+        String requestedOptionType = context.criteria().optionType() != null
+                ? context.criteria().optionType() : TravelQueryParser.requestedOptionType(context.query());
+        String requestedLocation = context.criteria().locationKeyword() != null
+                ? context.criteria().locationKeyword()
+                : (context.latitude() == null ? TravelQueryParser.locationKeyword(context.query()) : null);
         var page = data.searchPage(query);
         List<PublishedService> retrieved = page == null ? data.search(query) : page.services();
         for (PublishedService service : retrieved) {
             if (matchesAnyExclusion(service, exclusions)) continue;
             if (strictSupSearch && !matchesStrictSup(service)) continue;
+            if (requestedLocation != null && !matchesLocation(service, requestedLocation)) continue;
             List<Option> validOptions = service.options().stream()
+                    .filter(option -> requestedOptionType == null || requestedOptionType.equalsIgnoreCase(option.optionType()))
                     .filter(option -> effectiveBudget == null || option.partyTotal().compareTo(effectiveBudget) <= 0)
                     .map(option -> new Option(option.id(), option.name(), option.pricingUnit(), option.unitPrice(),
                             option.quantity(), option.partyTotal(), option.benefits(), option.slots().stream()
+                            .filter(slot -> slot.availableQuantity() >= option.quantity())
                             .filter(slot -> slot.start() != null && !slot.start().isBefore(context.dayStart()))
                             .filter(slot -> endTime(slot.end(), slot.start(), service.durationMinutes()) != null)
                             .filter(slot -> !endTime(slot.end(), slot.start(), service.durationMinutes()).isAfter(context.dayEnd()))
-                            .filter(slot -> !context.weatherSafeOnly() || weatherAcceptable(service, slot, weatherCache)).toList(), option.maxPaxPerPackage()))
+                            .filter(slot -> !context.weatherSafeOnly() || weatherAcceptable(service, slot, weatherCache)).toList(),
+                            option.maxPaxPerPackage(), option.optionType()))
                     .filter(option -> !option.slots().isEmpty()).toList();
             if (validOptions.isEmpty()) continue;
             Double distance = distance(context, service);
@@ -172,6 +181,14 @@ public class DiscoverServicesUseCase {
         List<String> limitations = new ArrayList<>(List.of("CURRENT_INVENTORY_REVALIDATED_AT_BOOKING", "CATALOG_SCAN_LIMIT_10000", "PAGINATION_CAN_CHANGE_WITH_INVENTORY"));
         limitations.addAll(extraLimitations);
         limitations.addAll(context.criteria().unsupportedConstraints());
+        if (TravelQueryParser.asksAboutPromotion(context.query())
+                && !limitations.contains("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH")) {
+            limitations.add("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH");
+        }
+        if (TravelQueryParser.hasUsdBudget(context.query())
+                && !limitations.contains("USD_EXCHANGE_RATE_REFERENCE_ONLY")) {
+            limitations.add("USD_EXCHANGE_RATE_REFERENCE_ONLY");
+        }
         if (page != null) limitations.addAll(page.limitations());
         boolean partialWeather = context.weatherSafeOnly() && weatherCache.values().stream().anyMatch(assessment -> !assessment.acceptable() && !"UNSAFE".equals(assessment.status()))
                 || context.weatherSafeOnly() && weatherCache.size() >= 20
@@ -219,9 +236,16 @@ public class DiscoverServicesUseCase {
             rankingInterests.addAll(TravelQueryParser.coastalAreas(context.query()));
         }
         if (signals != null && signals.personalizationEnabled()) rankingInterests.addAll(signals.interests());
+        String requestedOptionType = context.criteria().optionType() != null
+                ? context.criteria().optionType() : TravelQueryParser.requestedOptionType(context.query());
+        String requestedLocation = context.criteria().locationKeyword() != null
+                ? context.criteria().locationKeyword()
+                : (context.latitude() == null ? TravelQueryParser.locationKeyword(context.query()) : null);
         return new Query(keyword, context.categoryId(), context.from(), context.to(), context.partySize(),
                 context.latitude(), context.longitude(), context.radiusKm(), Math.min(15, context.limit()), language,
-                budget, context.dayStart(), context.dayEnd(), included, exclusions.stream().distinct().toList(), mode, context.criteria().offset(), rankingInterests.stream().distinct().limit(20).toList());
+                budget, context.dayStart(), context.dayEnd(), included, exclusions.stream().distinct().toList(),
+                mode, context.criteria().offset(), rankingInterests.stream().distinct().limit(20).toList(),
+                requestedOptionType, requestedLocation);
     }
 
     private double baseline(TravelContext context, PublishedService service, Double distance) {
@@ -275,12 +299,26 @@ public class DiscoverServicesUseCase {
                         || (!mixedSupKayakCategory && (hasWord(catNorm, "kayak") || hasWord(catNorm, "kayaking")))) {
                     return true;
                 }
+            } else if ("mo to nuoc".equals(exclusion)) {
+                String combined = nameNorm + " " + catNorm;
+                if (combined.contains("mo to nuoc") || combined.contains("jetski")
+                        || combined.contains("jet ski") || combined.contains("jet-ski")) {
+                    return true;
+                }
             } else {
                 String combined = nameNorm + " " + catNorm;
                 if (combined.contains(exclusion)) return true;
             }
         }
         return false;
+    }
+
+    private static boolean matchesLocation(PublishedService service, String locationKeyword) {
+        String loc = TravelQueryParser.normalize(locationKeyword);
+        if (loc.isBlank()) return true;
+        String target = TravelQueryParser.normalize(
+                service.name() + " " + service.address() + " " + service.description());
+        return target.contains(loc);
     }
 
     private static boolean hasWord(String text, String term) {

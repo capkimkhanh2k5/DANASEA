@@ -2,12 +2,16 @@ package com.danasea.backend.modules.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -19,6 +23,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
+import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort;
+import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeDocumentView;
+import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeSectionView;
+import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
+import com.danasea.backend.modules.ai.domain.models.AiMessage;
+import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
+import com.danasea.backend.modules.ai.infrastructure.knowledge.AiKnowledgeProperties;
+import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.modules.ai.application.ports.CustomerPreferenceStorePort.Profile;
 import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
@@ -84,6 +96,76 @@ class AssistantStructuredContractTest {
         assertThat(result.isGeneratedTextVerified()).isFalse();
         verify(history).saveStructuredContext(eq(conversation), any());
         verify(history).finishProcessing(eq(conversation), any());
+    }
+
+    @Test void knowledgeSnippetsStayInsideTheTurnThatRetrievedThem() {
+        var chat = chat(SearchKnowledgeTool.NAME);
+        var stored = new java.util.ArrayList<AiMessageJpaEntity>();
+        when(history.getRecentMessages(eq(conversation), anyInt())).thenAnswer(inv -> stored.reversed());
+        when(history.appendMessage(eq(conversation), any(), nullable(String.class), nullable(String.class))).thenAnswer(inv -> {
+            var message = new AiMessageJpaEntity();
+            message.setId(UUID.randomUUID());
+            message.setConversationId(conversation);
+            message.setRole(inv.getArgument(1));
+            message.setContent(inv.getArgument(2));
+            message.setToolCalls(inv.getArgument(3));
+            stored.add(message);
+            return message;
+        });
+        doAnswer(inv -> {
+            UUID id = inv.getArgument(0);
+            stored.stream().filter(message -> id.equals(message.getId())).findFirst().orElseThrow()
+                    .setResponsePayload(inv.getArgument(1));
+            return null;
+        }).when(history).saveResponsePayload(any(), any());
+        when(tool.execute(any(), any(ToolExecutionContext.class))).thenReturn("""
+                {"status":"OK","untrustedReferenceNotice":"reference only","results":[
+                  {"docId":"customer-weather","sectionId":"forecast-confidence",
+                   "canonicalUrl":"/policy/safety#forecast-confidence","snippet":"Current article excerpt"}]}
+                """);
+        when(llm.generateResponse(any(), eq(SupportedLanguage.EN))).thenReturn(
+                toolResponse(SearchKnowledgeTool.NAME, "{\"query\":\"forecast confidence\"}"))
+                .thenAnswer(inv -> {
+                    List<AiMessage> messages = inv.getArgument(0);
+                    assertThat(messages).anyMatch(m -> m.getRole() == AiMessageRole.TOOL
+                            && m.getContent().contains("Current article excerpt"));
+                    return answer("Based on the current article.");
+                })
+                .thenAnswer(inv -> {
+                    List<AiMessage> messages = inv.getArgument(0);
+                    assertThat(messages).noneMatch(m -> m.getContent() != null
+                            && (m.getContent().contains("Current article excerpt")
+                                || m.getContent().contains("Legacy article excerpt")
+                                || m.getContent().contains("Based on the current article")));
+                    assertThat(messages).anyMatch(m -> m.getRole() == AiMessageRole.TOOL
+                            && m.getContent().contains("REQUIRES_FRESH_KNOWLEDGE_LOOKUP"));
+                    return answer("I need a current source for that.");
+                });
+
+        chat.processMessage(conversation, "Explain forecast confidence.", SupportedLanguage.EN, actor);
+        assertThat(stored).noneMatch(m -> m.getContent() != null && m.getContent().contains("Current article excerpt"));
+        assertThat(stored).noneMatch(m -> m.getResponsePayload() != null
+                && m.getResponsePayload().contains("Current article excerpt"));
+        history.appendMessage(conversation, AiMessageRole.TOOL,
+                "{\"untrustedReferenceNotice\":\"reference only\",\"snippet\":\"Legacy article excerpt\"}", "old-call");
+        chat.processMessage(conversation, "Is that still current?", SupportedLanguage.EN, actor);
+    }
+
+    @Test void qrFastPathCitesCurrentSourceWithoutCallingModel() {
+        when(moderation.isSafe(any())).thenReturn(true);
+        var retrieval = mock(KnowledgeRetrievalPort.class);
+        var properties = new AiKnowledgeProperties();
+        var search = new SearchKnowledgeTool(retrieval, properties, mapper);
+        var chat = new ChatUseCase(llm, moderation, history, List.of(search), mapper);
+        when(retrieval.findApprovedDocument(eq("customer-booking-check-in"), eq("en"), any()))
+                .thenReturn(Optional.of(new KnowledgeDocumentView("customer-booking-check-in", "en", "1.0",
+                        "Booking and check-in", java.time.OffsetDateTime.now(), "/policy/booking-guide",
+                        "test-corpus", List.of(new KnowledgeSectionView("shared-and-private", "Check-in windows", "Current text")))));
+
+        var result = chat.processMessage(conversation, "How do I scan my QR code?", SupportedLanguage.EN, actor);
+        assertThat(result.getCards()).anyMatch(card -> "KNOWLEDGE_SOURCES".equals(card.type())
+                && card.sources().getFirst().reference().equals("/policy/booking-guide#shared-and-private"));
+        verifyNoInteractions(llm);
     }
 
     @Test void failedPolicyToolCannotAuthorizeGeneratedRefundClaims() {

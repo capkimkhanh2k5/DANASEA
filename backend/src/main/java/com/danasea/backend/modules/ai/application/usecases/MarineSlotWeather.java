@@ -37,8 +37,9 @@ public class MarineSlotWeather {
             var assessment = weather.assess(service, slot);
             if (assessment == null) return Status.UNKNOWN;
             return switch (assessment.status()) {
-                case "ACCEPTABLE" -> assessment.requiresRevalidation() ? Status.CAUTION : Status.ACCEPTABLE;
-                case "PROVISIONAL" -> Status.CAUTION;
+                case "ACCEPTABLE" -> (assessment.requiresRevalidation() || "YELLOW".equalsIgnoreCase(assessment.alertLevel()))
+                        ? Status.CAUTION : Status.ACCEPTABLE;
+                case "PROVISIONAL", "CAUTION" -> Status.CAUTION;
                 case "UNSAFE" -> Status.UNSAFE;
                 case "NOT_REQUIRED" -> Status.NOT_REQUIRED;
                 default -> Status.UNKNOWN;

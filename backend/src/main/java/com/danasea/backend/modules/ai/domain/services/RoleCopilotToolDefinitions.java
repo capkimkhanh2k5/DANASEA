@@ -13,7 +13,11 @@ public final class RoleCopilotToolDefinitions {
     private RoleCopilotToolDefinitions() {}
 
     public static List<Map<String, Object>> vendorDefinitions() {
-        return List.of(
+        return vendorDefinitions(false);
+    }
+
+    public static List<Map<String, Object>> vendorDefinitions(boolean includeKnowledge) {
+        var defs = List.of(
                 definition(
                         "vendor_revenue_and_bookings",
                         "Get this vendor's GMV, net payout, total/cancelled orders, cancellation rate, occupancy, rating and performance alerts for a date range (YYYY-MM-DD).",
@@ -78,10 +82,15 @@ public final class RoleCopilotToolDefinitions {
                         List.of()
                 )
         );
+        return appendKnowledgeIfEnabled(defs, includeKnowledge);
     }
 
     public static List<Map<String, Object>> adminDefinitions() {
-        return List.of(
+        return adminDefinitions(false);
+    }
+
+    public static List<Map<String, Object>> adminDefinitions(boolean includeKnowledge) {
+        var defs = List.of(
                 definition(
                         "admin_platform_dashboard",
                         "Read platform-wide executive operational snapshot (total users, vendors, services, orders, active disputes and support queue summary).",
@@ -151,6 +160,31 @@ public final class RoleCopilotToolDefinitions {
                         ),
                         List.of("text")
                 )
+        );
+        return appendKnowledgeIfEnabled(defs, includeKnowledge);
+    }
+
+    private static List<Map<String, Object>> appendKnowledgeIfEnabled(
+            List<Map<String, Object>> baseDefs,
+            boolean includeKnowledge
+    ) {
+        if (!includeKnowledge) {
+            return baseDefs;
+        }
+        var combined = new java.util.ArrayList<>(baseDefs);
+        combined.add(searchKnowledgeDefinition());
+        return List.copyOf(combined);
+    }
+
+    private static Map<String, Object> searchKnowledgeDefinition() {
+        return definition(
+                "search_knowledge",
+                "Search approved, role-scoped DANASEA operational SOPs, policies, and guidelines.",
+                Map.of(
+                        "query", Map.of("type", "string", "description", "Search query for DANASEA operational SOPs, policies, and guidelines"),
+                        "limit", Map.of("type", "integer", "minimum", 1, "maximum", 5, "description", "Optional maximum results (1..5)")
+                ),
+                List.of("query")
         );
     }
 

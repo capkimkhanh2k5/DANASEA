@@ -33,6 +33,8 @@ public class PolicyChatAnswer {
             "chinh sach (?:huy|hoan|doi|doi tra)|quy dinh (?:huy|hoan|doi lich)|"
                     + "refund policy|cancellation policy|return policy|reschedul(?:e|ing) policy");
     private static final Pattern REFUND = CopilotRequest.words("hoan tien|hoan phi|hoan \\d+|refunds?|reimburse");
+    private static final Pattern REFUND_AMOUNT = CopilotRequest.words(
+            "hoan bao nhieu|so tien hoan|how much.*(?:refund|back)|refund amount|amount.*(?:refund|back)");
     private static final Pattern REPORT = CopilotRequest.words("doanh thu|gmv|bao cao|thong ke|ti le huy|ty le huy|"
             + "nguyen nhan nao|risk|rui ro|revenue|report|metrics");
     private static final Pattern CHANGE = CopilotRequest.words("doi lich|doi tra|reschedul(?:e|ing)");
@@ -52,6 +54,28 @@ public class PolicyChatAnswer {
     private static final Pattern COMPOUND_VIEW_AND_POLICY = CopilotRequest.words(
             "xem|chi tiet|so sanh|tim|goi y|roi|sau do|va cho biet|"
                     + "view|show|details?|compare|find|search|recommend|suggest|then|after that|and tell|and show");
+    private static final Pattern REFUND_PROGRESS_QUERY = CopilotRequest.words(
+            "refund requested|refund status|refund pending|refund progress|track refund|check refund|"
+                    + "where is the money|where is my refund|my bank shows nothing|bank shows|"
+                    + "received.*refund|money.*back|credited|"
+                    + "tien do hoan|trang thai hoan|"
+                    + "tien hoan.*(?:den dau|chua|o dau|khi nao|bao lau|sao roi)|"
+                    + "hoan tien.*(?:den dau|chua|o dau|xong chua|toi dau|khi nao|sao roi)|"
+                    + "yeu cau hoan.*(?:den dau|xu ly|chua|trang thai|gui roi)|"
+                    + "da gui.*hoan|da ve tai khoan|ve ngan hang|ghi co|chua thay tien|"
+                    + "chua nhan duoc tien|nhan lai tien chua|da duoc hoan.*chua|"
+                    + "refund.*(?:processed|settled|status|arrived|received|credit)");
+    private static final Pattern CANCEL_SIMULATION_CUE = CopilotRequest.words(
+            "neu huy|tu huy|muon huy|huy don|huy truoc|huy bay gio|cancel now|if i cancel|want to cancel|"
+                    + "before departure|truoc gio khoi hanh|duoc hoan bao nhieu|hoan bao nhieu|how much.*refund");
+
+    static boolean isRefundProgressInquiry(String normalized) {
+        return normalized != null && !normalized.isBlank() && REFUND_PROGRESS_QUERY.matcher(normalized).find();
+    }
+
+    static boolean isCancelSimulationInquiry(String normalized) {
+        return normalized != null && !normalized.isBlank() && CANCEL_SIMULATION_CUE.matcher(normalized).find();
+    }
 
     private final TravelPolicyPort policy;
     private final GetCancellationPreviewUseCase previews;
@@ -70,12 +94,16 @@ public class PolicyChatAnswer {
 
     Reply resolve(String message, SupportedLanguage language, UUID actorId, UUID vendorId, boolean admin, UUID orderContext) {
         String text = CopilotRequest.normalize(message);
-        boolean refund = REFUND.matcher(text).find();
+        boolean refundAmount = REFUND_AMOUNT.matcher(text).find();
+        boolean refund = refundAmount || REFUND.matcher(text).find();
         if (vendorId != null && refund && DRAFT.matcher(text).find()) {
             return new Reply(messages.get("ai.policy.vendor_draft_review", language), null, "ANSWERED", Map.of());
         }
         if (refund && AUTOMATIC_REFUND.matcher(text).find()) {
             return new Reply(messages.get("ai.policy.refund_requires_approval", language), null, "ANSWERED", Map.of());
+        }
+        if (vendorId == null && !admin && isRefundProgressInquiry(text) && !isCancelSimulationInquiry(text)) {
+            return null;
         }
         if (DISPUTE_WINDOW.matcher(text).find() && WHEN.matcher(text).find()) {
             int days = DisputeWindowService.filingWindowDays();
@@ -104,6 +132,11 @@ public class PolicyChatAnswer {
         }
         if (orderId != null && (refund || POLICY.matcher(text).find() || HOURS.matcher(text).find())) {
             return preview(orderId, actorId, vendorId, admin, language);
+        }
+        if (orderId == null && refundAmount && EXPLICIT_ORDER_NOUN.matcher(text).find()) {
+            return new Reply(messages.get("ai.policy.order_refund_input", language), "ai_cancellation_preview",
+                    "NEEDS_INPUT", Map.of("requiredInputs", List.of("SELECT_OWNED_ORDER"),
+                            "orderSpecificEligibilityChecked", false));
         }
         if (!POLICY.matcher(text).find()
                 && !HOURS.matcher(text).find()
@@ -183,8 +216,29 @@ public class PolicyChatAnswer {
     private Reply preview(UUID orderId, UUID actorId, UUID vendorId, boolean admin, SupportedLanguage language) {
         try {
             var result = previews.execute(new GetCancellationPreviewQuery(actorId, orderId, admin, vendorId));
-            var currency = NumberFormat.getIntegerInstance(language.locale()).format(result.refundAmount());
-            return new Reply(messages.get("ai.policy.order_preview", language, currency, percentage(result.refundPercentage())),
+            var fmt = NumberFormat.getIntegerInstance(language.locale());
+            var currency = fmt.format(result.refundAmount());
+            StringBuilder message = new StringBuilder(messages.get(
+                    "ai.policy.order_preview", language, currency, percentage(result.refundPercentage())));
+            if (result.items() != null && result.items().size() > 1) {
+                boolean isEn = language == SupportedLanguage.EN;
+                message.append("\n").append(isEn ? "Per-item breakdown:" : "Chi tiết từng hạng mục:");
+                for (var item : result.items()) {
+                    String itemAmt = item.refundAmount() == null ? "-" : fmt.format(item.refundAmount());
+                    String itemPct = item.refundPercentage() == null ? "-" : percentage(item.refundPercentage());
+                    String policyLabel = item.policyApplied() == null || item.policyApplied().isBlank()
+                            ? (isEn ? "unverified policy/reason" : "chưa xác minh lý do/chính sách")
+                            : item.policyApplied();
+                    String itemCode = (item.subOrderCode() != null && !item.subOrderCode().isBlank())
+                            ? item.subOrderCode()
+                            : com.danasea.backend.shared.util.DisplayCodeFormatter.format(item.subOrderId(), "SUB");
+                    String displayCode = itemCode.startsWith("#") ? itemCode : "#" + itemCode;
+                    message.append("\n- ").append(displayCode)
+                            .append(": ").append(itemPct).append(" (").append(itemAmt)
+                            .append(isEn ? " VND" : " ₫").append(") — ").append(policyLabel);
+                }
+            }
+            return new Reply(message.toString(),
                     "ai_cancellation_preview", "ANSWERED",
                     Map.of("cancellationPreview", result, "financialActionPerformed", false));
         } catch (AccessDeniedException | OrderNotFoundException exception) {

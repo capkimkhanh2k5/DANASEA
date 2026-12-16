@@ -106,6 +106,15 @@ public class AiCatalogCandidateReader implements AiCatalogCandidateReadApi {
                     sql.append(" and not (").append(serviceNameText).append(" like :").append(key)
                             .append(" or (").append(catText).append(" like :").append(key)
                             .append(" and not (").append(regexPredicate(catText, supKey)).append(")))");
+                } else if ("mo to nuoc".equals(norm)) {
+                    sql.append(" and ").append(exclusionText).append(" not like :excludeJetskiA").append(index)
+                            .append(" and ").append(exclusionText).append(" not like :excludeJetskiB").append(index)
+                            .append(" and ").append(exclusionText).append(" not like :excludeJetskiC").append(index);
+                    params.put("excludeJetskiA" + index, "%mo to nuoc%");
+                    params.put("excludeJetskiB" + index, "%jetski%");
+                    params.put("excludeJetskiC" + index, "%jet ski%");
+                    sql.append(" and ").append(exclusionText).append(" not like :excludeJetskiD").append(index);
+                    params.put("excludeJetskiD" + index, "%jet-ski%");
                 } else {
                     String key = "exclude" + index;
                     sql.append(" and ").append(exclusionText).append(" not like :").append(key);
@@ -113,18 +122,28 @@ public class AiCatalogCandidateReader implements AiCatalogCandidateReadApi {
                 }
             }
         }
+        if (criteria.locationKeyword() != null && !criteria.locationKeyword().isBlank()) {
+            String locText = translate("lower(coalesce(s.address,'') || ' ' || coalesce(s.location_name,'') || ' ' || coalesce(s.name,''))");
+            sql.append(" and ").append(locText).append(" like :locationKeyword");
+            params.put("locationKeyword", "%" + escape(normalize(criteria.locationKeyword())) + "%");
+        }
         if (criteria.latitude() != null) {
             params.put("lat", criteria.latitude()); params.put("lon", criteria.longitude());
             if ("NEARBY".equals(criteria.mode()) || criteria.radiusKm() != null) sql.append(" and s.latitude is not null and s.longitude is not null");
             if (criteria.radiusKm() != null) { sql.append(" and ").append(DISTANCE).append(" <= :radius"); params.put("radius", criteria.radiusKm()); }
         }
         sql.append(" and exists (select 1 from service_options o where o.service_id=s.id and o.status='ACTIVE' and o.price>=0 and (o.pricing_unit='PER_PERSON' or (o.pricing_unit='PER_PACKAGE' and o.max_pax_per_package>0))");
+        if (criteria.optionType() != null && !criteria.optionType().isBlank()) {
+            sql.append(" and o.option_type = :optionType");
+            params.put("optionType", criteria.optionType());
+        }
         params.put("party", criteria.partySize());
         if (criteria.totalBudget() != null) {
             sql.append(" and o.price * (case when o.pricing_unit='PER_PACKAGE' then ceil(cast(:party as decimal)/nullif(o.max_pax_per_package,0)) else :party end) <= :budget");
             params.put("budget", criteria.totalBudget());
         }
         sql.append(" and exists(select 1 from service_slots sl where sl.service_id=s.id and sl.status='OPEN' and sl.date between :fromDate and :toDate and sl.start_time>=:dayStart");
+        sql.append(" and (sl.capacity is null or sl.inventory_type='SHARED_CAPACITY_UNITS' or coalesce(sl.capacity,0) - coalesce(sl.booked_count,0) >= (case when o.pricing_unit='PER_PACKAGE' then ceil(cast(:party as decimal)/nullif(o.max_pax_per_package,0)) else :party end))");
         params.put("fromDate", criteria.from()); params.put("toDate", criteria.to());
         params.put("dayStart", criteria.dayStart() == null ? LocalTime.MIN : criteria.dayStart());
         params.put("dayEnd", criteria.dayEnd() == null ? LocalTime.MAX : criteria.dayEnd());
@@ -150,8 +169,6 @@ public class AiCatalogCandidateReader implements AiCatalogCandidateReadApi {
         if (criteria.latitude() != null) sql.append(" order by ").append(preferenceOrder).append(DISTANCE).append(" asc nulls last, coalesce(s.avg_rating,0) desc, s.id");
         else sql.append(" order by ").append(preferenceOrder).append("coalesce(s.avg_rating,0) * least(coalesce(s.rating_count,0),10)/10.0 desc, s.id");
         var query = entityManager.createNativeQuery(sql.toString());
-        // party is used only by the option-quote budget predicate.
-        if (criteria.totalBudget() == null) params.remove("party");
         params.forEach(query::setParameter);
         query.setHint("jakarta.persistence.query.timeout", 5000);
         query.setFirstResult(offset); query.setMaxResults(Math.min(15, Math.max(1, batchSize)));

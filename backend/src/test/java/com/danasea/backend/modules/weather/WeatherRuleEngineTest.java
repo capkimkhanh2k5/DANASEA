@@ -113,4 +113,92 @@ class WeatherRuleEngineTest {
         assertFalse(res3.isSafe());
         assertEquals(WeatherRuleEngine.ALERT_RED, res3.getAlertLevel());
     }
+
+    @Test
+    @DisplayName("❌ Mã thời tiết bổ sung theo danh mục (WMO 82) chặn RED riêng danh mục đó")
+    void evaluate_customCategoryFatalCode_blocksMatchingCategoryOnly() {
+        CategorySafetyRule defaultDive = CategorySafetyRule.getBySlug("lan-ngam-san-ho");
+        var defaultEval = ruleEngine.evaluate(defaultDive, 0.3, 8.0, 12.0, 0.1, 8000.0, 82);
+        assertTrue(defaultEval.isSafe());
+        assertEquals(WeatherRuleEngine.ALERT_GREEN, defaultEval.getAlertLevel());
+
+        CategorySafetyRule customRule = CategorySafetyRule.builder()
+                .categorySlug("cano-du-bay")
+                .categoryName("Speedboat and Parasailing")
+                .cautionWaveHeightM(0.7)
+                .maxWaveHeightM(1.0)
+                .cautionWindSpeedKmh(20.0)
+                .maxWindSpeedKmh(28.0)
+                .maxWindGustKmh(37.0)
+                .maxOceanCurrentMs(0.8)
+                .minVisibilityM(1800.0)
+                .fatalThunderstormCodes("95,96,99,82")
+                .build();
+
+        var customEval = ruleEngine.evaluate(customRule, 0.3, 8.0, 12.0, 0.1, 8000.0, 82);
+        assertFalse(customEval.isSafe());
+        assertEquals(WeatherRuleEngine.ALERT_RED, customEval.getAlertLevel());
+        assertTrue(customEval.getWarningMessage().contains("82"));
+    }
+
+    @Test
+    @DisplayName("🛡️ Mức chặn toàn cục (95, 96, 99) luôn được giữ dù danh mục chỉ khai báo mã bổ sung hoặc thiếu mã gốc")
+    void evaluate_globalMinimumFloor_alwaysBlocksCoreThunderstormCodes() {
+        CategorySafetyRule partialRule = CategorySafetyRule.builder()
+                .categorySlug("cheo-sup-kayak")
+                .categoryName("SUP and Kayaking")
+                .cautionWaveHeightM(0.5)
+                .maxWaveHeightM(0.8)
+                .cautionWindSpeedKmh(12.0)
+                .maxWindSpeedKmh(20.0)
+                .maxWindGustKmh(28.0)
+                .maxOceanCurrentMs(0.3)
+                .minVisibilityM(2000.0)
+                .fatalThunderstormCodes("82")
+                .build();
+
+        for (int coreCode : new int[]{95, 96, 99, 82}) {
+            var res = ruleEngine.evaluate(partialRule, 0.2, 5.0, 8.0, 0.1, 8000.0, coreCode);
+            assertFalse(res.isSafe(), "Code " + coreCode + " must be blocked");
+            assertEquals(WeatherRuleEngine.ALERT_RED, res.getAlertLevel());
+        }
+    }
+
+    @Test
+    @DisplayName("🛡️ Dữ liệu cũ sai định dạng không làm vỡ engine và vẫn giữ mức chặn toàn cục + mã hợp lệ")
+    void evaluate_malformedLegacyFatalCodes_gracefullyFallsBackAndKeepsGlobalFloor() {
+        for (String legacyCsv : new String[]{null, "", "   ", "abc,999,-5,,82"}) {
+            CategorySafetyRule legacyRule = CategorySafetyRule.builder()
+                    .categorySlug("cheo-sup-kayak")
+                    .categoryName("SUP and Kayaking")
+                    .cautionWaveHeightM(0.5)
+                    .maxWaveHeightM(0.8)
+                    .cautionWindSpeedKmh(12.0)
+                    .maxWindSpeedKmh(20.0)
+                    .maxWindGustKmh(28.0)
+                    .maxOceanCurrentMs(0.3)
+                    .minVisibilityM(2000.0)
+                    .fatalThunderstormCodes(legacyCsv)
+                    .build();
+
+            var coreRes = ruleEngine.evaluate(legacyRule, 0.2, 5.0, 8.0, 0.1, 8000.0, 99);
+            assertFalse(coreRes.isSafe());
+            assertEquals(WeatherRuleEngine.ALERT_RED, coreRes.getAlertLevel());
+
+            var safeRes = ruleEngine.evaluate(legacyRule, 0.2, 5.0, 8.0, 0.1, 8000.0, 1);
+            assertTrue(safeRes.isSafe());
+            assertEquals(WeatherRuleEngine.ALERT_GREEN, safeRes.getAlertLevel());
+        }
+
+        CategorySafetyRule mixedValidLegacy = CategorySafetyRule.builder()
+                .categorySlug("cheo-sup-kayak")
+                .categoryName("SUP and Kayaking")
+                .maxWaveHeightM(0.8)
+                .maxWindSpeedKmh(20.0)
+                .fatalThunderstormCodes("abc,999,,82")
+                .build();
+        var validAddedRes = ruleEngine.evaluate(mixedValidLegacy, 0.2, 5.0, 8.0, 0.1, 8000.0, 82);
+        assertFalse(validAddedRes.isSafe());
+        assertEquals(WeatherRuleEngine.ALERT_RED, validAddedRes.getAlertLevel());
+    }
 }

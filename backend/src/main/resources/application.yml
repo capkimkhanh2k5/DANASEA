@@ -160,6 +160,7 @@ app:
     booking-cleanup-delay: ${APP_BOOKING_CLEANUP_DELAY:1m}
     weather-fetch-rate: ${APP_WEATHER_FETCH_RATE:30m}
     sub-order-completion-delay: ${APP_SUB_ORDER_COMPLETION_DELAY:60s}
+    sub-order-completion-dry-run: ${APP_SUB_ORDER_COMPLETION_DRY_RUN:false}
   weather:
     monitoring-cron: ${APP_WEATHER_MONITORING_CRON:0 */30 * * * *}
   transactional-email:
@@ -210,6 +211,15 @@ ai:
   eval-fault:
     enabled: ${APP_AI_EVAL_FAULT_ENABLED:false}
     profile-file: ${APP_AI_EVAL_FAULT_PROFILE_FILE:}
+  knowledge:
+    enabled: ${AI_KNOWLEDGE_ENABLED:true}
+    auto-sync: ${AI_KNOWLEDGE_AUTO_SYNC:true}
+    customer-enabled: ${AI_KNOWLEDGE_CUSTOMER_ENABLED:true}
+    vendor-enabled: ${AI_KNOWLEDGE_VENDOR_ENABLED:false}
+    admin-enabled: ${AI_KNOWLEDGE_ADMIN_ENABLED:false}
+    source-dir: ${AI_KNOWLEDGE_SOURCE_DIR:}
+    max-results: ${AI_KNOWLEDGE_MAX_RESULTS:5}
+    retrieval-timeout-ms: ${AI_KNOWLEDGE_RETRIEVAL_TIMEOUT_MS:250}
 
 danasea:
   payment:

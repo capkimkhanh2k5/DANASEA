@@ -159,7 +159,25 @@ public interface AdminAiDataPort {
         return Optional.empty();
     }
 
+    record SlotWeatherRuleTrace(
+            UUID slotId,
+            UUID serviceId,
+            String categorySlug,
+            OffsetDateTime evaluatedAt,
+            String evaluationStatus,
+            String alertLevel,
+            String appliedCategorySlug,
+            OffsetDateTime appliedRuleUpdatedAt,
+            String appliedThunderstormCodes,
+            OffsetDateTime currentRuleUpdatedAt,
+            String currentThunderstormCodes
+    ) {}
+
     default Optional<AdminVendorDetail> getVendorDetail(UUID vendorId) {
+        return Optional.empty();
+    }
+
+    default Optional<SlotWeatherRuleTrace> getSlotWeatherRuleTrace(UUID slotOrOrderId) {
         return Optional.empty();
     }
 }

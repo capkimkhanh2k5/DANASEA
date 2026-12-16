@@ -3,6 +3,7 @@ package com.danasea.backend.modules.weather.application.dtos;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -110,6 +111,16 @@ public class WeatherInfoDto {
         private Double peakOceanCurrent;
         private Double minVisibility;
         private Integer severeWeatherCode;
+        @Builder.Default
+        private Set<Integer> observedWeatherCodes = Set.of();
+
+        @JsonIgnore
+        public Set<Integer> weatherCodesForEvaluation() {
+            if (observedWeatherCodes != null && !observedWeatherCodes.isEmpty()) {
+                return observedWeatherCodes;
+            }
+            return severeWeatherCode == null ? Set.of() : Set.of(severeWeatherCode);
+        }
         private Double totalPrecipitation;
         private Double maxUvIndex;
         private Double avgHumidity;

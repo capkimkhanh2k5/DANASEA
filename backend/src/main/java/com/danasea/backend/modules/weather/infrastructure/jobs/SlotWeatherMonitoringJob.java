@@ -498,14 +498,14 @@ public class SlotWeatherMonitoringJob {
         }
 
         WeatherRuleEngine.SafetyEvaluationResult evalResult =
-                weatherRuleEngine.evaluate(
+                weatherRuleEngine.evaluateWindow(
                         rule,
                         forecast.getPeakWaveHeight(),
                         forecast.getPeakWindSpeed(),
                         forecast.getPeakWindGust(),
                         forecast.getPeakOceanCurrent(),
                         forecast.getMinVisibility(),
-                        forecast.getSevereWeatherCode());
+                        forecast.weatherCodesForEvaluation());
 
         String currentLevel = evalResult.getAlertLevel();
         if (currentLevel == null) {
@@ -527,6 +527,7 @@ public class SlotWeatherMonitoringJob {
                         "Weather conditions have improved to safe levels: "
                                 + evalResult.getWarningMessage());
                 existingAlert.setEvaluatedAt(OffsetDateTime.now());
+                applyRuleTrace(existingAlert, rule);
                 evaluationRepository.save(existingAlert);
             }
             return false;
@@ -564,7 +565,7 @@ public class SlotWeatherMonitoringJob {
                     existing.setStatus("AWAITING_ADMIN_RESOLUTION");
                     existing.setAlertLevel(WeatherRuleEngine.ALERT_RED);
                     existing.setIsSafe(false);
-                    updateEntityMetrics(existing, forecast, evalResult);
+                    updateEntityMetrics(existing, forecast, evalResult, rule);
                     evaluationRepository.save(existing);
 
                     sendRedAlertNotifications(service, slot, evalResult, true);
@@ -576,7 +577,7 @@ public class SlotWeatherMonitoringJob {
                             "Idempotency: Active RED alert for slot {} severity unchanged. Updating"
                                 + " metrics in-place.",
                             slot.getId());
-                    updateEntityMetrics(existing, forecast, evalResult);
+                    updateEntityMetrics(existing, forecast, evalResult, rule);
                     evaluationRepository.save(existing);
                     return true;
                 }
@@ -588,7 +589,7 @@ public class SlotWeatherMonitoringJob {
                 entity.setIsSafe(false);
                 entity.setAlertLevel(WeatherRuleEngine.ALERT_RED);
                 entity.setStatus("AWAITING_ADMIN_RESOLUTION");
-                updateEntityMetrics(entity, forecast, evalResult);
+                updateEntityMetrics(entity, forecast, evalResult, rule);
                 evaluationRepository.save(entity);
 
                 sendRedAlertNotifications(service, slot, evalResult, false);
@@ -621,7 +622,7 @@ public class SlotWeatherMonitoringJob {
                             "Idempotency: Active YELLOW alert for slot {} severity unchanged."
                                 + " Updating metrics in-place.",
                             slot.getId());
-                    updateEntityMetrics(existing, forecast, evalResult);
+                    updateEntityMetrics(existing, forecast, evalResult, rule);
                     evaluationRepository.save(existing);
                     return true;
                 } else {
@@ -629,7 +630,7 @@ public class SlotWeatherMonitoringJob {
                     existing.setStatus("MONITORING_YELLOW");
                     existing.setAlertLevel(WeatherRuleEngine.ALERT_YELLOW);
                     existing.setIsSafe(true);
-                    updateEntityMetrics(existing, forecast, evalResult);
+                    updateEntityMetrics(existing, forecast, evalResult, rule);
                     evaluationRepository.save(existing);
                     return true;
                 }
@@ -642,7 +643,7 @@ public class SlotWeatherMonitoringJob {
                 entity.setIsSafe(true);
                 entity.setAlertLevel(WeatherRuleEngine.ALERT_YELLOW);
                 entity.setStatus("MONITORING_YELLOW");
-                updateEntityMetrics(entity, forecast, evalResult);
+                updateEntityMetrics(entity, forecast, evalResult, rule);
                 evaluationRepository.save(entity);
 
                 // Send Early Warning to Vendor and Customer
@@ -861,6 +862,14 @@ public class SlotWeatherMonitoringJob {
             SafetyRuleEvaluationJpaEntity entity,
             WeatherInfoDto.TimeWindowForecast forecast,
             WeatherRuleEngine.SafetyEvaluationResult evalResult) {
+        updateEntityMetrics(entity, forecast, evalResult, null);
+    }
+
+    private void updateEntityMetrics(
+            SafetyRuleEvaluationJpaEntity entity,
+            WeatherInfoDto.TimeWindowForecast forecast,
+            WeatherRuleEngine.SafetyEvaluationResult evalResult,
+            CategorySafetyRule rule) {
         entity.setWarningMessage(evalResult.getWarningMessage());
         try {
             entity.setFindingsJson(JSON.writeValueAsString(evalResult.getFindings()));
@@ -869,6 +878,7 @@ public class SlotWeatherMonitoringJob {
             entity.setFindingsJson("[]");
         }
         entity.setEvaluatedAt(OffsetDateTime.now());
+        applyRuleTrace(entity, rule);
         if (forecast != null) {
             entity.setPeakWaveHeightM(forecast.getPeakWaveHeight());
             entity.setPeakWindSpeedKmh(forecast.getPeakWindSpeed());
@@ -877,5 +887,20 @@ public class SlotWeatherMonitoringJob {
             entity.setMinVisibilityM(forecast.getMinVisibility());
             entity.setSevereWeatherCode(forecast.getSevereWeatherCode());
         }
+    }
+
+    private void applyRuleTrace(
+            SafetyRuleEvaluationJpaEntity entity,
+            CategorySafetyRule rule) {
+        if (entity == null || rule == null) {
+            return;
+        }
+        entity.setAppliedCategorySlug(rule.getCategorySlug());
+        entity.setAppliedRuleUpdatedAt(rule.getUpdatedAt());
+        String effectiveCodes = weatherRuleEngine.formatEffectiveFatalCodes(rule);
+        if (effectiveCodes == null || effectiveCodes.isBlank()) {
+            effectiveCodes = rule.getFatalThunderstormCodes();
+        }
+        entity.setAppliedThunderstormCodes(effectiveCodes);
     }
 }

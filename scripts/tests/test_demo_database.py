@@ -84,6 +84,36 @@ class DemoDatabaseAcceptance(unittest.TestCase):
         self.replace()
         self.assertEqual(36, self.sql("SELECT to_json(count(*)) FROM users"))
 
+    def test_01c_replacement_preserves_the_knowledge_corpus(self):
+        self.sql("""
+            INSERT INTO ai_knowledge_documents
+                (doc_id, locale, audience, version, status, title, source_path, content_sha256, corpus_version, body_markdown)
+            VALUES ('demo-corpus-preserve', 'vi', 'customer', '1', 'draft', 'Preserved',
+                    'preserved.md', repeat('a', 64), 'demo-corpus-preserve', 'Original body');
+            INSERT INTO ai_knowledge_sections
+                (document_id, doc_id, locale, audience, section_id, section_order, section_title, content,
+                 normalized_title, normalized_content)
+            SELECT id, doc_id, locale, audience, 'heading', 1, 'Heading', 'Original section', 'heading', 'original section'
+            FROM ai_knowledge_documents WHERE doc_id = 'demo-corpus-preserve';
+            INSERT INTO ai_knowledge_corpus_syncs
+                (corpus_version, manifest_sha256, source_origin, document_count, section_count, status)
+            VALUES ('demo-corpus-preserve', repeat('b', 64), 'test', 1, 1, 'SUCCESS');
+        """)
+        try:
+            self.replace()
+            self.assertEqual(['Original body', 'Original section', 'SUCCESS'], self.sql("""
+                SELECT json_build_array(d.body_markdown, s.content, c.status)
+                FROM ai_knowledge_documents d
+                JOIN ai_knowledge_sections s ON s.document_id = d.id
+                JOIN ai_knowledge_corpus_syncs c ON c.corpus_version = d.corpus_version
+                WHERE d.doc_id = 'demo-corpus-preserve';
+            """))
+        finally:
+            self.sql("""
+                DELETE FROM ai_knowledge_documents WHERE doc_id = 'demo-corpus-preserve';
+                DELETE FROM ai_knowledge_corpus_syncs WHERE corpus_version = 'demo-corpus-preserve';
+            """)
+
     def test_01b_replacement_materializes_bookable_demo_horizon(self):
         result = self.replace()
         schedule = result['demoOperatingSchedule']

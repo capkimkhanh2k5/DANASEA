@@ -16,6 +16,14 @@ const object = (value: unknown): Record<string, unknown> =>
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
 const numeric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+const safePolicyHref = (rawUrl: unknown, rawSectionId?: unknown): string | undefined => {
+  const url = string(rawUrl)?.trim();
+  if (!url) return undefined;
+  const candidate = !url.includes('#') && string(rawSectionId)
+    ? `${url}#${string(rawSectionId)}`
+    : url;
+  return /^\/policy\/[a-z0-9-]+(?:#[A-Za-z0-9_-]+)?$/.test(candidate) ? candidate : undefined;
+};
 
 const date = (value: unknown, language: 'vi' | 'en') => {
   const parts = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -149,6 +157,7 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         UNKNOWN: copy('Chưa xác minh', 'Unverified'),
         STALE: copy('Dự báo hết hạn', 'Forecast expired'),
         PROVISIONAL: copy('Cần kiểm tra lại', 'Recheck required'),
+        CAUTION: copy('Cần lưu ý / xác nhận lại', 'Caution / recheck required'),
         UNSAFE: copy('Điều kiện không phù hợp', 'Unsuitable conditions'),
         ACCEPTABLE: copy('Trong ngưỡng tại lúc kiểm tra', 'Within limits when checked'),
       };
@@ -352,6 +361,55 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
       if (grouping.length) add(copy('Số khách từng gói', 'Guests per package'), grouping.join(' + '));
       return { title: copy('Thông tin đặt chỗ', 'Booking details'), rows,
         note: copy('Kiểm tra giá, phân nhóm và bấm Xác nhận bên dưới khi sẵn sàng (chưa thu tiền tự động).', 'Review pricing and grouping and click Confirm below when ready (no automatic charge).') };
+    }
+    case 'KNOWLEDGE_SOURCES': {
+      const status = string(facts.status) ?? card.status;
+      if (status === 'DISABLED') return null;
+
+      const results = list(facts.results).map(object);
+      if (!results.length) {
+        return {
+          title: copy('Nguồn', 'Source'),
+          rows: [],
+          note: copy(
+            'Chưa có mục chính sách đã duyệt khớp trực tiếp; trợ lý không suy đoán điều khoản chưa xác minh.',
+            'No directly matching approved policy section found; the assistant will not invent unverified terms.',
+          ),
+        };
+      }
+
+      let usedLocaleFallback = status === 'LOCALE_FALLBACK_AVAILABLE';
+      results.forEach((item) => {
+        const sectionTitle = string(item.sectionTitle);
+        const version = string(item.version);
+        if (item.localeFallback === true) {
+          usedLocaleFallback = true;
+        }
+        const label = sectionTitle ? `Policy · ${sectionTitle}` : 'Policy';
+        const href = safePolicyHref(item.canonicalUrl, item.sectionId);
+        rows.push({
+          label,
+          value: version ? `v${version}` : '',
+          href,
+        });
+      });
+
+      const resolvedLocale = string(facts.resolvedLocale);
+      const fallbackNote = resolvedLocale === 'vi'
+        ? copy(
+          'Chưa có bản tiếng Anh đã duyệt cho mục này; đang trích dẫn bản tiếng Việt đã duyệt.',
+          'No approved English translation is published for this section yet; citing the approved Vietnamese source.',
+        )
+        : copy(
+          'Đang hiển thị nguồn tham khảo đã duyệt ở ngôn ngữ thay thế khả dụng.',
+          'Showing the approved reference in the available fallback language.',
+        );
+
+      return {
+        title: copy('Nguồn', 'Source'),
+        rows,
+        note: usedLocaleFallback ? fallbackNote : undefined,
+      };
     }
     default:
       return null;

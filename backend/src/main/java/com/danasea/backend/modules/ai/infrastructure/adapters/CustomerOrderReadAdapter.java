@@ -16,6 +16,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.ai.application.ports.CustomerOrderReadPort;
+import com.danasea.backend.modules.booking.infrastructure.persistence.entities.BookingJpaEntity;
+import com.danasea.backend.modules.booking.infrastructure.persistence.repositories.JpaBookingRepository;
 import com.danasea.backend.modules.order.application.dtos.CancellationPreviewResult;
 import com.danasea.backend.modules.order.application.dtos.GetCancellationPreviewQuery;
 import com.danasea.backend.modules.order.application.dtos.GetOrderDetailQuery;
@@ -29,10 +31,13 @@ import com.danasea.backend.modules.order.domain.services.CustomerRefundEligibili
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
 import com.danasea.backend.modules.service.application.api.CustomerChangeSlotReadApi;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceOptionJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceOptionRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
@@ -46,6 +51,12 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
     private final JpaSubOrderRepository subOrderRepo;
     private final JpaServiceRepository serviceRepo;
     private final JpaServiceSlotRepository slotRepo;
+    @Autowired(required = false)
+    private JpaRefundRepository refundRepo;
+    @Autowired(required = false)
+    private JpaServiceOptionRepository optionRepo;
+    @Autowired(required = false)
+    private JpaBookingRepository bookingRepo;
 
     public CustomerOrderReadAdapter(
             GetOrderDetailUseCase orders,
@@ -99,6 +110,10 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                 .flatMap(List::stream).map(SubOrderJpaEntity::getServiceId).toList());
         Map<UUID, ServiceSlotJpaEntity> slots = loadSlots(subsByMaster.values().stream()
                 .flatMap(List::stream).map(so -> so.getActualSlotId() != null ? so.getActualSlotId() : so.getSlotId()).toList());
+        Map<UUID, ServiceOptionJpaEntity> options = loadOptions(slots.values().stream()
+                .map(ServiceSlotJpaEntity::getOptionId).toList());
+        Map<UUID, OffsetDateTime> bookingHoldDeadlines = loadHoldDeadlines(masters.stream()
+                .map(MasterOrderJpaEntity::getBookingId).toList());
 
         return masters.stream().map(mo -> {
             List<SubOrderJpaEntity> subs = subsByMaster.getOrDefault(mo.getId(), List.of());
@@ -106,6 +121,7 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                 ServiceJpaEntity svc = so.getServiceId() == null ? null : services.get(so.getServiceId());
                 UUID slotId = so.getActualSlotId() != null ? so.getActualSlotId() : so.getSlotId();
                 ServiceSlotJpaEntity slot = slotId == null ? null : slots.get(slotId);
+                ServiceOptionJpaEntity opt = slot == null || slot.getOptionId() == null ? null : options.get(slot.getOptionId());
                 String subCode = (so.getSubOrderCode() != null && !so.getSubOrderCode().isBlank())
                         ? so.getSubOrderCode() : DisplayCodeFormatter.format(so.getId(), "SUB");
                 return new Item(
@@ -121,7 +137,12 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                         slot == null ? null : slot.getStartTime(),
                         slot == null ? null : slot.getEndTime(),
                         svc == null ? null : (svc.getLocationName() != null ? svc.getLocationName() : svc.getAddress()),
-                        so.getCheckedInAt()
+                        so.getCheckedInAt(),
+                        slotId,
+                        so.getWaiverRequired(),
+                        so.getWaiverAccepted(),
+                        opt == null || opt.getOptionType() == null ? null : opt.getOptionType().name(),
+                        so.getCancellationPolicyVersion()
                 );
             }).toList();
             String orderCode = (mo.getOrderCode() != null && !mo.getOrderCode().isBlank())
@@ -133,9 +154,40 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                     mo.getPaymentStatus() == null ? "UNKNOWN" : mo.getPaymentStatus().name(),
                     mo.getTotalAmount(),
                     mo.getCreatedAt(),
-                    items
+                    items,
+                    mo.getPaymentDeadline(),
+                    mo.getBookingId() == null ? null : bookingHoldDeadlines.get(mo.getBookingId())
             );
         }).toList();
+    }
+
+    @Override
+    public List<RefundRecord> readRefunds(UUID userId, UUID orderId) {
+        if (refundRepo == null || userId == null || orderId == null) {
+            return List.of();
+        }
+        UUID masterOrderId = resolveMasterOrderId(orderId);
+        MasterOrderDetailResult order = orders.execute(new GetOrderDetailQuery(userId, masterOrderId, false));
+        List<UUID> subOrderIds = order.subOrders() == null ? List.of()
+                : order.subOrders().stream().map(SubOrderDetailResult::id).toList();
+        if (subOrderIds.isEmpty()) {
+            return List.of();
+        }
+        return refundRepo.findBySubOrderIdInOrderByCreatedAtDesc(subOrderIds).stream()
+                .map(r -> new RefundRecord(
+                        r.getId(),
+                        (r.getRefundCode() != null && !r.getRefundCode().isBlank())
+                                ? r.getRefundCode() : DisplayCodeFormatter.format(r.getId(), "REF"),
+                        r.getSubOrderId(),
+                        r.getStatus() == null ? "UNKNOWN" : r.getStatus().name(),
+                        r.getReason() == null ? "UNKNOWN" : r.getReason().name(),
+                        r.getAmount(),
+                        r.getRefundPercentage(),
+                        r.getProvider() == null ? null : r.getProvider().name(),
+                        r.getCreatedAt(),
+                        r.getProcessedAt()
+                ))
+                .toList();
     }
 
     @Override
@@ -205,10 +257,13 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                         .collect(Collectors.toMap(SubOrderJpaEntity::getId, Function.identity(), (a, b) -> a));
         Map<UUID, ServiceJpaEntity> services = loadServices(subs.stream().map(SubOrderDetailResult::serviceId).toList());
         Map<UUID, ServiceSlotJpaEntity> slots = loadSlots(subs.stream().map(SubOrderDetailResult::slotId).toList());
+        Map<UUID, ServiceOptionJpaEntity> options = loadOptions(slots.values().stream()
+                .map(ServiceSlotJpaEntity::getOptionId).toList());
         List<Item> items = subs.stream().map(item -> {
             SubOrderJpaEntity entity = subEntities.get(item.id());
             ServiceJpaEntity svc = item.serviceId() == null ? null : services.get(item.serviceId());
             ServiceSlotJpaEntity slot = item.slotId() == null ? null : slots.get(item.slotId());
+            ServiceOptionJpaEntity opt = slot == null || slot.getOptionId() == null ? null : options.get(slot.getOptionId());
             String subCode = (entity != null && entity.getSubOrderCode() != null && !entity.getSubOrderCode().isBlank())
                     ? entity.getSubOrderCode() : DisplayCodeFormatter.format(item.id(), "SUB");
             OffsetDateTime checkedInAt = entity == null ? null : entity.getCheckedInAt();
@@ -225,11 +280,18 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                     slot == null ? null : slot.getStartTime(),
                     slot == null ? null : slot.getEndTime(),
                     svc == null ? null : (svc.getLocationName() != null ? svc.getLocationName() : svc.getAddress()),
-                    checkedInAt
+                    checkedInAt,
+                    item.slotId(),
+                    item.waiverRequired(),
+                    item.waiverAccepted(),
+                    opt == null || opt.getOptionType() == null ? null : opt.getOptionType().name(),
+                    item.cancellationPolicyVersion()
             );
         }).toList();
         String orderCode = (order.orderCode() != null && !order.orderCode().isBlank())
                 ? order.orderCode() : DisplayCodeFormatter.format(order.id(), "ORD");
+        OffsetDateTime holdExpiresAt = (bookingRepo == null || order.bookingId() == null)
+                ? null : bookingRepo.findById(order.bookingId()).map(BookingJpaEntity::getHoldExpiresAt).orElse(null);
         return new OwnedOrder(
                 order.id(),
                 orderCode,
@@ -237,8 +299,19 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                 order.paymentStatus() == null ? "UNKNOWN" : order.paymentStatus().name(),
                 order.totalAmount(),
                 order.createdAt(),
-                items
+                items,
+                order.paymentDeadline(),
+                holdExpiresAt
         );
+    }
+
+    private Map<UUID, OffsetDateTime> loadHoldDeadlines(List<UUID> bookingIds) {
+        if (bookingRepo == null || bookingIds == null) return Map.of();
+        List<UUID> clean = bookingIds.stream().filter(id -> id != null).distinct().toList();
+        if (clean.isEmpty()) return Map.of();
+        return bookingRepo.findAllById(clean).stream()
+                .filter(b -> b.getHoldExpiresAt() != null)
+                .collect(Collectors.toMap(BookingJpaEntity::getId, BookingJpaEntity::getHoldExpiresAt, (a, b) -> a));
     }
 
     private Map<UUID, ServiceJpaEntity> loadServices(List<UUID> ids) {
@@ -255,5 +328,13 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
         if (clean.isEmpty()) return Map.of();
         return slotRepo.findAllById(clean).stream()
                 .collect(Collectors.toMap(ServiceSlotJpaEntity::getId, Function.identity()));
+    }
+
+    private Map<UUID, ServiceOptionJpaEntity> loadOptions(List<UUID> ids) {
+        if (optionRepo == null || ids == null) return Map.of();
+        List<UUID> clean = ids.stream().filter(id -> id != null).distinct().toList();
+        if (clean.isEmpty()) return Map.of();
+        return optionRepo.findAllById(clean).stream()
+                .collect(Collectors.toMap(ServiceOptionJpaEntity::getId, Function.identity()));
     }
 }

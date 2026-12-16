@@ -9,17 +9,15 @@ import com.danasea.backend.modules.communication.domain.models.NotificationChann
 import com.danasea.backend.modules.communication.domain.ports.PushNotificationPort;
 import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.repositories.JpaDisputeRepository;
+import com.danasea.backend.modules.order.application.services.SubOrderAutoTransitionWorker;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
-import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
-import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderDisruptionRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
-import com.danasea.backend.modules.service.domain.models.OperationType;
 import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
@@ -29,25 +27,22 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.shared.i18n.LocalizedMessageRef;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AutoCompleteSubOrdersUseCase {
 
     public static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -58,6 +53,7 @@ public class AutoCompleteSubOrdersUseCase {
     private final JpaDisputeRepository disputeRepository;
     private final JpaRefundRepository refundRepository;
     private final JpaSubOrderDisruptionRepository disruptionRepository;
+    private final SubOrderAutoTransitionWorker subOrderAutoTransitionWorker;
 
     @Autowired(required = false)
     private AuditLogInternalApi auditLogInternalApi;
@@ -82,6 +78,66 @@ public class AutoCompleteSubOrdersUseCase {
 
     @Autowired(required = false)
     private JpaServiceOptionRepository serviceOptionRepository;
+
+    @Autowired
+    public AutoCompleteSubOrdersUseCase(
+            JpaSubOrderRepository subOrderRepository,
+            JpaMasterOrderRepository masterOrderRepository,
+            JpaServiceSlotRepository slotRepository,
+            JpaDisputeRepository disputeRepository,
+            JpaRefundRepository refundRepository,
+            JpaSubOrderDisruptionRepository disruptionRepository,
+            SubOrderAutoTransitionWorker subOrderAutoTransitionWorker) {
+        this.subOrderRepository = subOrderRepository;
+        this.masterOrderRepository = masterOrderRepository;
+        this.slotRepository = slotRepository;
+        this.disputeRepository = disputeRepository;
+        this.refundRepository = refundRepository;
+        this.disruptionRepository = disruptionRepository;
+        this.subOrderAutoTransitionWorker = subOrderAutoTransitionWorker;
+    }
+
+    public AutoCompleteSubOrdersUseCase(
+            JpaSubOrderRepository subOrderRepository,
+            JpaMasterOrderRepository masterOrderRepository,
+            JpaServiceSlotRepository slotRepository,
+            JpaDisputeRepository disputeRepository,
+            JpaRefundRepository refundRepository,
+            JpaSubOrderDisruptionRepository disruptionRepository) {
+        this.subOrderRepository = subOrderRepository;
+        this.masterOrderRepository = masterOrderRepository;
+        this.slotRepository = slotRepository;
+        this.disputeRepository = disputeRepository;
+        this.refundRepository = refundRepository;
+        this.disruptionRepository = disruptionRepository;
+        this.subOrderAutoTransitionWorker = new SubOrderAutoTransitionWorker(
+                subOrderRepository,
+                masterOrderRepository,
+                slotRepository,
+                disputeRepository,
+                refundRepository,
+                disruptionRepository,
+                () -> this.auditLogInternalApi);
+    }
+
+    public record BacklogItem(
+            UUID subOrderId,
+            UUID masterOrderId,
+            UUID slotId,
+            SubOrderStatus currentStatus,
+            SubOrderStatus targetStatus,
+            LocalDate slotDate,
+            LocalTime slotStartTime,
+            LocalTime slotEndTime,
+            OffsetDateTime slotEndDateTime,
+            MasterOrderStatus masterStatus
+    ) {}
+
+    public record BacklogReport(
+            OffsetDateTime evaluatedAt,
+            List<BacklogItem> eligibleAutoCompletions,
+            List<BacklogItem> eligibleNoShows
+    ) {}
 
     public List<UUID> findCandidateIds() {
         return subOrderRepository.findCandidateIdsByStatusAndCheckedInAtNotNull(SubOrderStatus.CHECKED_IN);
@@ -144,135 +200,10 @@ public class AutoCompleteSubOrdersUseCase {
         return completedCount;
     }
 
-    @Transactional
     public boolean completeSingleSubOrder(UUID subOrderId, OffsetDateTime now) {
-        var subOrderOpt = subOrderRepository.findByIdForUpdate(subOrderId);
-        if (subOrderOpt.isEmpty()) {
-            return false;
-        }
-
-        SubOrderJpaEntity subOrder = subOrderOpt.get();
-
-        // 1. Kiểm tra trạng thái và điều kiện check-in
-        if (subOrder.getStatus() != SubOrderStatus.CHECKED_IN || subOrder.getCheckedInAt() == null) {
-            return false;
-        }
-
-        // Căn cứ vào slot đã đăng ký gốc (slotId)
-        UUID registeredSlotId = subOrder.getSlotId();
-        if (registeredSlotId == null) {
-            log.warn("SubOrder {} has null slotId, skipping auto-completion", subOrderId);
-            return false;
-        }
-
-        // 2. Tra cứu Slot gốc để xác định mốc kết thúc ca đã đăng ký
-        var slotOpt = slotRepository.findById(registeredSlotId);
-        if (slotOpt.isEmpty()) {
-            log.warn("Service slot {} not found for SubOrder {}", registeredSlotId, subOrderId);
-            return false;
-        }
-
-        ServiceSlotJpaEntity slot = slotOpt.get();
-        if (slot.getDate() == null || slot.getStartTime() == null || slot.getEndTime() == null) {
-            log.warn("Service slot {} has incomplete timing data for SubOrder {}", slot.getId(), subOrderId);
-            return false;
-        }
-
-        // 3. Tính toán chính xác thời điểm kết thúc ca theo Asia/Ho_Chi_Minh (hỗ trợ ca
-        // qua đêm)
-        LocalDate slotDate = slot.getDate();
-        LocalTime startTime = slot.getStartTime();
-        LocalTime endTime = slot.getEndTime();
-        LocalDate endDate = endTime.isBefore(startTime) ? slotDate.plusDays(1) : slotDate;
-        OffsetDateTime slotEndDateTime = LocalDateTime.of(endDate, endTime).atZone(VIETNAM_ZONE).toOffsetDateTime();
-
-        if (now.isBefore(slotEndDateTime)) {
-            // Chưa đến giờ kết thúc ca đăng ký
-            return false;
-        }
-
-        // 3.1. Late Check-in Guard: Không hoàn thành nếu thời điểm quét check-in bị
-        // quét sau khi ca đã kết thúc
-        if (subOrder.getCheckedInAt().isAfter(slotEndDateTime)) {
-            log.warn(
-                    "SubOrder {} checkedInAt ({}) is after slotEndDateTime ({})! Suspicious post-closure scan, skipping auto-completion.",
-                    subOrderId, subOrder.getCheckedInAt(), slotEndDateTime);
-            return false;
-        }
-
-        // 4. Kiểm tra Dispute đang mở hoặc đang xem xét
-        boolean hasActiveDispute = disputeRepository.existsBySubOrderIdAndStatusIn(
-                subOrderId,
-                List.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
-        if (hasActiveDispute) {
-            log.info("SubOrder {} has active dispute, skipping auto-completion", subOrderId);
-            return false;
-        }
-
-        // 5. Kiểm tra Refund toàn diện (Pending & Processed Full Refund)
-        boolean hasPendingRefund = refundRepository.existsBySubOrderIdAndStatusIn(
-                subOrderId,
-                List.of(RefundStatus.PENDING));
-        if (hasPendingRefund) {
-            log.info("SubOrder {} has pending refund, skipping auto-completion", subOrderId);
-            return false;
-        }
-
-        List<RefundJpaEntity> subOrderRefunds = refundRepository.findBySubOrderId(subOrderId);
-        if (subOrderRefunds != null && !subOrderRefunds.isEmpty()) {
-            BigDecimal totalProcessedRefund = subOrderRefunds.stream()
-                    .filter(r -> r.getStatus() == RefundStatus.PROCESSED)
-                    .map(r -> r.getAmount() != null ? r.getAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-            BigDecimal finalAmount = subOrder.getFinalAmount() != null ? subOrder.getFinalAmount() : BigDecimal.ZERO;
-            if (finalAmount.compareTo(BigDecimal.ZERO) > 0 && totalProcessedRefund.compareTo(finalAmount) >= 0) {
-                log.info(
-                        "SubOrder {} has 100% processed refund ({}), skipping auto-completion and ensuring REFUNDED status",
-                        subOrderId, totalProcessedRefund);
-                if (subOrder.getStatus() != SubOrderStatus.REFUNDED) {
-                    subOrder.setStatus(SubOrderStatus.REFUNDED);
-                    subOrderRepository.save(subOrder);
-                }
-                return false;
-            }
-        }
-
-        // 6. Kiểm tra Disruption đang chờ quyết định
-        boolean hasActiveDisruption = disruptionRepository.findBySubOrderIdAndStatus(subOrderId, "AWAITING_DECISION")
-                .isPresent();
-        if (hasActiveDisruption) {
-            log.info("SubOrder {} has active disruption awaiting decision, skipping auto-completion", subOrderId);
-            return false;
-        }
-
-        // 7. Cập nhật trạng thái SubOrder sang COMPLETED
-        subOrder.setStatus(SubOrderStatus.COMPLETED);
-        subOrderRepository.save(subOrder);
-
-        // 8. Cập nhật MasterOrder
-        updateMasterOrderStatus(subOrder.getMasterOrderId());
-
-        // 9. Ghi Audit Log
-        if (auditLogInternalApi != null) {
-            try {
-                auditLogInternalApi.recordTransactionalAuditLog(
-                        null,
-                        "AUTO_COMPLETE_SUB_ORDER",
-                        "SUB_ORDER",
-                        subOrder.getId(),
-                        String.format("{\"slotId\":\"%s\",\"slotEnd\":\"%s\",\"completedAt\":\"%s\"}",
-                                slot.getId(), slotEndDateTime, now));
-            } catch (Exception e) {
-                log.warn("Failed to record audit log for auto-complete sub-order {}", subOrderId, e);
-            }
-        }
-
-        log.info("AUTO_COMPLETE_SUCCESS: SubOrder {} successfully completed at {}", subOrderId, now);
-        return true;
+        return subOrderAutoTransitionWorker.completeSingleSubOrder(subOrderId, now);
     }
 
-    @Transactional
     public int markNoShows(OffsetDateTime now) {
         List<UUID> noShowCandidateIds = findNoShowCandidateIds();
         if (noShowCandidateIds == null || noShowCandidateIds.isEmpty()) {
@@ -282,79 +213,9 @@ public class AutoCompleteSubOrdersUseCase {
         int count = 0;
         for (UUID subOrderId : noShowCandidateIds) {
             try {
-                var subOrderOpt = subOrderRepository.findByIdForUpdate(subOrderId);
-                if (subOrderOpt.isEmpty()) {
-                    continue;
+                if (subOrderAutoTransitionWorker.markSingleNoShow(subOrderId, now)) {
+                    count++;
                 }
-                SubOrderJpaEntity subOrder = subOrderOpt.get();
-                if (subOrder.getStatus() != SubOrderStatus.CONFIRMED || subOrder.getCheckedInAt() != null) {
-                    continue;
-                }
-                if (subOrder.getSlotId() == null) {
-                    continue;
-                }
-
-                // Nếu đơn con đã có lý do hủy (hủy do vendor, thời tiết, sự cố) -> Tuyệt đối không đánh dấu NO_SHOW
-                if (subOrder.getCancellationReason() != null) {
-                    continue;
-                }
-
-                var slotOpt = slotRepository.findById(subOrder.getSlotId());
-                if (slotOpt.isEmpty()) {
-                    continue;
-                }
-                ServiceSlotJpaEntity slot = slotOpt.get();
-                if (slot.getDate() == null || slot.getStartTime() == null || slot.getEndTime() == null) {
-                    continue;
-                }
-
-                LocalDate slotDate = slot.getDate();
-                LocalTime startTime = slot.getStartTime();
-                LocalTime endTime = slot.getEndTime();
-                LocalDate endDate = endTime.isBefore(startTime) ? slotDate.plusDays(1) : slotDate;
-                OffsetDateTime slotEndDateTime = LocalDateTime.of(endDate, endTime).atZone(VIETNAM_ZONE)
-                        .toOffsetDateTime();
-
-                if (now.isBefore(slotEndDateTime)) {
-                    // Ca chưa kết thúc, chưa xác định NO_SHOW
-                    continue;
-                }
-
-                if (slot.getStatus() == SlotStatus.CANCELLED) {
-                    // Ca bị hủy bởi nhà cung cấp/hệ thống (thời tiết xấu, sự cố) -> Tuyệt đối không đánh dấu NO_SHOW
-                    continue;
-                }
-
-                // Không đánh dấu NO_SHOW nếu đơn đã có yêu cầu hoàn tiền hoặc hoàn tiền đã xử lý
-                if (refundRepository.existsBySubOrderId(subOrderId)) {
-                    continue;
-                }
-
-                // Kiểm tra không có Dispute hay Disruption đang chờ
-                boolean hasActiveDispute = disputeRepository.existsBySubOrderIdAndStatusIn(
-                        subOrderId, List.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
-                boolean hasActiveDisruption = disruptionRepository
-                        .findBySubOrderIdAndStatus(subOrderId, "AWAITING_DECISION").isPresent();
-                if (hasActiveDispute || hasActiveDisruption) {
-                    continue;
-                }
-
-                subOrder.setStatus(SubOrderStatus.NO_SHOW);
-                subOrderRepository.save(subOrder);
-                updateMasterOrderStatus(subOrder.getMasterOrderId());
-
-                if (auditLogInternalApi != null) {
-                    auditLogInternalApi.recordTransactionalAuditLog(
-                            null,
-                            "MARK_SUB_ORDER_NO_SHOW",
-                            "SUB_ORDER",
-                            subOrderId,
-                            String.format(
-                                    "{\"slotId\":\"%s\",\"reason\":\"Customer did not check in\",\"markedAt\":\"%s\"}",
-                                    slot.getId(), now));
-                }
-                count++;
-                log.info("NO_SHOW_MARKED: SubOrder {} marked as NO_SHOW (slotEnd: {})", subOrderId, slotEndDateTime);
             } catch (Exception e) {
                 log.error("Failed to mark NO_SHOW for sub-order {}", subOrderId, e);
             }
@@ -362,7 +223,67 @@ public class AutoCompleteSubOrdersUseCase {
         return count;
     }
 
-    @Transactional
+    public BacklogReport inspectPendingBacklog(OffsetDateTime now) {
+        List<BacklogItem> autoCompletions = inspectCandidates(findCandidateIds(), true, now);
+        List<BacklogItem> noShows = inspectCandidates(findNoShowCandidateIds(), false, now);
+        return new BacklogReport(now, autoCompletions, noShows);
+    }
+
+    private List<BacklogItem> inspectCandidates(List<UUID> candidateIds, boolean forAutoComplete, OffsetDateTime now) {
+        if (candidateIds == null || candidateIds.isEmpty()) {
+            return List.of();
+        }
+        List<BacklogItem> items = new ArrayList<>();
+        for (UUID subOrderId : candidateIds) {
+            try {
+                var subOpt = subOrderRepository.findById(subOrderId);
+                if (subOpt.isEmpty()) {
+                    continue;
+                }
+                SubOrderJpaEntity subOrder = subOpt.get();
+                ServiceSlotJpaEntity matchedSlot = null;
+                OffsetDateTime slotEnd = null;
+                if (forAutoComplete) {
+                    var res = subOrderAutoTransitionWorker.evaluateCompleteEligibility(subOrder, now);
+                    if (!res.eligible()) {
+                        continue;
+                    }
+                    matchedSlot = res.slot();
+                    slotEnd = res.slotEndDateTime();
+                } else {
+                    var resOpt = subOrderAutoTransitionWorker.evaluateNoShowEligibility(subOrder, now);
+                    if (resOpt.isEmpty()) {
+                        continue;
+                    }
+                    matchedSlot = resOpt.get().slot();
+                    slotEnd = resOpt.get().slotEndDateTime();
+                }
+
+                MasterOrderStatus masterStatus = null;
+                if (subOrder.getMasterOrderId() != null) {
+                    masterStatus = masterOrderRepository.findById(subOrder.getMasterOrderId())
+                            .map(MasterOrderJpaEntity::getStatus)
+                            .orElse(null);
+                }
+
+                items.add(new BacklogItem(
+                        subOrder.getId(),
+                        subOrder.getMasterOrderId(),
+                        subOrder.getSlotId(),
+                        subOrder.getStatus(),
+                        forAutoComplete ? SubOrderStatus.COMPLETED : SubOrderStatus.NO_SHOW,
+                        matchedSlot.getDate(),
+                        matchedSlot.getStartTime(),
+                        matchedSlot.getEndTime(),
+                        slotEnd,
+                        masterStatus));
+            } catch (Exception e) {
+                log.warn("Failed to inspect backlog candidate {}", subOrderId, e);
+            }
+        }
+        return items;
+    }
+
     public int notifyOverdueCheckins(OffsetDateTime now) {
         if (sendNotificationUseCase == null) {
             return 0;
@@ -407,21 +328,14 @@ public class AutoCompleteSubOrdersUseCase {
                 OffsetDateTime startDateTime = LocalDateTime.of(slotDate, startTime).atZone(VIETNAM_ZONE).toOffsetDateTime();
                 OffsetDateTime endDateTime = LocalDateTime.of(endDate, endTime).atZone(VIETNAM_ZONE).toOffsetDateTime();
 
-                // Xác định OperationType của dịch vụ
-                OperationType opType = OperationType.FIXED_DEPARTURE;
                 String serviceName = "Dịch vụ";
-                Integer durationMinutes = null;
                 if (serviceRepository != null && subOrder.getServiceId() != null) {
                     var serviceOpt = serviceRepository.findById(subOrder.getServiceId());
                     if (serviceOpt.isPresent()) {
                         ServiceJpaEntity serviceEntity = serviceOpt.get();
-                        if (serviceEntity.getOperationType() != null) {
-                            opType = serviceEntity.getOperationType();
-                        }
                         if (serviceEntity.getName() != null && !serviceEntity.getName().isBlank()) {
                             serviceName = serviceEntity.getName();
                         }
-                        durationMinutes = serviceEntity.getDurationMinutes();
                     }
                 }
 
@@ -540,7 +454,6 @@ public class AutoCompleteSubOrdersUseCase {
         return notifiedCount;
     }
 
-    @Transactional
     public int notifyPrivateLateReminders(OffsetDateTime now) {
         if (sendNotificationUseCase == null) {
             return 0;
@@ -702,49 +615,6 @@ public class AutoCompleteSubOrdersUseCase {
     }
 
     void updateMasterOrderStatus(UUID masterOrderId) {
-        if (masterOrderId == null) {
-            return;
-        }
-
-        var masterOrderOpt = masterOrderRepository.findByIdForUpdate(masterOrderId);
-        if (masterOrderOpt.isEmpty()) {
-            return;
-        }
-
-        MasterOrderJpaEntity masterOrder = masterOrderOpt.get();
-        if (masterOrder.getStatus() == MasterOrderStatus.CANCELLED) {
-            // Không ghi đè trạng thái CANCELLED
-            return;
-        }
-
-        List<SubOrderJpaEntity> allSubs = subOrderRepository.findByMasterOrderId(masterOrderId);
-        if (allSubs.isEmpty()) {
-            return;
-        }
-
-        long completedCount = allSubs.stream().filter(s -> s.getStatus() == SubOrderStatus.COMPLETED).count();
-        long partiallyRefundedCount = allSubs.stream().filter(s -> s.getStatus() == SubOrderStatus.PARTIALLY_REFUNDED).count();
-        boolean allTerminal = allSubs.stream().allMatch(s -> s.getStatus() != null && s.getStatus().isTerminal());
-
-        // Phân biệt hoàn tất vòng đời đơn mẹ với việc từng dịch vụ có được cung cấp thành công hay không:
-        // 1. Nếu toàn bộ SubOrder đều COMPLETED -> MasterOrder: COMPLETED (tất cả dịch vụ đã diễn ra trọn vẹn)
-        // 2. Nếu có dịch vụ COMPLETED hoặc PARTIALLY_REFUNDED nhưng có SubOrder khác NO_SHOW / REFUNDED / CANCELLED:
-        //    -> MasterOrder: PARTIALLY_COMPLETED (chỉ một phần dịch vụ trong đơn được cung cấp thành công)
-        // 3. Nếu KHÔNG CÓ dịch vụ nào được cung cấp (tất cả SubOrder đều NO_SHOW, hoặc NO_SHOW + REFUNDED, hoặc CANCELLED):
-        //    -> MasterOrder: CANCELLED (vòng đời đơn kết thúc mà không có dịch vụ nào được trải nghiệm thành công)
-        if (allTerminal) {
-            if (completedCount == allSubs.size()) {
-                masterOrder.setStatus(MasterOrderStatus.COMPLETED);
-            } else if (completedCount > 0 || partiallyRefundedCount > 0) {
-                masterOrder.setStatus(MasterOrderStatus.PARTIALLY_COMPLETED);
-            } else {
-                masterOrder.setStatus(MasterOrderStatus.CANCELLED);
-            }
-        } else if (completedCount > 0 || partiallyRefundedCount > 0) {
-            masterOrder.setStatus(MasterOrderStatus.PARTIALLY_COMPLETED);
-        }
-
-        masterOrderRepository.save(masterOrder);
-        log.info("MasterOrder {} status updated to {}", masterOrderId, masterOrder.getStatus());
+        subOrderAutoTransitionWorker.updateMasterOrderStatus(masterOrderId);
     }
 }

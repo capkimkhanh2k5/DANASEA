@@ -1,0 +1,762 @@
+{
+  "schemaVersion": 1,
+  "baselineCommit": "ae0b33eb9ac7bff53dd2a3fea1d4c6da6c81c87d",
+  "reviewedOn": "2026-12-13",
+  "corpusVersion": "2026.12.15-full-indexed.3",
+  "documents": [
+    {
+      "id": "customer-booking-check-in",
+      "path": "knowledge/customer/booking-and-check-in.vi.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Customer Ops",
+      "reviewItems": [
+        "POL-01",
+        "POL-05",
+        "POL-06",
+        "POL-07"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/checkin/domain/services/CheckinWindowPolicy.java",
+        "backend/src/main/java/com/danasea/backend/modules/checkin/application/usecases/GenerateCheckinQrUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/AcceptSubOrderWaiverUseCase.java"
+      ],
+      "referenceIds": [
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/booking-guide",
+      "sectionIds": [
+        "select-and-hold",
+        "group-and-waiver",
+        "payment-and-qr",
+        "shared-and-private",
+        "before-departure"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-booking-check-in",
+      "path": "knowledge/customer/booking-and-check-in.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Customer Ops",
+      "reviewItems": [
+        "POL-01",
+        "POL-05",
+        "POL-06",
+        "POL-07"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/checkin/domain/services/CheckinWindowPolicy.java",
+        "backend/src/main/java/com/danasea/backend/modules/checkin/application/usecases/GenerateCheckinQrUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/AcceptSubOrderWaiverUseCase.java"
+      ],
+      "referenceIds": [
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/booking-guide",
+      "sectionIds": [
+        "select-and-hold",
+        "group-and-waiver",
+        "payment-and-qr",
+        "shared-and-private",
+        "before-departure"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-refund-support",
+      "path": "knowledge/customer/refunds-and-support.vi.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Customer Ops + Finance",
+      "reviewItems": [
+        "POL-02",
+        "POL-03",
+        "POL-04"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/order/domain/services/RefundPolicyEngine.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/GetCancellationPreviewUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/CustomerSupportRequestUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-03",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/refund",
+      "sectionIds": [
+        "cancellation-preview",
+        "weather-and-operator-changes",
+        "reschedule-request",
+        "dispute-and-refund-status"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-refund-support",
+      "path": "knowledge/customer/refunds-and-support.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Customer Ops + Finance",
+      "reviewItems": [
+        "POL-02",
+        "POL-03",
+        "POL-04"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/order/domain/services/RefundPolicyEngine.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/GetCancellationPreviewUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/CustomerSupportRequestUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-03",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/refund",
+      "sectionIds": [
+        "cancellation-preview",
+        "weather-and-operator-changes",
+        "reschedule-request",
+        "dispute-and-refund-status"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-weather",
+      "path": "knowledge/customer/weather-and-sea-safety.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Customer Ops",
+      "reviewItems": [
+        "POL-03",
+        "POL-11",
+        "POL-13"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/weather/domain/services/WeatherRuleEngine.java",
+        "backend/src/main/java/com/danasea/backend/modules/weather/application/usecases/CheckAdvanceBookingSafetyUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/infrastructure/adapters/TravelWeatherAdapter.java"
+      ],
+      "referenceIds": [
+        "VN-07",
+        "REF-01"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/safety",
+      "sectionIds": [
+        "assessment-colours",
+        "forecast-confidence",
+        "marine-measurements",
+        "official-bulletins"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-weather",
+      "path": "knowledge/customer/weather-and-sea-safety.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Customer Ops",
+      "reviewItems": [
+        "POL-03",
+        "POL-11",
+        "POL-13"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/weather/domain/services/WeatherRuleEngine.java",
+        "backend/src/main/java/com/danasea/backend/modules/weather/application/usecases/CheckAdvanceBookingSafetyUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/infrastructure/adapters/TravelWeatherAdapter.java"
+      ],
+      "referenceIds": [
+        "VN-07",
+        "REF-01"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/safety",
+      "sectionIds": [
+        "assessment-colours",
+        "forecast-confidence",
+        "marine-measurements",
+        "official-bulletins"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-participation-conservation",
+      "path": "knowledge/customer/participation-and-conservation.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Vendor Ops",
+      "reviewItems": [
+        "POL-06",
+        "POL-10"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "docs/BE_WorkFlows/Booking/vendor-departure-operations.md"
+      ],
+      "referenceIds": [
+        "VN-05",
+        "VN-06",
+        "DN-01",
+        "DN-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/conservation",
+      "sectionIds": [
+        "participation-requirements",
+        "coral-and-marine-protection"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-participation-conservation",
+      "path": "knowledge/customer/participation-and-conservation.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Vendor Ops",
+      "reviewItems": [
+        "POL-06",
+        "POL-10"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "docs/BE_WorkFlows/Booking/vendor-departure-operations.md"
+      ],
+      "referenceIds": [
+        "VN-05",
+        "VN-06",
+        "DN-01",
+        "DN-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/conservation",
+      "sectionIds": [
+        "participation-requirements",
+        "coral-and-marine-protection"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "customer-privacy-account",
+      "path": "knowledge/customer/privacy-and-account.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.1",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Privacy/Legal + Customer Ops",
+      "reviewItems": [
+        "POL-08"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-04",
+        "REF-04"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/privacy",
+      "sectionIds": [
+        "account-security",
+        "data-categories",
+        "data-requests"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "customer-privacy-account",
+      "path": "knowledge/customer/privacy-and-account.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.1",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Privacy/Legal + Customer Ops",
+      "reviewItems": [
+        "POL-08"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-04",
+        "REF-04"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/privacy",
+      "sectionIds": [
+        "account-security",
+        "data-categories",
+        "data-requests"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "customer-discovery-reviews",
+      "path": "knowledge/customer/discovery-and-reviews.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Customer Ops",
+      "reviewItems": [
+        "POL-09"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/DiscoverServicesUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/service/infrastructure/persistence/adapters/AiCatalogCandidateReader.java",
+        "backend/src/main/java/com/danasea/backend/modules/operation/application/usecases/CreateReviewUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-13T00:00:00Z",
+      "canonicalUrl": "/policy/terms",
+      "sectionIds": [
+        "discovery-search",
+        "compare-promos-itinerary",
+        "reviews-guidelines"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "customer-discovery-reviews",
+      "path": "knowledge/customer/discovery-and-reviews.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Customer Ops",
+      "reviewItems": [
+        "POL-09"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/DiscoverServicesUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/service/infrastructure/persistence/adapters/AiCatalogCandidateReader.java",
+        "backend/src/main/java/com/danasea/backend/modules/operation/application/usecases/CreateReviewUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/policy/terms",
+      "sectionIds": [
+        "discovery-search",
+        "compare-promos-itinerary",
+        "reviews-guidelines"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "vendor-onboarding-listings",
+      "path": "knowledge/vendor/onboarding-and-listings.md",
+      "audience": "vendor",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Safety",
+      "reviewItems": [
+        "POL-06",
+        "POL-07",
+        "POL-09",
+        "POL-10"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/vendor/presentation/controllers/VendorProfileController.java",
+        "backend/src/main/java/com/danasea/backend/modules/admin/application/usecases/ReviewVendorDocumentUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/service/application/usecases/SubmitServiceForReviewUseCase.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "VN-05",
+        "VN-06",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/onboarding-listings",
+      "sectionIds": [
+        "partner-profile",
+        "prepare-listing",
+        "listing-optimizer"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "vendor-onboarding-listings",
+      "path": "knowledge/vendor/onboarding-and-listings.en.md",
+      "audience": "vendor",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Safety",
+      "reviewItems": [
+        "POL-06",
+        "POL-07",
+        "POL-09",
+        "POL-10"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/vendor/presentation/controllers/VendorProfileController.java",
+        "backend/src/main/java/com/danasea/backend/modules/admin/application/usecases/ReviewVendorDocumentUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/service/application/usecases/SubmitServiceForReviewUseCase.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "VN-05",
+        "VN-06",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/onboarding-listings",
+      "sectionIds": [
+        "partner-profile",
+        "prepare-listing",
+        "listing-optimizer"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "vendor-departures-incidents",
+      "path": "knowledge/vendor/departure-and-incidents.md",
+      "audience": "vendor",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Safety",
+      "reviewItems": [
+        "POL-03",
+        "POL-05",
+        "POL-10",
+        "POL-11",
+        "POL-12",
+        "POL-13"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Booking/vendor-departure-operations.md",
+        "backend/src/main/java/com/danasea/backend/modules/checkin/domain/services/CheckinWindowPolicy.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/VendorSlotAdvisorUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-06",
+        "VN-07",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/departures-incidents",
+      "sectionIds": [
+        "before-opening-slot",
+        "checkin-and-noshow",
+        "stop-departure-emergency"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "vendor-departures-incidents",
+      "path": "knowledge/vendor/departure-and-incidents.en.md",
+      "audience": "vendor",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Safety",
+      "reviewItems": [
+        "POL-03",
+        "POL-05",
+        "POL-10",
+        "POL-11",
+        "POL-12",
+        "POL-13"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Booking/vendor-departure-operations.md",
+        "backend/src/main/java/com/danasea/backend/modules/checkin/domain/services/CheckinWindowPolicy.java",
+        "backend/src/main/java/com/danasea/backend/modules/ai/application/usecases/VendorSlotAdvisorUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-06",
+        "VN-07",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/departures-incidents",
+      "sectionIds": [
+        "before-opening-slot",
+        "checkin-and-noshow",
+        "stop-departure-emergency"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "vendor-reviews-settlement",
+      "path": "knowledge/vendor/reviews-and-settlement.md",
+      "audience": "vendor",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Finance",
+      "reviewItems": [
+        "POL-07",
+        "POL-09",
+        "POL-12"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Review/docs.md",
+        "docs/BE_WorkFlows/Dispute/docs.md",
+        "docs/BE_WorkFlows/Order_Payment/Admin_Transaction_Refund_Management_Workflows.md",
+        "backend/src/main/java/com/danasea/backend/modules/settlement/presentation/controllers/VendorPayoutRequestController.java"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/reviews-settlement",
+      "sectionIds": [
+        "respond-reviews",
+        "respond-disputes",
+        "settlements-payouts"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "vendor-reviews-settlement",
+      "path": "knowledge/vendor/reviews-and-settlement.en.md",
+      "audience": "vendor",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Vendor Ops + Finance",
+      "reviewItems": [
+        "POL-07",
+        "POL-09",
+        "POL-12"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Review/docs.md",
+        "docs/BE_WorkFlows/Dispute/docs.md",
+        "docs/BE_WorkFlows/Order_Payment/Admin_Transaction_Refund_Management_Workflows.md",
+        "backend/src/main/java/com/danasea/backend/modules/settlement/presentation/controllers/VendorPayoutRequestController.java"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "REF-02",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/vendor/sop/reviews-settlement",
+      "sectionIds": [
+        "respond-reviews",
+        "respond-disputes",
+        "settlements-payouts"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "admin-cases-refunds-risk",
+      "path": "knowledge/admin/cases-refunds-and-risk.md",
+      "audience": "admin",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Support Ops + Finance",
+      "reviewItems": [
+        "POL-02",
+        "POL-04",
+        "POL-09",
+        "POL-12"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Dispute/docs.md",
+        "backend/src/main/java/com/danasea/backend/modules/dispute/application/usecases/ResolveDisputeUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/domain/services/RefundPolicyEngine.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-02",
+        "VN-03",
+        "REF-02"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/cases-refunds-risk",
+      "sectionIds": [
+        "intake-routing",
+        "dispute-assessment",
+        "refund-reconciliation",
+        "risk-moderation"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "admin-cases-refunds-risk",
+      "path": "knowledge/admin/cases-refunds-and-risk.en.md",
+      "audience": "admin",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Support Ops + Finance",
+      "reviewItems": [
+        "POL-02",
+        "POL-04",
+        "POL-09",
+        "POL-12"
+      ],
+      "repoSources": [
+        "docs/BE_WorkFlows/Dispute/docs.md",
+        "backend/src/main/java/com/danasea/backend/modules/dispute/application/usecases/ResolveDisputeUseCase.java",
+        "backend/src/main/java/com/danasea/backend/modules/order/domain/services/RefundPolicyEngine.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-02",
+        "VN-03",
+        "REF-02"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/cases-refunds-risk",
+      "sectionIds": [
+        "intake-routing",
+        "dispute-assessment",
+        "refund-reconciliation",
+        "risk-moderation"
+      ],
+      "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "admin-weather-vendor-reporting",
+      "path": "knowledge/admin/weather-vendor-and-reporting.md",
+      "audience": "admin",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Admin Ops",
+      "reviewItems": [
+        "POL-03",
+        "POL-07",
+        "POL-08",
+        "POL-09",
+        "POL-11",
+        "POL-12",
+        "POL-13"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/weather/domain/models/WeatherAlertStatus.java",
+        "backend/src/main/java/com/danasea/backend/modules/weather/infrastructure/jobs/SlotWeatherMonitoringJob.java",
+        "backend/src/main/java/com/danasea/backend/modules/admin/application/usecases/ReviewVendorDocumentUseCase.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "VN-04",
+        "VN-06",
+        "VN-07",
+        "REF-01",
+        "REF-04"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/weather-vendor-reporting",
+      "sectionIds": [
+        "weather-alerts",
+        "vendor-listing-review",
+        "reporting-settlements",
+        "privacy-and-withdrawal"
+      ],
+      "approvedOn": "2026-12-13"
+    },
+    {
+      "id": "admin-weather-vendor-reporting",
+      "path": "knowledge/admin/weather-vendor-and-reporting.en.md",
+      "audience": "admin",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Safety + Admin Ops",
+      "reviewItems": [
+        "POL-03",
+        "POL-07",
+        "POL-08",
+        "POL-09",
+        "POL-11",
+        "POL-12",
+        "POL-13"
+      ],
+      "repoSources": [
+        "backend/src/main/java/com/danasea/backend/modules/weather/domain/models/WeatherAlertStatus.java",
+        "backend/src/main/java/com/danasea/backend/modules/weather/infrastructure/jobs/SlotWeatherMonitoringJob.java",
+        "backend/src/main/java/com/danasea/backend/modules/admin/application/usecases/ReviewVendorDocumentUseCase.java",
+        "backend/docs/AI-API.md"
+      ],
+      "referenceIds": [
+        "VN-01",
+        "VN-04",
+        "VN-06",
+        "VN-07",
+        "REF-01",
+        "REF-04"
+      ],
+      "effectiveFrom": "2026-12-15T00:00:00Z",
+      "canonicalUrl": "/admin/sop/weather-vendor-reporting",
+      "sectionIds": [
+        "weather-alerts",
+        "vendor-listing-review",
+        "reporting-settlements",
+        "privacy-and-withdrawal"
+      ],
+      "approvedOn": "2026-12-15"
+    }
+  ]
+}

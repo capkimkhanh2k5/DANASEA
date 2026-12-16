@@ -7,18 +7,39 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+
+import com.danasea.backend.modules.ai.infrastructure.knowledge.AiKnowledgeProperties;
 
 @Service
 public class AIToolRegistry {
 
-    private static final List<Map<String, Object>> CANONICAL_DEFINITIONS = buildCanonicalDefinitions();
+    private static final List<Map<String, Object>> CANONICAL_DEFINITIONS = buildCanonicalDefinitions(false);
+    private static final List<Map<String, Object>> CANONICAL_WITH_KNOWLEDGE = buildCanonicalDefinitions(true);
+
+    private final AiKnowledgeProperties knowledgeProperties;
+
+    public AIToolRegistry() {
+        this.knowledgeProperties = null;
+    }
+
+    @Autowired
+    public AIToolRegistry(ObjectProvider<AiKnowledgeProperties> knowledgePropertiesProvider) {
+        this.knowledgeProperties = knowledgePropertiesProvider == null
+                ? null
+                : knowledgePropertiesProvider.getIfAvailable();
+    }
 
     public List<Map<String, Object>> getToolDefinitions() {
+        if (knowledgeProperties != null && knowledgeProperties.isEnabledForRole("CUSTOMER")) {
+            return CANONICAL_WITH_KNOWLEDGE;
+        }
         return CANONICAL_DEFINITIONS;
     }
 
-    private static List<Map<String, Object>> buildCanonicalDefinitions() {
+    private static List<Map<String, Object>> buildCanonicalDefinitions(boolean includeKnowledgeSearch) {
         List<Map<String, Object>> coreTools = List.of(
             Map.of(
                 "name", "get_service_detail",
@@ -99,8 +120,22 @@ public class AIToolRegistry {
                 )
             )
         );
-        return Stream.concat(coreTools.stream(), CustomerFeatureToolDefinitions.definitions().stream())
-                .map(AIToolRegistry::canonicalizeMap)
+        Stream<Map<String, Object>> stream = Stream.concat(
+                coreTools.stream(),
+                CustomerFeatureToolDefinitions.definitions().stream());
+        if (includeKnowledgeSearch) {
+            Map<String, Object> searchKnowledgeTool = Map.of(
+                    "name", "search_knowledge",
+                    "description", "Search DANASEA approved platform help articles and policies (booking holds, waivers, check-in QR, cancellation preview, reschedule, disputes, weather colour meanings, conservation, and reviews) with canonical policy links",
+                    "parameters", Map.of(
+                            "type", "object",
+                            "properties", Map.of(
+                                    "query", Map.of("type", "string", "description", "Focused search query in Vietnamese or English"),
+                                    "limit", Map.of("type", "integer", "description", "Maximum number of relevant sections to return (1 to 5)")),
+                            "required", List.of("query")));
+            stream = Stream.concat(stream, Stream.of(searchKnowledgeTool));
+        }
+        return stream.map(AIToolRegistry::canonicalizeMap)
                 .toList();
     }
 
