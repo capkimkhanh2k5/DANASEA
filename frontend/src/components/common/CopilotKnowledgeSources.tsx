@@ -1,51 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useLanguageStore } from '../../store/useLanguageStore';
-
-export const knowledgeSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export interface CopilotKnowledgePill {
-  href: string;
-  label: string;
-  title: string;
-  locale: 'vi' | 'en';
-  version: string;
-}
-
-export function extractCopilotKnowledgeSources(
-  data: unknown,
-  role: 'vendor' | 'admin',
-): CopilotKnowledgePill[] {
-  if (!data || typeof data !== 'object' || !('results' in data) || !Array.isArray(data.results)) {
-    return [];
-  }
-
-  const sources = new Map<string, CopilotKnowledgePill>();
-  for (const item of data.results) {
-    if (!item || typeof item !== 'object') continue;
-    const { docId, sectionId, canonicalUrl, sectionTitle, locale, version } = item as Record<string, unknown>;
-    if (
-      typeof docId !== 'string' ||
-      !knowledgeSlug.test(docId) ||
-      typeof sectionId !== 'string' ||
-      !knowledgeSlug.test(sectionId) ||
-      (locale !== 'vi' && locale !== 'en') ||
-      typeof sectionTitle !== 'string' ||
-      typeof version !== 'string'
-    ) {
-      continue;
-    }
-    const publicPolicy =
-      typeof canonicalUrl === 'string' &&
-      /^\/policy\/[a-z0-9-]+#[a-z0-9-]+$/.test(canonicalUrl) &&
-      canonicalUrl.endsWith(`#${sectionId}`);
-    const href = publicPolicy ? canonicalUrl : `/${role}/knowledge/${docId}?locale=${locale}#${sectionId}`;
-    const label = `${publicPolicy ? 'Policy' : 'SOP'} · ${sectionTitle}`;
-    if (!sources.has(href)) {
-      sources.set(href, { href, label, title: sectionTitle, locale, version });
-    }
-  }
-  return Array.from(sources.values());
-}
+import { extractCopilotKnowledgeSources } from '../../utils/knowledgeSources';
 
 export function CopilotKnowledgeSources({
   data, role,

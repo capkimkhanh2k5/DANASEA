@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import { knowledgeSlug } from '../../components/common/CopilotKnowledgeSources';
+import { knowledgeSlug, scrollToKnowledgeAnchor } from '../../utils/knowledgeSources';
 import { apiClient } from '../../services/apiClient';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -10,28 +10,6 @@ interface KnowledgeDocument {
   locale: 'vi' | 'en';
   version: string;
   sections: { sectionId: string; sectionTitle: string; content: string }[];
-}
-
-export function scrollToKnowledgeAnchor(
-  hash: string,
-  lookupElement: (id: string) => { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null = (id) =>
-    typeof document === 'undefined' ? null : document.getElementById(id),
-): boolean {
-  if (!hash) return false;
-  const raw = hash.replace(/^#/, '');
-  if (!raw) return false;
-  let targetId = raw;
-  try {
-    targetId = decodeURIComponent(raw);
-  } catch {
-    targetId = raw;
-  }
-  const element = lookupElement(targetId);
-  if (element && typeof element.scrollIntoView === 'function') {
-    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    return true;
-  }
-  return false;
 }
 
 export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
