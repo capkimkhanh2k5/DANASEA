@@ -246,8 +246,34 @@ public final class TravelQueryParser {
     public static String requestedOptionType(String text) {
         String normalized = normalize(text).replace('-', ' ');
         if (normalized.isBlank()) return null;
-        if (OPTION_PRIVATE_CUE.matcher(normalized).find()) return "PRIVATE";
-        if (OPTION_SHARED_CUE.matcher(normalized).find()) return "SHARED";
+        boolean affirmPrivate = false;
+        boolean negatePrivate = false;
+        boolean affirmShared = false;
+        boolean negateShared = false;
+        for (String clause : ACTIVITY_CLAUSE_BOUNDARY.split(normalized.replaceAll("[,.;?!\\n]+", ","))) {
+            String trimmed = clause == null ? "" : clause.trim();
+            if (trimmed.isBlank()) continue;
+            Matcher pm = OPTION_PRIVATE_CUE.matcher(trimmed);
+            while (pm.find()) {
+                if (NEGATION_CUE.matcher(trimmed.substring(0, pm.start())).find()) {
+                    negatePrivate = true;
+                } else {
+                    affirmPrivate = true;
+                }
+            }
+            Matcher sm = OPTION_SHARED_CUE.matcher(trimmed);
+            while (sm.find()) {
+                if (NEGATION_CUE.matcher(trimmed.substring(0, sm.start())).find()) {
+                    negateShared = true;
+                } else {
+                    affirmShared = true;
+                }
+            }
+        }
+        if (affirmPrivate && !affirmShared) return "PRIVATE";
+        if (affirmShared && !affirmPrivate) return "SHARED";
+        if (negatePrivate && !negateShared) return "SHARED";
+        if (negateShared && !negatePrivate) return "PRIVATE";
         return null;
     }
 

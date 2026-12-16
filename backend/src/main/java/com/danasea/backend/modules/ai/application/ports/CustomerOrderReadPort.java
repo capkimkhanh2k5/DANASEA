@@ -66,15 +66,22 @@ public interface CustomerOrderReadPort {
             BigDecimal totalAmount,
             OffsetDateTime createdAt,
             List<Item> items,
-            OffsetDateTime paymentDeadline
+            OffsetDateTime paymentDeadline,
+            OffsetDateTime holdExpiresAt
     ) {
         public OwnedOrder(UUID id, String orderCode, String status, String paymentStatus,
+                          BigDecimal totalAmount, OffsetDateTime createdAt, List<Item> items,
+                          OffsetDateTime paymentDeadline) {
+            this(id, orderCode, status, paymentStatus, totalAmount, createdAt, items, paymentDeadline, null);
+        }
+
+        public OwnedOrder(UUID id, String orderCode, String status, String paymentStatus,
                           BigDecimal totalAmount, OffsetDateTime createdAt, List<Item> items) {
-            this(id, orderCode, status, paymentStatus, totalAmount, createdAt, items, null);
+            this(id, orderCode, status, paymentStatus, totalAmount, createdAt, items, null, null);
         }
 
         public OwnedOrder(UUID id, String status, String paymentStatus, BigDecimal totalAmount, List<Item> items) {
-            this(id, DisplayCodeFormatter.format(id, "ORD"), status, paymentStatus, totalAmount, null, items, null);
+            this(id, DisplayCodeFormatter.format(id, "ORD"), status, paymentStatus, totalAmount, null, items, null, null);
         }
     }
 

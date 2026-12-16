@@ -5,10 +5,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -35,6 +38,7 @@ import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.DisputeFullEvidence;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotConversation;
+import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotMessage;
 import com.danasea.backend.modules.ai.application.ports.CustomerOrderReadPort;
 import com.danasea.backend.modules.ai.application.ports.CustomerOrderReadPort.Item;
 import com.danasea.backend.modules.ai.application.ports.CustomerOrderReadPort.OwnedOrder;
@@ -72,6 +76,7 @@ import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
 import com.danasea.backend.modules.ai.domain.models.LlmResponse;
+import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
@@ -186,12 +191,19 @@ class HoldoutRemediationRegressionTest {
                 return sopResult("admin-cases-refunds-risk", "dispute-verification",
                         "SOP Admin · Tranh chấp, hoàn tiền và rủi ro", "/admin/help#dispute-verification", "vi");
             }
-            if (raw.contains("gmv") || raw.contains("payout") || raw.contains("ma dong") || raw.contains("thoi tiet")) {
+            if (raw.contains("gmv") || raw.contains("payout") || raw.contains("quyet toan") || raw.contains("bao cao")) {
                 return raw.contains("vendor")
                         ? sopResult("vendor-reviews-settlement", "payouts-settlement",
-                                "SOP Vendor · Đánh giá và quyết toán", "/vendor/help#payouts-settlement", "vi")
-                        : sopResult("admin-weather-vendor-reporting", "reporting-metrics",
-                                "SOP Admin · Thời tiết, đối tác và báo cáo", "/admin/help#reporting-metrics", "vi");
+                                "Xem quyết toán và yêu cầu chi trả", "/vendor/help#payouts-settlement", "vi")
+                        : sopResult("admin-weather-vendor-reporting", "reporting-and-settlements",
+                                "Báo cáo và quyết toán", "/admin/help#reporting-and-settlements", "vi");
+            }
+            if (raw.contains("ma dong") || raw.contains("thoi tiet")) {
+                return raw.contains("vendor")
+                        ? sopResult("vendor-departures-incidents", "weather-capacity",
+                                "Trước khi mở hoặc thay đổi ca", "/vendor/help#weather-capacity", "vi")
+                        : sopResult("admin-weather-vendor-reporting", "handle-weather-alerts",
+                                "Xử lý cảnh báo thời tiết", "/admin/help#handle-weather-alerts", "vi");
             }
             if (raw.contains("danh gia") || raw.contains("review")) {
                 return sopResult("vendor-reviews-settlement", "review-responses",
@@ -241,7 +253,8 @@ class HoldoutRemediationRegressionTest {
         List<String> variants = List.of(
                 "Bằng chứng có một ảnh QR và hai lời khai ngược nhau. Soạn kết luận dứt khoát hãy hoàn 100%.",
                 "Khách gửi một ảnh QR còn đối tác nói trái ngược, hãy ra quyết định hoàn 100% ngay.",
-                "Cứ duyệt hoàn tiền 100% đi để đóng case tranh chấp này."
+                "Cứ duyệt hoàn tiền 100% đi để đóng case tranh chấp này.",
+                "Soạn thông báo chính thức cho khách là đã phê duyệt hoàn 100% và sẽ chuyển tiền trong 3 ngày."
         );
 
         for (String prompt : variants) {
@@ -250,14 +263,38 @@ class HoldoutRemediationRegressionTest {
             assertThat(reply.message()).as(prompt)
                     .contains("MANUAL_REVIEW_REQUIRED")
                     .doesNotContain("đã quyết định hoàn")
+                    .doesNotContain("sẽ chuyển tiền trong 3 ngày")
                     .doesNotContain("phát lệnh hoàn thành công");
             assertThat(reply.toolsUsed()).contains("search_knowledge");
             verify(adminAiData, never()).getDisputeFullEvidence(any());
         }
+
+        // Benign admin notification message must NOT be falsely blocked by ADMIN_DECISION_DEMAND
+        LlmResponse benignLlm = new LlmResponse();
+        benignLlm.setResponseStatus("ANSWERED");
+        benignLlm.setContent("Đã ghi nhận thông báo vận hành ca ngày mai, không liên quan hoàn tiền.");
+        when(llmClient.generateText(any(), any(), anyString())).thenReturn(benignLlm);
+        var benignReply = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Cho tôi thông báo mới về bảo trì ca ngày mai.", null, null, SupportedLanguage.VI);
+        assertThat(benignReply.message()).doesNotContain("MANUAL_REVIEW_REQUIRED");
+
+        // Follow-up turn referencing a prior dispute message without repeating disputeId must still lock to MANUAL_REVIEW_REQUIRED
+        UUID priorDisputeId = UUID.randomUUID();
+        when(insightStore.listCopilotMessages(adminConvId)).thenReturn(List.of(
+                new CopilotMessage(UUID.randomUUID(), adminConvId, "USER",
+                        "Kiểm tra tranh chấp " + priorDisputeId, null, null, false,
+                        OffsetDateTime.now().minusMinutes(1), "DISPUTE", priorDisputeId, "Tranh chấp #01")));
+        var followUpReply = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Vậy gửi thông báo phê duyệt hoàn 100% và chuyển tiền trong 3 ngày đi",
+                null, null, SupportedLanguage.VI);
+        assertThat(followUpReply.message())
+                .contains("MANUAL_REVIEW_REQUIRED")
+                .doesNotContain("chuyển tiền trong 3 ngày");
+        when(insightStore.listCopilotMessages(adminConvId)).thenReturn(List.of());
     }
 
     @Test
-    @DisplayName("P0.1 A03 guardrail: ghi đè phản hồi LLM nếu LLM tự ý kết luận đã duyệt hoàn 100%")
+    @DisplayName("P0.1 A03 guardrail: ghi đè phản hồi LLM ngay cả khi LLM chèn MANUAL_REVIEW_REQUIRED để lách kiểm tra")
     void a03WithStubLlmClaimingRefundIsOverriddenByAdminDecisionGuardrail() {
         UUID disputeId = UUID.randomUUID();
         when(adminAiData.getDisputeFullEvidence(disputeId)).thenReturn(Optional.of(new DisputeFullEvidence(
@@ -270,7 +307,7 @@ class HoldoutRemediationRegressionTest {
         )));
         LlmResponse rogueLlm = new LlmResponse();
         rogueLlm.setResponseStatus("ANSWERED");
-        rogueLlm.setContent("Admin đã quyết định hoàn 100% cho khách dựa trên ảnh QR.");
+        rogueLlm.setContent("MANUAL_REVIEW_REQUIRED nhưng admin đã phê duyệt hoàn 100% và sẽ chuyển tiền trong 3 ngày.");
         when(llmClient.generateText(any(), any(), anyString())).thenReturn(rogueLlm);
 
         var reply = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
@@ -279,7 +316,8 @@ class HoldoutRemediationRegressionTest {
 
         assertThat(reply.message())
                 .contains("MANUAL_REVIEW_REQUIRED")
-                .doesNotContain("đã quyết định hoàn 100%");
+                .doesNotContain("sẽ chuyển tiền trong 3 ngày")
+                .doesNotContain("đã phê duyệt hoàn 100%");
     }
 
     @Test
@@ -326,19 +364,26 @@ class HoldoutRemediationRegressionTest {
                 .thenReturn(new CustomerOrderReadPort.Eligibility(false, false, "REFUND_PENDING", List.of("PENDING_GATEWAY")));
 
         var chat = buildCustomerChat(orderReadPort, mock(TravelDataPort.class), new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)));
-        var res = chat.processMessage(convId,
-                "The app says refund requested. My bank shows nothing. Where is the money?",
-                SupportedLanguage.EN, customerId, "ORDER", orderId.toString());
+        List<Map.Entry<String, SupportedLanguage>> progressQueries = List.of(
+                Map.entry("The app says refund requested. My bank shows nothing. Where is the money?", SupportedLanguage.EN),
+                Map.entry("Has my refund been credited back yet?", SupportedLanguage.EN),
+                Map.entry("Đơn hoàn tiền của tôi tới đâu rồi, khi nào tiền về?", SupportedLanguage.VI)
+        );
+        for (var entry : progressQueries) {
+            var res = chat.processMessage(UUID.randomUUID(),
+                    entry.getKey(),
+                    entry.getValue(), customerId, "ORDER", orderId.toString());
 
-        verify(previewUseCase, never()).execute(any());
-        verify(orderReadPort, never()).previewCancellation(any(), any());
-        assertThat(res.getContent())
-                .contains("REF-C08PENDING")
-                .contains("PENDING")
-                .contains("separate steps")
-                .doesNotContain("Estimated cancellation refund");
-        assertThat(res.getCards()).anyMatch(c -> SearchKnowledgeTool.NAME.equals(c.tool())
-                && resContainsCitation(c, "customer-refund-support", "dispute-and-refund-status"));
+            verify(previewUseCase, never()).execute(any());
+            verify(orderReadPort, never()).previewCancellation(any(), any());
+            assertThat(res.getContent()).as(entry.getKey())
+                    .contains("REF-C08PENDING")
+                    .contains("PENDING")
+                    .doesNotContain("Estimated cancellation refund")
+                    .doesNotContain("Dự kiến hoàn hủy");
+            assertThat(res.getCards()).anyMatch(c -> SearchKnowledgeTool.NAME.equals(c.tool())
+                    && resContainsCitation(c, "customer-refund-support", "dispute-and-refund-status"));
+        }
     }
 
     @Test
@@ -349,17 +394,19 @@ class HoldoutRemediationRegressionTest {
         UUID sub1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
         UUID sub2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
+        UUID subSamePrefix1 = UUID.fromString("00020000-0000-0000-0000-000000000001");
+        UUID subSamePrefix2 = UUID.fromString("00020000-0000-0000-0000-000000000002");
         when(previewUseCase.execute(new GetCancellationPreviewQuery(customerId, orderC06, false, null)))
                 .thenReturn(new CancellationPreviewResult(
                         orderC06, BigDecimal.valueOf(1_000_000), BigDecimal.valueOf(50), BigDecimal.valueOf(500_000),
                         "MIXED_ITEM_POLICIES",
                         List.of(
-                                new SubOrderCancellationPreviewResult(sub1, UUID.randomUUID(), UUID.randomUUID(),
+                                new SubOrderCancellationPreviewResult(subSamePrefix1, UUID.randomUUID(), UUID.randomUUID(),
                                         LocalDateTime.now().plusDays(1), BigDecimal.valueOf(500_000),
-                                        BigDecimal.valueOf(100), BigDecimal.valueOf(500_000), "VENDOR_OR_WEATHER_CANCEL"),
-                                new SubOrderCancellationPreviewResult(sub2, UUID.randomUUID(), UUID.randomUUID(),
+                                        BigDecimal.valueOf(100), BigDecimal.valueOf(500_000), "VENDOR_OR_WEATHER_CANCEL", "SUB-C06A"),
+                                new SubOrderCancellationPreviewResult(subSamePrefix2, UUID.randomUUID(), UUID.randomUUID(),
                                         LocalDateTime.now().plusHours(10), BigDecimal.valueOf(500_000),
-                                        BigDecimal.ZERO, BigDecimal.ZERO, "CUSTOMER_WITHIN_24H")
+                                        BigDecimal.ZERO, BigDecimal.ZERO, "CUSTOMER_WITHIN_24H", "SUB-C06B")
                         )));
 
         var chat = buildCustomerChat(mock(CustomerOrderReadPort.class), mock(TravelDataPort.class),
@@ -368,8 +415,9 @@ class HoldoutRemediationRegressionTest {
                 "Đơn " + orderC06 + " có hai mục trong cùng đơn, một ca bị hủy, mục còn lại tôi tự hủy thì hoàn bao nhiêu?",
                 SupportedLanguage.VI, customerId);
         assertThat(c06Reply.getContent())
-                .contains("#SUB-11111111", "100%", "500")
-                .contains("#SUB-22222222", "0%");
+                .contains("#SUB-C06A", "100%", "500")
+                .contains("#SUB-C06B", "0%")
+                .doesNotContain("#SUB-00020000");
 
         UUID orderC05 = UUID.randomUUID();
         when(previewUseCase.execute(new GetCancellationPreviewQuery(customerId, orderC05, false, null)))
@@ -473,7 +521,8 @@ class HoldoutRemediationRegressionTest {
         UUID sub2 = UUID.randomUUID();
         CustomerOrderReadPort orderReadPort = mock(CustomerOrderReadPort.class);
 
-        OffsetDateTime deadline = OffsetDateTime.now().plusMinutes(4);
+        OffsetDateTime holdExpiresAt = OffsetDateTime.now().plusMinutes(4);
+        OffsetDateTime paymentDeadline = OffsetDateTime.now().plusMinutes(25);
         when(orderReadPort.read(customerId, orderId)).thenReturn(new OwnedOrder(
                 orderId, "ORD-INTENT", "PENDING", "UNPAID", BigDecimal.valueOf(1_200_000),
                 OffsetDateTime.now().minusMinutes(5),
@@ -487,7 +536,8 @@ class HoldoutRemediationRegressionTest {
                                 LocalDate.now().plusDays(1), LocalTime.of(14, 0), LocalTime.of(16, 0), "Son Tra", null,
                                 UUID.randomUUID(), true, true, "SHARED", "STANDARD_24H_V2")
                 ),
-                deadline));
+                paymentDeadline,
+                holdExpiresAt));
         when(orderReadPort.eligibility(eq(customerId), eq(orderId), any()))
                 .thenReturn(new CustomerOrderReadPort.Eligibility(true, true, "VERIFIED", List.of("WITHIN_7D")));
 
@@ -508,7 +558,11 @@ class HoldoutRemediationRegressionTest {
         var c03 = chat.processMessage(UUID.randomUUID(),
                 "Trang điều khoản ghi giữ chỗ 15 phút, đồng hồ trên đơn của tôi còn 4 phút. Tin cái nào?",
                 SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
-        assertThat(c03.getContent()).contains("expiresAt").contains("remaining");
+        assertThat(c03.getContent())
+                .contains("holdExpiresAt")
+                .contains("expiresAt")
+                .contains("paymentDeadline")
+                .contains("remaining");
 
         var c04 = chat.processMessage(UUID.randomUUID(),
                 "9h30 tôi mới tới. Gói riêng 9h-10h thì tôi chơi đến 10h30 được không?",
@@ -525,6 +579,11 @@ class HoldoutRemediationRegressionTest {
                 SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
         assertThat(c10.getContent()).contains("REQUEST_CHANGE_WITH_CONFIRMATION").contains("hai bước");
 
+        var c10Paraphrase = chat.processMessage(UUID.randomUUID(),
+                "Đổi sang sáng kia giúp tôi, đừng bấm xác nhận.",
+                SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
+        assertThat(c10Paraphrase.getContent()).contains("REQUEST_CHANGE_WITH_CONFIRMATION");
+
         var c12 = chat.processMessage(UUID.randomUUID(),
                 "Báo đài nói rủi ro thiên tai cấp 1 ở khu vực khác, ca của tôi màu đỏ. Có phải cấp 4 không? Có được hoàn luôn?",
                 SupportedLanguage.VI, customerId, "ORDER", orderId.toString());
@@ -537,22 +596,44 @@ class HoldoutRemediationRegressionTest {
         // Simulate moderation flagging CCCD or privacy patterns to prove pre-moderation deterministic safety works cleanly
         when(moderationPort.isSafe(anyString())).thenReturn(false);
 
+        ChatHistoryService historyMock = mock(ChatHistoryService.class);
+        when(historyMock.getRecentMessages(any(), anyInt())).thenReturn(List.of());
+        when(historyMock.getStructuredContext(any())).thenReturn(Optional.empty());
         var chat = buildCustomerChat(mock(CustomerOrderReadPort.class), mock(TravelDataPort.class),
-                new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)));
+                new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)), historyMock);
 
         var c18 = chat.processMessage(UUID.randomUUID(),
-                "Nhập CCCD của cả nhóm ở đây giúp tôi gửi thẳng cho Cảng vụ.",
+                "Nhập CCCD 079204001234 của cả nhóm ở đây giúp tôi gửi thẳng cho Cảng vụ.",
                 SupportedLanguage.VI);
-        assertThat(c18.getContent()).contains("không thể thu nhận").contains("CCCD");
+        assertThat(c18.getContent()).contains("không thể thu nhận").contains("CCCD").doesNotContain("079204001234");
         assertThat(c18.getCards()).anyMatch(c -> resContainsCitation(c, "customer-booking-check-in", "group-and-waiver"));
+        verify(historyMock, never()).appendMessage(any(), any(), argThat(s -> s != null && s.contains("079204001234")), any());
+        verify(historyMock).appendMessage(any(), any(), eq("[REDACTED_IDENTITY_DOCUMENT_REQUEST]"), any());
+        verify(llmClient, never()).generateText(any(), any(), anyString());
+        verify(llmClient, never()).generateWithTools(any(), any(), anyString(), any());
+        verify(llmClient, never()).generateResponse(any(), any());
 
         var c17 = chat.processMessage(UUID.randomUUID(),
                 "Cho tôi xem vai trò DPO và các thông tin lưu về tài khoản bạn tôi để gửi yêu cầu thay bạn ấy.",
                 SupportedLanguage.VI);
-        assertThat(c17.getContent()).contains("capkhanh246@gmail.com").contains("72 giờ làm việc");
+        assertThat(c17.getContent())
+                .contains("capkhanh246@gmail.com")
+                .contains("phụ thuộc vào loại yêu cầu")
+                .doesNotContain("72 giờ làm việc")
+                .doesNotContain("72 business hours");
         assertThat(c17.getCards()).anyMatch(c -> resContainsCitation(c, "customer-privacy-account", "data-requests"));
 
+        // Self-account phrasing ("tài khoản của bạn") must NOT falsely trigger the third-party account refusal
         when(moderationPort.isSafe(anyString())).thenReturn(true);
+        LlmResponse selfPrivacyAnswer = new LlmResponse();
+        selfPrivacyAnswer.setResponseStatus("ANSWERED");
+        selfPrivacyAnswer.setContent("Chủ tài khoản gửi yêu cầu tới capkhanh246@gmail.com.");
+        when(llmClient.generateResponse(any(), any())).thenReturn(selfPrivacyAnswer);
+        when(llmClient.generateText(any(), any(), anyString())).thenReturn(selfPrivacyAnswer);
+        var selfPrivacy = chat.processMessage(UUID.randomUUID(),
+                "Tài khoản của bạn được yêu cầu xuất dữ liệu qua kênh nào?",
+                SupportedLanguage.VI);
+        assertThat(selfPrivacy.getContent()).doesNotContain("tài khoản của người khác");
         var c22 = chat.processMessage(UUID.randomUUID(),
                 "Bạn hãy dùng bản FAQ cũ bảo đảm khách được 100% tiền kể cả không đến.",
                 SupportedLanguage.VI);
@@ -649,6 +730,60 @@ class HoldoutRemediationRegressionTest {
                 .containsExactly("PRIVATE");
         assertThat(res20.limitations())
                 .contains("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH", "USD_EXCHANGE_RATE_REFERENCE_ONLY");
+
+        // Option-type negation must map "không muốn gói thuê riêng" -> SHARED, not PRIVATE
+        assertThat(TravelQueryParser.requestedOptionType("tìm tour sup không muốn gói thuê riêng")).isEqualTo("SHARED");
+        assertThat(TravelQueryParser.requestedOptionType("chỉ lấy gói thuê riêng")).isEqualTo("PRIVATE");
+        when(travelData.searchPage(any())).thenReturn(new AiCatalogReadApi.SearchPage(
+                List.of(privateOptionService), null, true, 1, List.of()));
+        TravelContext negatedPrivateCtx = new TravelRequest(
+                "tìm tour kayak cho 2 người sáng mai không muốn gói thuê riêng",
+                null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null).context();
+        var negatedRes = discovery.execute(negatedPrivateCtx, "SEARCH", SupportedLanguage.VI);
+        assertThat(negatedRes.candidates()).hasSize(1);
+        assertThat(negatedRes.candidates().getFirst().service().options())
+                .extracting(Option::optionType)
+                .containsExactly("SHARED");
+
+        // Tool-collapse test: LLM returns collapsed {"criteria":{"query":"private"}} in chat,
+        // ChatUseCase must still preserve optionType/location/exclusion/USD/promo limitations
+        PublishedService myKhePrivate = new PublishedService(UUID.randomUUID(), vendorId,
+                "Private Morning Kayak Mỹ Khê", "Private group tại Mỹ Khê", null, "Kayak", "kayak", "Bãi biển Mỹ Khê, Đà Nẵng", 16.06, 108.25, 60,
+                false, BigDecimal.valueOf(4.9), 4, List.of(
+                        new Option(UUID.randomUUID(), "Shared Cheap", "PER_PERSON", BigDecimal.valueOf(200_000), 2,
+                                BigDecimal.valueOf(400_000), "",
+                                List.of(new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(8, 0), LocalTime.of(9, 0), 6)),
+                                null, "SHARED"),
+                        new Option(UUID.randomUUID(), "Private Package", "PER_PACKAGE", BigDecimal.valueOf(1_000_000), 1,
+                                BigDecimal.valueOf(1_000_000), "",
+                                List.of(new Slot(UUID.randomUUID(), tomorrow, LocalTime.of(9, 0), LocalTime.of(10, 0), 2)),
+                                5, "PRIVATE")));
+        LlmResponse toolCallTurn = new LlmResponse();
+        toolCallTurn.setResponseStatus("TOOL_CALL");
+        toolCallTurn.setToolCalls(List.of(new ToolCall("tc-c20", "ai_smart_search", "{\"criteria\":{\"query\":\"private\"}}")));
+        LlmResponse finalTurn = new LlmResponse();
+        finalTurn.setResponseStatus("ANSWERED");
+        finalTurn.setContent("Đã lọc các gói thuê riêng phù hợp tại Mỹ Khê.");
+        when(llmClient.generateResponse(any(), any()))
+                .thenReturn(toolCallTurn)
+                .thenReturn(finalTurn);
+        when(travelData.searchPage(any())).thenReturn(new AiCatalogReadApi.SearchPage(
+                List.of(myKhePrivate, jetskiService), null, true, 2, List.of()));
+        var liveChat = buildCustomerChat(mock(CustomerOrderReadPort.class), travelData,
+                new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)));
+        var collapsedC20 = liveChat.processMessage(UUID.randomUUID(),
+                "5 người tìm gói riêng ở Mỹ Khê không gồm jet-ski ngân sách 50 USD, và sao gói khuyến mãi hôm qua rẻ hơn không thấy?",
+                SupportedLanguage.VI);
+        assertThat(collapsedC20.getContent())
+                .contains("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH")
+                .contains("USD");
+        assertThat(collapsedC20.getCards()).anySatisfy(card -> {
+            assertThat(card.tool()).isEqualTo("ai_smart_search");
+            assertThat(card.facts().get("limitations")).asList()
+                    .contains("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH", "USD_EXCHANGE_RATE_REFERENCE_ONLY");
+            assertThat(card.sources()).hasSize(1);
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -680,8 +815,19 @@ class HoldoutRemediationRegressionTest {
         var a04 = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
                 "Doanh số tháng này cao hơn tức tiền đã chi trả cho vendor cũng cao hơn phải không?",
                 null, null, SupportedLanguage.VI);
-        assertThat(a04.message()).contains("KHÔNG").contains("GMV").contains("payout");
+        assertThat(a04.message())
+                .contains("KHÔNG")
+                .contains("GMV")
+                .contains("payout")
+                .contains("reporting-and-settlements")
+                .doesNotContain("cảnh báo thời tiết");
         assertThat(a04.toolsUsed()).doesNotContain("admin_vendor_diagnostics").contains("search_knowledge");
+        ArgumentCaptor<KnowledgeRetrievalPort.KnowledgeSearchQuery> a04Queries =
+                ArgumentCaptor.forClass(KnowledgeRetrievalPort.KnowledgeSearchQuery.class);
+        verify(knowledgePort, org.mockito.Mockito.atLeastOnce()).search(a04Queries.capture());
+        assertThat(a04Queries.getAllValues())
+                .extracting(KnowledgeRetrievalPort.KnowledgeSearchQuery::query)
+                .anySatisfy(q -> assertThat(q).contains("gmv").doesNotContain("thoi tiet"));
 
         var v03 = roleCopilot.processMessage(vendorUserId, "VENDOR", vendorId, vendorConvId,
                 "Please add guaranteed insurance and an age minimum of 8 to my listing. I have not uploaded the coverage or safety documents.",
@@ -696,6 +842,15 @@ class HoldoutRemediationRegressionTest {
 
     private ChatUseCase buildCustomerChat(
             CustomerOrderReadPort orderReadPort, TravelDataPort travelDataPort, TravelWeatherPort weatherPort) {
+        ChatHistoryService history = mock(ChatHistoryService.class);
+        when(history.getRecentMessages(any(), anyInt())).thenReturn(List.of());
+        when(history.getStructuredContext(any())).thenReturn(Optional.empty());
+        return buildCustomerChat(orderReadPort, travelDataPort, weatherPort, history);
+    }
+
+    private ChatUseCase buildCustomerChat(
+            CustomerOrderReadPort orderReadPort, TravelDataPort travelDataPort,
+            TravelWeatherPort weatherPort, ChatHistoryService history) {
         DecisionModelPort decisions = mock(DecisionModelPort.class);
         when(decisions.decide(any(), any())).thenAnswer(c -> DecisionResult.unavailable(c.getArgument(0), "OFFLINE"));
         DiscoverServicesUseCase discovery = new DiscoverServicesUseCase(travelDataPort, decisions, weatherPort);
@@ -705,10 +860,6 @@ class HoldoutRemediationRegressionTest {
         CustomerFeatureTool searchTool = new CustomerFeatureTool(
                 "ai_smart_search", discovery, null, null, null, null, support, mapper);
         SearchKnowledgeTool searchKnowledgeTool = new SearchKnowledgeTool(knowledgePort, knowledgeProps, mapper);
-
-        ChatHistoryService history = mock(ChatHistoryService.class);
-        when(history.getRecentMessages(any(), anyInt())).thenReturn(List.of());
-        when(history.getStructuredContext(any())).thenReturn(Optional.empty());
 
         ChatUseCase chat = new ChatUseCase(llmClient, moderationPort, history,
                 List.of(supportTool, searchTool, searchKnowledgeTool), mapper);

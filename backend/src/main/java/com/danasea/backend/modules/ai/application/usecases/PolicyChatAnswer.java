@@ -55,11 +55,27 @@ public class PolicyChatAnswer {
             "xem|chi tiet|so sanh|tim|goi y|roi|sau do|va cho biet|"
                     + "view|show|details?|compare|find|search|recommend|suggest|then|after that|and tell|and show");
     private static final Pattern REFUND_PROGRESS_QUERY = CopilotRequest.words(
-            "refund requested|my bank shows nothing|where is the money|bank shows|"
-                    + "tien do hoan|da ve tai khoan|ghi co|chua thay tien|trang thai hoan tien|"
-                    + "refund status|refund pending|da nhan duoc tien hoan");
+            "refund requested|refund status|refund pending|refund progress|track refund|check refund|"
+                    + "where is the money|where is my refund|my bank shows nothing|bank shows|"
+                    + "received.*refund|money.*back|credited|"
+                    + "tien do hoan|trang thai hoan|"
+                    + "tien hoan.*(?:den dau|chua|o dau|khi nao|bao lau|sao roi)|"
+                    + "hoan tien.*(?:den dau|chua|o dau|xong chua|toi dau|khi nao|sao roi)|"
+                    + "yeu cau hoan.*(?:den dau|xu ly|chua|trang thai|gui roi)|"
+                    + "da gui.*hoan|da ve tai khoan|ve ngan hang|ghi co|chua thay tien|"
+                    + "chua nhan duoc tien|nhan lai tien chua|da duoc hoan.*chua|"
+                    + "refund.*(?:processed|settled|status|arrived|received|credit)");
     private static final Pattern CANCEL_SIMULATION_CUE = CopilotRequest.words(
-            "neu huy|tu huy|muon huy|huy don|before departure|truoc gio khoi hanh|huy truoc|cancel");
+            "neu huy|tu huy|muon huy|huy don|huy truoc|huy bay gio|cancel now|if i cancel|want to cancel|"
+                    + "before departure|truoc gio khoi hanh|duoc hoan bao nhieu|hoan bao nhieu|how much.*refund");
+
+    static boolean isRefundProgressInquiry(String normalized) {
+        return normalized != null && !normalized.isBlank() && REFUND_PROGRESS_QUERY.matcher(normalized).find();
+    }
+
+    static boolean isCancelSimulationInquiry(String normalized) {
+        return normalized != null && !normalized.isBlank() && CANCEL_SIMULATION_CUE.matcher(normalized).find();
+    }
 
     private final TravelPolicyPort policy;
     private final GetCancellationPreviewUseCase previews;
@@ -86,8 +102,7 @@ public class PolicyChatAnswer {
         if (refund && AUTOMATIC_REFUND.matcher(text).find()) {
             return new Reply(messages.get("ai.policy.refund_requires_approval", language), null, "ANSWERED", Map.of());
         }
-        if (vendorId == null && !admin && REFUND_PROGRESS_QUERY.matcher(text).find()
-                && !CANCEL_SIMULATION_CUE.matcher(text).find()) {
+        if (vendorId == null && !admin && isRefundProgressInquiry(text) && !isCancelSimulationInquiry(text)) {
             return null;
         }
         if (DISPUTE_WINDOW.matcher(text).find() && WHEN.matcher(text).find()) {
@@ -214,7 +229,11 @@ public class PolicyChatAnswer {
                     String policyLabel = item.policyApplied() == null || item.policyApplied().isBlank()
                             ? (isEn ? "unverified policy/reason" : "chưa xác minh lý do/chính sách")
                             : item.policyApplied();
-                    message.append("\n- #SUB-").append(item.subOrderId().toString().substring(0, 8).toUpperCase())
+                    String itemCode = (item.subOrderCode() != null && !item.subOrderCode().isBlank())
+                            ? item.subOrderCode()
+                            : com.danasea.backend.shared.util.DisplayCodeFormatter.format(item.subOrderId(), "SUB");
+                    String displayCode = itemCode.startsWith("#") ? itemCode : "#" + itemCode;
+                    message.append("\n- ").append(displayCode)
                             .append(": ").append(itemPct).append(" (").append(itemAmt)
                             .append(isEn ? " VND" : " ₫").append(") — ").append(policyLabel);
                 }

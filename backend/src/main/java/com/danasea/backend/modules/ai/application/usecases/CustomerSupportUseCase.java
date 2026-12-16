@@ -52,13 +52,21 @@ public class CustomerSupportUseCase {
         }
         OwnedOrder owned = orders.read(userId, orderId);
         DecisionResult classification = decide(message, owned);
+        List<CustomerOrderReadPort.RefundRecord> refunds = readRefundsSafe(userId, orderId);
+        boolean refundInProgress = !refunds.isEmpty()
+                || "CANCELLED".equalsIgnoreCase(owned.status())
+                || "REFUND_REQUESTED".equalsIgnoreCase(owned.paymentStatus())
+                || "REFUNDED".equalsIgnoreCase(owned.paymentStatus());
         CancellationPreviewResult preview = null;
         String previewStatus = "NOT_REQUESTED";
         if (includeCancellationPreview) {
-            try { preview = orders.previewCancellation(userId, orderId); previewStatus = "CURRENT_POLICY_PREVIEW"; }
-            catch (IllegalArgumentException exception) { previewStatus = "UNAVAILABLE_FOR_CURRENT_STATE"; }
+            if (refundInProgress) {
+                previewStatus = "SKIPPED_REFUND_IN_PROGRESS";
+            } else {
+                try { preview = orders.previewCancellation(userId, orderId); previewStatus = "CURRENT_POLICY_PREVIEW"; }
+                catch (IllegalArgumentException exception) { previewStatus = "UNAVAILABLE_FOR_CURRENT_STATE"; }
+            }
         }
-        List<CustomerOrderReadPort.RefundRecord> refunds = readRefundsSafe(userId, orderId);
         var eligibility = orders.eligibility(userId, orderId, preview);
         if (eligibility == null) eligibility = new CustomerOrderReadPort.Eligibility(false, false, "UNAVAILABLE", List.of("ELIGIBILITY_NOT_VERIFIED"));
         List<Action> actions = new ArrayList<>();

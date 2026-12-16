@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -17,7 +18,8 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
                             LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
                             Double latitude, Double longitude, Double radiusKm, List<String> interests,
                             Integer limit, Integer maxActivities, Boolean weatherSafeOnly, String budgetBasis,
-                            List<String> excludedInterests, Boolean useSavedPreferences, Integer offset) {
+                            List<String> excludedInterests, Boolean useSavedPreferences, Integer offset,
+                            String optionType, Boolean promoInquiry, Boolean usdBudget) {
     private static final Pattern PARTICIPATION_REQUIREMENTS_CUE = Pattern.compile(
             "tre em|tre nho|em be|con nho|\\d{1,2}\\s*(?:be|tuoi)\\b|children|child|kids?|"
                     + "biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair");
@@ -30,7 +32,17 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
                          Double latitude, Double longitude, Double radiusKm, List<String> interests,
                          Integer limit, Integer maxActivities, Boolean weatherSafeOnly) {
         this(query, categoryId, totalBudget, partySize, from, to, dayStart, dayEnd, latitude, longitude,
-                radiusKm, interests, limit, maxActivities, weatherSafeOnly, null, null, null, null);
+                radiusKm, interests, limit, maxActivities, weatherSafeOnly, null, null, null, null, null, null, null);
+    }
+
+    public TravelRequest(String query, UUID categoryId, BigDecimal totalBudget, Integer partySize,
+                         LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
+                         Double latitude, Double longitude, Double radiusKm, List<String> interests,
+                         Integer limit, Integer maxActivities, Boolean weatherSafeOnly, String budgetBasis,
+                         List<String> excludedInterests, Boolean useSavedPreferences, Integer offset) {
+        this(query, categoryId, totalBudget, partySize, from, to, dayStart, dayEnd, latitude, longitude,
+                radiusKm, interests, limit, maxActivities, weatherSafeOnly, budgetBasis,
+                excludedInterests, useSavedPreferences, offset, null, null, null);
     }
 
     public TravelContext context() {
@@ -53,6 +65,12 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         if (PARTICIPATION_REQUIREMENTS_CUE.matcher(normalized).find()) {
             unsupported.add("PARTICIPATION_REQUIREMENTS_NEED_VENDOR_VERIFICATION");
         }
+        if (Boolean.TRUE.equals(promoInquiry)) {
+            unsupported.add("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH");
+        }
+        if (Boolean.TRUE.equals(usdBudget)) {
+            unsupported.add("USD_EXCHANGE_RATE_REFERENCE_ONLY");
+        }
         if (latitude == null && NEAR_ME_CUE.matcher(normalized).find()) questions.add("COORDINATES_REQUIRED");
         if (latitude == null && HOI_AN_CUE.matcher(normalized).find()) unsupported.add("PLACE_NAME_REQUIRES_COORDINATES");
         BigDecimal parsedBudget = TravelQueryParser.budget(query);
@@ -73,6 +91,9 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
         if (totalBudget == null && budget != null && "PER_PERSON".equals(basis)) budget = budget.multiply(BigDecimal.valueOf(party));
         Integer parsedMaxActivities = TravelQueryParser.maxActivities(query);
         int resolvedMaxActivities = maxActivities != null ? maxActivities : parsedMaxActivities != null ? parsedMaxActivities : 3;
+        String resolvedOptionType = (optionType != null && !optionType.isBlank())
+                ? optionType.trim().toUpperCase(Locale.ROOT)
+                : TravelQueryParser.requestedOptionType(query);
         TravelContext context = new TravelContext(query, categoryId, budget, party,
                 from != null ? from : dates[0], to != null ? to : from != null ? from : dates[1],
                 dayStart != null ? dayStart : times[0], dayEnd != null ? dayEnd : times[1], latitude, longitude, radiusKm,
@@ -80,7 +101,7 @@ public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudge
                 Boolean.TRUE.equals(weatherSafeOnly), new TravelCriteria(basis, TravelQueryParser.includedActivities(query),
                 exclusions.stream().distinct().toList(), defaults, unsupported, questions, offset == null ? 0 : offset,
                 Boolean.TRUE.equals(useSavedPreferences),
-                TravelQueryParser.requestedOptionType(query),
+                resolvedOptionType,
                 latitude == null ? TravelQueryParser.locationKeyword(query) : null));
         context.validateCurrentDates();
         return context;

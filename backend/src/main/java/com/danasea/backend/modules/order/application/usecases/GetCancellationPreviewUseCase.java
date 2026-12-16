@@ -139,6 +139,9 @@ public class GetCancellationPreviewUseCase {
                             eval.refundPercentage(),
                             subOrder.getCancellationPolicyVersion());
 
+            String subOrderCode = (subOrder.getSubOrderCode() != null && !subOrder.getSubOrderCode().isBlank())
+                    ? subOrder.getSubOrderCode()
+                    : com.danasea.backend.shared.util.DisplayCodeFormatter.format(subOrder.getId(), "SUB");
             items.add(
                     new CancellationPreviewResult.SubOrderCancellationPreviewResult(
                             subOrder.getId(),
@@ -148,7 +151,8 @@ public class GetCancellationPreviewUseCase {
                             originalAmount,
                             eval.refundPercentage(),
                             eval.refundAmount(),
-                            policyApplied));
+                            policyApplied,
+                            subOrderCode));
 
             totalOriginalAmount = totalOriginalAmount.add(originalAmount);
             totalRefundAmount = totalRefundAmount.add(eval.refundAmount());

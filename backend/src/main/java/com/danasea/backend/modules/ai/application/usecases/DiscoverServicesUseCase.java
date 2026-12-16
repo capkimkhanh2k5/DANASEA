@@ -181,10 +181,12 @@ public class DiscoverServicesUseCase {
         List<String> limitations = new ArrayList<>(List.of("CURRENT_INVENTORY_REVALIDATED_AT_BOOKING", "CATALOG_SCAN_LIMIT_10000", "PAGINATION_CAN_CHANGE_WITH_INVENTORY"));
         limitations.addAll(extraLimitations);
         limitations.addAll(context.criteria().unsupportedConstraints());
-        if (TravelQueryParser.asksAboutPromotion(context.query())) {
+        if (TravelQueryParser.asksAboutPromotion(context.query())
+                && !limitations.contains("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH")) {
             limitations.add("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH");
         }
-        if (TravelQueryParser.hasUsdBudget(context.query())) {
+        if (TravelQueryParser.hasUsdBudget(context.query())
+                && !limitations.contains("USD_EXCHANGE_RATE_REFERENCE_ONLY")) {
             limitations.add("USD_EXCHANGE_RATE_REFERENCE_ONLY");
         }
         if (page != null) limitations.addAll(page.limitations());
