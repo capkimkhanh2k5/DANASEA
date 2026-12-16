@@ -33,6 +33,7 @@ import com.danasea.backend.modules.ai.domain.exceptions.AiConversationLocaleMism
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiConversationRepository;
@@ -120,11 +121,13 @@ public class AssistantController {
                                     messages.get("ai.guest.limit_reached", conversationLanguage)));
                 }
             }
-            chatHistoryService.autoGenerateTitleIfEmpty(conversationId, request.message());
+            String sanitizedTitle = SensitiveIdentitySanitizer.sanitizeTitle(request.message());
+            String sanitizedAuditMessage = SensitiveIdentitySanitizer.sanitizeForStorage(request.message());
+            chatHistoryService.autoGenerateTitleIfEmpty(conversationId, sanitizedTitle);
             if (chatIdempotency != null && claim != null) chatIdempotency.bind(claim, conversationId);
             var response = chatUseCase.processMessage(conversationId, request.message(), conversationLanguage,
                     userId, request.contextType(), request.contextId());
-            auditLogService.logChatAction(conversationId, userId, request.message(), response.getContent(), response.getKeyMasked());
+            auditLogService.logChatAction(conversationId, userId, sanitizedAuditMessage, response.getContent(), response.getKeyMasked());
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("status", "success"); body.put("conversationId", conversationId.toString());
             body.put("message", response.getContent() == null ? "" : response.getContent());

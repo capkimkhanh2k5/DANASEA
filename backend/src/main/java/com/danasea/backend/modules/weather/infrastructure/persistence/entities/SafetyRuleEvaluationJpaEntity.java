@@ -52,6 +52,15 @@ public class SafetyRuleEvaluationJpaEntity extends BaseJpaEntity {
     @Column(name = "severe_weather_code")
     private Integer severeWeatherCode;
 
+    @Column(name = "applied_category_slug", length = 120)
+    private String appliedCategorySlug;
+
+    @Column(name = "applied_rule_updated_at")
+    private OffsetDateTime appliedRuleUpdatedAt;
+
+    @Column(name = "applied_thunderstorm_codes", length = 255)
+    private String appliedThunderstormCodes;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "findings_json", nullable = false)
     private String findingsJson = "[]";

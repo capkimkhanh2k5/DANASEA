@@ -90,10 +90,12 @@ public class ChatHistoryService {
 
     @Transactional
     public AiMessageJpaEntity appendMessage(UUID conversationId, AiMessageRole role, String content, String toolCalls) {
+        String safeContent = role == AiMessageRole.USER
+                ? SensitiveIdentitySanitizer.sanitizeForStorage(content) : content;
         AiMessageJpaEntity message = new AiMessageJpaEntity();
         message.setConversationId(conversationId);
         message.setRole(role);
-        message.setContent(content);
+        message.setContent(safeContent);
         message.setToolCalls(toolCalls);
         return messageRepository.save(message);
     }
@@ -203,9 +205,11 @@ public class ChatHistoryService {
     @Transactional
     public void autoGenerateTitleIfEmpty(UUID conversationId, String firstMessage) {
         if (conversationId == null || firstMessage == null || firstMessage.isBlank()) return;
+        String safeMessage = SensitiveIdentitySanitizer.sanitizeTitle(firstMessage);
+        if (safeMessage == null || safeMessage.isBlank()) return;
         conversationRepository.findById(conversationId).ifPresent(conv -> {
             if (conv.getTitle() == null || conv.getTitle().isBlank()) {
-                String clean = firstMessage.replaceAll("[\\r\\n]+", " ").trim();
+                String clean = safeMessage.replaceAll("[\\r\\n]+", " ").trim();
                 String title = clean.length() > 60 ? clean.substring(0, 57) + "..." : clean;
                 conv.setTitle(title);
                 conversationRepository.save(conv);

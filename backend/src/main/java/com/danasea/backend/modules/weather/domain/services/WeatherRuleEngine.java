@@ -154,6 +154,17 @@ public class WeatherRuleEngine {
     }
 
     /**
+     * Formats effective fatal WMO codes (mandatory global floor + category supplemental codes)
+     * as a canonical sorted comma-separated string for evaluation audit tracing.
+     */
+    public String formatEffectiveFatalCodes(CategorySafetyRule rule) {
+        return resolveEffectiveFatalCodes(rule).stream()
+                .sorted()
+                .map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
+    }
+
+    /**
      * Resolves effective fatal WMO codes by combining the mandatory global minimum floor
      * ({@link CategorySafetyRule#FATAL_THUNDERSTORM_CODES}) with valid supplemental codes (0..99)
      * configured on the category rule. Malformed legacy entries are logged and ignored safely.

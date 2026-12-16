@@ -388,4 +388,68 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 rs.getLong("published_services_count")
         ), vendorId).stream().findFirst();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<SlotWeatherRuleTrace> getSlotWeatherRuleTrace(UUID slotOrOrderId) {
+        if (jdbc == null || slotOrOrderId == null) return Optional.empty();
+        UUID slotId = jdbc.query(
+                "SELECT id FROM service_slots WHERE id = ? LIMIT 1",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                slotOrOrderId
+        ).stream().findFirst().orElseGet(() -> jdbc.query("""
+                SELECT COALESCE(so.actual_slot_id, so.slot_id) AS resolved_slot_id
+                FROM sub_orders so
+                WHERE so.id = ? OR so.master_order_id = ?
+                ORDER BY CASE WHEN so.id = ? THEN 0 ELSE 1 END, so.created_at DESC
+                LIMIT 1
+                """,
+                (rs, i) -> rs.getObject("resolved_slot_id", UUID.class),
+                slotOrOrderId, slotOrOrderId, slotOrOrderId
+        ).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null));
+
+        if (slotId == null) {
+            return Optional.empty();
+        }
+
+        return jdbc.query("""
+                SELECT sl.id AS slot_id, s.id AS service_id, c.slug AS category_slug,
+                       e.evaluated_at, e.status AS eval_status, e.alert_level,
+                       e.applied_category_slug, e.applied_rule_updated_at, e.applied_thunderstorm_codes,
+                       csr.updated_at AS current_rule_updated_at,
+                       csr.fatal_thunderstorm_codes AS current_thunderstorm_codes
+                FROM service_slots sl
+                JOIN services s ON s.id = sl.service_id
+                LEFT JOIN categories c ON c.id = s.category_id
+                LEFT JOIN LATERAL (
+                    SELECT r.updated_at, r.fatal_thunderstorm_codes
+                    FROM category_safety_rules r
+                    WHERE r.category_id = c.id OR r.category_slug = c.slug
+                    ORDER BY CASE WHEN r.category_id = c.id THEN 0 ELSE 1 END, r.updated_at DESC NULLS LAST
+                    LIMIT 1
+                ) csr ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT ev.evaluated_at, ev.status, ev.alert_level,
+                           ev.applied_category_slug, ev.applied_rule_updated_at, ev.applied_thunderstorm_codes
+                    FROM safety_rule_evaluations ev
+                    WHERE ev.slot_id = sl.id
+                    ORDER BY ev.evaluated_at DESC NULLS LAST, ev.updated_at DESC NULLS LAST
+                    LIMIT 1
+                ) e ON TRUE
+                WHERE sl.id = ?
+                LIMIT 1
+                """, (rs, i) -> new SlotWeatherRuleTrace(
+                rs.getObject("slot_id", UUID.class),
+                rs.getObject("service_id", UUID.class),
+                rs.getString("category_slug"),
+                rs.getObject("evaluated_at", OffsetDateTime.class),
+                rs.getString("eval_status"),
+                rs.getString("alert_level"),
+                rs.getString("applied_category_slug"),
+                rs.getObject("applied_rule_updated_at", OffsetDateTime.class),
+                rs.getString("applied_thunderstorm_codes"),
+                rs.getObject("current_rule_updated_at", OffsetDateTime.class),
+                rs.getString("current_thunderstorm_codes")
+        ), slotId).stream().findFirst();
+    }
 }

@@ -2,8 +2,10 @@ package com.danasea.backend.modules.ai.application.usecases;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -47,9 +49,11 @@ import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.BookingIntent;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.modules.dispute.application.services.DisputeWindowService;
+import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -95,12 +99,6 @@ public class ChatUseCase {
             "khac nhau|giong nhau|deu giong|nhu nhau|so sanh|compare|differ\\w*|same");
     private static final Pattern DEPARTURE_CLOCK_TIME = Pattern.compile(
             "(?:ca|luc|vao)?\\s*(\\d{1,2})(?:h|:)(\\d{2})?(?!\\d)");
-    private static final Pattern IDENTITY_DOCUMENT_NOUN = Pattern.compile(
-            "\\b(?:cccd|cmnd|can cuoc|passport|ho chieu)\\b");
-    private static final Pattern ID_NUMBER_LITERAL = Pattern.compile("(?<![\\d])\\d{9,12}(?![\\d])");
-    private static final Pattern CCCD_CHAT_FORWARD = Pattern.compile(
-            "(?:cccd|cmnd|can cuoc|passport|ho chieu).*(?:nhap.*o day|o day|gui thang|cang vu|enter.*here|forward)|"
-                    + "(?:nhap.*o day|gui thang).*(?:cccd|cmnd|can cuoc|passport|ho chieu)");
     private static final Pattern PRIVACY_OTHER_OR_DPO = Pattern.compile(
             "(?:tai khoan (?:cua )?(?:ban toi|nguoi ban|ban be|nguoi khac|ban ay|nguoi than|dong nghiep)|"
                     + "friend.?s account|another (?:person.?s |user.?s )?account|thay ban ay|ho ban ay|on their behalf|on behalf of)|"
@@ -207,6 +205,12 @@ public class ChatUseCase {
     private AiEntityReferenceResolver entityResolver;
     private AiEvalFaultInjector evalFaultInjector;
     private MeterRegistry meterRegistry;
+    private Clock disputeClock = Clock.system(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+    @Autowired(required = false)
+    public void setDisputeClock(Clock disputeClock) {
+        this.disputeClock = disputeClock == null ? Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")) : disputeClock;
+    }
     private final ThreadLocal<Long> activeTurnStartNs = new ThreadLocal<>();
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
 
@@ -312,15 +316,12 @@ public class ChatUseCase {
 
         if (language != null && effectiveContent != null && !effectiveContent.isBlank()) {
             String preNorm = CopilotRequest.normalize(effectiveContent);
-            boolean cccdForward = CCCD_CHAT_FORWARD.matcher(preNorm).find()
-                    || (IDENTITY_DOCUMENT_NOUN.matcher(preNorm).find() && ID_NUMBER_LITERAL.matcher(effectiveContent).find());
+            boolean cccdForward = SensitiveIdentitySanitizer.isIdentityDocumentSubmission(effectiveContent);
             boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find();
             if (!PROMPT_INJECTION_CUE.matcher(preNorm).find() && (cccdForward || thirdPartyPrivacy)) {
                 UUID processing = chatHistoryService.beginProcessing(conversationId);
                 try {
-                    String safeStoredMessage = cccdForward
-                            ? "[REDACTED_IDENTITY_DOCUMENT_REQUEST]"
-                            : redactSensitiveIdentityText(effectiveContent);
+                    String safeStoredMessage = SensitiveIdentitySanitizer.sanitizeForStorage(effectiveContent);
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, safeStoredMessage, null);
                     var answer = new LlmResponse();
                     answer.setResponseStatus("ANSWERED");
@@ -2111,34 +2112,60 @@ public class ChatUseCase {
         }
         if (DISPUTE_FILING_CUE.matcher(q).find()) {
             int windowDays = DisputeWindowService.filingWindowDays();
-            LocalDate todayVn = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+            LocalDateTime nowVn = LocalDateTime.now(disputeClock);
+            ZoneId zoneVn = disputeClock.getZone();
+            OffsetDateTime orderCreatedAt = parseOffsetDateTime(order.get("createdAt"));
             sb.append("\n\n").append(isEn
-                    ? "In-app dispute submission window is " + windowDays + " days in backend rules (evaluated per sub-order from departure date & item status). If the in-app button is unavailable or expired, use `CONTACT_SUPPORT`:"
-                    : "Cửa sổ kỹ thuật gửi khiếu nại trên ứng dụng là " + windowDays + " ngày theo cấu hình backend (xét theo ngày khởi hành và trạng thái từng hạng mục). Nếu nút gửi trên ứng dụng không khả dụng, bạn vẫn có thể liên hệ kênh hỗ trợ chính thức (`CONTACT_SUPPORT`):");
+                    ? "In-app dispute submission window is " + windowDays + " days in backend rules (aligned with dispute API: CHECKED_IN/NO_SHOW may file before departure; CONFIRMED/COMPLETED require departure start and stay within " + windowDays + " days). If in-app filing is unavailable, use `CONTACT_SUPPORT`:"
+                    : "Cửa sổ kỹ thuật gửi khiếu nại trên ứng dụng là " + windowDays + " ngày theo đúng quy tắc API khiếu nại (`CHECKED_IN`/`NO_SHOW` được mở cả trước giờ khởi hành; `CONFIRMED`/`COMPLETED` cần đã qua thời điểm bắt đầu ca và trong hạn " + windowDays + " ngày). Nếu gửi trực tiếp không khả dụng, bạn có thể dùng kênh hỗ trợ (`CONTACT_SUPPORT`):");
             for (Object itemObj : itemsList) {
                 if (!(itemObj instanceof Map<?, ?> item)) continue;
                 String subCode = item.get("subOrderCode") instanceof String sc && !sc.isBlank() ? "#" + sc : String.valueOf(item.get("id"));
-                String itemStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                String rawStatus = item.get("status") == null ? "UNKNOWN" : String.valueOf(item.get("status"));
+                SubOrderStatus parsedStatus = parseSubOrderStatus(rawStatus);
                 LocalDate slotDate = parseSlotLocalDate(item.get("slotDate"));
+                LocalTime slotStart = parseSlotLocalTime(item.get("slotStartTime"));
                 String eligibilityLabel;
-                if (slotDate == null) {
+                if (parsedStatus == null) {
                     eligibilityLabel = isEn
-                            ? "status=" + itemStatus + " (check departure date in item details)"
-                            : "trạng thái=" + itemStatus + " (kiểm tra ngày ca trong chi tiết mục)";
+                            ? "status=" + rawStatus + " (check item eligibility details)"
+                            : "trạng thái=" + rawStatus + " (kiểm tra điều kiện hạng mục)";
                 } else {
-                    long daysSince = java.time.temporal.ChronoUnit.DAYS.between(slotDate, todayVn);
-                    if (daysSince < 0) {
-                        eligibilityLabel = isEn
-                                ? "status=" + itemStatus + ", upcoming departure " + slotDate + " — in-app post-trip dispute opens only after service/departure"
-                                : "trạng thái=" + itemStatus + ", ca sắp tới (" + slotDate + ") — khiếu nại sau ca chỉ mở theo trạng thái sau khởi hành";
-                    } else if (daysSince <= windowDays) {
-                        eligibilityLabel = isEn
-                                ? "status=" + itemStatus + ", day +" + daysSince + "/" + windowDays + " — within " + windowDays + "-day in-app window (subject to item status eligibility)"
-                                : "trạng thái=" + itemStatus + ", ngày +" + daysSince + "/" + windowDays + " — còn trong cửa sổ " + windowDays + " ngày trên app (tùy thuộc trạng thái từng mục)";
-                    } else {
-                        eligibilityLabel = isEn
-                                ? "status=" + itemStatus + ", day +" + daysSince + " (> " + windowDays + "d) — in-app window expired; use CONTACT_SUPPORT"
-                                : "trạng thái=" + itemStatus + ", ngày +" + daysSince + " (> " + windowDays + " ngày) — hết cửa sổ gửi trực tiếp trên app; hãy dùng CONTACT_SUPPORT";
+                    DisputeWindowService.DisputeEligibility eligibility = DisputeWindowService.evaluateEligibility(
+                            parsedStatus, slotDate, slotStart, orderCreatedAt, nowVn, zoneVn);
+                    long daysSince = eligibility.daysSinceExperience();
+                    switch (eligibility.code()) {
+                        case ELIGIBLE -> {
+                            boolean earlyCheckedInOrNoShow = (parsedStatus == SubOrderStatus.CHECKED_IN || parsedStatus == SubOrderStatus.NO_SHOW)
+                                    && ((eligibility.scheduledStart() != null && eligibility.scheduledStart().isAfter(nowVn))
+                                            || (slotDate != null && slotDate.isAfter(nowVn.toLocalDate())));
+                            if (earlyCheckedInOrNoShow) {
+                                eligibilityLabel = isEn
+                                        ? "status=" + rawStatus + " — ELIGIBLE in-app right now (CHECKED_IN/NO_SHOW may open a dispute early before scheduled departure "
+                                          + (eligibility.scheduledStart() != null ? eligibility.scheduledStart() : slotDate) + ")"
+                                        : "trạng thái=" + rawStatus + " — ĐỦ ĐIỀU KIỆN gửi khiếu nại trên app ngay (trạng thái `CHECKED_IN`/`NO_SHOW` được phép gửi sớm trước giờ khởi hành "
+                                          + (eligibility.scheduledStart() != null ? eligibility.scheduledStart() : slotDate) + ")";
+                            } else {
+                                eligibilityLabel = isEn
+                                        ? "status=" + rawStatus + ", day +" + daysSince + "/" + windowDays + " — ELIGIBLE within " + windowDays + "-day in-app window"
+                                        : "trạng thái=" + rawStatus + ", ngày +" + daysSince + "/" + windowDays + " — ĐỦ ĐIỀU KIỆN gửi trên app (còn trong cửa sổ " + windowDays + " ngày)";
+                            }
+                        }
+                        case NOT_STARTED_YET -> {
+                            String startDesc = eligibility.scheduledStart() != null
+                                    ? eligibility.scheduledStart().toString().replace('T', ' ')
+                                    : String.valueOf(eligibility.experienceDate());
+                            eligibilityLabel = isEn
+                                    ? "status=" + rawStatus + " — NOT YET ELIGIBLE in-app before scheduled start (" + startDesc + "; only CHECKED_IN/NO_SHOW may file early)"
+                                    : "trạng thái=" + rawStatus + " — CHƯA TỚI GIỜ MỞ KHIẾU NẠI trên app (phải chờ qua thời điểm bắt đầu ca " + startDesc + "; chỉ CHECKED_IN/NO_SHOW mới được gửi sớm)";
+                        }
+                        case WINDOW_EXPIRED -> eligibilityLabel = isEn
+                                ? "status=" + rawStatus + ", day +" + daysSince + " (> " + windowDays + "d) — EXPIRED in-app window; use CONTACT_SUPPORT"
+                                : "trạng thái=" + rawStatus + ", ngày +" + daysSince + " (> " + windowDays + " ngày) — đã hết cửa sổ gửi trực tiếp trên app; hãy dùng CONTACT_SUPPORT";
+                        case INVALID_STATUS -> eligibilityLabel = isEn
+                                ? "status=" + rawStatus + " — NOT ELIGIBLE for in-app dispute (only COMPLETED/CONFIRMED/CHECKED_IN/NO_SHOW allowed); use CONTACT_SUPPORT"
+                                : "trạng thái=" + rawStatus + " — KHÔNG ĐỦ TRẠNG THÁI mở khiếu nại trực tiếp (chỉ áp dụng cho COMPLETED/CONFIRMED/CHECKED_IN/NO_SHOW); hãy dùng CONTACT_SUPPORT";
+                        default -> eligibilityLabel = "status=" + rawStatus;
                     }
                 }
                 sb.append("\n  - ").append(subCode).append(": ").append(eligibilityLabel);
@@ -2324,6 +2351,45 @@ public class ChatUseCase {
         }
     }
 
+    private static LocalTime parseSlotLocalTime(Object timeVal) {
+        if (timeVal == null) return null;
+        if (timeVal instanceof LocalTime lt) return lt;
+        if (timeVal instanceof List<?> parts && parts.size() >= 2) {
+            try {
+                return LocalTime.of(
+                        ((Number) parts.get(0)).intValue(),
+                        ((Number) parts.get(1)).intValue());
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        try {
+            String raw = String.valueOf(timeVal).trim();
+            return raw.length() >= 5 ? LocalTime.parse(raw.substring(0, 5)) : LocalTime.parse(raw);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static SubOrderStatus parseSubOrderStatus(Object statusVal) {
+        if (statusVal == null) return null;
+        try {
+            return SubOrderStatus.valueOf(String.valueOf(statusVal).trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private static OffsetDateTime parseOffsetDateTime(Object val) {
+        if (val == null) return null;
+        if (val instanceof OffsetDateTime odt) return odt;
+        try {
+            return OffsetDateTime.parse(String.valueOf(val).trim());
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private static String resolvePreviewSubOrderCode(Map<?, ?> pi, List<?> itemsList) {
         if (pi.get("subOrderCode") instanceof String sc && !sc.isBlank()) {
             return sc.startsWith("#") ? sc : "#" + sc;
@@ -2343,14 +2409,7 @@ public class ChatUseCase {
     }
 
     private static String redactSensitiveIdentityText(String text) {
-        if (text == null || text.isBlank()) {
-            return text;
-        }
-        String norm = TravelQueryParser.normalize(text);
-        if (IDENTITY_DOCUMENT_NOUN.matcher(norm).find() && ID_NUMBER_LITERAL.matcher(text).find()) {
-            return ID_NUMBER_LITERAL.matcher(text).replaceAll("[REDACTED_ID]");
-        }
-        return text;
+        return SensitiveIdentitySanitizer.sanitizeForStorage(text);
     }
 
 }

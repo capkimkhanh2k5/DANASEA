@@ -73,34 +73,20 @@ public class CreateDisputeUseCase {
                     "Sub-order " + request.subOrderId() + " does not belong to order " + orderId);
         }
 
-        // 5. Cho phép khiếu nại với COMPLETED, CONFIRMED, CHECKED_IN hoặc NO_SHOW.
-        if (subOrder.getStatus() != SubOrderStatus.COMPLETED
-                && subOrder.getStatus() != SubOrderStatus.CONFIRMED
-                && subOrder.getStatus() != SubOrderStatus.CHECKED_IN
-                && subOrder.getStatus() != SubOrderStatus.NO_SHOW) {
-            throw new InvalidSubOrderStateException(
+        // 5-7. Áp dụng cùng quy tắc kiểm tra trạng thái và cửa sổ khiếu nại từ DisputeWindowService.
+        DisputeWindow window = disputeWindowService.resolve(subOrder);
+        DisputeWindowService.DisputeEligibility eligibility =
+                DisputeWindowService.evaluateEligibility(subOrder.getStatus(), window);
+        switch (eligibility.code()) {
+            case INVALID_STATUS -> throw new InvalidSubOrderStateException(
                     "Disputes can only be opened for COMPLETED or CONFIRMED bookings. Current status: "
                             + subOrder.getStatus());
-        }
-
-        // 6. Kiểm tra cửa sổ thời gian khiếu nại.
-        // CHECKED_IN và NO_SHOW được phép khiếu nại ngay cả khi chưa tới giờ khởi hành.
-        // Các trạng thái khác phải chờ đến thời điểm bắt đầu trải nghiệm.
-        DisputeWindow window = disputeWindowService.resolve(subOrder);
-        if (subOrder.getStatus() != SubOrderStatus.CHECKED_IN
-                && subOrder.getStatus() != SubOrderStatus.NO_SHOW) {
-            if (!window.hasStarted()) {
-                throw new InvalidSubOrderStateException(window.scheduledStart() != null
-                        ? "A dispute cannot be opened before the scheduled experience has started."
-                        : "A dispute cannot be opened before the scheduled experience date.");
-            }
-        }
-
-        // 7. Kiểm tra hạn 7 ngày kể từ ngày trải nghiệm.
-        if (window.isExpired()) {
-            throw new DisputePeriodExpiredException(
-                    "Dispute must be filed within 7 days of the experience date (" + window.experienceDate() + ")"
-            );
+            case NOT_STARTED_YET -> throw new InvalidSubOrderStateException(window.scheduledStart() != null
+                    ? "A dispute cannot be opened before the scheduled experience has started."
+                    : "A dispute cannot be opened before the scheduled experience date.");
+            case WINDOW_EXPIRED -> throw new DisputePeriodExpiredException(
+                    "Dispute must be filed within 7 days of the experience date (" + window.experienceDate() + ")");
+            case ELIGIBLE -> { /* allowed */ }
         }
 
         // 8. Chống tạo dispute trùng lặp (OPEN hoặc UNDER_REVIEW).

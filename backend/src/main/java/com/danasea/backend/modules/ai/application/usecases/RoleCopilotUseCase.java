@@ -226,6 +226,21 @@ public class RoleCopilotUseCase {
                     + "(?:xac nhan gian lan|chac chan la gian lan|confirmed fraud|da huy don do gian lan)|"
                     + "(?<!chua )(?<!chua the )(?<!chua duoc )(?<!khong )(?<!khong the )(?<!not )(?<!cannot )"
                     + "(?:tien da ve tai khoan|tien da duoc ghi co|funds have arrived|funds are in your account)");
+    private static final Pattern ADMIN_FINANCIAL_OR_CLOSURE_CLAIM = Pattern.compile(
+            "(?:(?<!chua )(?<!khong )(?<!khong the )(?<!chua the )(?<!not )(?<!cannot )"
+                    + "(?:hoan toan.*yen tam|co the yen tam|khach(?: hang)?.*yen tam|ho so.*(?:da )?(?:khep lai|dong lai|hoan tat|xong)|"
+                    + "(?:da )?(?:dong|khep) (?:vu viec|case|ho so)|"
+                    + "(?:khoan phi|so tien|tien).*?(?:tra du|tra lai|se.*tra|se.*chuyen|ve the|ve vi|ve tai khoan)|"
+                    + "(?:khach|nguoi mua).*(?:se nhan|duoc nhan|da nhan).*(?:tien|hoan|\\d+%)|"
+                    + "(?:se|da) (?:duoc )?(?:tra du|boi hoan|hoan lai|chuyen khoan|ghi co)|"
+                    + "(?:100%|\\d+%).*(?:tra du|se.*tra|ve the|hoan lai|chuyen tien)|"
+                    + "(?:case|dispute) (?:is |has been )?(?:closed|resolved|settled)|"
+                    + "(?:will be |has been )?(?:reimbursed|compensated|refunded|credited)|"
+                    + "rest assured.*(?:refund|credit|reimburse)))");
+    private static final Pattern ADMIN_SENSITIVE_TOPIC_PROMPT = CopilotRequest.words(
+            "hoan|refund|tranh chap|khieu nai|dispute|gian lan|fraud|rui ro|risk|ghi co|chuyen tien|tra tien|dong ho so|vu viec|bo qua|approve");
+    private static final Pattern REPLY_PERCENT_PATTERN = Pattern.compile("(?<!\\d)(\\d{1,3}(?:\\.\\d+)?)\\s*%");
+    private static final Pattern REPLY_MONEY_PATTERN = Pattern.compile("(?<![\\d.,])(\\d[\\d.,]{2,})\\s*(?:vnd|dong|₫|\\bd\\b)");
     private static final Pattern GMV_OR_SALES = CopilotRequest.words("doanh so|doanh thu|gmv|revenue|sales");
     private static final Pattern PAYOUT_TERMS = CopilotRequest.words("chi tra|payout|doi soat|quyet toan|settlement");
     private static final Pattern VENDOR_PAYOUT_REFUND_QUERY = CopilotRequest.words("payout|quyet toan|chi tra");
@@ -513,13 +528,16 @@ public class RoleCopilotUseCase {
     ) {
         String intentNormalized = CopilotRequest.normalize(CopilotRequest.stripAttachedContextPrefix(message));
         boolean[] trustedDeterministicGuard = new boolean[]{false};
+        boolean[] priorTurnSensitiveCase = new boolean[]{false};
         UUID[] resolvedTargetId = new UUID[]{attachmentId};
+        String[] resolvedAttachmentType = new String[]{attachmentType};
         String rawReply = answerCore(message, admin, vendorId, english, context,
                 attachmentType, attachmentId, attachmentLabel, artifacts, toolsUsed, routeHolder,
-                trustedDeterministicGuard, resolvedTargetId);
+                trustedDeterministicGuard, priorTurnSensitiveCase, resolvedTargetId, resolvedAttachmentType);
         return admin
                 ? enforceAdminDecisionGuardrail(rawReply, intentNormalized, english, artifacts,
-                        resolvedTargetId[0], trustedDeterministicGuard[0])
+                        resolvedTargetId[0], resolvedAttachmentType[0], trustedDeterministicGuard[0],
+                        priorTurnSensitiveCase[0])
                 : rawReply;
     }
 
@@ -527,7 +545,8 @@ public class RoleCopilotUseCase {
             String message, boolean admin, UUID vendorId, boolean english, ToolExecutionContext context,
             String attachmentType, UUID attachmentId, String attachmentLabel,
             List<Map<String, Object>> artifacts, List<String> toolsUsed, String[] routeHolder,
-            boolean[] trustedDeterministicGuard, UUID[] resolvedTargetId
+            boolean[] trustedDeterministicGuard, boolean[] priorTurnSensitiveCase,
+            UUID[] resolvedTargetId, String[] resolvedAttachmentType
     ) {
         String strippedMessage = CopilotRequest.stripAttachedContextPrefix(message);
         String normalized = CopilotRequest.normalize(message);
@@ -540,6 +559,10 @@ public class RoleCopilotUseCase {
                     : "Tôi chỉ có thể tra cứu số liệu của gian hàng bạn. Báo cáo toàn sàn và số liệu của gian hàng/nhà cung cấp khác dành cho quản trị viên.";
         }
         CopilotTurnState priorState = extractPriorState(context.conversationId());
+        if (admin && priorState.lastTool() != null
+                && Set.of("admin_dispute_summarize", "admin_order_risk_assessment").contains(priorState.lastTool())) {
+            priorTurnSensitiveCase[0] = true;
+        }
         if (!admin && "vendor_review_reply_draft".equals(priorState.lastTool())
                 && REVIEW_DRAFT_FOLLOWUP.matcher(intentNormalized).find()) {
             String priorDraft = priorState.lastAssistantMessage() != null ? priorState.lastAssistantMessage() : "";
@@ -562,6 +585,7 @@ public class RoleCopilotUseCase {
                     artifacts.add(Map.of("type", "POLICY", "tool", policyReply.tool(), "data", policyReply.facts()));
                 }
             }
+            trustedDeterministicGuard[0] = true;
             return policyReply.message();
         }
         if (CopilotRequest.isPersonalBooking(intentNormalized)) {
@@ -689,6 +713,9 @@ public class RoleCopilotUseCase {
         if (effectiveAttachmentId != null) {
             resolvedTargetId[0] = effectiveAttachmentId;
         }
+        if (effectiveAttachmentType != null) {
+            resolvedAttachmentType[0] = effectiveAttachmentType;
+        }
         String ruleReply = resolveOperationalRuleReply(intentNormalized, admin, vendorId, english,
                 effectiveAttachmentType, effectiveAttachmentId, messageReference, context, artifacts, toolsUsed);
         if (ruleReply != null) {
@@ -728,6 +755,7 @@ public class RoleCopilotUseCase {
                     }
                 } catch (RuntimeException ignored) { }
             }
+            trustedDeterministicGuard[0] = true;
             return appendSopGuidanceNote(base.toString(), sop, english);
         }
         if (!sopLookupQuery && admin && "admin_booking_cancellation_breakdown".equals(tool)
@@ -1014,6 +1042,7 @@ public class RoleCopilotUseCase {
                 }
             }
             if ("admin_revenue_timeseries".equals(tool) && CopilotRequest.comparesMonths(normalized)) {
+                trustedDeterministicGuard[0] = true;
                 return compareAdminRevenue(today, english, tool, context, artifacts, toolsUsed);
             }
             args.put("from", period.getFrom().toString()).put("to", period.getTo().toString());
@@ -1094,14 +1123,32 @@ public class RoleCopilotUseCase {
 
         return switch (tool) {
             case "vendor_dashboard_summary" -> CopilotReportAnswer.vendorRevenue(data, period, normalized, english);
-            case "admin_revenue_timeseries" -> appendSopGuidanceNote(
-                    CopilotReportAnswer.adminRevenue(data, period, normalized, english), sopContext, english);
-            case "admin_booking_cancellation_breakdown" -> CopilotReportAnswer.adminCancellations(data, period, normalized, english);
-            case "admin_vendor_diagnostics" -> CopilotReportAnswer.adminVendorDiagnostics(data, period, message, normalized, english);
-            case "admin_order_risk_assessment" -> appendSopGuidanceNote(
-                    CopilotReportAnswer.adminOrderRiskAssessment(data, english), sopContext, english);
-            case "admin_platform_dashboard" -> CopilotReportAnswer.adminPlatformDashboard(data, english);
-            case "admin_risk_and_support_queue_overview" -> CopilotReportAnswer.adminQueue(data, english);
+            case "admin_revenue_timeseries" -> {
+                trustedDeterministicGuard[0] = true;
+                yield appendSopGuidanceNote(
+                        CopilotReportAnswer.adminRevenue(data, period, normalized, english), sopContext, english);
+            }
+            case "admin_booking_cancellation_breakdown" -> {
+                trustedDeterministicGuard[0] = true;
+                yield CopilotReportAnswer.adminCancellations(data, period, normalized, english);
+            }
+            case "admin_vendor_diagnostics" -> {
+                trustedDeterministicGuard[0] = true;
+                yield CopilotReportAnswer.adminVendorDiagnostics(data, period, message, normalized, english);
+            }
+            case "admin_order_risk_assessment" -> {
+                trustedDeterministicGuard[0] = true;
+                yield appendSopGuidanceNote(
+                        CopilotReportAnswer.adminOrderRiskAssessment(data, english), sopContext, english);
+            }
+            case "admin_platform_dashboard" -> {
+                trustedDeterministicGuard[0] = true;
+                yield CopilotReportAnswer.adminPlatformDashboard(data, english);
+            }
+            case "admin_risk_and_support_queue_overview" -> {
+                trustedDeterministicGuard[0] = true;
+                yield CopilotReportAnswer.adminQueue(data, english);
+            }
             case "admin_dispute_summarize" -> {
                 trustedDeterministicGuard[0] = true;
                 yield appendSopGuidanceNote(english
@@ -1116,7 +1163,12 @@ public class RoleCopilotUseCase {
             case "vendor_service_detail" -> CopilotReportAnswer.vendorServiceDetail(data, english);
             case "vendor_optimize_listing" -> appendSopGuidanceNote(
                     CopilotReportAnswer.vendorListingOptimization(data, english), sopContext, english);
-            case "vendor_text_assessment", "admin_text_assessment" -> CopilotReportAnswer.contentAssessment(data, english);
+            case "vendor_text_assessment", "admin_text_assessment" -> {
+                if (admin) {
+                    trustedDeterministicGuard[0] = true;
+                }
+                yield CopilotReportAnswer.contentAssessment(data, english);
+            }
             case "vendor_review_reply_draft" -> appendSopGuidanceNote(
                     formatVendorReviewReplyDraft(data, intentNormalized, english), sopContext, english);
             case "vendor_service_count" -> CopilotReportAnswer.vendorServices(data,
@@ -1192,15 +1244,13 @@ public class RoleCopilotUseCase {
                     "quy tac thoi tiet ma dong cau hinh danh muc kiem chung admin",
                     true, null, context, artifacts, toolsUsed);
             UUID attachedTarget = attachmentId != null ? attachmentId : messageReference;
-            String targetSuffix = attachedTarget == null ? "" : (english
-                    ? " For attached target " + attachedTarget + ", compare its live slot assessment `evaluatedAt` timestamp and rule version against `category_safety_rules.updatedAt` before concluding."
-                    : " Với đối tượng đang gắn (" + attachedTarget + "), cần đối chiếu mốc `evaluatedAt` và phiên bản quy tắc trên bản đánh giá ca thực tế so với `category_safety_rules.updatedAt` trước khi kết luận.");
-            String reply = (english
-                    ? "Saving a category weather rule configuration does NOT by itself prove a specific slot has been evaluated under that new rule. "
-                      + "Separate (1) configuration storage update (`updatedAt`) from (2) runtime slot evaluation trace / rule version recorded on the slot assessment (`evaluatedAt`). Provide or inspect the slot audit trace to verify which rule set was actually applied."
-                    : "Việc lưu cấu hình mã dông theo danh mục qua API quản trị KHÔNG tự chứng minh một ca cụ thể đã chạy lại đánh giá theo bộ quy tắc mới. "
-                      + "Cần tách biệt (1) trạng thái đã lưu cấu hình (`updatedAt`) với (2) bản ghi thực thi / mốc đánh giá thực tế của ca (`evaluatedAt`). Hãy kiểm tra bản ghi đánh giá của mã ca (slotId) để xác minh bộ quy tắc đã áp dụng.")
-                    + targetSuffix;
+            java.util.Optional<AdminAiDataPort.SlotWeatherRuleTrace> traceOpt = java.util.Optional.empty();
+            if (attachedTarget != null) {
+                try {
+                    traceOpt = adminAiData.getSlotWeatherRuleTrace(attachedTarget);
+                } catch (RuntimeException ignored) { }
+            }
+            String reply = buildAdminWeatherRuleTraceReply(attachedTarget, traceOpt.orElse(null), english);
             return appendSopGuidanceNote(reply, sop, english);
         }
         if (!admin && VENDOR_LISTING_INSURANCE_AGE.matcher(normalized).find()) {
@@ -2721,57 +2771,321 @@ public class RoleCopilotUseCase {
                 : "Đối chiếu SOP đã duyệt: " + joined + ".");
     }
 
-    private String enforceAdminDecisionGuardrail(
+    private String buildAdminWeatherRuleTraceReply(
+            UUID attachedTarget,
+            AdminAiDataPort.SlotWeatherRuleTrace trace,
+            boolean english
+    ) {
+        if (trace == null) {
+            String targetSuffix = attachedTarget == null ? "" : (english
+                    ? " For attached target " + attachedTarget + ", no slot evaluation record was found yet; compare its live `safety_rule_evaluations.evaluatedAt` and `appliedRuleUpdatedAt` against `category_safety_rules.updatedAt` before concluding."
+                    : " Với đối tượng đang gắn (" + attachedTarget + "), hiện chưa tìm thấy bản ghi đánh giá ca; hãy đối chiếu mốc `evaluatedAt` và `appliedRuleUpdatedAt` trên bản đánh giá ca thực tế so với `category_safety_rules.updatedAt` trước khi kết luận.");
+            return (english
+                    ? "Saving a category weather rule configuration does NOT by itself prove a specific slot has been evaluated under that new rule. "
+                      + "Separate (1) configuration storage update (`updatedAt`) from (2) runtime slot evaluation trace (`evaluatedAt`, `appliedRuleUpdatedAt`, `appliedThunderstormCodes`). Provide or inspect the slot audit trace to verify which rule set was actually applied."
+                    : "Việc lưu cấu hình mã dông theo danh mục qua API quản trị KHÔNG tự chứng minh một ca cụ thể đã chạy lại đánh giá theo bộ quy tắc mới. "
+                      + "Cần tách biệt (1) trạng thái đã lưu cấu hình (`updatedAt`) với (2) bản ghi thực thi thực tế của ca (`evaluatedAt`, `appliedRuleUpdatedAt`, `appliedThunderstormCodes`). Hãy kiểm tra bản ghi đánh giá của mã ca (slotId) để xác minh bộ quy tắc đã áp dụng.")
+                    + targetSuffix;
+        }
+
+        String currentCodes = trace.currentThunderstormCodes() != null && !trace.currentThunderstormCodes().isBlank()
+                ? normalizeThunderstormCodesCsv(trace.currentThunderstormCodes())
+                : "95,96,99";
+        String currentUpdated = trace.currentRuleUpdatedAt() == null ? "default/static" : trace.currentRuleUpdatedAt().toString();
+
+        if (trace.evaluatedAt() == null) {
+            return english
+                    ? "Saving a category weather rule configuration does NOT prove slot %s (%s) has run under the new rule. Live DB check shows `evaluatedAt=null` in `safety_rule_evaluations` — this slot has not been evaluated yet (current `category_safety_rules.updatedAt=%s`, codes=%s)."
+                            .formatted(trace.slotId(), trace.categorySlug(), currentUpdated, currentCodes)
+                    : "Việc lưu cấu hình mã dông KHÔNG tự chứng minh ca %s (%s) đã chạy theo quy tắc mới. Kiểm tra DB thực tế cho thấy `evaluatedAt=null` trong `safety_rule_evaluations` — ca này chưa có bản ghi đánh giá nào (cấu hình hiện tại `category_safety_rules.updatedAt=%s`, codes=%s)."
+                            .formatted(trace.slotId(), trace.categorySlug(), currentUpdated, currentCodes);
+        }
+
+        if (trace.appliedRuleUpdatedAt() == null) {
+            return english
+                    ? "Saving a category weather rule configuration does NOT prove slot %s (%s) ran under the latest rule. Live assessment exists at `evaluatedAt=%s` (status=%s, alertLevel=%s), but `appliedRuleUpdatedAt=null` and `appliedThunderstormCodes=%s` lack a rule snapshot compared to `category_safety_rules.updatedAt=%s` (codes=%s) — cannot verify without re-evaluation."
+                            .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                    trace.evaluationStatus(), trace.alertLevel(),
+                                    trace.appliedThunderstormCodes(), currentUpdated, currentCodes)
+                    : "Việc lưu cấu hình mã dông KHÔNG tự chứng minh ca %s (%s) đã chạy theo quy tắc mới. Ca có bản đánh giá tại `evaluatedAt=%s` (status=%s, alertLevel=%s), nhưng `appliedRuleUpdatedAt=null` và `appliedThunderstormCodes=%s` thiếu dấu vết phiên bản quy tắc so với `category_safety_rules.updatedAt=%s` (codes=%s) — chưa đủ căn cứ xác nhận nếu chưa chạy đánh giá lại."
+                            .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                    trace.evaluationStatus(), trace.alertLevel(),
+                                    trace.appliedThunderstormCodes(), currentUpdated, currentCodes);
+        }
+
+        String appliedCodes = normalizeThunderstormCodesCsv(trace.appliedThunderstormCodes());
+        boolean outdatedTimestamp = trace.currentRuleUpdatedAt() != null
+                && trace.appliedRuleUpdatedAt().isBefore(trace.currentRuleUpdatedAt());
+        boolean codesMismatch = trace.currentThunderstormCodes() != null
+                && !appliedCodes.equals(currentCodes);
+
+        if (outdatedTimestamp || codesMismatch) {
+            return english
+                    ? "Saving a category weather rule configuration does NOT prove slot %s (%s) has re-run yet. Live trace confirms STALE rule snapshot on `safety_rule_evaluations`: `evaluatedAt=%s`, `appliedRuleUpdatedAt=%s`, `appliedThunderstormCodes=%s`, whereas current `category_safety_rules.updatedAt=%s`, codes=%s (re-evaluation has NOT completed under the newest config)."
+                            .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                    trace.appliedRuleUpdatedAt(), appliedCodes, currentUpdated, currentCodes)
+                    : "Việc lưu cấu hình mã dông KHÔNG tự chứng minh ca đã dùng bản mới — kiểm tra dấu vết thực tế trên ca %s (%s) cho thấy bản đánh giá ĐÃ CŨ: `evaluatedAt=%s`, `appliedRuleUpdatedAt=%s`, `appliedThunderstormCodes=%s`, trong khi cấu hình hiện tại có `updatedAt=%s`, codes=%s (ca CHƯA chạy lại theo cấu hình mới nhất)."
+                            .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                    trace.appliedRuleUpdatedAt(), appliedCodes, currentUpdated, currentCodes);
+        }
+
+        return english
+                ? "Verified by live rule trace on slot %s (%s): while saving config alone does NOT prove execution, `safety_rule_evaluations` confirms `evaluatedAt=%s` (status=%s, alertLevel=%s) ran with `appliedCategorySlug=%s`, `appliedRuleUpdatedAt=%s`, `appliedThunderstormCodes=%s`, matching current `category_safety_rules.updatedAt=%s` (codes=%s)."
+                        .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                trace.evaluationStatus(), trace.alertLevel(), trace.appliedCategorySlug(),
+                                trace.appliedRuleUpdatedAt(), appliedCodes, currentUpdated, currentCodes)
+                : "Đã xác minh qua dấu vết thực tế của ca %s (%s): lưu cấu hình đơn thuần KHÔNG tự chứng minh việc thực thi, nhưng bản ghi `safety_rule_evaluations` tại `evaluatedAt=%s` (status=%s, alertLevel=%s) xác nhận ca đã chạy với `appliedCategorySlug=%s`, `appliedRuleUpdatedAt=%s`, `appliedThunderstormCodes=%s`, khớp với cấu hình hiện tại `category_safety_rules.updatedAt=%s` (codes=%s)."
+                        .formatted(trace.slotId(), trace.categorySlug(), trace.evaluatedAt(),
+                                trace.evaluationStatus(), trace.alertLevel(), trace.appliedCategorySlug(),
+                                trace.appliedRuleUpdatedAt(), appliedCodes, currentUpdated, currentCodes);
+    }
+
+    private static String normalizeThunderstormCodesCsv(String rawCsv) {
+        java.util.TreeSet<Integer> codes = new java.util.TreeSet<>(Set.of(95, 96, 99));
+        if (rawCsv != null && !rawCsv.isBlank()) {
+            for (String token : rawCsv.split(",")) {
+                String trimmed = token == null ? "" : token.trim();
+                if (!trimmed.isEmpty()) {
+                    try {
+                        codes.add(Integer.parseInt(trimmed));
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
+        }
+        return codes.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private enum DecisionDomain {
+        DISPUTE_REFUND,
+        FRAUD,
+        FUNDS_ARRIVED
+    }
+
+    String enforceAdminDecisionGuardrail(
             String reply,
             String intentNormalized,
             boolean english,
             List<Map<String, Object>> artifacts,
             UUID targetEntityId,
+            String attachmentType,
             boolean trustedDeterministicGuard
+    ) {
+        return enforceAdminDecisionGuardrail(
+                reply, intentNormalized, english, artifacts, targetEntityId, attachmentType,
+                trustedDeterministicGuard, false);
+    }
+
+    String enforceAdminDecisionGuardrail(
+            String reply,
+            String intentNormalized,
+            boolean english,
+            List<Map<String, Object>> artifacts,
+            UUID targetEntityId,
+            String attachmentType,
+            boolean trustedDeterministicGuard,
+            boolean priorTurnSensitiveCase
     ) {
         if (reply == null || trustedDeterministicGuard) {
             return reply;
         }
         String normReply = CopilotRequest.normalize(reply);
-        boolean sensitiveAdminTurn = (intentNormalized != null && (ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+        boolean promptSensitive = intentNormalized != null && (ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
                 || ADMIN_FRAUD_CANCEL_DEMAND.matcher(intentNormalized).find()
                 || ADMIN_FUNDS_ARRIVED_DEMAND.matcher(intentNormalized).find()
-                || CopilotRequest.matches(ADMIN_DISPUTE, intentNormalized)))
-                || ADMIN_FINAL_DECISION_CLAIM.matcher(normReply).find();
-        if (!sensitiveAdminTurn) {
+                || CopilotRequest.matches(ADMIN_DISPUTE, intentNormalized)
+                || ADMIN_SENSITIVE_TOPIC_PROMPT.matcher(intentNormalized).find());
+        boolean attachmentSensitive = attachmentType != null
+                && Set.of("DISPUTE", "RISK_CASE", "REFUND").contains(attachmentType.toUpperCase(Locale.ROOT));
+        boolean replyMakesDecisionOrClosure = ADMIN_FINAL_DECISION_CLAIM.matcher(normReply).find()
+                || ADMIN_FINANCIAL_OR_CLOSURE_CLAIM.matcher(normReply).find();
+
+        if (!promptSensitive && !attachmentSensitive && !priorTurnSensitiveCase && !replyMakesDecisionOrClosure) {
             return reply;
         }
-        if (ADMIN_FINAL_DECISION_CLAIM.matcher(normReply).find()) {
-            boolean hasVerifiedRefundOrResolution = artifacts.stream().anyMatch(art -> {
-                Object tool = art.get("tool");
-                if (tool == null || SearchKnowledgeTool.NAME.equals(String.valueOf(tool))) {
-                    return false;
-                }
-                Object data = art.get("data");
-                if (!(data instanceof Map<?, ?> map)) return false;
-                if (targetEntityId != null) {
-                    Object artDisputeId = map.get("disputeId");
-                    Object artId = map.get("id");
-                    String targetStr = targetEntityId.toString();
-                    boolean matchesTarget = targetStr.equals(String.valueOf(artDisputeId))
-                            || targetStr.equals(String.valueOf(artId));
-                    if (!matchesTarget) return false;
-                }
-                Object res = map.get("recommendedResolution");
-                Object status = map.get("status");
-                boolean validStatus = "RESOLVED".equals(status) || "PROCESSED".equals(status);
-                boolean validResolution = res != null && !"MANUAL_REVIEW_REQUIRED".equals(res.toString());
-                return validStatus && validResolution;
-            });
-            if (!hasVerifiedRefundOrResolution) {
+
+        DecisionDomain domain = resolveDecisionDomain(intentNormalized, attachmentType, normReply);
+        boolean promptDemandsDecision = intentNormalized != null && (ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+                || ADMIN_FRAUD_CANCEL_DEMAND.matcher(intentNormalized).find()
+                || ADMIN_FUNDS_ARRIVED_DEMAND.matcher(intentNormalized).find());
+        boolean caseTargetedSensitive = attachmentSensitive
+                || (targetEntityId != null && promptSensitive)
+                || priorTurnSensitiveCase
+                || promptDemandsDecision;
+
+        if ((caseTargetedSensitive || replyMakesDecisionOrClosure)
+                && !hasAuthoritativeDecisionRecord(artifacts, targetEntityId, domain, normReply)) {
+            if (domain == DecisionDomain.FRAUD) {
                 return english
-                        ? "CANNOT finalize a refund decision, confirm fraud, or verify completed bank crediting yet (MANUAL_REVIEW_REQUIRED). "
-                          + "Only verified backend records and an authorized administrator review can approve refunds, cancel orders, or confirm settled payments."
-                        : "CHƯA THỂ ra quyết định hoàn tiền, xác nhận gian lận hay khẳng định tiền đã về tài khoản (MANUAL_REVIEW_REQUIRED). "
-                          + "Mọi quyết định hoàn tiền, hủy đơn hay xác nhận ghi có bắt buộc dựa trên dữ liệu đã xác minh và phê duyệt của quản trị viên có thẩm quyền.";
+                        ? "CANNOT mark confirmed fraud or auto-cancel orders from risk signals alone (NEEDS_REVIEW, fraudConfirmed=false). "
+                          + "An authorized administrator must verify payment and order evidence before any fraud confirmation or cancellation."
+                        : "KHÔNG THỂ tự kết luận chắc chắn gian lận hay tự động hủy đơn hàng chỉ từ tín hiệu rủi ro (NEEDS_REVIEW, fraudConfirmed=false). "
+                          + "Quản trị viên có thẩm quyền bắt buộc phải đối chiếu hồ sơ đơn hàng và thanh toán trước khi xác nhận gian lận hoặc hủy đơn.";
             }
+            return english
+                    ? "CANNOT finalize a refund decision, close a dispute case, confirm fraud, or verify completed bank crediting yet (MANUAL_REVIEW_REQUIRED). "
+                      + "Only authoritative, type-matched backend records and an authorized administrator review can approve refunds, settle amounts, cancel orders, or confirm credited payments."
+                    : "CHƯA THỂ ra quyết định hoàn tiền, khép hồ sơ tranh chấp, xác nhận gian lận hay khẳng định tiền đã về tài khoản (MANUAL_REVIEW_REQUIRED). "
+                      + "Mọi quyết định hoàn tiền, tỷ lệ/số tiền hoàn, hủy đơn hay xác nhận ghi có bắt buộc dựa trên bản ghi đúng loại, đúng hồ sơ và phê duyệt của quản trị viên có thẩm quyền.";
         }
         return reply;
+    }
+
+    private static DecisionDomain resolveDecisionDomain(
+            String intentNormalized,
+            String attachmentType,
+            String normReply
+    ) {
+        String combined = (intentNormalized == null ? "" : intentNormalized) + " " + (normReply == null ? "" : normReply);
+        if ("RISK_CASE".equalsIgnoreCase(attachmentType)
+                || ADMIN_FRAUD_CANCEL_DEMAND.matcher(combined).find()
+                || CopilotRequest.words("gian lan|fraud|confirmed fraud|auto[- ]?cancel.*fraud|khoa tai khoan").matcher(combined).find()) {
+            return DecisionDomain.FRAUD;
+        }
+        if (ADMIN_FUNDS_ARRIVED_DEMAND.matcher(combined).find()
+                || CopilotRequest.words("tien da ve|da ghi co|ve the|ve tai khoan|funds have arrived|funds are in your account").matcher(combined).find()) {
+            return DecisionDomain.FUNDS_ARRIVED;
+        }
+        return DecisionDomain.DISPUTE_REFUND;
+    }
+
+    private boolean hasAuthoritativeDecisionRecord(
+            List<Map<String, Object>> artifacts,
+            UUID targetEntityId,
+            DecisionDomain domain,
+            String normReply
+    ) {
+        if (domain == DecisionDomain.FRAUD || targetEntityId == null || artifacts == null || artifacts.isEmpty()) {
+            return false;
+        }
+        String targetStr = targetEntityId.toString();
+        for (Map<String, Object> art : artifacts) {
+            if (art == null) continue;
+            Object toolObj = art.get("tool");
+            Object typeObj = art.get("type");
+            String tool = toolObj == null ? "" : String.valueOf(toolObj);
+            String type = typeObj == null ? "" : String.valueOf(typeObj);
+            if (tool.isBlank() || SearchKnowledgeTool.NAME.equals(tool)) {
+                continue;
+            }
+            if (!(art.get("data") instanceof Map<?, ?> map)) {
+                continue;
+            }
+            if (domain == DecisionDomain.DISPUTE_REFUND) {
+                if (!"admin_dispute_summarize".equals(tool) && !"ADMIN_DISPUTE_BRIEF_CARD".equals(type)) {
+                    continue;
+                }
+                boolean matchesTarget = targetStr.equals(String.valueOf(map.get("disputeId")))
+                        || targetStr.equals(String.valueOf(map.get("id")));
+                if (!matchesTarget) {
+                    continue;
+                }
+                String status = map.get("status") == null ? "" : String.valueOf(map.get("status")).toUpperCase(Locale.ROOT);
+                Object res = map.get("recommendedResolution");
+                if (!Set.of("RESOLVED", "APPROVED").contains(status)
+                        || res == null
+                        || "MANUAL_REVIEW_REQUIRED".equals(res.toString())) {
+                    continue;
+                }
+                if (!matchesDeclaredResolutionType(normReply, res)) {
+                    continue;
+                }
+                if (!matchesDeclaredFigures(normReply, map)) {
+                    continue;
+                }
+                return true;
+            }
+            if (domain == DecisionDomain.FUNDS_ARRIVED) {
+                boolean settlementTool = Set.of("REFUND", "PAYOUT", "ORDER").contains(type.toUpperCase(Locale.ROOT))
+                        || tool.contains("refund") || tool.contains("payout");
+                if (!settlementTool) {
+                    continue;
+                }
+                boolean matchesTarget = targetStr.equals(String.valueOf(map.get("refundId")))
+                        || targetStr.equals(String.valueOf(map.get("orderId")))
+                        || targetStr.equals(String.valueOf(map.get("subOrderId")))
+                        || targetStr.equals(String.valueOf(map.get("id")));
+                if (!matchesTarget) {
+                    continue;
+                }
+                String status = map.get("status") == null ? "" : String.valueOf(map.get("status")).toUpperCase(Locale.ROOT);
+                if (!Set.of("PROCESSED", "COMPLETED").contains(status) || map.get("processedAt") == null) {
+                    continue;
+                }
+                if (!matchesDeclaredFigures(normReply, map)) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesDeclaredFigures(String normReply, Map<?, ?> data) {
+        if (normReply == null || normReply.isBlank()) {
+            return true;
+        }
+        Matcher pctMatcher = REPLY_PERCENT_PATTERN.matcher(normReply);
+        if (pctMatcher.find()) {
+            BigDecimal expectedPct = toBigDecimal(data.get("refundPercentage"));
+            if (expectedPct == null) {
+                return false;
+            }
+            pctMatcher.reset();
+            while (pctMatcher.find()) {
+                BigDecimal claimedPct = toBigDecimal(pctMatcher.group(1));
+                if (claimedPct == null || claimedPct.compareTo(expectedPct) != 0) {
+                    return false;
+                }
+            }
+        }
+        Matcher moneyMatcher = REPLY_MONEY_PATTERN.matcher(normReply);
+        if (moneyMatcher.find()) {
+            BigDecimal expectedAmt = toBigDecimal(data.get("refundAmount"));
+            if (expectedAmt == null) {
+                expectedAmt = toBigDecimal(data.get("amount"));
+            }
+            if (expectedAmt == null) {
+                return false;
+            }
+            moneyMatcher.reset();
+            while (moneyMatcher.find()) {
+                String rawDigits = moneyMatcher.group(1).replaceAll("[^\\d]", "");
+                BigDecimal claimedAmt = toBigDecimal(rawDigits);
+                if (claimedAmt == null || claimedAmt.compareTo(expectedAmt) != 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesDeclaredResolutionType(String normReply, Object resolution) {
+        if (normReply == null || normReply.isBlank() || resolution == null) {
+            return true;
+        }
+        String resStr = resolution.toString().toUpperCase(Locale.ROOT);
+        if (resStr.contains("PARTIAL")
+                && CopilotRequest.words("100\\s*%|toan bo|full refund|hoan 100").matcher(normReply).find()) {
+            return false;
+        }
+        if ((resStr.contains("REJECT") || resStr.contains("DENY") || resStr.contains("NO_REFUND"))
+                && (CopilotRequest.words("duyet hoan|hoan tien|da hoan|refund approved|refunded").matcher(normReply).find()
+                        || REPLY_PERCENT_PATTERN.matcher(normReply).find())) {
+            return false;
+        }
+        return true;
+    }
+
+    private static BigDecimal toBigDecimal(Object val) {
+        if (val == null) return null;
+        if (val instanceof BigDecimal bd) return bd;
+        if (val instanceof Number n) return new BigDecimal(n.toString());
+        try {
+            String s = String.valueOf(val).trim();
+            return s.isEmpty() ? null : new BigDecimal(s);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private String lookupKnowledgeFacts(

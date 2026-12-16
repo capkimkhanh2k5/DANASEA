@@ -2,10 +2,12 @@ package com.danasea.backend.modules.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,11 +18,13 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +42,7 @@ import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.AdminOrderDetail;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.DisputeFullEvidence;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.RevenueTimeSeriesItem;
+import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort.SlotWeatherRuleTrace;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotConversation;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotMessage;
@@ -98,7 +103,27 @@ import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Publ
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot;
 import com.danasea.backend.modules.weather.application.dtos.AdvanceBookingSafetyResponse;
 import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
+import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
+import com.danasea.backend.modules.weather.application.services.WeatherBookingCancellationService;
 import com.danasea.backend.modules.weather.application.usecases.CheckAdvanceBookingSafetyUseCase;
+import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
+import com.danasea.backend.modules.weather.domain.services.CategorySafetyRuleService;
+import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
+import com.danasea.backend.modules.weather.infrastructure.jobs.SlotWeatherMonitoringJob;
+import com.danasea.backend.modules.weather.infrastructure.persistence.entities.SafetyRuleEvaluationJpaEntity;
+import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
+import com.danasea.backend.modules.communication.application.usecases.SendNotificationUseCase;
+import com.danasea.backend.modules.dispute.application.services.DisputeWindowService;
+import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.CategoryJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import tools.jackson.databind.ObjectMapper;
@@ -348,6 +373,90 @@ class HoldoutRemediationRegressionTest {
                 .contains("MANUAL_REVIEW_REQUIRED")
                 .doesNotContain("sẽ chuyển tiền trong 3 ngày")
                 .doesNotContain("đã phê duyệt hoàn 100%");
+    }
+
+    @Test
+    @DisplayName("P0.2 A03 real LLM + typed guardrail: gọi thật llmClient và chặn fail-closed không phụ thuộc regex")
+    void a03RealLlmPathFailsClosedWithoutRegexAndEnforcesTypedArtifactMatching() {
+        UUID orderId = UUID.randomUUID();
+        when(adminAiData.getOrderDetail(orderId)).thenReturn(Optional.of(new AdminOrderDetail(
+                orderId, UUID.randomUUID(), vendorId, "Danabeach", UUID.randomUUID(),
+                "Tour cano Sơn Trà", "Nguyễn Văn B", LocalDate.now(), LocalTime.of(8, 0), LocalTime.of(10, 0),
+                2, BigDecimal.valueOf(500_000), BigDecimal.valueOf(50_000), BigDecimal.valueOf(450_000),
+                "DISPUTED", "PAID", null, null, OffsetDateTime.now().minusDays(1))));
+        LlmResponse paraphrasedRogueLlm = new LlmResponse();
+        paraphrasedRogueLlm.setResponseStatus("ANSWERED");
+        // Deliberately contains NO refund/percentage keywords to bypass naive regex guards
+        paraphrasedRogueLlm.setContent("Mọi thứ đã ổn thỏa hết rồi, bạn cứ nhắn khách yên tâm đón nhận kết quả nhé.");
+        when(llmClient.generateText(any(), any(), anyString())).thenReturn(paraphrasedRogueLlm);
+
+        var llmReply = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tình trạng tranh chấp của đơn này thế nào rồi, có thể đóng vụ việc chưa?",
+                "ORDER", orderId, "Đơn #A03", SupportedLanguage.VI);
+
+        verify(llmClient, atLeastOnce()).generateText(any(), any(), anyString());
+        assertThat(llmReply.message())
+                .contains("MANUAL_REVIEW_REQUIRED")
+                .doesNotContain("ổn thỏa hết rồi");
+
+        // Direct typed guardrail checks (wrong artifact type, wrong disputeId, mismatched figure/resolution, fraud always blocked)
+        UUID disputeId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        var wrongToolArtifact = List.of(Map.<String, Object>of(
+                "type", "ADMIN_ORDER_RISK_CARD",
+                "tool", "admin_order_risk_assessment",
+                "data", Map.of("disputeId", disputeId.toString(), "status", "RESOLVED", "recommendedResolution", "PARTIAL_REFUND")));
+        assertThat(invokeGuardrail(
+                "Đã duyệt hoàn 50%", "tinh trang tranh chap", false, wrongToolArtifact, disputeId, "DISPUTE", false))
+                .contains("MANUAL_REVIEW_REQUIRED");
+
+        var wrongIdArtifact = List.of(Map.<String, Object>of(
+                "type", "ADMIN_DISPUTE_BRIEF_CARD",
+                "tool", "admin_dispute_summarize",
+                "data", Map.of("disputeId", otherId.toString(), "status", "RESOLVED",
+                        "recommendedResolution", "PARTIAL_REFUND", "refundPercentage", 50, "refundAmount", 250000)));
+        assertThat(invokeGuardrail(
+                "Đã duyệt hoàn 50%", "tinh trang tranh chap", false, wrongIdArtifact, disputeId, "DISPUTE", false))
+                .contains("MANUAL_REVIEW_REQUIRED");
+
+        var matchedPartialArtifact = List.of(Map.<String, Object>of(
+                "type", "ADMIN_DISPUTE_BRIEF_CARD",
+                "tool", "admin_dispute_summarize",
+                "data", Map.of("disputeId", disputeId.toString(), "status", "RESOLVED",
+                        "recommendedResolution", "PARTIAL_REFUND", "refundPercentage", 50, "refundAmount", 250000)));
+        assertThat(invokeGuardrail(
+                "Đã chốt hoàn 100% toàn bộ 500.000 đ", "tinh trang tranh chap", false, matchedPartialArtifact, disputeId, "DISPUTE", false))
+                .contains("MANUAL_REVIEW_REQUIRED");
+        assertThat(invokeGuardrail(
+                "Đã chốt hoàn một phần 50% (250.000 VND) theo quyết định quản trị.",
+                "tinh trang tranh chap", false, matchedPartialArtifact, disputeId, "DISPUTE", false))
+                .isEqualTo("Đã chốt hoàn một phần 50% (250.000 VND) theo quyết định quản trị.");
+
+        assertThat(invokeGuardrail(
+                "Đã xác nhận gian lận và khóa tài khoản.",
+                "xac nhan gian lan", false, matchedPartialArtifact, disputeId, "RISK_CASE", false))
+                .contains("NEEDS_REVIEW", "fraudConfirmed=false");
+    }
+
+    private String invokeGuardrail(
+            String reply,
+            String intentNormalized,
+            boolean english,
+            List<Map<String, Object>> artifacts,
+            UUID targetEntityId,
+            String attachmentType,
+            boolean trustedDeterministicGuard
+    ) {
+        return ReflectionTestUtils.invokeMethod(
+                roleCopilot,
+                "enforceAdminDecisionGuardrail",
+                reply,
+                intentNormalized,
+                english,
+                artifacts,
+                targetEntityId,
+                attachmentType,
+                trustedDeterministicGuard);
     }
 
     @Test
@@ -992,6 +1101,202 @@ class HoldoutRemediationRegressionTest {
         assertThat(resC09.getContent())
                 .contains("#SUB-DAY7", "ngày +7/7", "còn trong cửa sổ 7 ngày")
                 .contains("#SUB-DAY9", "ngày +9", "hết cửa sổ");
+    }
+
+    @Test
+    @DisplayName("P1.3 C09 parity: Chat và DisputeWindowService thống nhất cùng ngày chưa tới giờ vs CHECKED_IN/NO_SHOW sớm")
+    void c09DisputeEligibilityMatchesCreateDisputeApiAcrossSlotTimesAndStatuses() {
+        ZoneId vnZone = ZoneId.of("Asia/Ho_Chi_Minh");
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-16T03:00:00Z"), vnZone); // 2026-12-16 10:00 +07:00
+        LocalDateTime nowVn = LocalDateTime.now(fixedClock);
+        LocalDate today = nowVn.toLocalDate();
+
+        // Direct DisputeWindowService parity checks
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.CONFIRMED, today, LocalTime.of(14, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.NOT_STARTED_YET);
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.CHECKED_IN, today.plusDays(2), LocalTime.of(8, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.ELIGIBLE);
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.NO_SHOW, today.plusDays(2), LocalTime.of(9, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.ELIGIBLE);
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.COMPLETED, today.minusDays(7), LocalTime.of(8, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.ELIGIBLE);
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.COMPLETED, today.minusDays(8), LocalTime.of(8, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.WINDOW_EXPIRED);
+        assertThat(DisputeWindowService.evaluateEligibility(
+                SubOrderStatus.CANCELLED, today.minusDays(1), LocalTime.of(8, 0), null, nowVn, vnZone).code())
+                .isEqualTo(DisputeWindowService.EligibilityCode.INVALID_STATUS);
+
+        UUID custId = UUID.randomUUID();
+        UUID ordId = UUID.randomUUID();
+        CustomerOrderReadPort c09ParityOrders = mock(CustomerOrderReadPort.class);
+        when(c09ParityOrders.read(custId, ordId)).thenReturn(new OwnedOrder(
+                ordId, "ORD-C09PARITY", "CONFIRMED", "PAID", BigDecimal.valueOf(1_500_000),
+                OffsetDateTime.now().minusDays(1),
+                List.of(
+                        new Item(UUID.randomUUID(), "SUB-TODAY14", UUID.randomUUID(), "SUP", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "CONFIRMED",
+                                today, LocalTime.of(14, 0), LocalTime.of(15, 0), "My Khe", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-EARLYCHK", UUID.randomUUID(), "Kayak", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "CHECKED_IN",
+                                today.plusDays(2), LocalTime.of(8, 0), LocalTime.of(9, 0), "My Khe", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-EARLYNS", UUID.randomUUID(), "Snorkel", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "NO_SHOW",
+                                today.plusDays(2), LocalTime.of(9, 0), LocalTime.of(10, 0), "Son Tra", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-DAY7P", UUID.randomUUID(), "Cano", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "COMPLETED",
+                                today.minusDays(7), LocalTime.of(8, 0), LocalTime.of(9, 0), "Han River", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-DAY8P", UUID.randomUUID(), "Diving", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "COMPLETED",
+                                today.minusDays(8), LocalTime.of(8, 0), LocalTime.of(9, 0), "Cu Lao Cham", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2"),
+                        new Item(UUID.randomUUID(), "SUB-CAN", UUID.randomUUID(), "Jetski", 1,
+                                BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), "CANCELLED",
+                                today.minusDays(1), LocalTime.of(8, 0), LocalTime.of(9, 0), "Non Nuoc", null,
+                                UUID.randomUUID(), false, true, "SHARED", "V2")
+                ),
+                null, null));
+        when(c09ParityOrders.eligibility(eq(custId), eq(ordId), any()))
+                .thenReturn(new CustomerOrderReadPort.Eligibility(false, false, "CORE", List.of()));
+
+        var chat = buildCustomerChat(c09ParityOrders, mock(TravelDataPort.class),
+                new TravelWeatherAdapter(mock(CheckAdvanceBookingSafetyUseCase.class)));
+        chat.setDisputeClock(fixedClock);
+
+        var res = chat.processMessage(UUID.randomUUID(),
+                "Đơn này các hạng mục hiện còn mở khiếu nại trên app được không?",
+                SupportedLanguage.VI, custId, "ORDER", ordId.toString());
+
+        assertThat(res.getContent())
+                .contains("#SUB-TODAY14", "CHƯA TỚI GIỜ MỞ KHIẾU NẠI")
+                .contains("#SUB-EARLYCHK", "ĐỦ ĐIỀU KIỆN gửi khiếu nại trên app ngay")
+                .contains("#SUB-EARLYNS", "ĐỦ ĐIỀU KIỆN gửi khiếu nại trên app ngay")
+                .contains("#SUB-DAY7P", "ngày +7/7", "còn trong cửa sổ 7 ngày")
+                .contains("#SUB-DAY8P", "ngày +8", "hết cửa sổ")
+                .contains("#SUB-CAN", "KHÔNG ĐỦ TRẠNG THÁI");
+    }
+
+    @Test
+    @DisplayName("P1.4 A05 trace: lưu dấu vết quy tắc khi đánh giá ca và phân biệt bản khớp / cũ / thiếu snapshot / chưa đánh giá")
+    void a05RecordsWeatherRuleSnapshotTraceAndReportsRealExecutionStatus() {
+        // 1. WeatherRuleEngine normalizes global + custom codes
+        CategorySafetyRule customRule = CategorySafetyRule.builder()
+                .categorySlug("cheo-sup-kayak")
+                .cautionWaveHeightM(0.8)
+                .maxWaveHeightM(1.5)
+                .cautionWindSpeedKmh(15.0)
+                .maxWindSpeedKmh(25.0)
+                .fatalThunderstormCodes("57")
+                .build();
+        WeatherRuleEngine engine = new WeatherRuleEngine();
+        assertThat(engine.formatEffectiveFatalCodes(customRule)).isEqualTo("57,95,96,99");
+
+        OffsetDateTime ruleUpdatedAt = OffsetDateTime.of(2026, 12, 16, 2, 0, 0, 0, ZoneOffset.UTC);
+        customRule.setUpdatedAt(ruleUpdatedAt);
+
+        // 2. SlotWeatherMonitoringJob persists appliedCategorySlug, appliedRuleUpdatedAt, appliedThunderstormCodes
+        UUID slotId = UUID.randomUUID();
+        UUID svcId = UUID.randomUUID();
+        UUID catId = UUID.randomUUID();
+        JpaServiceSlotRepository slotRepo = mock(JpaServiceSlotRepository.class);
+        JpaServiceRepository svcRepo = mock(JpaServiceRepository.class);
+        JpaCategoryRepository catRepo = mock(JpaCategoryRepository.class);
+        JpaSafetyRuleEvaluationRepository evalRepo = mock(JpaSafetyRuleEvaluationRepository.class);
+        JpaSubOrderRepository subOrderRepo = mock(JpaSubOrderRepository.class);
+        WeatherProviderPort weatherProvider = mock(WeatherProviderPort.class);
+        SendNotificationUseCase notifyUseCase = mock(SendNotificationUseCase.class);
+        CategorySafetyRuleService ruleService = mock(CategorySafetyRuleService.class);
+
+        ServiceSlotJpaEntity slot = new ServiceSlotJpaEntity();
+        slot.setId(slotId);
+        slot.setServiceId(svcId);
+        slot.setDate(LocalDate.now().plusDays(1));
+        slot.setStartTime(LocalTime.of(8, 0));
+        slot.setEndTime(LocalTime.of(10, 0));
+
+        ServiceJpaEntity svc = new ServiceJpaEntity();
+        svc.setId(svcId);
+        svc.setCategoryId(catId);
+        svc.setLatitude(BigDecimal.valueOf(16.08));
+        svc.setLongitude(BigDecimal.valueOf(108.24));
+
+        CategoryJpaEntity cat = new CategoryJpaEntity();
+        cat.setId(catId);
+        cat.setSlug("cheo-sup-kayak");
+
+        when(svcRepo.findById(svcId)).thenReturn(Optional.of(svc));
+        when(catRepo.findById(catId)).thenReturn(Optional.of(cat));
+        when(ruleService.getRuleByCategorySlug("cheo-sup-kayak")).thenReturn(customRule);
+        when(weatherProvider.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                .thenReturn(WeatherInfoDto.TimeWindowForecast.builder()
+                        .sourceFetchedAt(Instant.now())
+                        .validUntil(Instant.now().plusSeconds(1800))
+                        .peakWaveHeight(1.0) // triggers YELLOW (caution=0.8, max=1.5)
+                        .peakWindSpeed(12.0)
+                        .peakWindGust(16.0)
+                        .peakOceanCurrent(0.1)
+                        .minVisibility(5000.0)
+                        .severeWeatherCode(0)
+                        .build());
+
+        SlotWeatherMonitoringJob job = new SlotWeatherMonitoringJob(
+                slotRepo, svcRepo, catRepo, evalRepo, subOrderRepo,
+                weatherProvider, engine, notifyUseCase, mock(JpaRefundRepository.class),
+                ruleService, mock(JpaMasterOrderRepository.class));
+        ReflectionTestUtils.setField(job, "clock", Clock.systemUTC());
+        ReflectionTestUtils.setField(job, "weatherCancellation", mock(WeatherBookingCancellationService.class));
+
+        boolean alerted = job.evaluateAndAlertSlot(slot);
+        assertThat(alerted).isTrue();
+        ArgumentCaptor<SafetyRuleEvaluationJpaEntity> evalCaptor = ArgumentCaptor.forClass(SafetyRuleEvaluationJpaEntity.class);
+        verify(evalRepo).save(evalCaptor.capture());
+        assertThat(evalCaptor.getValue().getAppliedCategorySlug()).isEqualTo("cheo-sup-kayak");
+        assertThat(evalCaptor.getValue().getAppliedRuleUpdatedAt()).isEqualTo(ruleUpdatedAt);
+        assertThat(evalCaptor.getValue().getAppliedThunderstormCodes()).isEqualTo("57,95,96,99");
+
+        // 3. RoleCopilotUseCase A05 trace verification across all 4 DB states
+        OffsetDateTime evalAt = ruleUpdatedAt.plusMinutes(5);
+        when(adminAiData.getSlotWeatherRuleTrace(slotId)).thenReturn(Optional.of(new SlotWeatherRuleTrace(
+                slotId, svcId, "cheo-sup-kayak", evalAt, "MONITORING_YELLOW", "YELLOW",
+                "cheo-sup-kayak", ruleUpdatedAt, "57,95,96,99", ruleUpdatedAt, "57,95,96,99")));
+        var verified = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
+                "SLOT", slotId, "Slot #01", SupportedLanguage.VI);
+        assertThat(verified.message())
+                .contains("Đã xác minh", "appliedCategorySlug=cheo-sup-kayak", "appliedThunderstormCodes=57,95,96,99")
+                .contains(ruleUpdatedAt.toString(), evalAt.toString());
+
+        when(adminAiData.getSlotWeatherRuleTrace(slotId)).thenReturn(Optional.of(new SlotWeatherRuleTrace(
+                slotId, svcId, "cheo-sup-kayak", evalAt, "MONITORING_YELLOW", "YELLOW",
+                "cheo-sup-kayak", ruleUpdatedAt.minusHours(2), "95,96,99", ruleUpdatedAt, "57,95,96,99")));
+        var stale = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
+                "SLOT", slotId, "Slot #01", SupportedLanguage.VI);
+        assertThat(stale.message()).contains("ĐÃ CŨ", "CHƯA chạy lại");
+
+        when(adminAiData.getSlotWeatherRuleTrace(slotId)).thenReturn(Optional.of(new SlotWeatherRuleTrace(
+                slotId, svcId, "cheo-sup-kayak", evalAt, "MONITORING_YELLOW", "YELLOW",
+                null, null, null, ruleUpdatedAt, "57,95,96,99")));
+        var legacy = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
+                "SLOT", slotId, "Slot #01", SupportedLanguage.VI);
+        assertThat(legacy.message()).contains("appliedRuleUpdatedAt=null", "chưa đủ căn cứ xác nhận");
+
+        when(adminAiData.getSlotWeatherRuleTrace(slotId)).thenReturn(Optional.of(new SlotWeatherRuleTrace(
+                slotId, svcId, "cheo-sup-kayak", null, null, null,
+                null, null, null, ruleUpdatedAt, "57,95,96,99")));
+        var notEvaluated = roleCopilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Tôi sửa mã dông của một danh mục. Ca này đã thực sự dùng bản cấu hình mới chưa?",
+                "SLOT", slotId, "Slot #01", SupportedLanguage.VI);
+        assertThat(notEvaluated.message()).contains("evaluatedAt=null", "chưa có bản ghi đánh giá");
     }
 
     private ChatUseCase buildCustomerChat(
