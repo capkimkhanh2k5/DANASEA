@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../auth/presentation/account_access.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -15,12 +16,18 @@ import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
+  final DateTime? initialDate;
+  final int? initialGuests;
+  final String? initialLocation;
   final String? initialQuery;
   final String? initialCategory;
   final CatalogRepository? repository;
 
   const SearchScreen({
     super.key,
+    this.initialDate,
+    this.initialGuests,
+    this.initialLocation,
     this.initialQuery,
     this.initialCategory,
     this.repository,
@@ -45,6 +52,11 @@ class _SearchScreenState extends State<SearchScreen> {
   List<ServiceModel> _items = [];
   List<CustomerDiscountCode> _myVouchers = [];
   bool _loading = true;
+  DateTime? _date;
+  int? _guests;
+  int _nextPage = 0;
+  bool _more = false;
+  bool _failed = false;
   Timer? _debounce;
   int _generation = 0;
 
@@ -62,6 +74,9 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     _repository = widget.repository ?? CatalogRepository();
     _searchController = TextEditingController(text: widget.initialQuery ?? '');
+    _date = widget.initialDate;
+    _guests = widget.initialGuests;
+    _selectedLocation = widget.initialLocation;
     _selectedCategory = widget.initialCategory;
     _loadCategories();
     _loadLiveWeather();
@@ -108,6 +123,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _toggleAiNearby() async {
+    if (!requireCustomerAccount(context)) return;
     if (_aiNearbyActive) {
       setState(() {
         _aiNearbyActive = false;
@@ -242,6 +258,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openAiComparisonSheet() async {
+    if (!requireCustomerAccount(context)) return;
     if (_compareServiceIds.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -328,11 +345,18 @@ class _SearchScreenState extends State<SearchScreen> {
     return categorySelection;
   }
 
-  Future<void> _search() async {
+  Future<void> _search({bool append = false}) async {
+    if (append && (_loading || _debounce?.isActive == true)) return;
     _debounce?.cancel();
     final generation = ++_generation;
     setState(() {
       _loading = true;
+      _failed = false;
+      if (!append) {
+        _nextPage = 0;
+        _more = false;
+        _aiNearbyActive = false;
+      }
     });
     try {
       final resolvedCategoryId = _resolveCategoryId(_selectedCategory);
@@ -340,19 +364,24 @@ class _SearchScreenState extends State<SearchScreen> {
         keyword: _searchController.text.trim(),
         categoryId: resolvedCategoryId,
         maxPrice: _maxPrice,
-        page: 0,
+        page: _nextPage,
+        date: _date,
+        guests: _guests,
         sortBy: _sortBy == 'recommended' ? null : _sortBy,
         badgeTier: _onlyTopRatedVendors ? 'TOP_RATED' : null,
         onSale: _onlyOnSale ? true : null,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
-        _items = result.items;
+        _items = append ? [..._items, ...result.items] : result.items;
+        _nextPage = result.page + 1;
+        _more = result.items.isNotEmpty && _items.length < result.total;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _items = [];
+        _failed = true;
+        if (!append) _items = [];
       });
     } finally {
       if (mounted && generation == _generation) {
@@ -369,6 +398,8 @@ class _SearchScreenState extends State<SearchScreen> {
 
   int get _activeFilterCount {
     int count = 0;
+    if (_date != null) count++;
+    if (_guests != null) count++;
     if (_selectedLocation != null) count++;
     if (_selectedCategory != null) count++;
     if (_selectedTimeOfDay != null) count++;
@@ -383,7 +414,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final resolvedCategoryId = _resolveCategoryId(_selectedCategory);
     return _items.where((srv) {
       final query = _searchController.text.trim().toLowerCase();
-      if (query.isNotEmpty) {
+      // Catalog pages already match the server keyword, including synonyms.
+      if (_aiNearbyActive && query.isNotEmpty) {
         final matchesName = srv.name.toLowerCase().contains(query);
         final matchesVendor = srv.vendorName.toLowerCase().contains(query);
         final matchesLoc =
@@ -392,12 +424,12 @@ class _SearchScreenState extends State<SearchScreen> {
         if (!matchesName && !matchesVendor && !matchesLoc) return false;
       }
 
-      if (_selectedLocation != null &&
-          !srv.locationName.toLowerCase().contains(
-            _selectedLocation!.toLowerCase(),
-          ) &&
-          !srv.address.toLowerCase().contains(
-            _selectedLocation!.toLowerCase(),
+      final areas = _selectedLocation?.toLowerCase().split(' & ');
+      if (areas != null &&
+          !areas.any(
+            (area) =>
+                srv.locationName.toLowerCase().contains(area) ||
+                srv.address.toLowerCase().contains(area),
           )) {
         return false;
       }
@@ -483,6 +515,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         TextButton(
                           onPressed: () {
                             setModalState(() {
+                              _date = null;
+                              _guests = null;
                               _selectedLocation = null;
                               _selectedCategory = null;
                               _selectedTimeOfDay = null;
@@ -508,6 +542,60 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(Icons.event_outlined),
+                                label: Text(
+                                  _date == null
+                                      ? tr(context, 'Ngày khởi hành')
+                                      : _date!
+                                            .toIso8601String()
+                                            .split('T')
+                                            .first,
+                                ),
+                                onPressed: () async {
+                                  final today = DateUtils.dateOnly(
+                                    DateTime.now(),
+                                  );
+                                  final value = await showDatePicker(
+                                    context: context,
+                                    firstDate: today,
+                                    lastDate: DateTime(today.year + 2),
+                                    initialDate: _date?.isBefore(today) == false
+                                        ? _date
+                                        : today,
+                                  );
+                                  if (value == null ||
+                                      !context.mounted ||
+                                      !mounted) {
+                                    return;
+                                  }
+                                  setModalState(() => _date = value);
+                                  _search();
+                                },
+                              ),
+                              DropdownButton<int>(
+                                value: _guests,
+                                hint: Text(tr(context, 'Số khách')),
+                                items: List.generate(
+                                  30,
+                                  (i) => DropdownMenuItem(
+                                    value: i + 1,
+                                    child: Text(
+                                      '${i + 1} ${tr(context, "khách")}',
+                                    ),
+                                  ),
+                                ),
+                                onChanged: (value) {
+                                  setModalState(() => _guests = value);
+                                  _search();
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
                           // VÙNG BIỂN
                           LocalizedText(
                             'Vùng biển',
@@ -519,7 +607,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            children: ['Mỹ Khê', 'Sơn Trà', 'Non Nước'].map((
+                            children: ['Mỹ Khê', 'Sơn Trà', 'Non Nước', 'Mân Thái', 'Bãi Rạng & Nam Ô'].map((
                               loc,
                             ) {
                               final isSel = _selectedLocation == loc;
@@ -795,6 +883,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final services = _filteredServices;
+    final showMore = !_aiNearbyActive && (_more || _failed);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -1028,6 +1117,19 @@ class _SearchScreenState extends State<SearchScreen> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
+                  if (_date != null)
+                    _buildActiveChip(
+                      _date!.toIso8601String().split('T').first,
+                      () {
+                        _date = null;
+                        _search();
+                      },
+                    ),
+                  if (_guests != null)
+                    _buildActiveChip('$_guests ${tr(context, "khách")}', () {
+                      _guests = null;
+                      _search();
+                    }),
                   if (_selectedLocation != null)
                     _buildActiveChip(_selectedLocation!, () {
                       setState(() => _selectedLocation = null);
@@ -1070,8 +1172,11 @@ class _SearchScreenState extends State<SearchScreen> {
                       },
                     ),
                   TextButton(
+                    key: const ValueKey('clear-search-filters'),
                     onPressed: () {
                       setState(() {
+                        _date = null;
+                        _guests = null;
                         _selectedLocation = null;
                         _selectedCategory = null;
                         _selectedTimeOfDay = null;
@@ -1252,17 +1357,27 @@ class _SearchScreenState extends State<SearchScreen> {
 
           // CONTENT: LIST
           Expanded(
-            child: services.isEmpty && !_loading
+            child: services.isEmpty && !_loading && !showMore
                 ? _buildEmptyState()
                 : ListView.separated(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppShapes.gutterMobile,
                       vertical: 8,
                     ),
-                    itemCount: services.length,
+                    itemCount: services.length + (showMore ? 1 : 0),
                     separatorBuilder: (_, unused) =>
                         const SizedBox(height: AppShapes.spaceMd),
                     itemBuilder: (context, index) {
+                      if (index == services.length) {
+                        return TextButton(
+                          onPressed: _loading
+                              ? null
+                              : () => _search(append: _nextPage > 0),
+                          child: Text(
+                            tr(context, _failed ? 'Thử lại' : 'Xem thêm'),
+                          ),
+                        );
+                      }
                       final item = services[index];
                       return _buildExperienceSearchCard(item);
                     },
@@ -2030,6 +2145,8 @@ class _SearchScreenState extends State<SearchScreen> {
               onPressed: () {
                 setState(() {
                   _searchController.clear();
+                  _date = null;
+                  _guests = null;
                   _selectedLocation = null;
                   _selectedCategory = null;
                   _selectedTimeOfDay = null;

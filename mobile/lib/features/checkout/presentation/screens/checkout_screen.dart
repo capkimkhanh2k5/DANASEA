@@ -85,15 +85,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  bool _loadingProviders = false;
+  bool _providerError = false;
+
   Future<void> _loadAvailableProviders() async {
-    final list = await _paymentRepository.getAvailableProviders();
-    if (mounted && list.isNotEmpty) {
-      setState(() {
-        _availableProviders = list;
-        if (!_availableProviders.contains(_selectedProvider)) {
-          _selectedProvider = _availableProviders.first;
-        }
-      });
+    if (_loadingProviders) return;
+    setState(() { _loadingProviders=true; _providerError=false; });
+    try {
+      final providers=await _paymentRepository.getAvailableProviders();
+      if (!mounted) return;
+      _availableProviders=providers;
+      _providerError=providers.isEmpty;
+      if (providers.isNotEmpty && !providers.contains(_selectedProvider)) {
+        _selectedProvider=providers.first;
+      }
+    } catch (_) {
+      _availableProviders=const [];
+      _providerError=true;
+    } finally {
+      if(mounted)setState(()=>_loadingProviders=false);
     }
   }
 
@@ -1499,7 +1509,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        ..._availableProviders.map((p) {
+                        if (_loadingProviders) const LinearProgressIndicator()
+                        else if (_providerError) TextButton.icon(
+                          icon: const Icon(Icons.refresh),
+                          label: Text(Localizations.localeOf(context).languageCode=='en'?'Payment methods unavailable · Retry':'Chưa tải được cổng thanh toán · Thử lại'),
+                          onPressed: _loadAvailableProviders,
+                        ) else ..._availableProviders.map((p) {
                           switch (p) {
                             case PaymentProvider.vnpay:
                               return _buildPaymentRadio(
@@ -1689,7 +1704,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               : 'Xác nhận thanh toán ${_formatPrice(_finalTotal)}',
                           variant: AppButtonVariant.primary,
                           width: double.infinity,
-                          onPressed: _submitting ? null : _processPayment,
+                          onPressed: _submitting || _loadingProviders || _providerError ? null : _processPayment,
                         ),
                       ],
                     ),

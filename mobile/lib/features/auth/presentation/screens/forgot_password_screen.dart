@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/l10n/app_localizations.dart';
-import 'session_gate.dart';
+import 'login_register_screen.dart';
 import '../widgets/recovery_widgets.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -101,10 +101,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
   }
 
-  void _login() => Navigator.of(context).pushAndRemoveUntil(
-    MaterialPageRoute(builder: (_) => const SessionGate()),
-    (_) => false,
-  );
+  void _login() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      navigator.pushReplacement(
+        MaterialPageRoute(builder: (_) => const LoginRegisterScreen()),
+      );
+    }
+  }
 
   void _back() {
     if (_busy) return;

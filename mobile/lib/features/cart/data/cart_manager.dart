@@ -11,7 +11,14 @@ class CartManager extends ChangeNotifier {
 
   int get count => _items.length;
 
-  void addItem({
+  int remainingFor(String serviceId, String slotId, int capacity, {String? editingId}) {
+    final used = _items.where((item) => item.service.id == serviceId &&
+        item.slot.id == slotId && item.id != editingId)
+        .fold<int>(0, (sum,item) => sum + item.quantity);
+    return capacity > used ? capacity - used : 0;
+  }
+
+  bool addItem({
     required ServiceModel service,
     required CatalogSlot slot,
     required int quantity,
@@ -21,6 +28,8 @@ class CartManager extends ChangeNotifier {
     int? unitPrice,
     int? originalUnitPrice,
   }) {
+    if (!slot.bookable || quantity < 1 || quantity > remainingFor(
+      service.id,slot.id,slot.availableCapacity ?? service.capacityPerSlot)) return false;
     final selectedOption = optionId ?? slot.optionId ??
         (service.options.length == 1 ? service.options.first.id : null);
     final existingIndex = _items.indexWhere(
@@ -33,7 +42,7 @@ class CartManager extends ChangeNotifier {
     } else {
       _items.add(
         CartItemData(
-          id: 'cart_${DateTime.now().millisecondsSinceEpoch}',
+          id: 'cart_${DateTime.now().microsecondsSinceEpoch}',
           service: service,
           slot: ServiceSlotModel(
             id: slot.id,
@@ -55,6 +64,7 @@ class CartManager extends ChangeNotifier {
       );
     }
     notifyListeners();
+    return true;
   }
 
   void removeItem(String id) {

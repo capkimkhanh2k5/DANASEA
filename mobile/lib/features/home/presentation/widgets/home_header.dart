@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../auth/presentation/account_access.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/notification_repository.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -33,7 +34,7 @@ class _HomeHeaderState extends State<HomeHeader> {
   @override
   void initState() {
     super.initState();
-    _notifRepo.fetchUnreadCount().catchError((_) => 0);
+    if (hasCustomerAccount) _notifRepo.fetchUnreadCount().catchError((_) => 0);
   }
 
   @override
@@ -100,7 +101,7 @@ class _HomeHeaderState extends State<HomeHeader> {
               ListenableBuilder(
                 listenable: _notifRepo,
                 builder: (context, _) {
-                  final unread = _notifRepo.unreadCount;
+                  final unread = hasCustomerAccount ? _notifRepo.unreadCount : 0;
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -153,7 +154,7 @@ class _HomeHeaderState extends State<HomeHeader> {
               ListenableBuilder(
                 listenable: CartManager.instance,
                 builder: (context, _) {
-                  final cartCount = CartManager.instance.count;
+                  final cartCount = hasCustomerAccount ? CartManager.instance.count : 0;
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [

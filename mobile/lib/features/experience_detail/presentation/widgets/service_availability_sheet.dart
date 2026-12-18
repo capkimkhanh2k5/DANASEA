@@ -22,6 +22,8 @@ class ServiceAvailabilitySheet extends StatefulWidget {
     this.initialQuantity = 1,
     this.initialDate,
     this.initialSlotId,
+    this.initialOptionId,
+    this.editingId,
     this.onUpdateCart,
   });
 
@@ -30,6 +32,8 @@ class ServiceAvailabilitySheet extends StatefulWidget {
   final int initialQuantity;
   final DateTime? initialDate;
   final String? initialSlotId;
+  final String? initialOptionId;
+  final String? editingId;
   final void Function(CatalogSlot slot, int quantity)? onUpdateCart;
 
   @override
@@ -58,7 +62,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   @override
   void initState() {
     super.initState();
-    _optionId = widget.service.options.firstOrNull?.id;
+    _optionId = widget.initialOptionId ?? widget.service.options.firstOrNull?.id;
     _slots = List.of(widget.service.catalogSlots);
     _quantity = widget.initialQuantity;
 
@@ -80,14 +84,31 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     }
   }
 
+  int _remaining(CatalogSlot slot) => CartManager.instance.remainingFor(
+      widget.service.id,slot.id,slot.availableCapacity ?? 0,editingId:widget.editingId);
+
+  void _select(CatalogSlot? slot) {
+    _selectedSlot=slot;
+    if(slot==null)return;
+    final available=widget.isCartEdit ? _remaining(slot) : slot.availableCapacity ?? 0;
+    if(available<=0 || _quantity<=available)return;
+    _quantity=available;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(!mounted)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        Localizations.localeOf(context).languageCode=='en' ? 'Guest count reduced to $available.' : 'Đã giảm số khách xuống $available theo số chỗ còn lại.')));
+    });
+  }
+
   void _autoSelectFirstAvailableSlot() {
+    _selectedSlot = null;
     final daySlots = _getSlotsForDate(_selectedDate);
     if (widget.initialSlotId != null) {
       final matched = daySlots
           .where((s) => s.id == widget.initialSlotId)
           .firstOrNull;
-      if (matched != null) {
-        _selectedSlot = matched;
+      if (matched != null && matched.bookable && (matched.availableCapacity ?? 0)>0) {
+        _select(matched);
         return;
       }
     }
@@ -96,7 +117,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       (s) => s.bookable && (s.availableCapacity ?? 0) > 0,
     );
     if (bookableSlots.isNotEmpty) {
-      _selectedSlot = bookableSlots.first;
+      _select(bookableSlots.first);
     } else {
       final tomorrow = DateTime.now().add(const Duration(days: 1));
       final tomorrowClean = DateTime(
@@ -109,7 +130,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       );
       if (tomorrowSlots.isNotEmpty) {
         _selectedDate = tomorrowClean;
-        _selectedSlot = tomorrowSlots.first;
+        _select(tomorrowSlots.first);
       }
     }
   }
@@ -189,12 +210,13 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     if (picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
+        final previous = _selectedSlot;
         _selectedSlot = null;
         final available = _getSlotsForDate(picked).where(
           (s) => s.bookable && (s.availableCapacity ?? 0) > 0,
         );
         if (available.isNotEmpty) {
-          _selectedSlot = available.first;
+          _select(available.where((s)=>s.optionId==previous?.optionId && s.startTime==previous?.startTime).firstOrNull ?? available.first);
         }
       });
     }
@@ -292,7 +314,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       overrideBasePrice: slot.price?.round(),
     );
 
-    CartManager.instance.addItem(
+    final added = CartManager.instance.addItem(
       service: widget.service,
       slot: slot,
       quantity: _quantity,
@@ -303,6 +325,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
     );
 
+    if(!added){
+      setState(()=>_errorMessage=Localizations.localeOf(context).languageCode=='en' ? 'Not enough spots left after items in your cart.' : 'Không đủ chỗ sau khi tính các vé đã có trong giỏ.');
+      return;
+    }
     _showAddToCartToast();
   }
 
@@ -696,7 +722,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   /// Bộ chọn số lượng vé / số người tham gia và tùy chọn chia nhóm
   Widget _buildQuantitySection() {
-    final maxCapacity = (_selectedSlot?.availableCapacity ?? 30).clamp(1, 50);
+    final maxCapacity = (widget.isCartEdit && _selectedSlot!=null ? _remaining(_selectedSlot!) :
+        _selectedSlot?.availableCapacity ?? 30).clamp(1, 50);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -955,7 +982,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   Widget _buildSlotCard(CatalogSlot slot) {
     final isSelected = _selectedSlot?.id == slot.id;
-    final isBookable = slot.bookable && (slot.availableCapacity ?? 0) >= _quantity;
+    final isBookable = slot.bookable && (widget.isCartEdit ? _remaining(slot) : (slot.availableCapacity ?? 0)) > 0;
     final capacity = slot.availableCapacity ?? 0;
     final startDisplay = slot.startTime.length >= 5
         ? slot.startTime.substring(0, 5)
@@ -970,7 +997,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       onTap: isBookable
           ? () {
               setState(() {
-                _selectedSlot = slot;
+                _select(slot);
               });
             }
           : null,
@@ -1075,8 +1102,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   }
 
   Widget _buildBottomBar() {
-    final hasSelection = _selectedSlot != null;
     final slot = _selectedSlot;
+    final hasSelection = slot != null && slot.bookable &&
+        _quantity <= (widget.isCartEdit ? _remaining(slot) : (slot.availableCapacity ?? 0));
     final optId = slot?.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
     final promo = ServicePromotionHelper.summarize(
       widget.service,
@@ -1108,7 +1136,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         child: Row(
           children: [
             Expanded(
-              child: hasSelection && slot != null
+              child: hasSelection
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1164,7 +1192,6 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
               InkWell(
                 onTap: hasSelection
                     ? () {
-                        if (slot == null) return;
                         widget.onUpdateCart?.call(slot, _quantity);
                         Navigator.of(context).pop();
                       }

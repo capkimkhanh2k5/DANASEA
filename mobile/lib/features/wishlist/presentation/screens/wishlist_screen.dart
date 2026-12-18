@@ -139,7 +139,15 @@ class _WishlistScreenState extends State<WishlistScreen> {
                   final saved = items[index];
                   final srv = _serviceCache[saved.serviceId];
                   if (srv == null) {
-                    return ListTile(title: Text(saved.name), subtitle: const Text('Chưa tải được thông tin dịch vụ.'), trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: () => _hydrateService(saved.serviceId)));
+                    return ListTile(
+                      title: Text(saved.name),
+                      subtitle: Text(Localizations.localeOf(context).languageCode=='en' ? 'Service details unavailable.' : 'Chưa tải được thông tin dịch vụ.'),
+                      trailing: Row(mainAxisSize:MainAxisSize.min,children:[
+                        IconButton(icon: const Icon(Icons.refresh), onPressed: () => _hydrateService(saved.serviceId)),
+                        IconButton(icon: const Icon(Icons.favorite),color:AppColors.primary,
+                          tooltip: Localizations.localeOf(context).languageCode=='en'?'Remove from wishlist':'Bỏ yêu thích',
+                          onPressed: store.busy(saved.serviceId) ? null : ()=>_removeFromWishlist(saved)),
+                      ]));
                   }
                   return _buildWishlistCard(srv, saved);
                 },

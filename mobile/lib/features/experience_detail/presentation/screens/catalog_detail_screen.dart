@@ -1,5 +1,6 @@
 import '../../../../core/data/library_store.dart';
 import 'package:flutter/material.dart';
+import '../../../auth/presentation/account_access.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
@@ -33,7 +34,7 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
     _library = widget.library ?? LibraryStore.instance;
     _library.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _library.loadWishlist();
+      if (mounted && hasCustomerAccount) _library.loadWishlist();
     });
     _load();
   }
@@ -80,7 +81,7 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
       if (mounted) {
         setState(() => _service = service);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _library.loadRecent();
+          if (mounted && hasCustomerAccount) _library.loadRecent();
         });
       }
     } catch (e) {

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/l10n/app_localizations.dart';
-import 'login_register_screen.dart';
 import 'verify_email_screen.dart';
 import '../../../home/presentation/screens/home_screen.dart';
 
@@ -44,7 +43,7 @@ class _SessionGateState extends State<SessionGate> {
             ),
           ),
         );
-      if (snapshot.data != true) return const LoginRegisterScreen();
+      if (snapshot.data != true) return const HomeScreen();
       if (AuthSession.instance.pendingVerification)
         return Scaffold(
           body: Center(

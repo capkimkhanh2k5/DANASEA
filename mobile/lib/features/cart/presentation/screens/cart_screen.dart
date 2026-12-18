@@ -8,6 +8,7 @@ import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../experience_detail/presentation/widgets/service_availability_sheet.dart';
 import '../../data/cart_manager.dart';
+import '../../../../core/utils/service_promotion_helper.dart';
 
 class CartItemData {
   final String id;
@@ -89,10 +90,13 @@ class _CartScreenState extends State<CartScreen> {
           initialQuantity: item.quantity,
           initialDate: item.slot.date,
           initialSlotId: item.slot.id,
+          initialOptionId: item.optionId,
+          editingId: item.id,
           onUpdateCart: (newSlot, newGuests) {
             setState(() {
               item.slot = ServiceSlotModel(
                 id: newSlot.id,
+                optionId: newSlot.optionId ?? item.optionId,
                 serviceId: item.service.id,
                 date: DateTime.tryParse(newSlot.date) ?? item.slot.date,
                 startTime: newSlot.startTime,
@@ -102,6 +106,11 @@ class _CartScreenState extends State<CartScreen> {
               );
               item.quantity = newGuests;
               item.optionId = newSlot.optionId ?? item.optionId;
+              final promo = ServicePromotionHelper.summarize(item.service,
+                optionId:item.optionId,overrideBasePrice:newSlot.price?.round());
+              item.unitPrice=promo.effectivePrice;
+              item.originalUnitPrice=promo.strikethroughPrice ?? promo.basePrice;
+              item.flashSaleId=promo.bestFlashSale?.flashSaleId;
             });
           },
         );
@@ -413,7 +422,7 @@ class _CartScreenState extends State<CartScreen> {
                         const SizedBox(width: 4),
                         Expanded(
                           child: LocalizedText(
-                            '${item.quantity} khách • ${_formatPrice(item.service.price)}/khách',
+                            '${item.quantity} khách • ${_formatPrice(item.effectiveUnitPrice)}/khách',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.bodySm(
@@ -488,10 +497,10 @@ class _CartScreenState extends State<CartScreen> {
                               ),
                             ),
                             if (item.flashSaleId != null &&
-                                item.service.basePrice > item.effectiveUnitPrice)
+                                (item.originalUnitPrice ?? item.service.basePrice) > item.effectiveUnitPrice)
                               Text(
                                 _formatPrice(
-                                    item.service.basePrice * item.quantity),
+                                    (item.originalUnitPrice ?? item.service.basePrice) * item.quantity),
                                 style: AppTypography.bodySm(
                                   color: AppColors.outline,
                                 ).copyWith(
