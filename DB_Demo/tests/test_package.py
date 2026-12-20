@@ -280,9 +280,9 @@ class PackageContract(unittest.TestCase):
                         '1ae4ed72-991c-54c4-a040-1fc1f2dcf06a', 'ace7c208-edec-5b15-8702-3d8dbef22db0', 'e90aaad4-0b3b-5eb3-96d2-f3e041eb49e5'}
         for s in rows['service_slots']:
             if s['id'] in historic_ids:
-                self.assertEqual('2026-10-25', s['date'], 'Historic slots must have fixed 2026-10-25 date')
+                self.assertEqual('2026-12-16', s['date'], 'Historic slots must have fixed 2026-12-16 date')
             else:
-                self.assertGreaterEqual(s['date'], '2026-11-07', 'Unreferenced slots must have active future date')
+                self.assertGreaterEqual(s['date'], '2026-12-26', 'Unreferenced slots must have active future date')
             self.assertGreaterEqual(s['capacity'], 6, 'Slot capacity must be realistic (>= 6)')
             start_times.add(s['start_time'])
         self.assertGreaterEqual(len(start_times), 5, 'Operating hours must be diversified across activities')
