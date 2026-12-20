@@ -40,7 +40,7 @@ class UnifiedInstallerTest(unittest.TestCase):
 
         base, trans, _ = INSTALLER['load_fixtures']()
         anchors = {item['slot_id']: item['booking_date'] for item in trans['booking_items']}
-        self.assertEqual(25, len(anchors))
+        self.assertEqual(27, len(anchors))
         for today in (date(2026, 11, 5), date(2027, 3, 1)):
             INSTALLER['prepare_slots'](base, trans, {}, today=today)
             self.assertEqual(anchors, {s['id']: s['date'] for s in base['service_slots']})
@@ -71,9 +71,9 @@ class UnifiedInstallerTest(unittest.TestCase):
         base_rows, trans_rows, manifest = INSTALLER['load_fixtures']()
         base_count = sum(len(rs) for rs in base_rows.values())
         trans_count = sum(len(rs) for rs in trans_rows.values())
-        self.assertEqual(339, base_count, "Expected canonical fixtures and anchored inventory")
+        self.assertEqual(352, base_count, "Expected canonical fixtures and anchored inventory")
         self.assertEqual(348, trans_count, "Expected 348 transaction records")
-        self.assertEqual(687, base_count + trans_count, "Expected canonical records without the rolling schedule")
+        self.assertEqual(700, base_count + trans_count, "Expected canonical records without the rolling schedule")
         self.assertEqual(81, len(manifest), "Expected 77 catalog assets and four dispute illustrations")
 
     def test_align_schema_defaults_populates_missing_columns(self):

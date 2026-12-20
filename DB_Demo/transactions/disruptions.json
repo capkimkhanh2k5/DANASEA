@@ -21,17 +21,17 @@
       "id": "da010000-0000-0000-0000-000000000002",
       "sub_order_id": "00020000-0000-0000-0000-000000000012",
       "original_slot_id": "a593f000-eaf6-5927-aee7-d4746e892837",
-      "original_departure_at": "2026-10-25T18:00:00.000000+07:00",
-      "decision_deadline": "2026-10-25T06:00:00.000000+07:00",
+      "original_departure_at": "2026-12-16T18:00:00+07:00",
+      "decision_deadline": "2026-12-16T06:00:00+07:00",
       "reason": "VENDOR_FAULT",
       "details": "Động cơ cano gặp sự cố kỹ thuật trước giờ xuất bến, đối tác không kịp bố trí phương tiện thay thế",
       "source_key": "VENDOR-FAULT-INCIDENT-20261120-02",
       "verified_by": "3e3005a7-001a-5d9f-b4ee-993b52a01d61",
       "status": "CLOSED",
       "refund_id": null,
-      "notification_sent_at": "2026-10-26T08:30:00.000000+00:00",
-      "created_at": "2026-10-26T08:30:00.000000+00:00",
-      "updated_at": "2026-10-26T08:30:00.000000+00:00"
+      "notification_sent_at": "2026-12-17T08:30:00+00:00",
+      "created_at": "2026-12-17T08:30:00+00:00",
+      "updated_at": "2026-12-17T08:30:00+00:00"
     }
   ],
   "sub_order_reschedule_proposals": [
@@ -61,7 +61,7 @@
       "rate_bps": 1000,
       "amount": 63000.0,
       "remaining_amount": 63000.0,
-      "created_at": "2026-10-26T08:35:00.000000+00:00"
+      "created_at": "2026-12-17T08:35:00+00:00"
     }
   ]
 }

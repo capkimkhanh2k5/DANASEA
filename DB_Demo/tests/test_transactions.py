@@ -34,6 +34,30 @@ class TransactionDatasetContract(unittest.TestCase):
             'status': 'OPEN',
             'inventory_type': 'SHARED_CAPACITY_UNITS'
         }
+        # Future slot for Order 36 (Du bay Danabeach on 2027-01-03)
+        cls.slots['0b82e6a1-0360-5a5d-8766-51ba0a0878e1'] = {
+            'id': '0b82e6a1-0360-5a5d-8766-51ba0a0878e1',
+            'service_id': '3758c297-54ff-5887-89bd-62220227570b',
+            'date': '2027-01-03',
+            'start_time': '09:00:00',
+            'end_time': '11:00:00',
+            'capacity': 8,
+            'booked_count': 0,
+            'status': 'OPEN',
+            'inventory_type': 'SHARED_CAPACITY_UNITS'
+        }
+        # Future slot for Order 51 (Thue kayak DNOA on 2027-01-02)
+        cls.slots['e40c493d-bc9d-5016-876d-c3198c8cefdf'] = {
+            'id': 'e40c493d-bc9d-5016-876d-c3198c8cefdf',
+            'service_id': 'bf8626cd-2271-59ab-9273-4fdd10eb451e',
+            'date': '2027-01-02',
+            'start_time': '08:00:00',
+            'end_time': '11:00:00',
+            'capacity': 14,
+            'booked_count': 2,
+            'status': 'OPEN',
+            'inventory_type': 'SHARED_CAPACITY_UNITS'
+        }
         cls.options = {r['sqlRow']['id']: r['sqlRow'] for r in json.loads((BASE_DIR / 'service_options.json').read_text(encoding='utf8'))['records']}
 
     def test_metadata_and_counts(self):

@@ -1023,6 +1023,9 @@ def rebase_reschedule_fixtures(base_rows, trans_rows, now_vn, fixtures_by_table=
                 p['notification_sent_at'] = sched['proposal_at']
                 p['created_at'] = sched['proposal_at']
                 p['updated_at'] = sched['proposal_at']
+        for c in fixtures_by_table.get('checkin_tokens', []):
+            if c['sub_order_id'] == '00020000-0000-0000-0000-000000000010':
+                c['expires_at'] = f"{sched['target_day']}T23:59:59.000000+07:00"
     return sched
 
 
