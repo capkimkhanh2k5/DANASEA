@@ -215,8 +215,8 @@ ai:
     enabled: ${AI_KNOWLEDGE_ENABLED:true}
     auto-sync: ${AI_KNOWLEDGE_AUTO_SYNC:true}
     customer-enabled: ${AI_KNOWLEDGE_CUSTOMER_ENABLED:true}
-    vendor-enabled: ${AI_KNOWLEDGE_VENDOR_ENABLED:false}
-    admin-enabled: ${AI_KNOWLEDGE_ADMIN_ENABLED:false}
+    vendor-enabled: ${AI_KNOWLEDGE_VENDOR_ENABLED:true}
+    admin-enabled: ${AI_KNOWLEDGE_ADMIN_ENABLED:true}
     source-dir: ${AI_KNOWLEDGE_SOURCE_DIR:}
     max-results: ${AI_KNOWLEDGE_MAX_RESULTS:5}
     retrieval-timeout-ms: ${AI_KNOWLEDGE_RETRIEVAL_TIMEOUT_MS:250}

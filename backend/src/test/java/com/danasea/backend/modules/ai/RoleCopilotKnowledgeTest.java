@@ -2,8 +2,13 @@ package com.danasea.backend.modules.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,6 +21,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +39,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.danasea.backend.modules.ai.application.ports.AdminAiDataPort;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotConversation;
+import com.danasea.backend.modules.ai.application.ports.AssessmentCaseStorePort;
 import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort;
 import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeDocumentView;
@@ -42,11 +49,15 @@ import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.K
 import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeSectionView;
 import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
+import com.danasea.backend.modules.ai.application.ports.TransactionRiskReadPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorProfile;
+import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorReviewItem;
+import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort.VendorServiceItem;
 import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
 import com.danasea.backend.modules.ai.application.usecases.AdminDisputeSummaryUseCase;
+import com.danasea.backend.modules.ai.application.usecases.AnalyzeTransactionRiskUseCase;
 import com.danasea.backend.modules.ai.application.usecases.AssessTextUseCase;
 import com.danasea.backend.modules.ai.application.usecases.MarineSlotWeather;
 import com.danasea.backend.modules.ai.application.usecases.PolicyChatAnswer;
@@ -77,6 +88,7 @@ class RoleCopilotKnowledgeTest {
     private LlmClientPort llmClient;
     private KnowledgeRetrievalPort retrievalPort;
     private AiKnowledgeProperties knowledgeProps;
+    private AssessTextUseCase assessTextUseCase;
     private RoleCopilotUseCase copilot;
     private ObjectMapper mapper;
 
@@ -95,7 +107,7 @@ class RoleCopilotKnowledgeTest {
         retrievalPort = mock(KnowledgeRetrievalPort.class);
         var moderationPort = mock(ModerationPort.class);
         var decisionModel = mock(DecisionModelPort.class);
-        var assessTextUseCase = mock(AssessTextUseCase.class);
+        assessTextUseCase = mock(AssessTextUseCase.class);
         mapper = JsonMapper.builder().build();
 
         knowledgeProps = new AiKnowledgeProperties();
@@ -121,7 +133,11 @@ class RoleCopilotKnowledgeTest {
                 new PolicyChatAnswer(
                         new AiPolicyReader(new RefundPolicyEngine())::current,
                         mock(GetCancellationPreviewUseCase.class),
-                        LocalizedMessageService.standalone()));
+                        LocalizedMessageService.standalone()),
+                assessTextUseCase,
+                mock(TransactionRiskReadPort.class),
+                mock(AssessmentCaseStorePort.class),
+                mock(AnalyzeTransactionRiskUseCase.class));
         copilot.setSearchKnowledgeTool(new SearchKnowledgeTool(retrievalPort, knowledgeProps, mapper));
         copilot.setKnowledgeProperties(knowledgeProps);
 
@@ -330,5 +346,184 @@ class RoleCopilotKnowledgeTest {
 
         mockMvc.perform(get("/api/ai/knowledge/admin-cases-refunds-risk"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Vendor Copilot định tuyến toàn bộ 9 mục SOP với câu hỏi 'What does DANASEA recommend for ...' sang search_knowledge")
+    void vendorRecommendSopQueriesRouteToKnowledgeAcrossAllNineSections() {
+        when(vendorAiData.findProfileByUserId(userId)).thenReturn(Optional.of(
+                new VendorProfile(vendorId, userId, "Sea Adventures", BigDecimal.valueOf(4.8), 57, "TOP_RATED")));
+        when(vendorAiData.listReviews(eq(vendorId), any(), anyInt())).thenReturn(List.of(
+                new VendorReviewItem(UUID.randomUUID(), UUID.randomUUID(), "Demo Tour", 5,
+                        "Great guide and safe", OffsetDateTime.now())));
+
+        var hit = new KnowledgeSearchHit(
+                "vendor-onboarding-listings",
+                "prepare-listing",
+                "Prepare a listing",
+                "Vendor guide · Onboarding and experience listings",
+                "en",
+                "1.0",
+                OffsetDateTime.of(2026, 12, 15, 0, 0, 0, 0, ZoneOffset.UTC),
+                "/vendor/sop/onboarding-listings#prepare-listing",
+                "Add the name, category, Vietnamese and English descriptions, and the operator.",
+                5.0,
+                false);
+        when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                "OK", "en", "en", "2026.12.15-full-indexed.3", List.of(hit), 2L));
+
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Grounded SOP answer.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        List<String> vendorHeadings = List.of(
+                "Prepare a listing",
+                "Use Listing Optimizer",
+                "Stop a departure, handle an interruption or request urgent assistance",
+                "Respond to reviews",
+                "Review settlements and request payouts",
+                "Complete your partner profile",
+                "Before opening or changing a departure",
+                "Check-in and no-shows",
+                "Respond to a dispute"
+        );
+
+        for (String heading : vendorHeadings) {
+            clearInvocations(llmClient, retrievalPort);
+            String prompt = "What does DANASEA recommend for \u201c" + heading + "\u201d?";
+            var response = copilot.processMessage(
+                    userId, "VENDOR", vendorId, vendorConvId, prompt, null, null, SupportedLanguage.EN);
+
+            assertThat(response.toolsUsed()).as(prompt).containsExactly("search_knowledge");
+            assertThat(response.artifacts()).as(prompt).singleElement().satisfies(artifact ->
+                    assertThat(artifact.get("type")).isEqualTo("KNOWLEDGE_SOURCES"));
+            ArgumentCaptor<String> systemPromptCaptor = ArgumentCaptor.forClass(String.class);
+            verify(llmClient, atLeastOnce()).generateText(anyList(), any(), systemPromptCaptor.capture());
+            assertThat(systemPromptCaptor.getValue()).as(prompt).contains("DANASEA SOP snippets");
+        }
+    }
+
+    @Test
+    @DisplayName("Admin Copilot định tuyến toàn bộ 8 mục SOP (EN & VI, gồm cả 'Đánh giá rủi ro và kiểm duyệt') sang search_knowledge")
+    void adminRecommendAndGuidanceSopQueriesRouteToKnowledgeAcrossAllEightSections() {
+        when(assessTextUseCase.execute(any(), anyString(), anyBoolean())).thenReturn(
+                new AssessTextUseCase.Result("NO_RULE_SIGNAL", List.of(), List.of(), null, null, null, false, "OBSERVED"));
+        when(adminAiData.getRevenueTimeSeries(any(), any(), any())).thenReturn(List.of());
+        when(adminAiData.getBookingCancellationBreakdown(any(), any(), any())).thenReturn(
+                new AdminAiDataPort.BookingCancellationBreakdown(0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
+
+        var hit = new KnowledgeSearchHit(
+                "admin-cases-refunds-risk",
+                "risk-moderation",
+                "Assess risk and moderate content",
+                "Admin SOP · Support, disputes, risk and refunds",
+                "en",
+                "1.0",
+                OffsetDateTime.of(2026, 12, 15, 0, 0, 0, 0, ZoneOffset.UTC),
+                "/admin/sop/cases-refunds-risk#risk-moderation",
+                "Use transaction or content signals to guide review.",
+                10.0,
+                false);
+        when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                "OK", "en", "en", "2026.12.15-full-indexed.3", List.of(hit), 2L));
+
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Grounded Admin SOP answer.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        List<String> enHeadings = List.of(
+                "Handle weather alerts",
+                "Assess risk and moderate content",
+                "Check refunds and reconcile transactions",
+                "Review vendors and listings",
+                "Reporting and settlements",
+                "Handle privacy requests and withdraw knowledge articles",
+                "Receive and route cases",
+                "Assess disputes"
+        );
+
+        for (String heading : enHeadings) {
+            clearInvocations(llmClient, retrievalPort, assessTextUseCase);
+            String prompt = "What does DANASEA recommend for \u201c" + heading + "\u201d?";
+            var response = copilot.processMessage(
+                    adminUserId, "ADMIN", null, adminConvId, prompt, null, null, SupportedLanguage.VI);
+
+            assertThat(response.toolsUsed()).as(prompt).containsExactly("search_knowledge");
+            assertThat(response.artifacts()).as(prompt).singleElement().satisfies(artifact ->
+                    assertThat(artifact.get("type")).isEqualTo("KNOWLEDGE_SOURCES"));
+            ArgumentCaptor<String> systemPromptCaptor = ArgumentCaptor.forClass(String.class);
+            verify(llmClient, atLeastOnce()).generateText(anyList(), any(), systemPromptCaptor.capture());
+            assertThat(systemPromptCaptor.getValue()).as(prompt).contains("DANASEA SOP snippets");
+            verify(assessTextUseCase, never()).execute(any(), anyString(), anyBoolean());
+        }
+
+        List<String> viPrompts = List.of(
+                "DANASEA h\u01b0\u1edbng d\u1eabn g\u00ec v\u1ec1 vi\u1ec7c \u201c\u0110\u00e1nh gi\u00e1 r\u1ee7i ro v\u00e0 ki\u1ec3m duy\u1ec7t\u201d?",
+                "DANASEA khuy\u1ebfn ngh\u1ecb g\u00ec v\u1ec1 \u201cX\u1eed l\u00fd c\u1ea3nh b\u00e1o th\u1eddi ti\u1ebft\u201d?"
+        );
+        for (String prompt : viPrompts) {
+            clearInvocations(llmClient, retrievalPort, assessTextUseCase);
+            var response = copilot.processMessage(
+                    adminUserId, "ADMIN", null, adminConvId, prompt, null, null, SupportedLanguage.VI);
+
+            assertThat(response.toolsUsed()).as(prompt).containsExactly("search_knowledge");
+            assertThat(response.artifacts()).as(prompt).singleElement().satisfies(artifact ->
+                    assertThat(artifact.get("type")).isEqualTo("KNOWLEDGE_SOURCES"));
+            ArgumentCaptor<String> systemPromptCaptor = ArgumentCaptor.forClass(String.class);
+            verify(llmClient, atLeastOnce()).generateText(anyList(), any(), systemPromptCaptor.capture());
+            assertThat(systemPromptCaptor.getValue()).as(prompt).contains("DANASEA SOP snippets");
+            verify(assessTextUseCase, never()).execute(any(), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    @DisplayName("Các ca đối nghịch vẫn định tuyến đúng công cụ nghiệp vụ (tối ưu bài đăng, phân tích đánh giá, kiểm duyệt nội dung, không gọi nhầm review cho payouts)")
+    void operationalToolsAndCounterExamplesPreserveIntendedRouting() {
+        UUID supId = UUID.randomUUID();
+        var supService = new VendorServiceItem(
+                supId, vendorId, "Tour SUP Bình Minh", "Mô tả cơ bản", "SUP", BigDecimal.TEN, 0);
+        when(vendorAiData.findProfileByUserId(userId)).thenReturn(Optional.of(
+                new VendorProfile(vendorId, userId, "Sea Adventures", BigDecimal.valueOf(4.8), 30, "TOP_RATED")));
+        when(vendorAiData.listServices(vendorId)).thenReturn(List.of(supService));
+        when(vendorAiData.getService(vendorId, supId)).thenReturn(Optional.of(supService));
+        when(vendorAiData.listReviews(eq(vendorId), any(), anyInt())).thenReturn(List.of(
+                new VendorReviewItem(UUID.randomUUID(), UUID.randomUUID(), "Tour Cano", 2,
+                        "Khách phải chờ cano tại bến hơn 30 phút.", OffsetDateTime.now())));
+        when(assessTextUseCase.execute(any(), anyString(), anyBoolean())).thenReturn(
+                new AssessTextUseCase.Result("NEEDS_REVIEW", List.of("EXTERNAL_CONTACT_DETECTED"),
+                        List.of("0901234567", "https://bad.example.com"), null, null, null, false, "OBSERVED"));
+        when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                        new KnowledgeSearchHit("vendor-reviews-settlement", "settlements-payouts",
+                                "Review settlements and request payouts", "Vendor SOP", "en", "1.0",
+                                OffsetDateTime.now(ZoneOffset.UTC), "/vendor/sop/reviews-settlement#settlements-payouts",
+                                "Check the settlement period and submit payout requests.", 8.0, false)), 2L));
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Check the settlement period and submit payout requests through the official workflow.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        var listingRewrite = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "Viết lại tiêu đề và mô tả tour ngắm bình minh sao cho hấp dẫn và dễ tìm kiếm.",
+                null, null, SupportedLanguage.VI);
+        assertThat(listingRewrite.toolsUsed()).contains("vendor_optimize_listing");
+
+        var reviewCoaching = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "Tại sao khách thường phàn nàn về thời gian chờ cano?",
+                null, null, SupportedLanguage.VI);
+        assertThat(reviewCoaching.toolsUsed()).containsExactly("vendor_review_coaching");
+
+        var realModeration = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "Hướng dẫn xử lý bài đăng chứa số điện thoại 0901234567 và link https://bad.example.com",
+                null, null, SupportedLanguage.VI);
+        assertThat(realModeration.toolsUsed()).containsExactly("admin_text_assessment");
+
+        var settlementsHowTo = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "How do I review settlements and request payouts?",
+                null, null, SupportedLanguage.EN);
+        assertThat(settlementsHowTo.toolsUsed()).doesNotContain("vendor_review_coaching");
+        assertThat(settlementsHowTo.toolsUsed()).containsExactly("search_knowledge");
     }
 }

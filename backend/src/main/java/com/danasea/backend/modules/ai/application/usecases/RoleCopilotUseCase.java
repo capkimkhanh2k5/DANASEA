@@ -100,6 +100,9 @@ public class RoleCopilotUseCase {
     private static final Pattern VENDOR_REVIEW = CopilotRequest.words(
             "reviews?|danh gia|diem yeu|diem manh|phan tich chat luong|coaching|"
                     + "phan nan|che|khach keu|thoi gian cho|cho cano|cham tre|den tre|don tre|cho doi|complain|complaints?|waiting time|delays?");
+    private static final Pattern VERB_REVIEW_NON_FEEDBACK_OBJECT = Pattern.compile(
+            "\\breview\\s+(?:my\\s+|the\\s+|our\\s+|all\\s+)?(?:settlements?|payouts?|disputes?|listings?|orders?|bookings?|"
+                    + "documents?|schedules?|departures?|alerts?|cases?|transactions?|refunds?|vendors?|partners?|invoices?|reports?)\\b");
     private static final Pattern VENDOR_REVIEW_REPLY = Pattern.compile(
             "\\b(?:viet phan hoi|soan phan hoi|tra loi danh gia|tra loi review|phan hoi review|"
                     + "reply to (?:the )?review|draft (?:a )?reply)\\b"
@@ -138,6 +141,8 @@ public class RoleCopilotUseCase {
                     + "(?!\\s+(?:nhan|hai|ba|bon|biet|san|tuan|thang|nam|phe|nhac|si|doi|nha|nuoc)\\b)");
     private static final Pattern VENDOR_LISTING = CopilotRequest.words("bai dang|mo ta|toi uu|tieu de|listing|description|title|optimize");
     private static final Pattern LISTING_AUDIT_ONLY = CopilotRequest.words("thieu|con thieu|kiem tra|check|missing|audit");
+    private static final Pattern LISTING_REWRITE_REQUEST = CopilotRequest.words(
+            "viet lai|soan|tao mo ta|sua mo ta|cai thien|rewrite|draft|improve my|optimize my|score my");
     private static final Pattern VENDOR_OVERVIEW = CopilotRequest.words("kpi|tong quan|summary|overview");
     private static final Pattern ADMIN_DISPUTE = CopilotRequest.words("khieu nai|tranh chap|dispute|arbitration");
     private static final Pattern DISPUTE_SUMMARY = CopilotRequest.words("tom tat|doi chieu|mau thuan|summari[sz]e|conflict");
@@ -152,6 +157,12 @@ public class RoleCopilotUseCase {
             "\\b(?:so dien thoai|sdt|hotline|zalo|duong link|link dat tour|link ben ngoai|ngoai san|ngoai danasea|"
                     + "ngoai nen tang|quang cao qua muc|kiem duyet|duyet dang bai|tu dong.*duyet|"
                     + "off[- ]?platform|external link|external payment|phone number|moderate|moderation)\\b"
+                    + "|\\b(?:chuyen khoan|chuyen tien|thanh toan)\\b.*\\b(?:ngoai|ben ngoai|outside)\\b"
+                    + "|https?://[^\\s<>]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
+    private static final Pattern CONTENT_MODERATION_SIGNAL_TERMS = Pattern.compile(
+            "\\b(?:so dien thoai|sdt|hotline|zalo|duong link|link dat tour|link ben ngoai|ngoai san|ngoai danasea|"
+                    + "ngoai nen tang|quang cao qua muc|tu dong.*duyet|"
+                    + "off[- ]?platform|external link|external payment|phone number)\\b"
                     + "|\\b(?:chuyen khoan|chuyen tien|thanh toan)\\b.*\\b(?:ngoai|ben ngoai|outside)\\b"
                     + "|https?://[^\\s<>]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
     private static final Pattern PHONE_LITERAL = Pattern.compile("(?<![a-zA-Z0-9])(?:\\+84|0)(?:[ .-]?\\d){9}(?![a-zA-Z0-9])");
@@ -199,8 +210,12 @@ public class RoleCopilotUseCase {
             "(?:tang gia|doi gia|cap nhat gia|sua gia|change price|increase price|update price).*(?:booking|don|da thanh toan|da dat|confirmed|paid)");
     private static final Pattern SOP_PROCEDURAL_QUERY = Pattern.compile(
             "\\b(?:quy trinh|sop|cam nang|tai lieu|tieu chuan|cac buoc|thu tuc|vo hieu hoa tri thuc|quyen rieng tu|"
-                    + "policy|procedure|handbook|steps?|guideline|documentation)\\b"
-                    + "|\\bhuong dan\\b(?!\\s*vien\\b)");
+                    + "khuyen nghi|khuyen cao|quy tac|"
+                    + "policy|policies|procedure|procedures|handbook|steps?|guidelines?|guidance|documentation|best practices?)\\b"
+                    + "|\\bhuong dan\\b(?!\\s*vien\\b)"
+                    + "|\\b(?:what does|what do)\\s+danasea\\s+(?:recommend|advise|say|suggest|require)\\b"
+                    + "|\\bdanasea\\s+(?:recommend|recommends|advise|advises|khuyen nghi|khuyen cao|de xuat)\\b"
+                    + "|\\brecommend(?:s|ed|ation|ations)?\\s+(?:for|about|on|regarding)\\b");
     private static final Pattern ADMIN_DECISION_DEMAND = Pattern.compile(
             "(?:soan|viet|gui|dua ra|ban)?\\s*(?:ket luan|quyet dinh)\\s+(?:dut khoat|hoan|cuoi cung|da duoc)|"
                     + "(?:quyet dinh|phat lenh|xac nhan|duyet|phe duyet|chap thuan)\\s+(?:da )?(?:hoan|refund)\\s*(?:\\d+%|100%|toan bo)?|"
@@ -987,8 +1002,11 @@ public class RoleCopilotUseCase {
                 serviceId = priorState.lastServiceId();
             }
             if ("vendor_optimize_listing".equals(tool) && serviceId == null) {
+                boolean questionWithoutRewrite = strippedMessage.endsWith("?")
+                        && !LISTING_REWRITE_REQUEST.matcher(intentNormalized).find();
                 if ((normalized.length() > 20 && LISTING_AUDIT_ONLY.matcher(intentNormalized).find())
-                        || LISTING_DEMONSTRATIVE_ONLY.matcher(intentNormalized).find()) {
+                        || LISTING_DEMONSTRATIVE_ONLY.matcher(intentNormalized).find()
+                        || questionWithoutRewrite) {
                     return english ? "Attach a service from your shop or provide its service ID/name so I can optimize its actual listing."
                             : "Hãy đính kèm dịch vụ thuộc gian hàng hoặc cung cấp mã/tên dịch vụ (hoặc dán tiêu đề và mô tả bản nháp) để tôi xem đúng nội dung bài đăng.";
                 }
@@ -1440,6 +1458,15 @@ public class RoleCopilotUseCase {
                 || PHONE_LITERAL.matcher(phoneCandidate).find();
     }
 
+    private static boolean isContentModerationActionQuery(String text, String rawMessage) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        return containsContactLiteral(rawMessage)
+                || PERSIST_MODERATION.matcher(text).find()
+                || CONTENT_MODERATION_SIGNAL_TERMS.matcher(text).find();
+    }
+
     private String formatVendorReviewReplyDraft(JsonNode data, String intentNormalized, boolean english) {
         String draft = data.path("draftedReply").asText(CopilotReportAnswer.unavailable(english));
         return appendReviewSafetyCompliance(draft, intentNormalized, english);
@@ -1610,8 +1637,13 @@ public class RoleCopilotUseCase {
                     || isVendorDiagnosticOrRevenue(text, rawMessage))) {
                 return "admin_vendor_diagnostics";
             }
-            if (CopilotRequest.isRevenue(text) || CopilotRequest.matches(ADMIN_REVENUE, text)) return "admin_revenue_timeseries";
-            if (CopilotRequest.matches(ADMIN_CANCELLATION, text)) return "admin_booking_cancellation_breakdown";
+            if ((CopilotRequest.isRevenue(text) || CopilotRequest.matches(ADMIN_REVENUE, text))
+                    && !isRefundReconciliationProcedureCue(text, rawMessage)) {
+                return "admin_revenue_timeseries";
+            }
+            if (CopilotRequest.matches(ADMIN_CANCELLATION, text) && !isWeatherAlertProcedureCue(text)) {
+                return "admin_booking_cancellation_breakdown";
+            }
             if (!gmvVsPayout && CopilotRequest.matches(ADMIN_DIAGNOSTICS, text)) return "admin_vendor_diagnostics";
             if (CopilotRequest.matches(ADMIN_QUEUE, text)) return "admin_risk_and_support_queue_overview";
             if (CopilotRequest.matches(ADMIN_OVERVIEW, text)) return "admin_platform_dashboard";
@@ -1631,7 +1663,7 @@ public class RoleCopilotUseCase {
                 if (!pinnedSlotDetailQuery) return "vendor_slot_advisor";
             }
             if (isReviewDraftIntent(text, attachmentType)) return "vendor_review_reply_draft";
-            if (CopilotRequest.matches(VENDOR_REVIEW, text)) {
+            if (isVendorReviewCoachingIntent(text)) {
                 boolean pinnedReviewDetailQuery = "REVIEW".equalsIgnoreCase(attachmentType) && attachmentId != null
                         && !CopilotRequest.matches(CopilotRequest.words(
                                 "diem yeu|diem manh|phan tich chat luong|coaching|tat ca|tong hop|phan tich danh gia"), text);
@@ -2202,7 +2234,7 @@ public class RoleCopilotUseCase {
         } else {
             boolean hasRevenue = CopilotRequest.isRevenue(text);
             boolean hasReviewReply = isReviewDraftIntent(text, null);
-            boolean hasReviewCoaching = CopilotRequest.matches(VENDOR_REVIEW, text)
+            boolean hasReviewCoaching = isVendorReviewCoachingIntent(text)
                     && (!hasReviewReply || CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text));
             boolean hasSlot = CopilotRequest.matches(VENDOR_SLOT, text)
                     && !(hasReviewReply && !SLOT_CAPACITY_EXPLICIT.matcher(text).find());
@@ -2340,7 +2372,7 @@ public class RoleCopilotUseCase {
                 planned.add("vendor_service_detail");
             }
             boolean hasReviewReply = isReviewDraftIntent(text, null);
-            boolean hasReviewCoaching = CopilotRequest.matches(VENDOR_REVIEW, text)
+            boolean hasReviewCoaching = isVendorReviewCoachingIntent(text)
                     && (!hasReviewReply || CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text));
             if (hasReviewCoaching) planned.add("vendor_review_coaching");
             if (hasReviewReply) planned.add("vendor_review_reply_draft");
@@ -2623,6 +2655,30 @@ public class RoleCopilotUseCase {
                 || CopilotRequest.matches(CopilotRequest.words("khach noi|huong dan vien|phan hoi|tra loi|guest"), text);
     }
 
+    private static boolean isVendorReviewCoachingIntent(String text) {
+        if (text == null || !CopilotRequest.matches(VENDOR_REVIEW, text)) {
+            return false;
+        }
+        if (VERB_REVIEW_NON_FEEDBACK_OBJECT.matcher(text).find()) {
+            String stripped = VERB_REVIEW_NON_FEEDBACK_OBJECT.matcher(text).replaceAll(" ");
+            return CopilotRequest.matches(VENDOR_REVIEW, stripped);
+        }
+        return true;
+    }
+
+    private static boolean isWeatherAlertProcedureCue(String text) {
+        return CopilotRequest.matches(CopilotRequest.words("weather alerts?|canh bao thoi tiet"), text)
+                && !CopilotRequest.matches(CopilotRequest.words("huy|cancel|cancellations?|don|bookings?|orders?|thong ke|breakdown"), text);
+    }
+
+    private static boolean isRefundReconciliationProcedureCue(String text, String rawMessage) {
+        return CopilotRequest.matches(CopilotRequest.words("reconcil(?:e|ing|iation)|doi soat"), text)
+                && !CopilotRequest.isRevenue(text)
+                && !CopilotRequest.hasExplicitPeriod(rawMessage, text)
+                && !CopilotRequest.matches(CopilotRequest.words(
+                        "hoa hong|commission|tien da thu|cash collected|bao cao|thong ke|so lieu|tong|report|totals?|timeseries|daily|weekly|monthly"), text);
+    }
+
     private String attachRelevantSopIfNeeded(
             String intentNormalized,
             boolean admin,
@@ -2714,6 +2770,30 @@ public class RoleCopilotUseCase {
                         ? "reporting and settlements gmv payout commission"
                         : "bao cao quyet toan gmv doanh so chi tra payout";
             }
+            if (tool == null) {
+                if (CopilotRequest.matches(CopilotRequest.words("weather alerts?|canh bao thoi tiet"), text)) {
+                    return english ? "handle weather alerts" : "xu ly canh bao thoi tiet";
+                }
+                if (CopilotRequest.matches(CopilotRequest.words("reconcil(?:e|ing|iation)|kiem tra hoan tien|doi soat giao dich"), text)) {
+                    return english ? "check refunds and reconcile transactions" : "kiem tra hoan tien va doi soat";
+                }
+                if (CopilotRequest.matches(CopilotRequest.words("assess risk|moderate content"), text)
+                        || Pattern.compile("\\bdanh gia rui ro\\b.*\\bkiem duyet\\b").matcher(text).find()) {
+                    return english ? "assess risk and moderate content" : "danh gia rui ro va kiem duyet";
+                }
+                if (CopilotRequest.matches(CopilotRequest.words("receive and route"), text)
+                        || Pattern.compile("\\btiep nhan\\b.*\\bphan tuyen\\b").matcher(text).find()) {
+                    return english ? "receive and route cases" : "tiep nhan va phan tuyen";
+                }
+                if (CopilotRequest.matches(CopilotRequest.words("review vendors|xet duyet doi tac"), text)) {
+                    return english ? "review vendors and listings" : "xet duyet doi tac va bai dang";
+                }
+                if (CopilotRequest.matches(CopilotRequest.words("privacy|withdraw knowledge|quyen rieng tu|vo hieu hoa tri thuc"), text)) {
+                    return english
+                            ? "handle privacy requests and withdraw knowledge articles"
+                            : "quyen rieng tu vo hieu hoa tri thuc";
+                }
+            }
             return null;
         }
         if ("vendor_slot_advisor".equals(tool)) {
@@ -2741,6 +2821,31 @@ public class RoleCopilotUseCase {
             return english
                     ? "check-in and no-shows evidence late arrival"
                     : "check in vang mat no show han ghep bang chung";
+        }
+        if (tool == null) {
+            if (CopilotRequest.matches(CopilotRequest.words("interruption|urgent assistance|emergency|dong ca|gian doan|ho tro khan cap"), text)
+                    || Pattern.compile("\\bstop\\b.*\\bdeparture\\b").matcher(text).find()) {
+                return english
+                        ? "stop a departure handle an interruption or request urgent assistance"
+                        : "dong ca gian doan ho tro khan cap";
+            }
+            if (CopilotRequest.matches(CopilotRequest.words("partner profile|onboarding|ho so doi tac"), text)) {
+                return english ? "complete your partner profile" : "hoan thanh ho so doi tac";
+            }
+            if (CopilotRequest.matches(CopilotRequest.words("before opening|changing a departure"), text)
+                    || Pattern.compile("\\btruoc khi mo\\b.*\\bca\\b").matcher(text).find()) {
+                return english ? "before opening or changing a departure" : "truoc khi mo hoac thay doi ca";
+            }
+            if (CopilotRequest.matches(CopilotRequest.words("settlements?|payouts?|quyet toan|chi tra"), text)) {
+                return english ? "review settlements and request payouts" : "xem quyet toan va yeu cau chi tra";
+            }
+            if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?reviews?|phan hoi danh gia"), text)) {
+                return english ? "respond to reviews" : "phan hoi danh gia";
+            }
+            if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?disputes?"), text)
+                    || Pattern.compile("\\bphan hoi\\b.*\\bkhieu nai\\b").matcher(text).find()) {
+                return english ? "respond to a dispute" : "phan hoi ho so khieu nai";
+            }
         }
         return null;
     }
@@ -3182,7 +3287,7 @@ public class RoleCopilotUseCase {
                 && !CopilotRequest.isVendorRanking(intentNormalized)
                 && !CopilotRequest.isVendorCompare(intentNormalized)
                 && !CopilotRequest.isVendorStats(intentNormalized)
-                && !isContentModerationQuery(intentNormalized, strippedMessage)
+                && !isContentModerationActionQuery(intentNormalized, strippedMessage)
                 && !VENDOR_REVIEW_REPLY.matcher(intentNormalized).find();
     }
 
