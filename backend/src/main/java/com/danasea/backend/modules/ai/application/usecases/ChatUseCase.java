@@ -199,6 +199,7 @@ public class ChatUseCase {
     private final ModerationPort moderationPort;
     private final ChatHistoryService chatHistoryService;
     private final Map<String, ToolExecutor> toolExecutors;
+    private final KnowledgeCitationService knowledgeCitationService = new KnowledgeCitationService();
     private final ObjectMapper objectMapper;
     private final AssistantAuditLogService auditLogService;
     private PolicyChatAnswer policyAnswers;
@@ -597,15 +598,9 @@ public class ChatUseCase {
         if (!(toolExecutors.get(SearchKnowledgeTool.NAME) instanceof SearchKnowledgeTool search)) {
             return List.of();
         }
-        var call = new ToolCall(UUID.randomUUID().toString(), SearchKnowledgeTool.NAME, "{}");
-        try {
-            String result = search.citeSection(toolContext(language, conversationId, userId), documentId, sectionId);
-            AssistantArtifact card = new AssistantArtifactMapper(objectMapper).map(call, result, conversationId);
-            return "DISABLED".equals(card.status()) ? List.of() : List.of(card);
-        } catch (RuntimeException ignored) {
-            log.warn("Unable to load a knowledge citation for document {}", documentId);
-            return List.of();
-        }
+        return knowledgeCitationService.citeCustomerSection(
+                search, objectMapper, toolContext(language, conversationId, userId),
+                conversationId, documentId, sectionId);
     }
 
     private LlmResponse finishWeatherUnknown(
