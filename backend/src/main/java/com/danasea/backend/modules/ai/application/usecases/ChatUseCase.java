@@ -11,7 +11,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -72,11 +71,6 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class ChatUseCase {
 
-    private static final Pattern POLICY_CLAIM = CopilotRequest.words(
-            "hoan tien|hoan huy|hoan phi|hoan lai|boi hoan|huy mien phi|huy khong mat phi|"
-                    + "chinh sach huy|chinh sach hoan|chinh sach hoan lich|quy dinh huy|quy dinh hoan|"
-                    + "hoan \\d+(?:[.,]\\d+)?(?=%)|doi lich mien phi|mien phi doi lich|"
-                    + "refunds?|refundable|cancellation policy|free cancellation|cancel for free|free reschedul(?:e|ing)");
     private static final Pattern FORECAST_UNAVAILABLE = CopilotRequest.words(
             "du bao(?: thoi tiet)? (?:dang )?(?:loi|hong|mat|khong co|khong kha dung|het han)|"
                     + "khong co (?:du lieu )?du bao|forecast (?:is )?(?:down|unavailable|stale|expired)|"
@@ -200,6 +194,8 @@ public class ChatUseCase {
     private final ChatHistoryService chatHistoryService;
     private final Map<String, ToolExecutor> toolExecutors;
     private final KnowledgeCitationService knowledgeCitationService = new KnowledgeCitationService();
+    private final CustomerResponseGuardrail responseGuardrail = new CustomerResponseGuardrail();
+    private final GroundedCitationEnricher citationEnricher = new GroundedCitationEnricher();
     private final ObjectMapper objectMapper;
     private final AssistantAuditLogService auditLogService;
     private PolicyChatAnswer policyAnswers;
@@ -517,7 +513,7 @@ public class ChatUseCase {
                 && !OTHER_TRAVEL_INTENT.matcher(normalized).find()
                 && !PAYMENT_PROVIDERS_QUERY.matcher(normalized).find()
                 && !MY_ORDERS_QUERY.matcher(normalized).find()
-                && !POLICY_CLAIM.matcher(normalized).find()
+                && !CustomerResponseGuardrail.POLICY_CLAIM.matcher(normalized).find()
                 && !isImplicitItineraryIntent(message, normalized)
                 && (TravelQueryParser.budget(message) != null || TravelQueryParser.requestsBudget(message)
                     || BookingIntent.isSearchOnly(message))
@@ -555,14 +551,14 @@ public class ChatUseCase {
             case "NO_MATCHES" -> "ai.search.no_matches";
             case "NEEDS_INPUT" -> card.requiredInputs().contains("BUDGET_REQUIRED")
                     ? "ai.search.budget_required" : "ai.search.needs_input";
-            case "PARTIAL" -> hasServiceResults(card) ? "ai.search.results_available" : "ai.search.partial";
+            case "PARTIAL" -> responseGuardrail.hasServiceResults(card) ? "ai.search.results_available" : "ai.search.partial";
             default -> "ai.unavailable";
         };
         response.setContent(messages.get(key, language));
         if (Set.of("PARTIAL", "NEEDS_INPUT", "UNAVAILABLE").contains(card.status())) {
             response.setResponseStatus("UNAVAILABLE".equals(card.status()) ? "PARTIAL" : card.status());
         }
-        enrichGroundedCitations(response, List.of(card), language, message);
+        citationEnricher.enrichGroundedCitations(response, List.of(card), language, message, messages);
         return finish(conversationId, response, List.of(card), state);
     }
 
@@ -826,7 +822,7 @@ public class ChatUseCase {
             } else {
                 if (tripSafety && hasAreaWeather && cards.stream().noneMatch(card ->
                         "ai_weather_slot".equals(card.tool()) && !"UNAVAILABLE".equals(card.status()))) {
-                    String areaSummary = weatherSummaryLine(cards, language);
+                    String areaSummary = citationEnricher.weatherSummaryLine(cards, language);
                     String slotPrompt = messages.get("ai.weather.slot_required", language);
                     response.setContent(areaSummary == null ? slotPrompt : areaSummary + "\n\n" + slotPrompt);
                     response.setResponseStatus("NEEDS_INPUT");
@@ -837,12 +833,12 @@ public class ChatUseCase {
                     response.setContent(messages.get("ai.knowledge.no_match", language));
                     return finish(conversationId, response, cards, state, "llm");
                 }
-                if (containsPolicyKeywords(response.getContent())) {
-                    protectPolicyClaims(response, message, language, cards, artifactMapper);
+                if (responseGuardrail.containsPolicyKeywords(response.getContent())) {
+                    responseGuardrail.protectPolicyClaims(response, message, language, cards, artifactMapper, messages);
                 }
                 if (language != null) {
-                    protectNearbyNoMatches(response, cards, language);
-                    enrichGroundedCitations(response, cards, language, message);
+                    responseGuardrail.protectNearbyNoMatches(response, cards, language);
+                    citationEnricher.enrichGroundedCitations(response, cards, language, message, messages);
                 }
                 return finish(conversationId, response, cards, state, "llm");
             }
@@ -852,109 +848,12 @@ public class ChatUseCase {
             return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, toolCount > 0 ? "llm" : "fallback");
         }
         LlmResponse timeout = new LlmResponse();
-        boolean hasServiceResults = cards.stream().anyMatch(this::hasServiceResults);
+        boolean hasServiceResults = cards.stream().anyMatch(responseGuardrail::hasServiceResults);
         timeout.setContent(messages.get(hasServiceResults ? "ai.search.results_available" : "ai.timeout",
                 language == null ? SupportedLanguage.EN : language));
         timeout.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         timeout.setResponseStatus("PARTIAL");
         return finish(conversationId, timeout, cards, state, "fallback");
-    }
-
-    private void protectNearbyNoMatches(LlmResponse response, List<AssistantArtifact> cards, SupportedLanguage language) {
-        AssistantArtifact noMatchNearby = cards.stream()
-                .filter(c -> "ai_nearby_services".equals(c.tool()) && "NO_MATCHES".equals(c.status()))
-                .reduce((first, second) -> second)
-                .orElse(null);
-        if (noMatchNearby == null || cards.stream().anyMatch(this::hasServiceResults)) return;
-        String normalized = CopilotRequest.normalize(response.getContent());
-        boolean acknowledgesNoMatch = normalized.contains("khong tim thay")
-                || normalized.contains("khong co dich vu")
-                || normalized.contains("khong co ket qua")
-                || normalized.contains("chua tim thay")
-                || normalized.contains("chua co dich vu")
-                || normalized.contains("no matching")
-                || normalized.contains("no services found")
-                || normalized.contains("no bookable services")
-                || normalized.contains("did not find any")
-                || normalized.contains("couldn't find any")
-                || normalized.contains("no results");
-        if (acknowledgesNoMatch) return;
-        Object ctxObj = noMatchNearby.facts().get("context");
-        String radius = null;
-        String coords = null;
-        if (ctxObj instanceof Map<?, ?> ctx) {
-            if (ctx.get("radiusKm") != null) radius = fmtMetric(ctx.get("radiusKm"));
-            if (ctx.get("latitude") != null && ctx.get("longitude") != null) {
-                coords = ctx.get("latitude") + ", " + ctx.get("longitude");
-            }
-        }
-        if (language == SupportedLanguage.EN) {
-            String scope = radius != null && coords != null
-                    ? "within " + radius + " km of (" + coords + ")"
-                    : "within the requested radius";
-            response.setContent("No currently bookable services were found " + scope
-                    + ". You can expand the search radius or try another area or date in Da Nang.");
-        } else {
-            String scope = radius != null && coords != null
-                    ? "trong bán kính " + radius + " km quanh tọa độ (" + coords + ")"
-                    : "trong bán kính bạn yêu cầu";
-            response.setContent("Không tìm thấy dịch vụ nào còn chỗ " + scope
-                    + ". Bạn có thể mở rộng bán kính tìm kiếm hoặc chọn khu vực, ngày khác tại Đà Nẵng để thử lại.");
-        }
-    }
-
-    private void protectPolicyClaims(LlmResponse response, String message, SupportedLanguage language,
-                                     List<AssistantArtifact> cards, AssistantArtifactMapper artifactMapper) {
-        var replyLanguage = language == null ? SupportedLanguage.EN : language;
-        boolean requestedPolicy = containsPolicyKeywords(message);
-        if (!requestedPolicy) {
-            if (cards.stream().anyMatch(this::hasServiceResults)) {
-                response.setContent(messages.get("ai.search.results_available", replyLanguage));
-                return;
-            }
-            boolean foundComparison = cards.stream().anyMatch(card ->
-                    "COMPARISON".equals(card.type()) && !card.sources().isEmpty() && hasResults(card.facts().get("matrix")));
-            if (foundComparison) {
-                response.setContent(messages.get("ai.search.comparison_available", replyLanguage));
-                return;
-            }
-            var quote = cards.stream().filter(card -> "SERVICE_DETAIL".equals(card.type()) && !card.sources().isEmpty())
-                    .map(card -> serviceQuote(card, replyLanguage)).filter(Objects::nonNull).findFirst();
-            if (quote.isPresent()) {
-                response.setContent(quote.get());
-                return;
-            }
-            if (language != null) {
-                String remaining = Arrays.stream(response.getContent().split("(?<=[.!?。])\\s+|\\R+"))
-                        .filter(part -> !containsPolicyKeywords(part))
-                        .filter(part -> part.codePoints().anyMatch(Character::isLetter))
-                        .collect(Collectors.joining("\n"));
-                // Keep the useful portion of a response when the model adds an unrelated policy claim.
-                if (!remaining.isBlank()) {
-                    response.setContent(remaining);
-                    return;
-                }
-            }
-        }
-        boolean sourcedPolicy = cards.stream().anyMatch(artifactMapper::hasPolicyEvidence);
-        if (!sourcedPolicy) {
-            response.setContent(messages.get("ai.policy.lookup_required", replyLanguage));
-        } else if (language != null) {
-            response.setContent(messages.get("ai.policy.verified_facts", language));
-        }
-    }
-
-    private String serviceQuote(AssistantArtifact card, SupportedLanguage language) {
-        var facts = card.facts();
-        if (!"ACTIVE_OPTION_PARTY_TOTAL".equals(facts.get("priceBasis"))
-                || !(facts.get("partySize") instanceof Number party)
-                || !(facts.get("name") instanceof String name)
-                || !(facts.get("options") instanceof List<?> options)) return null;
-        var price = options.stream().filter(Map.class::isInstance).map(Map.class::cast)
-                .filter(option -> hasResults(option.get("slots")) && option.get("partyTotal") instanceof Number)
-                .map(option -> new BigDecimal(option.get("partyTotal").toString())).min(BigDecimal::compareTo);
-        return price.map(amount -> messages.get("ai.search.service_quote", language, name, party.intValue(),
-                NumberFormat.getNumberInstance(language.locale()).format(amount))).orElse(null);
     }
 
     private String executeTool(ToolExecutor executor, String arguments, SupportedLanguage language,
@@ -1010,15 +909,6 @@ public class ChatUseCase {
         if (arguments == null) return "{}";
         String compact = arguments.replaceAll("[\\r\\n]+", " ").trim();
         return compact.length() > 300 ? compact.substring(0, 300) + "..." : compact;
-    }
-
-    private boolean hasServiceResults(AssistantArtifact card) {
-        return "SERVICE_LIST".equals(card.type()) && !card.sources().isEmpty()
-                && (hasResults(card.facts().get("candidates")) || hasResults(card.facts().get("results")));
-    }
-
-    private boolean hasResults(Object value) {
-        return value instanceof List<?> results && !results.isEmpty();
     }
 
     private LlmResponse finish(UUID conversationId, LlmResponse response, List<AssistantArtifact> cards, ObjectNode state) {
@@ -1433,188 +1323,6 @@ public class ChatUseCase {
         return node.asText();
     }
 
-    private void enrichGroundedCitations(LlmResponse response, List<AssistantArtifact> cards, SupportedLanguage language) {
-        enrichGroundedCitations(response, cards, language, null);
-    }
-
-    private void enrichGroundedCitations(LlmResponse response, List<AssistantArtifact> cards,
-                                         SupportedLanguage language, String userMessage) {
-        String content = response.getContent() == null ? "" : response.getContent();
-        String normalizedContent = TravelQueryParser.normalize(content);
-        StringBuilder additions = new StringBuilder();
-        boolean addedNonSwimmer = false;
-        boolean addedUsdNote = false;
-        boolean addedPromoNote = false;
-        BigDecimal usdBudget = userMessage != null ? TravelQueryParser.usdBudgetAmount(userMessage) : null;
-        boolean asksPromo = userMessage != null && TravelQueryParser.asksAboutPromotion(userMessage);
-
-        for (AssistantArtifact card : cards) {
-            if ("ai_review_summary".equals(card.tool()) && card.facts().get("highlights") instanceof List<?> highlights) {
-                List<String> missingLines = new ArrayList<>();
-                for (Object hObj : highlights) {
-                    if (!(hObj instanceof Map<?, ?> h) || !(h.get("id") instanceof String id) || id.isBlank()) continue;
-                    if (content.contains(id)) continue;
-                    Object rating = h.get("rating");
-                    String comment = h.get("comment") instanceof String c ? c : "";
-                    missingLines.add("- [" + id + "] (" + (rating != null ? rating : "?") + "/5): " + comment);
-                }
-                if (!missingLines.isEmpty()) {
-                    additions.append("\n\n").append(messages.get("ai.review.citations_header", language))
-                            .append("\n").append(String.join("\n", missingLines));
-                }
-            }
-            if ("ai_recommend_services".equals(card.tool()) && "AVAILABLE".equals(card.status())) {
-                if (!normalizedContent.contains("consent") && !normalizedContent.contains("ca nhan hoa")
-                        && !normalizedContent.contains("cold-start") && !normalizedContent.contains("personaliz")) {
-                    boolean consentUsed = card.facts().get("reasons") instanceof List<?> r
-                            && r.stream().anyMatch(x -> "CONSENTED_PREFERENCE_SIGNALS".equals(x));
-                    additions.append("\n\n").append(messages.get(
-                            consentUsed ? "ai.recommend.consent_used" : "ai.recommend.cold_start", language));
-                }
-            }
-            if ("SERVICE_LIST".equals(card.type()) && !addedNonSwimmer && needsNonSwimmerAdvisory(card, userMessage)
-                    && !normalizedContent.contains("ao phao") && !normalizedContent.contains("life jacket")) {
-                additions.append("\n\n").append(messages.get("ai.search.non_swimmer_safety", language));
-                addedNonSwimmer = true;
-            }
-            if ("ITINERARY".equals(card.type()) && !"UNAVAILABLE".equals(card.status())) {
-                String itineraryNote = groundedItinerarySummary(card, content, normalizedContent, language);
-                if (itineraryNote != null) {
-                    additions.append("\n\n").append(itineraryNote);
-                }
-            }
-            if (usdBudget != null && !addedUsdNote
-                    && ("SERVICE_LIST".equals(card.type()) || "ITINERARY".equals(card.type()))) {
-                String usdNote = formatUsdConversionNote(usdBudget, card, userMessage, language);
-                if (usdNote != null && !normalizedContent.contains("usd") && !normalizedContent.contains("ty gia")
-                        && !normalizedContent.contains("exchange rate")) {
-                    additions.append("\n\n").append(usdNote);
-                    addedUsdNote = true;
-                }
-            }
-            if (!addedPromoNote
-                    && ("SERVICE_LIST".equals(card.type()) || "ITINERARY".equals(card.type()))
-                    && (asksPromo || (card.facts().get("limitations") instanceof List<?> lims
-                            && lims.stream().anyMatch("PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH"::equals)))
-                    && !normalizedContent.contains("promo_eligibility")
-                    && !normalizedContent.contains("khong xac minh khuyen mai")
-                    && !normalizedContent.contains("chua xac minh")
-                    && !normalizedContent.contains("not verified in search")) {
-                additions.append("\n\n").append(language == SupportedLanguage.EN
-                        ? "Promotion & exclusion note: Search results do not verify promotional eligibility, discount codes, or expiry (`PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH`); lower-priced promo options may be excluded under active schedule, budget, or inventory filters. Verify eligible promotions directly at checkout."
-                        : "Lưu ý khuyến mãi & điều kiện lọc: Kết quả tìm kiếm chưa xác minh điều kiện áp dụng hay hạn dùng khuyến mãi (`PROMO_ELIGIBILITY_AND_EXPIRY_NOT_VERIFIED_IN_SEARCH`); các gói giá thấp có thể đã bị loại do khác bộ lọc ngày/giờ, ngân sách hoặc trạng thái mở bán thực tế. Vui lòng kiểm tra ưu đãi chính thức tại bước thanh toán.");
-                addedPromoNote = true;
-            }
-        }
-        if (!additions.isEmpty()) {
-            response.setContent(content + additions);
-        }
-    }
-
-    private boolean needsNonSwimmerAdvisory(AssistantArtifact card, String userMessage) {
-        String normUser = TravelQueryParser.normalize(userMessage);
-        if (normUser.matches(".*(khong biet boi|khong boi|non[- ]?swimmer).*")) {
-            return true;
-        }
-        boolean excludedDiving = false;
-        boolean hasParticipationLimit = card.facts().get("limitations") instanceof List<?> limits
-                && limits.stream().anyMatch("PARTICIPATION_REQUIREMENTS_NEED_VENDOR_VERIFICATION"::equals);
-        if (card.facts().get("context") instanceof Map<?, ?> ctx
-                && ctx.get("criteria") instanceof Map<?, ?> crit) {
-            if (crit.get("excludedActivities") instanceof List<?> ex) {
-                excludedDiving = ex.stream().anyMatch("lan"::equals);
-            }
-            if (!hasParticipationLimit && crit.get("unsupportedConstraints") instanceof List<?> uc) {
-                hasParticipationLimit = uc.stream().anyMatch("PARTICIPATION_REQUIREMENTS_NEED_VENDOR_VERIFICATION"::equals);
-            }
-        }
-        return hasParticipationLimit && excludedDiving;
-    }
-
-    private String groundedItinerarySummary(AssistantArtifact card, String content, String normalizedContent,
-                                            SupportedLanguage language) {
-        if (!(card.facts().get("alternatives") instanceof List<?> alts) || alts.isEmpty()) return null;
-        if (!(alts.getFirst() instanceof Map<?, ?> alt) || !(alt.get("plan") instanceof Map<?, ?> plan)) return null;
-        if (!(plan.get("items") instanceof List<?> items) || items.isEmpty()) return null;
-
-        boolean missingItemOrTransit = items.size() >= 2
-                && !normalizedContent.contains("phut") && !normalizedContent.contains("minute")
-                && !normalizedContent.contains("di chuyen") && !normalizedContent.contains("transfer");
-        List<String> lines = new ArrayList<>();
-        NumberFormat fmt = NumberFormat.getNumberInstance(language.locale());
-        for (Object itemObj : items) {
-            if (!(itemObj instanceof Map<?, ?> item)) continue;
-            String name = item.get("serviceName") instanceof String n ? n : "";
-            if (!name.isBlank() && !content.contains(name)) {
-                missingItemOrTransit = true;
-            }
-            String start = formatTimePart(item.get("start"));
-            String end = formatTimePart(item.get("end"));
-            String price = item.get("partyTotal") instanceof Number p ? fmt.format(p) + (language == SupportedLanguage.EN ? " VND" : " ₫") : "";
-            int travel = item.get("estimatedTravelMinutes") instanceof Number m ? m.intValue() : 0;
-            String travelNote = travel > 0
-                    ? (language == SupportedLanguage.EN ? ", ~" + travel + " min transfer" : ", di chuyển ~" + travel + " phút")
-                    : "";
-            lines.add("- " + start + "–" + end + " | " + name + " (" + price + travelNote + ")");
-        }
-        if (!missingItemOrTransit || lines.isEmpty()) return null;
-        String totalStr = plan.get("totalPrice") instanceof Number tot ? fmt.format(tot) : "?";
-        String header = language == SupportedLanguage.EN
-                ? "Verified itinerary schedule (estimated total: " + totalStr + " VND):"
-                : "Lịch trình xác thực từ hệ thống (tổng ước tính: " + totalStr + " ₫):";
-        return header + "\n" + String.join("\n", lines);
-    }
-
-    private String formatTimePart(Object dateTimeVal) {
-        if (dateTimeVal instanceof List<?> parts && parts.size() >= 5) {
-            return String.format("%02d:%02d", ((Number) parts.get(3)).intValue(), ((Number) parts.get(4)).intValue());
-        }
-        String text = String.valueOf(dateTimeVal);
-        int t = text.indexOf('T');
-        return t >= 0 && text.length() >= t + 6 ? text.substring(t + 1, t + 6) : text;
-    }
-
-    private String formatUsdConversionNote(BigDecimal usdBudget, AssistantArtifact card,
-                                           String userMessage, SupportedLanguage language) {
-        BigDecimal vndBudget = card.facts().get("effectiveTotalBudget") instanceof Number n
-                ? new BigDecimal(n.toString())
-                : TravelQueryParser.budget(userMessage);
-        if (vndBudget == null) return null;
-        NumberFormat fmt = NumberFormat.getNumberInstance(language.locale());
-        String usdDisplay = usdBudget.stripTrailingZeros().toPlainString();
-        String vndDisplay = fmt.format(vndBudget);
-        String rateDisplay = fmt.format(TravelQueryParser.usdToVndRate());
-        return messages.get("ai.search.usd_converted", language, usdDisplay, vndDisplay, rateDisplay);
-    }
-
-    private String weatherSummaryLine(List<AssistantArtifact> cards, SupportedLanguage language) {
-        for (AssistantArtifact card : cards) {
-            if (!"WEATHER".equals(card.type()) || !"AVAILABLE".equals(card.status())) continue;
-            Map<String, Object> f = card.facts();
-            Object loc = f.get("location"), date = f.get("date");
-            Object wind = f.get("peakWindSpeed"), gust = f.get("peakWindGust");
-            Object wave = f.get("peakWaveHeight"), rain = f.get("totalPrecipitation");
-            if (wind == null && wave == null) continue;
-            return language == SupportedLanguage.EN
-                    ? String.format(Locale.US, "Area forecast (%s, %s): wind %s km/h, gusts %s km/h, waves %s m, rain %s mm.",
-                            loc, date, fmtMetric(wind), fmtMetric(gust), fmtMetric(wave), fmtMetric(rain))
-                    : String.format(Locale.US, "Dự báo khu vực (%s, %s): gió %s km/h, gió giật %s km/h, sóng %s m, mưa %s mm.",
-                            loc, date, fmtMetric(wind), fmtMetric(gust), fmtMetric(wave), fmtMetric(rain));
-        }
-        return null;
-    }
-
-    private String fmtMetric(Object value) {
-        if (value instanceof Number number) {
-            double d = number.doubleValue();
-            if (Double.isFinite(d)) {
-                return Math.abs(d - Math.rint(d)) < 1e-6 ? Long.toString(Math.round(d))
-                        : String.format(Locale.US, "%.1f", d);
-            }
-        }
-        return String.valueOf(value);
-    }
-
     private LlmResponse finalizeFromCards(UUID conversationId, SupportedLanguage language,
                                           List<AssistantArtifact> cards, ObjectNode state, LlmResponse lastResponse,
                                           String userMessage, String route) {
@@ -1622,7 +1330,7 @@ public class ChatUseCase {
         out.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         boolean hasNeedsInput = cards.stream().anyMatch(c -> "NEEDS_INPUT".equals(c.status()) || !c.requiredInputs().isEmpty());
         boolean hasBookingCard = cards.stream().anyMatch(c -> "BOOKING_CONFIRMATION".equals(c.type()) && !"UNAVAILABLE".equals(c.status()));
-        boolean hasServiceResults = cards.stream().anyMatch(this::hasServiceResults);
+        boolean hasServiceResults = cards.stream().anyMatch(responseGuardrail::hasServiceResults);
         AssistantArtifact itineraryCard = cards.stream().filter(c -> "ITINERARY".equals(c.type()) && !"UNAVAILABLE".equals(c.status())).findFirst().orElse(null);
         AssistantArtifact listCard = cards.stream().filter(c -> "ITINERARY_LIST".equals(c.type())).findFirst().orElse(null);
         AssistantArtifact historyCard = cards.stream().filter(c -> "ITINERARY_HISTORY".equals(c.type())).findFirst().orElse(null);
@@ -1678,7 +1386,7 @@ public class ChatUseCase {
             out.setContent(messages.get("ai.search.results_available", language));
             out.setResponseStatus("ANSWERED");
         } else if (serviceDetailCard != null) {
-            String quote = serviceQuote(serviceDetailCard, language);
+            String quote = responseGuardrail.serviceQuote(serviceDetailCard, language, messages);
             if (quote != null) {
                 out.setContent(quote);
             } else {
@@ -1695,7 +1403,7 @@ public class ChatUseCase {
             out.setContent(messages.get("ai.timeout", language));
             out.setResponseStatus("PARTIAL");
         }
-        enrichGroundedCitations(out, cards, language, userMessage);
+        citationEnricher.enrichGroundedCitations(out, cards, language, userMessage, messages);
         return finish(conversationId, out, cards, state, route);
     }
 
@@ -1872,7 +1580,7 @@ public class ChatUseCase {
         }
         if (OTHER_TRAVEL_INTENT.matcher(normalizedQuery).find()
                 || MY_ORDERS_QUERY.matcher(normalizedQuery).find()
-                || POLICY_CLAIM.matcher(normalizedQuery).find()) {
+                || CustomerResponseGuardrail.POLICY_CLAIM.matcher(normalizedQuery).find()) {
             return true;
         }
         if (!TravelQueryParser.includedActivities(rawMessage).isEmpty()
@@ -2292,10 +2000,6 @@ public class ChatUseCase {
                     .append(o.get("status")).append(" (").append(total).append(")");
         }
         return sb.toString();
-    }
-
-    private boolean containsPolicyKeywords(String content) {
-        return POLICY_CLAIM.matcher(TravelQueryParser.normalize(content)).find();
     }
 
     private List<AiMessage> mapToDomain(List<AiMessageJpaEntity> jpaList, Map<String, String> turnKnowledgeContext) {
