@@ -5,7 +5,7 @@ COPY scripts/install_dependencies.py ./install_dependencies.py
 RUN python install_dependencies.py config/requirements.lock.txt
 RUN python -m pip uninstall -y pip
 
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:bfabb3bc945076de490603cd5bd0592c5cc1ae32b5f98450816754a08bd0ab3b AS rootfs
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS rootfs
 
 
 RUN apk --root /runtime --initdb --keys-dir /etc/apk/keys \

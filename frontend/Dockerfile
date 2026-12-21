@@ -1,4 +1,4 @@
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 
 WORKDIR /app
 
@@ -23,7 +23,7 @@ RUN if [ -z "$VITE_GOOGLE_CLIENT_ID" ]; then \
     npm run build
 
 
-FROM nginx/nginx-unprivileged:alpine@sha256:0f745d7ec5cb09d75655840bbb697623f07feff3a35c5d9125c2275639c5bf55
+FROM nginx/nginx-unprivileged:alpine@sha256:49e1d0154e09907c0042c8ac6c48b760c3f1a36d0859bbe29be7738134d794b8
 
 USER root
 RUN apk upgrade --no-cache \
