@@ -6,7 +6,7 @@ x-logging: &logging
 
 services:
   postgres:
-    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     container_name: danasea-postgres
     restart: unless-stopped
     logging: *logging
@@ -46,7 +46,7 @@ services:
       retries: 5
 
   rabbitmq:
-    image: rabbitmq:4.3.8-management-alpine@sha256:24914092bd3229a0ac677be6b6fe832d8ec71f83d90fcdcc10208a5e2c94c7d8
+    image: rabbitmq:4.3.8-management-alpine@sha256:1e3da06572d73256a195c6f639bd26255c414e6635b7a67db8ccedd559dd77f3
     container_name: danasea-rabbitmq
     hostname: danasea-rabbitmq
     restart: unless-stopped
@@ -247,7 +247,7 @@ services:
       retries: 5
 
   cli-proxy-api:
-    image: eceasy/cli-proxy-api:v8.1.23@sha256:e62a131cd2921c90d8fee43d75a7100ae3256446fe1ab38b54e0591159fe0cff
+    image: eceasy/cli-proxy-api:v8.1.31@sha256:27cdb192e540f4886da2835cdb13c308f64e2f5b01e5b168a7c0cfbd4482c8aa
     container_name: cli-proxy-api
     user: "${CLIPROXY_UID:-1000}:${CLIPROXY_GID:-1000}"
     restart: unless-stopped
