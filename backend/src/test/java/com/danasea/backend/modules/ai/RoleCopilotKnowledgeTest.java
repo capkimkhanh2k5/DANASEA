@@ -18,8 +18,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -525,5 +529,81 @@ class RoleCopilotKnowledgeTest {
                 null, null, SupportedLanguage.EN);
         assertThat(settlementsHowTo.toolsUsed()).doesNotContain("vendor_review_coaching");
         assertThat(settlementsHowTo.toolsUsed()).containsExactly("search_knowledge");
+    }
+
+    @Test
+    @DisplayName("Toàn bộ 16 mục SOP Admin (8 EN + 8 VI) dùng văn bản thật không bị guardrail ghi đè thành MANUAL_REVIEW_REQUIRED")
+    void allSixteenAdminSopSectionsWithRealTextAreNotOverriddenByGuardrail() throws Exception {
+        when(assessTextUseCase.execute(any(), anyString(), anyBoolean())).thenReturn(
+                new AssessTextUseCase.Result("NO_RULE_SIGNAL", List.of(), List.of(), null, null, null, false, "OBSERVED"));
+        when(adminAiData.getRevenueTimeSeries(any(), any(), any())).thenReturn(List.of());
+        when(adminAiData.getBookingCancellationBreakdown(any(), any(), any())).thenReturn(
+                new AdminAiDataPort.BookingCancellationBreakdown(0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
+
+        Path adminKnowledgeDir = Files.isDirectory(Path.of("src/main/resources/rag/knowledge/admin"))
+                ? Path.of("src/main/resources/rag/knowledge/admin")
+                : Path.of("backend/src/main/resources/rag/knowledge/admin");
+        List<Path> files;
+        try (var stream = Files.list(adminKnowledgeDir)) {
+            files = stream.filter(p -> p.getFileName().toString().endsWith(".md")).sorted().toList();
+        }
+        assertThat(files).hasSize(4);
+
+        int testedSections = 0;
+        for (Path file : files) {
+            boolean english = file.getFileName().toString().endsWith(".en.md");
+            String docId = file.getFileName().toString().startsWith("cases-refunds-and-risk")
+                    ? "admin-cases-refunds-risk" : "admin-weather-vendor-reporting";
+            String canonicalBase = file.getFileName().toString().startsWith("cases-refunds-and-risk")
+                    ? "/admin/sop/cases-refunds-risk" : "/admin/sop/weather-vendor-reporting";
+            String content = Files.readString(file);
+            String[] sections = content.split("(?m)^##\\s+");
+            for (int i = 1; i < sections.length; i++) {
+                int nl = sections[i].indexOf('\n');
+                String heading = nl > 0 ? sections[i].substring(0, nl).trim() : sections[i].trim();
+                String body = nl > 0 ? sections[i].substring(nl + 1).trim() : "";
+                String secId = "sec-" + i;
+                var hit = new KnowledgeSearchHit(
+                        docId, secId, heading, "Admin SOP", english ? "en" : "vi", "1.0",
+                        OffsetDateTime.of(2026, 12, 15, 0, 0, 0, 0, ZoneOffset.UTC),
+                        canonicalBase + "#" + secId, body, 10.0, false);
+                when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                        "OK", english ? "en" : "vi", english ? "en" : "vi",
+                        "2026.12.15-full-indexed.3", List.of(hit), 2L));
+
+                LlmResponse llmReply = new LlmResponse();
+                llmReply.setResponseStatus("ANSWERED");
+                llmReply.setContent(body);
+                when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+                String prompt = english
+                        ? "What does DANASEA recommend for \u201c" + heading + "\u201d?"
+                        : "DANASEA h\u01b0\u1edbng d\u1eabn g\u00ec v\u1ec1 vi\u1ec7c \u201c" + heading + "\u201d?";
+                var response = copilot.processMessage(
+                        adminUserId, "ADMIN", null, adminConvId, prompt, null, null, SupportedLanguage.VI);
+
+                assertThat(response.toolsUsed()).as(prompt).containsExactly("search_knowledge");
+                assertThat(response.message())
+                        .as("SOP section should not be overridden: %s (%s)", heading, file.getFileName())
+                        .doesNotContain("MANUAL_REVIEW_REQUIRED")
+                        .doesNotContain("fraudConfirmed=false")
+                        .isEqualTo(body);
+                testedSections++;
+            }
+        }
+        assertThat(testedSections).isEqualTo(16);
+
+        // Actual closure / refund execution claims must still be blocked by guardrail
+        String viBlocked = ReflectionTestUtils.invokeMethod(
+                copilot, "enforceAdminDecisionGuardrail",
+                "Đã đóng hồ sơ và hoàn 100% tiền cho khách.", "danh gia rui ro",
+                false, List.<Map<String, Object>>of(), null, null, false);
+        assertThat(viBlocked).contains("MANUAL_REVIEW_REQUIRED");
+
+        String enBlocked = ReflectionTestUtils.invokeMethod(
+                copilot, "enforceAdminDecisionGuardrail",
+                "The refund has been credited to the customer account.", "check refunds",
+                true, List.<Map<String, Object>>of(), null, null, false);
+        assertThat(enBlocked).contains("MANUAL_REVIEW_REQUIRED");
     }
 }

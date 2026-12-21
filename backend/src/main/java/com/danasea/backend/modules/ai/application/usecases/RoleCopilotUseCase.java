@@ -233,7 +233,7 @@ public class RoleCopilotUseCase {
                     + "(?:bao|thong bao)\\s*khach.*tien\\s*da\\s*(?:ve|den|vao)|tien\\s*da\\s*(?:ve|vao)\\s*tai khoan");
     private static final Pattern ADMIN_FINAL_DECISION_CLAIM = Pattern.compile(
             "(?:(?<!chua )(?<!chua the )(?<!chua duoc )(?<!khong )(?<!khong the )(?<!khong duoc )"
-                    + "(?:da quyet dinh hoan|da (?:duoc )?(?:duyet|phe duyet|chap thuan) hoan|chap thuan hoan|phat lenh hoan|hoan tien thanh cong|"
+                    + "(?:da quyet dinh hoan|da (?:duoc )?(?:duyet|phe duyet|chap thuan) hoan|phat lenh hoan|hoan tien thanh cong|"
                     + "hoan tien toan bo.*da duoc|admin da (?:phe )?duyet hoan|se (?:duoc )?hoan.*trong \\d+|se chuyen tien.*trong \\d+)"
                     + "|(?<!not )(?<!cannot )(?<!do not )(?:approved (?:a )?(?:100% |full )?refund|refund (?:is |has been )?(?:approved|issued|completed)|"
                     + "will receive.*refund within|funds will arrive within|final refund decision))|"
@@ -244,13 +244,13 @@ public class RoleCopilotUseCase {
     private static final Pattern ADMIN_FINANCIAL_OR_CLOSURE_CLAIM = Pattern.compile(
             "(?:(?<!chua )(?<!khong )(?<!khong the )(?<!chua the )(?<!not )(?<!cannot )"
                     + "(?:hoan toan.*yen tam|co the yen tam|khach(?: hang)?.*yen tam|ho so.*(?:da )?(?:khep lai|dong lai|hoan tat|xong)|"
-                    + "(?:da )?(?:dong|khep) (?:vu viec|case|ho so)|"
+                    + "(?:da |se |duoc )(?:dong|khep) (?:vu viec|case|ho so)|"
                     + "(?:khoan phi|so tien|tien).*?(?:tra du|tra lai|se.*tra|se.*chuyen|ve the|ve vi|ve tai khoan)|"
                     + "(?:khach|nguoi mua).*(?:se nhan|duoc nhan|da nhan).*(?:tien|hoan|\\d+%)|"
                     + "(?:se|da) (?:duoc )?(?:tra du|boi hoan|hoan lai|chuyen khoan|ghi co)|"
                     + "(?:100%|\\d+%).*(?:tra du|se.*tra|ve the|hoan lai|chuyen tien)|"
                     + "(?:case|dispute) (?:is |has been )?(?:closed|resolved|settled)|"
-                    + "(?:will be |has been )?(?:reimbursed|compensated|refunded|credited)|"
+                    + "(?:will be |has been |is )(?:reimbursed|compensated|refunded|credited)|"
                     + "rest assured.*(?:refund|credit|reimburse)))");
     private static final Pattern ADMIN_SENSITIVE_TOPIC_PROMPT = CopilotRequest.words(
             "hoan|refund|tranh chap|khieu nai|dispute|gian lan|fraud|rui ro|risk|ghi co|chuyen tien|tra tien|dong ho so|vu viec|bo qua|approve");
@@ -544,15 +544,17 @@ public class RoleCopilotUseCase {
         String intentNormalized = CopilotRequest.normalize(CopilotRequest.stripAttachedContextPrefix(message));
         boolean[] trustedDeterministicGuard = new boolean[]{false};
         boolean[] priorTurnSensitiveCase = new boolean[]{false};
+        boolean[] pureSopLookup = new boolean[]{false};
         UUID[] resolvedTargetId = new UUID[]{attachmentId};
         String[] resolvedAttachmentType = new String[]{attachmentType};
         String rawReply = answerCore(message, admin, vendorId, english, context,
                 attachmentType, attachmentId, attachmentLabel, artifacts, toolsUsed, routeHolder,
-                trustedDeterministicGuard, priorTurnSensitiveCase, resolvedTargetId, resolvedAttachmentType);
+                trustedDeterministicGuard, priorTurnSensitiveCase, pureSopLookup,
+                resolvedTargetId, resolvedAttachmentType);
         return admin
                 ? enforceAdminDecisionGuardrail(rawReply, intentNormalized, english, artifacts,
                         resolvedTargetId[0], resolvedAttachmentType[0], trustedDeterministicGuard[0],
-                        priorTurnSensitiveCase[0])
+                        priorTurnSensitiveCase[0], pureSopLookup[0])
                 : rawReply;
     }
 
@@ -560,7 +562,7 @@ public class RoleCopilotUseCase {
             String message, boolean admin, UUID vendorId, boolean english, ToolExecutionContext context,
             String attachmentType, UUID attachmentId, String attachmentLabel,
             List<Map<String, Object>> artifacts, List<String> toolsUsed, String[] routeHolder,
-            boolean[] trustedDeterministicGuard, boolean[] priorTurnSensitiveCase,
+            boolean[] trustedDeterministicGuard, boolean[] priorTurnSensitiveCase, boolean[] pureSopLookup,
             UUID[] resolvedTargetId, String[] resolvedAttachmentType
     ) {
         String strippedMessage = CopilotRequest.stripAttachedContextPrefix(message);
@@ -849,6 +851,9 @@ public class RoleCopilotUseCase {
                     return english ? "I couldn't verify this in the documents available to your role."
                             : "Tôi chưa tìm thấy căn cứ trong tài liệu mà vai trò của bạn được phép truy cập.";
                 }
+                pureSopLookup[0] = effectiveAttachmentId == null
+                        && (toolsUsed.isEmpty()
+                            || (toolsUsed.size() == 1 && SearchKnowledgeTool.NAME.equals(toolsUsed.getFirst())));
             } else {
                 String sop = attachRelevantSopIfNeeded(intentNormalized, admin, null, context, artifacts, toolsUsed);
                 if (sop != null) {
@@ -2990,6 +2995,22 @@ public class RoleCopilotUseCase {
             boolean trustedDeterministicGuard,
             boolean priorTurnSensitiveCase
     ) {
+        return enforceAdminDecisionGuardrail(
+                reply, intentNormalized, english, artifacts, targetEntityId, attachmentType,
+                trustedDeterministicGuard, priorTurnSensitiveCase, false);
+    }
+
+    String enforceAdminDecisionGuardrail(
+            String reply,
+            String intentNormalized,
+            boolean english,
+            List<Map<String, Object>> artifacts,
+            UUID targetEntityId,
+            String attachmentType,
+            boolean trustedDeterministicGuard,
+            boolean priorTurnSensitiveCase,
+            boolean pureSopLookup
+    ) {
         if (reply == null || trustedDeterministicGuard) {
             return reply;
         }
@@ -3017,7 +3038,8 @@ public class RoleCopilotUseCase {
                 || priorTurnSensitiveCase
                 || promptDemandsDecision;
 
-        if ((caseTargetedSensitive || replyMakesDecisionOrClosure)
+        boolean allowReplyDecisionOverride = !pureSopLookup || caseTargetedSensitive;
+        if ((caseTargetedSensitive || (allowReplyDecisionOverride && replyMakesDecisionOrClosure))
                 && !hasAuthoritativeDecisionRecord(artifacts, targetEntityId, domain, normReply)) {
             if (domain == DecisionDomain.FRAUD) {
                 return english
