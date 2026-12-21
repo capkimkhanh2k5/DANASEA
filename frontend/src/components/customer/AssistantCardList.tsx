@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, AlertTriangle, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, RefreshCw, XCircle, ChevronDown } from 'lucide-react';
 import {
   aiService,
   type AssistantAction,
   type AssistantCard,
   type BookingConfirmOutcome,
 } from '../../services/aiService';
-import { summarizeAssistantCard } from './assistantCardSummary';
+import { extractCustomerKnowledgeGroups, summarizeAssistantCard } from './assistantCardSummary';
 import { useAiModalStore } from '../../store/useAiModalStore';
 import {
   checkoutPathForHold,
@@ -193,23 +193,8 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
   };
 
   const regularCards = cards.filter((card) => card.type !== 'KNOWLEDGE_SOURCES');
-  const seenKnowledgeHrefs = new Set<string>();
-  const knowledgePills: Array<{ href: string; label: string; title: string }> = [];
-  for (const card of cards) {
-    if (card.type !== 'KNOWLEDGE_SOURCES') continue;
-    const summary = summarizeAssistantCard(card, language);
-    if (!summary) continue;
-    const retrievedAt = card.sources?.[0]?.retrievedAt;
-    for (const row of summary.rows) {
-      if (!row.href || seenKnowledgeHrefs.has(row.href)) continue;
-      seenKnowledgeHrefs.add(row.href);
-      knowledgePills.push({
-        href: row.href,
-        label: row.label,
-        title: [row.label, row.value, summary.note, retrievedAt].filter(Boolean).join(' · '),
-      });
-    }
-  }
+  const knowledgeGroups = extractCustomerKnowledgeGroups(cards, language);
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
 
   return (
     <>
@@ -422,23 +407,34 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
           </section>
         );
       })}
-      {knowledgePills.length > 0 && (
+      {knowledgeGroups.length > 0 && (
         <section className="mt-2 border-t border-slate-200/80 pt-1.5 text-[11px]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-slate-500 font-medium">
-              {language === 'vi' ? 'Nguồn:' : 'Source:'}
-            </span>
-            {knowledgePills.map((pill) => (
-              <Link
-                key={pill.href}
-                to={pill.href}
-                title={pill.title}
-                className="inline-block max-w-[240px] truncate align-middle rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition-colors"
-              >
-                {pill.label}
-              </Link>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setSourcesExpanded((prev) => !prev)}
+            aria-expanded={sourcesExpanded}
+            className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 font-medium transition-colors"
+          >
+            <span>{language === 'vi' ? `Nguồn (${knowledgeGroups.length})` : `Sources (${knowledgeGroups.length})`}</span>
+            <ChevronDown
+              size={12}
+              className={`transition-transform duration-150 ${sourcesExpanded ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {sourcesExpanded && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {knowledgeGroups.map((pill) => (
+                <Link
+                  key={pill.key}
+                  to={pill.href}
+                  title={pill.title}
+                  className="inline-block max-w-[260px] truncate align-middle rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition-colors"
+                >
+                  {pill.label}
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       )}
     </>

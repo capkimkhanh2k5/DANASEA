@@ -415,3 +415,72 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
       return null;
   }
 }
+
+export interface CustomerKnowledgeGroup {
+  key: string;
+  href: string;
+  label: string;
+  title: string;
+  note?: string;
+}
+
+export function extractCustomerKnowledgeGroups(
+  cards: AssistantCard[],
+  language: 'vi' | 'en',
+): CustomerKnowledgeGroup[] {
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const groups = new Map<string, CustomerKnowledgeGroup>();
+
+  for (const card of cards) {
+    if (card.type !== 'KNOWLEDGE_SOURCES') continue;
+    const facts = object(card.facts);
+    const status = string(facts.status) ?? card.status;
+    if (status === 'DISABLED' || status === 'UNAVAILABLE') continue;
+
+    const results = list(facts.results).map(object);
+    if (!results.length) continue;
+
+    let usedLocaleFallback = status === 'LOCALE_FALLBACK_AVAILABLE';
+    const resolvedLocale = string(facts.resolvedLocale);
+    const fallbackNote = resolvedLocale === 'vi'
+      ? copy(
+        'Chưa có bản tiếng Anh đã duyệt cho mục này; đang trích dẫn bản tiếng Việt đã duyệt.',
+        'No approved English translation is published for this section yet; citing the approved Vietnamese source.',
+      )
+      : copy(
+        'Đang hiển thị nguồn tham khảo đã duyệt ở ngôn ngữ thay thế khả dụng.',
+        'Showing the approved reference in the available fallback language.',
+      );
+    const retrievedAt = card.sources?.[0]?.retrievedAt;
+
+    for (const item of results) {
+      if (item.localeFallback === true) {
+        usedLocaleFallback = true;
+      }
+      const href = safePolicyHref(item.canonicalUrl, item.sectionId);
+      if (!href) continue;
+
+      const docId = string(item.docId)?.trim();
+      const docTitle = string(item.title)?.trim();
+      const sectionTitle = string(item.sectionTitle)?.trim();
+      const version = string(item.version)?.trim();
+      const displayName = docTitle || sectionTitle || 'Policy';
+      const cleanName = displayName.replace(/^Policy\s*·\s*/i, '');
+      const label = cleanName ? `Policy · ${cleanName}` : 'Policy';
+      const key = docId || href.split('#')[0];
+      const note = usedLocaleFallback ? fallbackNote : undefined;
+
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          href,
+          label,
+          title: [label, version ? `v${version}` : '', note, retrievedAt].filter(Boolean).join(' · '),
+          note,
+        });
+      }
+    }
+  }
+
+  return Array.from(groups.values());
+}
