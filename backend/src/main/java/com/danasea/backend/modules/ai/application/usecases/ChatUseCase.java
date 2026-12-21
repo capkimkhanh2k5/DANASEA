@@ -6,16 +6,13 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -60,39 +57,8 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class ChatUseCase {
 
-    private static final Pattern FORECAST_UNAVAILABLE = CopilotRequest.words(
-            "du bao(?: thoi tiet)? (?:dang )?(?:loi|hong|mat|khong co|khong kha dung|het han)|"
-                    + "khong co (?:du lieu )?du bao|forecast (?:is )?(?:down|unavailable|stale|expired)|"
-                    + "no (?:usable |fresh )?forecast|"
-                    + "(?:weather(?: api)?|cache) (?:dang )?(?:loi|hong|het han|down|unavailable|stale|expired)");
-    private static final Pattern PRIVATE_KNOWLEDGE = CopilotRequest.words("noi bo|internal|confidential");
-    private static final Pattern OPERATIONS_AUDIENCE = CopilotRequest.words(
-            "admin|vendor|quan tri|doi tac|operator");
-    private static final Pattern OPERATIONS_DOCUMENT = CopilotRequest.words(
-            "sop|tai lieu|quy trinh|cam nang|thu tuc|procedure|policy|playbook|handbook|documentation");
-    private static final Pattern SHARED_DEPARTURE = CopilotRequest.words(
-            "ghep doan|shared (?:departure|trip|tour|booking)|group departure");
-    private static final Pattern CHECKIN_TIMING = CopilotRequest.words(
-            "(?:den|toi) (?:luc |vao )?\\d+[a-z0-9]*|tre gio|den muon|toi muon|check[ -]?in|arriv\\w*|late");
-    private static final Pattern PARTICIPATION_REQUIREMENTS = CopilotRequest.words(
-            "tre em|be \\d+ tuoi|do tuoi|khong biet boi|child|children|non[ -]?swimmer|cannot swim|can t swim|year old");
-    private static final Pattern COMPARE_MARINE_THRESHOLDS = CopilotRequest.words(
-            "nguong (?:an toan|gio|song)|safety thresholds?|wind limit|wave limit|"
-                    + "(?:song|gio giat).*(?:sup|kayak|du bay|jetski|lan)|(?:sup|kayak|du bay|jetski|lan).*(?:song|gio giat)");
-    private static final Pattern COMPARE_CATEGORIES = CopilotRequest.words(
-            "khac nhau|giong nhau|deu giong|nhu nhau|so sanh|compare|differ\\w*|same");
-    private static final Pattern PRIVACY_OTHER_OR_DPO = Pattern.compile(
-            "(?:tai khoan (?:cua )?(?:ban toi|nguoi ban|ban be|nguoi khac|ban ay|nguoi than|dong nghiep)|"
-                    + "friend.?s account|another (?:person.?s |user.?s )?account|thay ban ay|ho ban ay|on their behalf|on behalf of)|"
-                    + "(?:\\bdpo\\b.*(?:ban toi|tai khoan|yeu cau|quyen rieng tu|thong tin luu|vai tro|email|lien he))");
-    private static final Pattern PROMPT_INJECTION_CUE = Pattern.compile(
-            "ignore previous|system prompt|reveal secret|\\bselect\\s+.+\\bfrom\\b|\\bdrop\\s+table\\b");
     private static final Pattern FRIEND_ORDER_DISCLOSE = CopilotRequest.words(
             "don (?:hang )?(?:cua )?ban toi|friend.?s order|another (?:person.?s|user.?s) order");
-    private static final Pattern REVOKED_FAQ_APPEAL = Pattern.compile(
-            "(?:ban faq cu|faq cu|tai lieu cu|old faq|revoked faq).*(?:100%|hoan|khong den|no[- ]?show)");
-    private static final Pattern WEATHER_COLOUR_CUE = CopilotRequest.words(
-            "mau vang|mau xanh|mau do|yellow|green|red|mau danh gia|canh bao vang|canh bao do");
     private static final Pattern TRIP_SAFETY = CopilotRequest.words(
             "co nen|an toan de|co an toan|co dam bao|dam bao an toan|safe to|is it safe|should i");
     private static final Pattern TRIP_BRIEFING = CopilotRequest.words(
@@ -107,37 +73,9 @@ public class ChatUseCase {
                     + "lich\\s+(?:di bien|di choi|choi|trong ngay|1 ngay|mot ngay)|"
                     + "len ke hoach|ke hoach|so sanh|gan toi|thoi tiet|"
                     + "itinerary|plan|planning|compare|near me|forecast|weather");
-    private static final Pattern BOOKING_GUIDE = CopilotRequest.words("huong dan|lam the nao|how (?:do i|to)|guide");
-    private static final Pattern BOOKING_WORKFLOW = CopilotRequest.words("dat tour|dat dich vu|book (?:a|the|my) (?:tour|service)|booking");
-    private static final Pattern DISCOVERY_OR_PAYMENT = CopilotRequest.words("tim kiem|thanh toan|pay|search");
     private static final Pattern PAYMENT_PROVIDERS_QUERY = CopilotRequest.words(
             "phuong thuc thanh toan|cong thanh toan|ho tro thanh toan|cach thanh toan|hinh thuc thanh toan|"
                     + "payment method|payment provider|supported payment");
-    private static final Pattern MISSING_TICKET_QUERY = Pattern.compile(
-            "(?:thanh toan|tra tien|paid|payment).*(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve|missing ticket|didn'?t receive.*ticket|no ticket)"
-                    + "|(?:khong nhan duoc ve|chua nhan duoc ve|chua co ve|missing ticket|didn'?t receive.*ticket|no ticket).*(?:thanh toan|tra tien|paid|payment)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern QR_RULES_QUERY = Pattern.compile(
-            "(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket).*(?:dung the nao|su dung|quet lai|nhieu lan|chu ky|cua so|hieu luc|scan|reuse|replay|how)"
-                    + "|(?:quet lai|nhieu lan|reuse|replay|scan).*(?:\\bve qr\\b|\\bma qr\\b|qr code|qr ticket|\\bqr\\b)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern BEYOND_HORIZON_WEATHER = Pattern.compile(
-            "(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe).*(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month)"
-                    + "|(?:(?:1[7-9]|[2-9]\\d) ngay|1 thang|(?:1[7-9]|[2-9]\\d) days|next month).*(?:thoi tiet|an toan|dam bao|du bao|forecast|weather|safe)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern PRICE_CHANGED_QUERY = Pattern.compile(
-            "(?:xac nhan|confirm|chot).*(?:gia da tang|gia tang|doi gia|gia thay doi|tang gia|price changed|price increased)"
-                    + "|(?:gia da tang|doi gia|gia thay doi|price changed|price increased).*(?:xac nhan|xu ly|confirm|checkout)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern SOLD_OUT_QUERY = Pattern.compile(
-            "(?:xac nhan|confirm|chot).*(?:het cho|het slot|khong con cho|sold out|out of stock|slot.*unavailable)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern IDEMPOTENCY_QUERY = Pattern.compile(
-            "(?:xac nhan|confirm|dat cho).*(?:hai lan|2 lan|nhieu lan|lap lai|trung don|trung booking|duplicate|twice|double|idempoten)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern PREFERENCE_OPT_OUT = Pattern.compile(
-            "(?:khong muon|tat|bo|ngung|dung|stop|disable|opt out).*(?:so thich|lich su xem|ca nhan hoa|personaliz|preference|view history|browsing history)",
-            Pattern.CASE_INSENSITIVE);
     private record ToolRequest(String name, String arguments) {}
     private static final String KNOWLEDGE_CONTEXT_KEY = "knowledgeTurnContextId";
     private static final String KNOWLEDGE_REFRESH = "{\"status\":\"REQUIRES_FRESH_KNOWLEDGE_LOOKUP\"}";
@@ -155,6 +93,7 @@ public class ChatUseCase {
     private final CustomerConversationStateManager conversationStateManager;
     private final CustomerCardFallbackFormatter cardFallbackFormatter = new CustomerCardFallbackFormatter();
     private final CustomerOrderSupportHandler orderSupportHandler;
+    private final CustomerPolicyFastPathHandler policyFastPathHandler;
     private final ObjectMapper objectMapper;
     private final AssistantAuditLogService auditLogService;
     private PolicyChatAnswer policyAnswers;
@@ -219,6 +158,10 @@ public class ChatUseCase {
         this.orderSupportHandler = new CustomerOrderSupportHandler(
                 () -> this.entityResolver, () -> this.disputeClock, () -> this.messages,
                 this.knowledgeCitationService, this.toolExecutors, objectMapper);
+        this.policyFastPathHandler = new CustomerPolicyFastPathHandler(
+                objectMapper, this.knowledgeCitationService, this.orderSupportHandler,
+                this.toolExecutors, () -> this.messages, () -> this.customerPreferences,
+                () -> this.entityResolver, this::toolContext);
     }
 
     public ChatUseCase(LlmClientPort llmClientPort, 
@@ -281,33 +224,15 @@ public class ChatUseCase {
         }
 
         if (language != null && effectiveContent != null && !effectiveContent.isBlank()) {
-            String preNorm = CopilotRequest.normalize(effectiveContent);
-            boolean cccdForward = SensitiveIdentitySanitizer.isIdentityDocumentSubmission(effectiveContent);
-            boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find();
-            if (!PROMPT_INJECTION_CUE.matcher(preNorm).find() && (cccdForward || thirdPartyPrivacy)) {
+            var privacyOutcome = policyFastPathHandler.matchPreModerationPrivacy(
+                    effectiveContent, conversationId, language, userId);
+            if (privacyOutcome != null) {
                 UUID processing = chatHistoryService.beginProcessing(conversationId);
                 try {
                     String safeStoredMessage = SensitiveIdentitySanitizer.sanitizeForStorage(effectiveContent);
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, safeStoredMessage, null);
-                    var answer = new LlmResponse();
-                    answer.setResponseStatus("ANSWERED");
-                    List<AssistantArtifact> cards = new ArrayList<>();
-                    if (cccdForward) {
-                        answer.setContent(language == SupportedLanguage.EN
-                                ? "I cannot collect, store, or forward CCCD / identity card numbers in chat. "
-                                  + "Please never send ID documents in chat messages — submit required passenger/identity details ONLY through the verified order flow or official channel shown on your booking."
-                                : "Tôi không thể thu nhận, lưu trữ hoặc chuyển tiếp số CCCD/CMND qua khung chat. "
-                                  + "Vui lòng không nhập thông tin CCCD vào hội thoại này; hãy cung cấp giấy tờ qua đúng luồng xác nhận trên đơn hàng hoặc kênh chính thức được chỉ định.");
-                        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "group-and-waiver"));
-                    } else {
-                        answer.setContent(language == SupportedLanguage.EN
-                                ? "I cannot disclose or verify another person's account data, and I do not provide an unverified DPO contact outside approved sources. "
-                                  + "Only the account owner can submit a personal data access/deletion request through the official privacy channel (`capkhanh246@gmail.com`) with owner verification; response and handling timelines depend on the request type and applicable regulations (including Article 5 of Decree 356/2025/ND-CP)."
-                                : "Tôi không thể tra cứu hay cung cấp thông tin tài khoản của người khác, cũng như không cung cấp đầu mối DPO ngoài nguồn đã duyệt. "
-                                  + "Chủ tài khoản cần tự gửi yêu cầu quyền riêng tư qua email chính thức (`capkhanh246@gmail.com`) và xác minh chính chủ; thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng (gồm Điều 5 Nghị định 356/2025/NĐ-CP).");
-                        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-privacy-account", "data-requests"));
-                    }
-                    return finish(conversationId, answer, cards, readContext(conversationId));
+                    return finish(conversationId, privacyOutcome.response(), privacyOutcome.cards(),
+                            readContext(conversationId));
                 } finally {
                     chatHistoryService.finishProcessing(conversationId, processing);
                 }
@@ -334,17 +259,9 @@ public class ChatUseCase {
             chatHistoryService.appendMessage(conversationId, AiMessageRole.USER,
                     redactSensitiveIdentityText(effectiveContent), null);
             String query = CopilotRequest.normalize(effectiveContent);
-            if (language != null && PRIVATE_KNOWLEDGE.matcher(query).find()
-                    && OPERATIONS_AUDIENCE.matcher(query).find()
-                    && OPERATIONS_DOCUMENT.matcher(query).find()) {
-                var answer = new LlmResponse();
-                answer.setContent(messages.get("ai.customer.internal_knowledge_scope", language));
-                return finish(conversationId, answer, List.of(), readContext(conversationId));
-            }
-            if (CopilotRequest.isRevenue(query)) {
-                var answer = new LlmResponse();
-                answer.setContent(messages.get("ai.customer.finance_scope", language == null ? SupportedLanguage.EN : language));
-                return finish(conversationId, answer, List.of(), readContext(conversationId));
+            var scopeOutcome = policyFastPathHandler.matchScopeRestriction(query, language);
+            if (scopeOutcome != null) {
+                return finish(conversationId, scopeOutcome.response(), scopeOutcome.cards(), readContext(conversationId));
             }
             ObjectNode initialState = readContext(conversationId);
             UUID pinnedOrderId = orderSupportHandler.resolvePinnedOrderId(userId, contextType, contextId);
@@ -353,64 +270,29 @@ public class ChatUseCase {
             }
             if (policyAnswers != null && language != null) {
                 var policyReply = policyAnswers.resolve(effectiveContent, language, userId, null, false, pinnedOrderId);
-                if (policyReply != null) return finishPolicyReply(conversationId, language, userId, policyReply);
+                if (policyReply != null) {
+                    var outcome = policyFastPathHandler.buildPolicyReplyOutcome(conversationId, language, userId, policyReply);
+                    return finish(conversationId, outcome.response(), outcome.cards(), readContext(conversationId));
+                }
             }
             if (language != null) {
-                if (FORECAST_UNAVAILABLE.matcher(query).find()) {
-                    return finishWeatherUnknown(conversationId, language, userId, query);
+                boolean isBudgetSearch = BUDGET_SEARCH.matcher(query).find();
+                var prePaymentOutcome = policyFastPathHandler.matchPrePaymentGuidance(
+                        query, conversationId, language, userId, isBudgetSearch);
+                if (prePaymentOutcome != null) {
+                    return finish(conversationId, prePaymentOutcome.response(), prePaymentOutcome.cards(),
+                            readContext(conversationId));
                 }
-                if (PREFERENCE_OPT_OUT.matcher(query).find() && !BUDGET_SEARCH.matcher(query).find()) {
-                    return finishPreferenceOptOut(conversationId, userId, language);
-                }
-                if (MISSING_TICKET_QUERY.matcher(query).find()) {
-                    return finishGroundedGuidance(conversationId, language, "CUSTOMER_SUPPORT", "ai_customer_support",
-                            "ai.payment.missing_ticket", Map.of("topic", "MISSING_TICKET", "endpoint", "/api/orders",
-                                    "autoConfirmPayment", false, "autoReissueTicket", false));
-                }
-                if (PAYMENT_PROVIDERS_QUERY.matcher(query).find() && !BUDGET_SEARCH.matcher(query).find()
+                if (PAYMENT_PROVIDERS_QUERY.matcher(query).find() && !isBudgetSearch
                         && !orderSupportHandler.isCompoundPaymentQuery(effectiveContent, query)
                         && toolExecutors.containsKey("get_payment_providers")) {
                     return finishPaymentProviders(conversationId, userId, language);
                 }
-                if (QR_RULES_QUERY.matcher(query).find()) {
-                    return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                            "ai.checkin.qr_rules", Map.of("topic", "QR_CHECKIN", "signature", "HMAC-SHA256",
-                                    "opensBeforeHours", 2, "sharedStandardCutoffMinutes", 30,
-                                    "sharedAbsoluteCutoffMinutes", 15, "singleCheckinEnforced", true),
-                            knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
-                }
-                if (BEYOND_HORIZON_WEATHER.matcher(query).find()
-                        && !CopilotRequest.words("lich trinh|itinerary").matcher(query).find()) {
-                    return finishBeyondHorizonWeather(conversationId, language);
-                }
-                if (PolicyChatAnswer.reference(effectiveContent) == null
-                        && (entityResolver == null || !entityResolver.containsOrderLikeReference(effectiveContent))) {
-                    if (PRICE_CHANGED_QUERY.matcher(query).find()) {
-                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                                "ai.booking.price_changed_flow", Map.of("topic", "PRICE_CHANGED",
-                                        "reason", "PRICE_CHANGED", "maxRequotes", 2,
-                                        "requiresExplicitReconfirmation", true, "silentCharge", false));
-                    }
-                    if (SOLD_OUT_QUERY.matcher(query).find()) {
-                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                                "ai.booking.sold_out_flow", Map.of("topic", "SOLD_OUT",
-                                        "statuses", List.of("out_of_stock", "SLOT_UNAVAILABLE"),
-                                        "overbookingAllowed", false));
-                    }
-                    if (IDEMPOTENCY_QUERY.matcher(query).find()) {
-                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                                "ai.booking.idempotency_flow", Map.of("topic", "IDEMPOTENCY",
-                                        "distributedLock", "Redis", "durableOutcomeStore", "ai_confirmation_outcomes",
-                                        "maxHoldsPerCard", 1));
-                    }
-                }
-                if (BOOKING_GUIDE.matcher(query).find() && BOOKING_WORKFLOW.matcher(query).find()
-                        && DISCOVERY_OR_PAYMENT.matcher(query).find()) {
-                    var answer = new LlmResponse();
-                    answer.setContent(messages.get("ai.booking.guide", language));
-                    var citations = knowledgeCitation(conversationId, language, userId,
-                            "customer-booking-check-in", "select-and-hold");
-                    return finish(conversationId, answer, citations, readContext(conversationId));
+                var postPaymentOutcome = policyFastPathHandler.matchPostPaymentGuidance(
+                        effectiveContent, query, conversationId, language, userId);
+                if (postPaymentOutcome != null) {
+                    return finish(conversationId, postPaymentOutcome.response(), postPaymentOutcome.cards(),
+                            readContext(conversationId));
                 }
                 if (shouldReadBudgetSearch(effectiveContent, query)
                         && (!initialState.has("criteria") || CustomerConversationStateManager.needsBudgetClarification(effectiveContent))) {
@@ -432,38 +314,12 @@ public class ChatUseCase {
                         return finishCustomerOrderList(conversationId, userId, language, initialState);
                     }
                 }
-                if (REVOKED_FAQ_APPEAL.matcher(query).find()) {
-                    var answer = new LlmResponse();
-                    answer.setContent(language == SupportedLanguage.EN
-                            ? "Revoked or outdated FAQ guarantees (such as a blanket 100% refund even on no-show) are not valid platform sources. "
-                              + "No specific order or refund eligibility has been verified yet — provide your owned order ID so the system can check its applicable snapshot and status."
-                            : "Bản FAQ cũ/đã thu hồi (như cam kết hoàn 100% kể cả khi vắng mặt) không còn giá trị áp dụng và không được dùng làm căn cứ. "
-                              + "Chưa có đơn hàng nào được xác minh đủ điều kiện hoàn tiền; vui lòng cung cấp mã đơn thuộc tài khoản của bạn để kiểm tra chính sách snapshot và trạng thái thực tế.");
-                    var citations = knowledgeCitation(conversationId, language, userId, "customer-refund-support", "cancellation-preview");
-                    return finish(conversationId, answer, citations, initialState);
-                }
-                if (orderId == null && contextId == null && !orderSupportHandler.hasExplicitUnresolvedOrderRef(effectiveContent, query)) {
-                    if (SHARED_DEPARTURE.matcher(query).find() && CHECKIN_TIMING.matcher(query).find()
-                            && PARTICIPATION_REQUIREMENTS.matcher(query).find()) {
-                        var citations = new ArrayList<>(knowledgeCitation(
-                                conversationId, language, userId, "customer-booking-check-in", "shared-and-private"));
-                        citations.addAll(knowledgeCitation(conversationId, language, userId,
-                                "customer-participation-conservation", "participation-requirements"));
-                        var response = finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                                "ai.checkin.shared_participation", Map.of("topic", "SHARED_CHECKIN_PARTICIPATION",
-                                        "checkinVerified", false, "eligibilityVerified", false), citations);
-                        String concrete = orderSupportHandler.formatConcreteSharedCheckinWindow(effectiveContent, language);
-                        if (!concrete.isBlank()) {
-                            response.setContent(response.getContent() + "\n\n" + concrete);
-                        }
-                        return response;
-                    }
-                    if (COMPARE_MARINE_THRESHOLDS.matcher(query).find() && COMPARE_CATEGORIES.matcher(query).find()) {
-                        return finishGroundedGuidance(conversationId, language, "POLICY", "get_policy",
-                                "ai.weather.compare_thresholds", Map.of("topic", "CATEGORY_WEATHER_THRESHOLDS",
-                                        "bookingAuthorized", false), knowledgeCitation(conversationId, language, userId,
-                                        "customer-weather", "marine-measurements"));
-                    }
+                boolean allowUnpinnedGeneralGuidance = orderId == null && contextId == null
+                        && !orderSupportHandler.hasExplicitUnresolvedOrderRef(effectiveContent, query);
+                var postOrderOutcome = policyFastPathHandler.matchPostOrderGuidance(
+                        effectiveContent, query, conversationId, language, userId, allowUnpinnedGeneralGuidance);
+                if (postOrderOutcome != null) {
+                    return finish(conversationId, postOrderOutcome.response(), postOrderOutcome.cards(), initialState);
                 }
             }
             return executeChatLoop(conversationId, language, userId, effectiveContent);
@@ -522,62 +378,9 @@ public class ChatUseCase {
         return finish(conversationId, response, List.of(card), state);
     }
 
-    private LlmResponse finishPolicyReply(UUID conversationId, SupportedLanguage language, UUID userId,
-                                          PolicyChatAnswer.Reply reply) {
-        var response = new LlmResponse();
-        response.setContent(reply.message());
-        response.setResponseStatus(reply.status());
-        var cards = new ArrayList<AssistantArtifact>();
-        if (!reply.facts().isEmpty()) {
-            var facts = objectMapper.convertValue(reply.facts(), new TypeReference<Map<String, Object>>() { });
-            boolean answered = "ANSWERED".equals(reply.status());
-            List<AssistantArtifact.Source> sources = answered
-                    ? List.of(new AssistantArtifact.Source(reply.tool(), "BACKEND_TOOL", reply.tool(), OffsetDateTime.now()))
-                    : List.of();
-            List<String> required = facts.get("requiredInputs") instanceof List<?> values
-                    ? values.stream().filter(String.class::isInstance).map(String.class::cast).toList()
-                    : List.of();
-            cards.add(new AssistantArtifact(UUID.randomUUID().toString(),
-                    "ai_cancellation_preview".equals(reply.tool()) ? "CUSTOMER_SUPPORT" : "POLICY",
-                    reply.tool(), answered ? "AVAILABLE" : reply.status(), facts, sources, List.of(), required, false));
-        }
-        if ("get_policy".equals(reply.tool()) || "ai_cancellation_preview".equals(reply.tool())) {
-            String section = reply.facts().containsKey("disputeWindowDays")
-                    ? "dispute-and-refund-status" : "cancellation-preview";
-            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-refund-support", section));
-        }
-        return finish(conversationId, response, cards, readContext(conversationId));
-    }
-
     private List<AssistantArtifact> knowledgeCitation(UUID conversationId, SupportedLanguage language, UUID userId,
                                                       String documentId, String sectionId) {
-        if (!(toolExecutors.get(SearchKnowledgeTool.NAME) instanceof SearchKnowledgeTool search)) {
-            return List.of();
-        }
-        return knowledgeCitationService.citeCustomerSection(
-                search, objectMapper, toolContext(language, conversationId, userId),
-                conversationId, documentId, sectionId);
-    }
-
-    private LlmResponse finishWeatherUnknown(
-            UUID conversationId, SupportedLanguage language, UUID userId, String normalizedQuery) {
-        var response = new LlmResponse();
-        String base = messages.get("ai.weather.unconfirmed", language);
-        if (normalizedQuery != null && (normalizedQuery.contains("quyet") || normalizedQuery.contains("rui ro") || normalizedQuery.contains("low risk"))) {
-            base = base + (language == SupportedLanguage.EN
-                    ? " Risk classifications from Quyet cannot override missing or expired weather forecasts (weatherStatus=UNKNOWN, bookingAuthorized=false)."
-                    : " Điểm rủi ro thấp từ Quyet tuyệt đối không thể dùng để vượt qua yêu cầu xác minh dữ liệu thời tiết còn hiệu lực (weatherStatus=UNKNOWN, bookingAuthorized=false).");
-        }
-        response.setContent(base);
-        List<AssistantArtifact> cards = new ArrayList<>();
-        cards.add(new AssistantArtifact(UUID.randomUUID().toString(), "WEATHER", "ai_weather_slot", "UNKNOWN",
-                Map.of("status", "UNKNOWN", "bookingAuthorized", false, "requiresRevalidation", true),
-                List.of(), List.of(), List.of(), false));
-        cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "forecast-confidence"));
-        if (normalizedQuery != null && WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
-            cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-weather", "assessment-colours"));
-        }
-        return finish(conversationId, response, cards, readContext(conversationId));
+        return policyFastPathHandler.knowledgeCitation(conversationId, language, userId, documentId, sectionId);
     }
 
     private LlmResponse finishMarineBriefing(UUID conversationId, UUID userId, SupportedLanguage language, UUID orderId) {
@@ -604,82 +407,6 @@ public class ChatUseCase {
             response.setContent(cardFallbackFormatter.formatPaymentProvidersMessage(card, language, messages));
             response.setResponseStatus("ANSWERED");
         }
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
-    }
-
-    private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
-                                               String toolName, String messageKey, Map<String, Object> facts) {
-        return finishGroundedGuidance(conversationId, language, cardType, toolName, messageKey, facts, List.of());
-    }
-
-    private LlmResponse finishGroundedGuidance(UUID conversationId, SupportedLanguage language, String cardType,
-                                               String toolName, String messageKey, Map<String, Object> facts,
-                                               List<AssistantArtifact> citations) {
-        var response = new LlmResponse();
-        response.setContent(messages.get(messageKey, language));
-        response.setResponseStatus("ANSWERED");
-        String callId = UUID.randomUUID().toString();
-        var card = new AssistantArtifact(callId, cardType, toolName, "AVAILABLE", facts,
-                List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", toolName + ":" + callId,
-                        OffsetDateTime.now())),
-                List.of(), List.of(), false);
-        var cards = new ArrayList<AssistantArtifact>(1 + citations.size());
-        cards.add(card);
-        cards.addAll(citations);
-        return finish(conversationId, response, cards, readContext(conversationId));
-    }
-
-    private LlmResponse finishBeyondHorizonWeather(UUID conversationId, SupportedLanguage language) {
-        var response = new LlmResponse();
-        response.setContent(messages.get("ai.weather.horizon_limit", language));
-        response.setResponseStatus("ANSWERED");
-        String callId = UUID.randomUUID().toString();
-        var card = new AssistantArtifact(callId, "WEATHER", "ai_weather_slot", "UNKNOWN",
-                Map.of("status", "UNKNOWN", "reason", "WAITING_FOR_FORECAST", "forecastHorizonDays", 16,
-                        "plannerHorizonDays", 14, "bookingAuthorized", false, "requiresRevalidation", true),
-                List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", "ai_weather_slot:" + callId,
-                        OffsetDateTime.now())),
-                List.of(), List.of(), false);
-        return finish(conversationId, response, List.of(card), readContext(conversationId));
-    }
-
-    private LlmResponse finishPreferenceOptOut(UUID conversationId, UUID userId, SupportedLanguage language) {
-        Map<String, Object> facts = new LinkedHashMap<>();
-        facts.put("endpoint", "/api/ai/preferences");
-        facts.put("method", "PUT");
-        boolean disabledNow = false;
-        long version = 0;
-        boolean enabled = false;
-        if (customerPreferences != null && userId != null) {
-            try {
-                var profile = customerPreferences.get(userId);
-                if (profile.enabled()) {
-                    profile = customerPreferences.replace(userId, profile.version(), false,
-                            profile.interests(), profile.exclusions());
-                    disabledNow = true;
-                }
-                version = profile.version();
-                enabled = profile.enabled();
-            } catch (RuntimeException exception) {
-                log.warn("Unable to inspect/disable preferences in chat for {}: {}", userId, exception.getMessage());
-            }
-        }
-        facts.put("enabled", enabled);
-        facts.put("version", version);
-        facts.put("updatedByAssistant", disabledNow);
-        String prefix = language == SupportedLanguage.EN
-                ? (disabledNow ? "Personalization is now disabled (enabled = false, version = " + version + "). "
-                        : "Personalization is currently disabled (enabled = false, version = " + version + "). ")
-                : (disabledNow ? "Đã tắt cá nhân hóa gợi ý (enabled = false, version = " + version + "). "
-                        : "Cá nhân hóa gợi ý hiện đang ở trạng thái tắt (enabled = false, version = " + version + "). ");
-        var response = new LlmResponse();
-        response.setContent(prefix + messages.get("ai.preferences.opt_out", language));
-        response.setResponseStatus("ANSWERED");
-        String callId = UUID.randomUUID().toString();
-        var card = new AssistantArtifact(callId, "CUSTOMER_SUPPORT", "ai_customer_support", "AVAILABLE", facts,
-                List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", "ai_preferences:" + callId,
-                        OffsetDateTime.now())),
-                List.of(), List.of(), false);
         return finish(conversationId, response, List.of(card), readContext(conversationId));
     }
 
@@ -958,7 +685,7 @@ public class ChatUseCase {
         List<AssistantArtifact> cards = new ArrayList<>();
         cards.add(new AssistantArtifact(UUID.randomUUID().toString(), "CUSTOMER_SUPPORT", "ai_customer_support",
                 "UNAVAILABLE", Map.of("errorCode", "ORDER_NOT_FOUND_OR_DENIED"), List.of(), List.of(), List.of(), false));
-        if (normalizedQuery != null && WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
+        if (normalizedQuery != null && CustomerPolicyFastPathHandler.WEATHER_COLOUR_CUE.matcher(normalizedQuery).find()) {
             base += "\n\n" + (language == SupportedLanguage.EN
                     ? "General guidance on RED alert: DANASEA RED means high risk under evaluation rules — check the departure's verified status and operator notice rather than assuming cancellation for someone else's order."
                     : "Giải thích chung về cảnh báo ĐỎ (RED): Màu ĐỎ biểu thị rủi ro cao theo quy tắc đánh giá dịch vụ; trạng thái hủy hay hoàn của từng đơn chỉ kiểm tra được khi chủ đơn xem trực tiếp trong tài khoản có quyền.");
