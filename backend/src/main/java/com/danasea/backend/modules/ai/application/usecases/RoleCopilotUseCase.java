@@ -3256,6 +3256,8 @@ public class RoleCopilotUseCase {
         return normQuery.contains("thoi tiet") || normQuery.contains("weather") || normQuery.contains("canh bao");
     }
 
+    private static final int MAX_MERGED_SOURCES = 5;
+
     private static List<JsonNode> normalizeKnowledgeHits(JsonNode hits, boolean adminRole, boolean weatherQuery) {
         List<JsonNode> hitList = new ArrayList<>();
         hits.forEach(hitList::add);
@@ -3265,6 +3267,12 @@ public class RoleCopilotUseCase {
                     .toList();
             if (!nonWeatherHits.isEmpty()) {
                 hitList = new ArrayList<>(nonWeatherHits);
+            }
+            List<JsonNode> sameRoleHits = hitList.stream()
+                    .filter(h -> sopHitPriority(h, adminRole) == 0)
+                    .toList();
+            if (!sameRoleHits.isEmpty()) {
+                hitList = new ArrayList<>(sameRoleHits);
             }
         }
         hitList.sort((a, b) -> Integer.compare(sopHitPriority(a, adminRole), sopHitPriority(b, adminRole)));
@@ -3280,9 +3288,12 @@ public class RoleCopilotUseCase {
     }
 
     private static int sopHitPriority(JsonNode hit, boolean adminRole) {
-        String docId = hit.path("docId").asText("");
+        return sopDocPriority(hit.path("docId").asText(""), adminRole);
+    }
+
+    private static int sopDocPriority(String docId, boolean adminRole) {
         String prefix = adminRole ? "admin-" : "vendor-";
-        return docId.startsWith(prefix) ? 0 : 1;
+        return docId != null && docId.startsWith(prefix) ? 0 : 1;
     }
 
     private boolean isGeneralSopLookup(
@@ -3426,9 +3437,18 @@ public class RoleCopilotUseCase {
                         merged.add(s);
                     }
                 }
+                merged.sort((a, b) -> Integer.compare(
+                        sopDocPriority(a.getOrDefault("docId", ""), adminRole),
+                        sopDocPriority(b.getOrDefault("docId", ""), adminRole)));
+                if (merged.size() > MAX_MERGED_SOURCES) {
+                    merged = new ArrayList<>(merged.subList(0, MAX_MERGED_SOURCES));
+                }
                 ((Map<String, Object>) dataMap).put("results", merged);
                 return;
             }
+        }
+        if (newSources.size() > MAX_MERGED_SOURCES) {
+            newSources = new ArrayList<>(newSources.subList(0, MAX_MERGED_SOURCES));
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("status", status);

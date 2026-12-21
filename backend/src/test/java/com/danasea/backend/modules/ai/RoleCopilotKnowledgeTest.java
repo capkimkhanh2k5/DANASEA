@@ -606,4 +606,53 @@ class RoleCopilotKnowledgeTest {
                 true, List.<Map<String, Object>>of(), null, null, false);
         assertThat(enBlocked).contains("MANUAL_REVIEW_REQUIRED");
     }
+
+    @Test
+    @DisplayName("collectKnowledgeSources sắp xếp lại SOP đúng vai trò lên đầu và giới hạn tối đa 5 nguồn sau khi gộp")
+    void collectKnowledgeSourcesReSortsRoleSopsFirstAndCapsAtFive() {
+        List<Map<String, Object>> artifacts = new ArrayList<>();
+        String firstCall = """
+                {
+                  "status": "OK",
+                  "results": [
+                    {"docId":"vendor-departures-incidents","sectionId":"sec-v1","sectionTitle":"V1","title":"Vendor SOP","locale":"vi","version":"1.0","canonicalUrl":"/vendor/sop/d#sec-v1"},
+                    {"docId":"customer-refund-support","sectionId":"sec-c1","sectionTitle":"C1","title":"Customer Policy","locale":"vi","version":"1.0","canonicalUrl":"/policy/refund#sec-c1"},
+                    {"docId":"customer-weather","sectionId":"sec-c2","sectionTitle":"C2","title":"Customer Weather","locale":"vi","version":"1.0","canonicalUrl":"/policy/safety#sec-c2"}
+                  ]
+                }
+                """;
+        String secondCall = """
+                {
+                  "status": "OK",
+                  "results": [
+                    {"docId":"vendor-reviews-settlement","sectionId":"sec-v2","sectionTitle":"V2","title":"Vendor Reviews","locale":"vi","version":"1.0","canonicalUrl":"/vendor/sop/r#sec-v2"},
+                    {"docId":"vendor-onboarding-listings","sectionId":"sec-v3","sectionTitle":"V3","title":"Vendor Onboarding","locale":"vi","version":"1.0","canonicalUrl":"/vendor/sop/o#sec-v3"},
+                    {"docId":"vendor-reviews-settlement","sectionId":"sec-v4","sectionTitle":"V4","title":"Vendor Payouts","locale":"vi","version":"1.0","canonicalUrl":"/vendor/sop/r#sec-v4"},
+                    {"docId":"vendor-departures-incidents","sectionId":"sec-v5","sectionTitle":"V5","title":"Vendor Check-in","locale":"vi","version":"1.0","canonicalUrl":"/vendor/sop/d#sec-v5"}
+                  ]
+                }
+                """;
+
+        var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        // Weather query = true keeps both vendor and customer hits from call 1 so re-sort after call 2 is verified
+        ReflectionTestUtils.invokeMethod(copilot, "collectKnowledgeSources",
+                jsonMapper.readTree(firstCall), artifacts, false, true);
+        ReflectionTestUtils.invokeMethod(copilot, "collectKnowledgeSources",
+                jsonMapper.readTree(secondCall), artifacts, false, false);
+
+        assertThat(artifacts).singleElement();
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>) artifacts.getFirst().get("data");
+        @SuppressWarnings("unchecked")
+        var results = (List<Map<String, String>>) data.get("results");
+        assertThat(results).hasSize(5);
+        assertThat(results)
+                .extracting(r -> r.get("docId") + "#" + r.get("sectionId"))
+                .containsExactly(
+                        "vendor-departures-incidents#sec-v1",
+                        "vendor-reviews-settlement#sec-v2",
+                        "vendor-onboarding-listings#sec-v3",
+                        "vendor-reviews-settlement#sec-v4",
+                        "vendor-departures-incidents#sec-v5");
+    }
 }
