@@ -34,7 +34,8 @@ public final class KnowledgeTextNormalizer {
             "my", "your", "our", "it", "this", "that", "about", "any", "if", "still",
             "says", "said", "shows", "nothing", "here", "just", "there", "please", "use",
             "you", "we", "they", "them", "their", "its", "have", "has", "had",
-            "not", "but", "be", "been", "will", "as");
+            "not", "but", "be", "been", "will", "as",
+            "recommend", "recommends", "recommended", "recommendation", "recommendations", "viec");
 
     /**
      * Corpus-frequent or ungrounded entity filler tokens that must not trigger a standalone hit.
@@ -44,6 +45,7 @@ public final class KnowledgeTextNormalizer {
             "dich", "vu", "don", "hang", "khach", "nguoi", "chuyen", "diem", "muc", "so",
             "bao", "hiem", "dong", "dpo", "hotline", "1900", "8468", "bv", "2026", "356",
             "nghi", "dinh", "lien", "he", "ho", "tro",
+            "huong", "dan", "request", "requests",
             "email", "address", "sources", "option", "options", "rule", "rules",
             "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
             "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
@@ -93,9 +95,8 @@ public final class KnowledgeTextNormalizer {
             Map.entry("bao_ton", List.of("conservation", "coral", "san_ho")),
             Map.entry("snorkeling", List.of("san_ho", "coral", "bao_ton")),
             Map.entry("diving", List.of("san_ho", "coral", "bao_ton")),
-            Map.entry("review", List.of("danh_gia")),
-            Map.entry("reviews", List.of("danh_gia", "review")),
-            Map.entry("danh_gia", List.of("reviews", "review")),
+            Map.entry("reviews", List.of("danh_gia")),
+            Map.entry("danh_gia", List.of("reviews")),
             Map.entry("ghep_doan", List.of("shared", "shared_private", "den_muon")),
             Map.entry("shared", List.of("ghep_doan", "shared_private")),
             Map.entry("goi_rieng", List.of("thue_rieng", "private", "shared_private")),
@@ -292,9 +293,15 @@ public final class KnowledgeTextNormalizer {
         int highSignalHits = 0;
         boolean hasKnownSynonymHit = false;
         double totalWeight = 0.0;
+        boolean suppressDanhGiaReviewSynonym = hasNonReviewEvaluationContext(concepts);
+        Set<String> consumedBigramParts = new LinkedHashSet<>();
 
         for (String concept : concepts) {
-            boolean isKnownDomainConcept = DOMAIN_SYNONYMS.containsKey(concept);
+            if (!concept.contains("_") && consumedBigramParts.contains(concept)) {
+                continue;
+            }
+            boolean suppressSynonymForConcept = suppressDanhGiaReviewSynonym && "danh_gia".equals(concept);
+            boolean isKnownDomainConcept = !suppressSynonymForConcept && DOMAIN_SYNONYMS.containsKey(concept);
             boolean isLowSignal = !isKnownDomainConcept && LOW_SIGNAL_TOKENS.contains(concept);
             if (isLowSignal) {
                 continue;
@@ -302,7 +309,7 @@ public final class KnowledgeTextNormalizer {
 
             List<String> group = new ArrayList<>();
             group.add(concept);
-            List<String> syns = DOMAIN_SYNONYMS.get(concept);
+            List<String> syns = suppressSynonymForConcept ? null : DOMAIN_SYNONYMS.get(concept);
             if (syns != null) {
                 group.addAll(syns);
             }
@@ -313,6 +320,13 @@ public final class KnowledgeTextNormalizer {
                 continue;
             }
 
+            if (concept.contains("_")) {
+                for (String part : concept.split("_")) {
+                    if (!part.isBlank()) {
+                        consumedBigramParts.add(part);
+                    }
+                }
+            }
             highSignalHits++;
             if (isKnownDomainConcept) {
                 hasKnownSynonymHit = true;
@@ -327,6 +341,19 @@ public final class KnowledgeTextNormalizer {
         boolean meets = (highSignalHits >= 2 && totalWeight >= 3.5)
                 || (hasKnownSynonymHit && totalWeight >= 4.0);
         return meets ? totalWeight : 0.0;
+    }
+
+    private static boolean hasNonReviewEvaluationContext(List<String> concepts) {
+        Set<String> contextTokens = Set.of(
+                "rui", "ro", "kiem", "duyet", "risk", "moderate", "content",
+                "canh", "bao", "thoi", "tiet", "weather", "alert",
+                "quyet", "toan", "settlement", "settlements");
+        for (String token : concepts) {
+            if (contextTokens.contains(token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Set<String> toTokenSet(String enriched) {

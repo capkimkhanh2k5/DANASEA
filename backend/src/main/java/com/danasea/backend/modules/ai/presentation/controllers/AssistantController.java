@@ -29,10 +29,10 @@ import com.danasea.backend.modules.ai.application.usecases.ChatUseCase;
 import com.danasea.backend.modules.ai.application.usecases.ChatIdempotencyService;
 import com.danasea.backend.modules.ai.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.ai.domain.TrustTier;
-import com.danasea.backend.modules.ai.domain.exceptions.AiConversationLocaleMismatchException;
 import com.danasea.backend.modules.ai.domain.models.AiMessageRole;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
+import com.danasea.backend.modules.ai.domain.services.MessageLanguageResolver;
 import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
@@ -106,9 +106,7 @@ public class AssistantController {
         try {
             AiConversationJpaEntity conversation = chatHistoryService
                     .getOrCreateConversation(request.conversationId(), userId, language);
-            SupportedLanguage conversationLanguage = SupportedLanguage
-                    .fromTag(conversation.getLocale()).orElse(SupportedLanguage.VI);
-            if (conversationLanguage != language) throw new AiConversationLocaleMismatchException();
+            SupportedLanguage turnLanguage = MessageLanguageResolver.resolve(request.message(), language);
             UUID conversationId = conversation.getId();
             long priorGuestTurns = 0;
             if (userId == null) {
@@ -116,14 +114,14 @@ public class AssistantController {
                 if (priorGuestTurns >= GUEST_FREE_MESSAGE_LIMIT) {
                     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                             .body(new ErrorResponse("GUEST_CHAT_LIMIT_REACHED",
-                                    messages.get("ai.guest.limit_reached", conversationLanguage)));
+                                    messages.get("ai.guest.limit_reached", turnLanguage)));
                 }
             }
             String sanitizedTitle = SensitiveIdentitySanitizer.sanitizeTitle(request.message());
             String sanitizedAuditMessage = SensitiveIdentitySanitizer.sanitizeForStorage(request.message());
             chatHistoryService.autoGenerateTitleIfEmpty(conversationId, sanitizedTitle);
             if (chatIdempotency != null && claim != null) chatIdempotency.bind(claim, conversationId);
-            var response = chatUseCase.processMessage(conversationId, request.message(), conversationLanguage,
+            var response = chatUseCase.processMessage(conversationId, request.message(), turnLanguage,
                     userId, request.contextType(), request.contextId());
             auditLogService.logChatAction(conversationId, userId, sanitizedAuditMessage, response.getContent(), response.getKeyMasked());
             Map<String, Object> body = new LinkedHashMap<>();

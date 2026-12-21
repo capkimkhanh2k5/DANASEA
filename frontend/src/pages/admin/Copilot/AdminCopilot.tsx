@@ -13,8 +13,6 @@ import {
   Paperclip,
   X,
   RotateCcw,
-  Wrench,
-  CheckCircle2,
   Clock,
   Edit2,
   Check,
@@ -903,21 +901,6 @@ export const AdminCopilot: React.FC = () => {
                     <CopilotArtifactRenderer artifacts={m.artifacts} />
                   )}
 
-                  {m.toolsUsed && m.toolsUsed.length > 0 && (
-                    <div className="admin-copilot__msg-tools">
-                      {m.toolsUsed.map((tool, idx) => (
-                        <span key={idx} className="admin-copilot__tool-tag">
-                          <Wrench size={10} />
-                          <span>{tool}</span>
-                        </span>
-                      ))}
-                      {m.verified && (
-                        <span className="admin-copilot__tool-tag admin-copilot__tool-tag--verified">
-                          <CheckCircle2 size={10} /> Đã kiểm chứng
-                        </span>
-                      )}
-                    </div>
-                  )}
 
                   <div className="admin-copilot__msg-meta">
                     {new Date(m.createdAt).toLocaleTimeString('vi-VN', {

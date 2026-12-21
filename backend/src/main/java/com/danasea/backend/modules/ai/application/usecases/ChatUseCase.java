@@ -49,6 +49,7 @@ import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.BookingIntent;
 import com.danasea.backend.modules.ai.domain.services.ChatHistoryService;
+import com.danasea.backend.modules.ai.domain.services.MessageLanguageResolver;
 import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
@@ -312,6 +313,10 @@ public class ChatUseCase {
                 maxChars--;
             }
             effectiveContent = effectiveContent.substring(0, maxChars);
+        }
+
+        if (language != null) {
+            language = MessageLanguageResolver.resolve(effectiveContent, language);
         }
 
         if (language != null && effectiveContent != null && !effectiveContent.isBlank()) {

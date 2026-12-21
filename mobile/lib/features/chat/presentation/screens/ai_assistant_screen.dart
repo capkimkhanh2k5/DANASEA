@@ -2208,12 +2208,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     }
     final uuidMap = _buildKnownUuidMap(msg);
     final widgets = <Widget>[];
+    final knowledgeResults = <dynamic>[];
     for (final card in cards) {
       final type = card.type.toUpperCase();
       final raw = card.raw;
       if (type == 'KNOWLEDGE_SOURCES') {
         final facts = raw['facts'];
-        if (facts is Map) widgets.add(KnowledgeSources(results: facts['results']));
+        if (facts is Map && facts['results'] is List) {
+          knowledgeResults.addAll(facts['results'] as List);
+        }
       } else if (_conversationId != null &&
           (type == 'BOOKING_CONFIRMATION' || confirmationTarget(raw) != null)) {
         widgets.add(
@@ -2360,6 +2363,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           ),
         );
       }
+    }
+    if (knowledgeResults.isNotEmpty) {
+      widgets.add(KnowledgeSources(results: knowledgeResults));
     }
     return widgets;
   }
