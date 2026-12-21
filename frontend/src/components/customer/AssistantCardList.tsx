@@ -147,6 +147,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
   onQuickPrompt,
 }) => {
   const [outcomes, setOutcomes] = useState<Record<string, CardOutcomeState>>({});
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const cardOutcomes = useAiModalStore((s) => s.cardOutcomes);
   const setCardOutcome = useAiModalStore((s) => s.setCardOutcome);
   const isEn = language === 'en';
@@ -194,7 +195,6 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
 
   const regularCards = cards.filter((card) => card.type !== 'KNOWLEDGE_SOURCES');
   const knowledgeGroups = extractCustomerKnowledgeGroups(cards, language);
-  const [sourcesExpanded, setSourcesExpanded] = useState(false);
 
   return (
     <>
