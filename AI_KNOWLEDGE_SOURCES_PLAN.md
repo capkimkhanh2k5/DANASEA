@@ -271,3 +271,30 @@ Request
 2. **Bước 2b — Tách lần lượt từng Domain Handler:**
    - Di chuyển dần logic từ `RoleCopilotUseCase` và `ChatUseCase` sang từng handler (`DisputeRiskHandler`, `ReviewListingHandler`, `SopKnowledgeHandler`, `DiscoveryItineraryHandler`...), thu gọn 2 UseCase gốc xuống còn Orchestrator mỏng (~250–350 dòng).
    - **Giữ nguyên public API/signature** của `RoleCopilotUseCase` và `ChatUseCase` trong suốt quá trình tách để toàn bộ bộ regression test hiện có đóng vai trò lưới an toàn 100% sau mỗi bước.
+
+### 7.4. Kết quả triển khai Giai đoạn 2 (nhánh `refactor/ai-phase2-strangler`)
+
+- **Trạng thái:** Đã hoàn tất Giai đoạn 2 theo mô hình Strangler Fig, giữ nguyên 100% chữ ký constructor public của `RoleCopilotUseCase` và `ChatUseCase`, bảo toàn các phương thức/field đang được kiểm thử qua `ReflectionTestUtils` (`enforceAdminDecisionGuardrail`, `collectKnowledgeSources`, `maybeRouteSlotWeatherCall`, `formatComparisonFallbackSummary`).
+- **Giảm tải Orchestrator (đo bằng `wc -l` so với `main`):**
+  - `RoleCopilotUseCase.java`: **3.550 → 802 dòng** (giảm **2.748 dòng**, ~77,4%).
+  - `ChatUseCase.java`: **2.420 → 776 dòng** (giảm **1.644 dòng**, ~67,9%).
+- **15 lớp production mới được tách (trong `modules/ai/application/usecases/`):**
+  - *Đợt 2a (Guardrail, Attachment & Citation dùng chung):*
+    - `CopilotRouteKind` (enum định danh tuyến xử lý cho Admin Decision Guardrail)
+    - `AdminDecisionGuardrail` (hậu kiểm quyết định tài chính/tranh chấp cho Admin Copilot)
+    - `CopilotAttachmentDescriber` (mô tả ngữ cảnh đính kèm Vendor/Admin)
+    - `KnowledgeCitationService` (gộp chuẩn hóa truy vấn, cutoff tương đối, khử trùng lặp, tái xếp hạng & gộp trích dẫn cho cả Customer và Role Copilot)
+    - `CustomerResponseGuardrail` (hậu kiểm chống hallucination về thời tiết, hoàn tiền, chính sách cho Customer)
+    - `GroundedCitationEnricher` (gắn phụ lục đánh giá, đồng ý cá nhân hóa, USD/khuyến mãi cho Customer)
+  - *Đợt 2b (Routing, State, Tool Loop & Fast-Path Handlers):*
+    - `CopilotOperationalRuleHandler` (quy tắc vận hành & xử lý từ chối/chẩn đoán nhanh cho Vendor/Admin)
+    - `CustomerConversationStateManager` (đọc/ghi/kế thừa state hội thoại, tiêu chí tìm kiếm & routing slot weather/nearby)
+    - `CustomerCardFallbackFormatter` (tạo tóm tắt an toàn từ artifacts khi fallback)
+    - `CustomerOrderSupportHandler` (tra cứu đơn hàng khách, cửa sổ check-in ghép đoàn, danh sách đơn & trích dẫn kèm theo)
+    - `CopilotEntityAndToolResolver` (chọn tool, nhận diện thực thể/đánh giá/dịch vụ/vendor cho Copilot)
+    - `CopilotToolInvocationHelper` (thực thi tool raw/artifact, fault injector & gắn SOP liên quan)
+    - `CopilotTurnExecutionEngine` (khôi phục `priorState`, chuỗi compound request, vòng lặp LLM tool, đối chiếu doanh thu & sinh văn bản grounded)
+    - `CopilotSingleToolDispatcher` (resolve tham số đơn tool, hỏi làm rõ thiếu ID/kỳ báo cáo, gọi tool & format phản hồi deterministic)
+    - `CustomerPolicyFastPathHandler` (tiền kiểm privacy/CCCD/DPO, giới hạn phạm vi tài liệu nội bộ/tài chính, policy reply, weather/QR/idempotency/shared check-in fast-paths)
+- **14 bộ Unit Test mới tương ứng (`src/test/.../modules/ai/application/usecases/`):**
+  - `AdminDecisionGuardrailTest`, `CopilotAttachmentDescriberTest`, `KnowledgeCitationServiceTest`, `CustomerResponseGuardrailTest`, `GroundedCitationEnricherTest`, `CopilotOperationalRuleHandlerTest`, `CustomerConversationStateManagerTest`, `CustomerCardFallbackFormatterTest`, `CustomerOrderSupportHandlerTest`, `CopilotEntityAndToolResolverTest`, `CopilotToolInvocationHelperTest`, `CopilotTurnExecutionEngineTest`, `CopilotSingleToolDispatcherTest`, `CustomerPolicyFastPathHandlerTest`.
