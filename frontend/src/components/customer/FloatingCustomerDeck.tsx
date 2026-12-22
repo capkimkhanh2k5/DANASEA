@@ -43,15 +43,15 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           100% { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes dolphinHeartbeat {
-          0%, 56%, 100% { transform: scale(1); }
-          14% { transform: scale(1.14); }
-          28% { transform: scale(0.98); }
-          42% { transform: scale(1.09); }
+          0%, 58%, 100% { transform: scale(1); }
+          15% { transform: scale(1.22); }
+          30% { transform: scale(0.95); }
+          44% { transform: scale(1.13); }
         }
         @keyframes heartbeatRing {
-          0% { transform: scale(0.8); opacity: 0; }
-          14% { transform: scale(1.02); opacity: 0.85; }
-          58%, 100% { transform: scale(1.75); opacity: 0; }
+          0% { transform: scale(0.85); opacity: 0; }
+          15% { transform: scale(1.05); opacity: 0.9; }
+          65%, 100% { transform: scale(2.15); opacity: 0; }
         }
       `}</style>
       {/* Cửa sổ Pop-up Trợ lý Hải Trình */}
@@ -163,19 +163,19 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
             style={{ animation: 'dolphinPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
-            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden motion-reduce:animate-none!"
+            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
             {!isAiOpen && (
               <span
                 aria-hidden="true"
-                style={{ animation: 'heartbeatRing 1.8s ease-out 550ms infinite' }}
-                className="pointer-events-none absolute inset-1 rounded-full border-2 border-sky-500/80 motion-reduce:animate-none!"
+                style={{ animation: 'heartbeatRing 1.6s ease-out 550ms infinite' }}
+                className="pointer-events-none absolute inset-1 rounded-full border-2 border-sky-500/85"
               />
             )}
             {/* Mascot Avatar SVG */}
             <div
-              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 550ms infinite' } : undefined}
-              className="relative z-10 motion-reduce:animate-none!"
+              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.6s ease-in-out 550ms infinite' } : undefined}
+              className="relative z-10"
             >
               <DanaseaAiMascot size={58} className="drop-shadow-lg" />
             </div>
