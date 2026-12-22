@@ -1,12 +1,17 @@
 package com.danasea.backend.modules.order.application;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +23,9 @@ import com.danasea.backend.configs.properties.VNPayProperties;
 import com.danasea.backend.modules.booking.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.booking.infrastructure.persistence.repositories.JpaBookingRepository;
 import com.danasea.backend.modules.order.application.usecases.CreatePaymentIntentUseCase;
+import com.danasea.backend.modules.order.domain.exceptions.InvalidOrderStateException;
+import com.danasea.backend.modules.order.domain.exceptions.PaymentVerificationException;
+import com.danasea.backend.modules.order.domain.exceptions.UnauthorizedOrderAccessException;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
@@ -40,6 +48,8 @@ import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import tools.jackson.databind.json.JsonMapper;
 
 class VNPaySandboxVerifierTest {
+    private static final String HASH_SECRET = "test-vnpay-sandbox-secret-123456";
+
     private final UUID customer = UUID.randomUUID();
     private final UUID id = UUID.randomUUID();
     private VNPayPaymentAdapter adapter;
@@ -53,19 +63,11 @@ class VNPaySandboxVerifierTest {
 
     @BeforeEach
     void setup() {
-        gateway = new VNPayProperties("TEST", "unused", "https://sandbox.example.invalid/pay",
+        gateway = new VNPayProperties("TEST", HASH_SECRET, "https://sandbox.example.invalid/pay",
                 "https://demo.example.invalid/payment/vnpay-return", "https://sandbox.example.invalid/api");
         adapter = spy(new VNPayPaymentAdapter(gateway, null, null));
         verifier = new VNPaySandboxVerifier(true, gateway, adapter, payments, orders, service);
-        form.set("vnp_TxnRef", id.toString());
-        form.set("vnp_TransactionNo", "1234");
-        form.set("vnp_PayDate", "20261222090000");
-        form.set("vnp_Amount", "65000000");
-        form.set("vnp_ResponseCode", "00");
-        form.set("vnp_TransactionStatus", "00");
-        form.set("vnp_SecureHash", "valid");
-        form.set("vnp_TmnCode", gateway.tmnCode());
-        doReturn(true).when(adapter).verifyWebhookSignature(anyMap(), eq("valid"));
+
         var order = new MasterOrderJpaEntity();
         order.setCustomerId(customer);
         order.setTotalAmount(BigDecimal.valueOf(650000));
@@ -77,45 +79,128 @@ class VNPaySandboxVerifierTest {
         payment.setProvider(PaymentProvider.VNPAY);
         payment.setProviderOrderId(id.toString());
         payment.setAmount(order.getTotalAmount());
+
+        form.set("vnp_TxnRef", id.toString());
+        form.set("vnp_TransactionNo", "1234");
+        form.set("vnp_PayDate", "20261222090000");
+        form.set("vnp_Amount", "65000000");
+        form.set("vnp_ResponseCode", "00");
+        form.set("vnp_TransactionStatus", "00");
+        form.set("vnp_OrderInfo", "Thanh toan don hang DANASea " + payment.getMasterOrderId());
+        form.set("vnp_TmnCode", gateway.tmnCode());
+        signForm(form);
+
         when(payments.findByIdForUpdate(id)).thenReturn(Optional.of(payment));
         when(orders.findByIdForUpdate(payment.getMasterOrderId())).thenReturn(Optional.of(order));
     }
 
+    private void signForm(LinkedMultiValueMap<String, String> target) {
+        target.remove("vnp_SecureHash");
+        target.remove("vnp_SecureHashType");
+        var sorted = new TreeMap<>(target.toSingleValueMap());
+        var hashData = new StringBuilder();
+        for (var entry : sorted.entrySet()) {
+            if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                hashData.append(URLEncoder.encode(entry.getKey(), StandardCharsets.US_ASCII))
+                        .append('=')
+                        .append(URLEncoder.encode(entry.getValue(), StandardCharsets.US_ASCII))
+                        .append('&');
+            }
+        }
+        if (!hashData.isEmpty()) {
+            hashData.setLength(hashData.length() - 1);
+        }
+        target.set("vnp_SecureHash", VNPayPaymentAdapter.hmacSHA512(HASH_SECRET, hashData.toString()));
+    }
+
     @Test
-    void delegatesToExistingIpnOnceAndRejectsDifferentTransactionOnReplay() {
-        when(service.processVNPayIpn(form.toSingleValueMap())).thenReturn(Map.of("RspCode", "00"));
+    void delegatesToExistingIpnOnceAndSupportsIdempotentSuccessAndRefundedReplay() {
+        when(service.processVNPayIpn(anyMap())).thenReturn(Map.of("RspCode", "00"));
         verifier.verify(customer, form);
+
         payment.setStatus(PaymentStatus.SUCCESS);
         payment.setProviderTransactionId("1234");
         verifier.verify(customer, form);
+
+        payment.setStatus(PaymentStatus.REFUNDED);
+        verifier.verify(customer, form);
+
         form.set("vnp_TransactionNo", "1235");
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        signForm(form);
+        assertThrows(InvalidOrderStateException.class, () -> verifier.verify(customer, form));
         verify(service, times(1)).processVNPayIpn(anyMap());
     }
 
     @Test
+    void signedFailedReturnDelegatesToIpnMarksFailedAndNeverStoresZeroTransactionId() {
+        var refunds = mock(JpaRefundRepository.class);
+        var subOrders = mock(JpaSubOrderRepository.class);
+        var booking = mock(ConfirmBookingUseCase.class);
+        var realService = new OrderPaymentService(mock(JpaBookingRepository.class), orders, subOrders, payments,
+                refunds, mock(JpaServiceSlotRepository.class), mock(VendorInternalApi.class), new RefundPolicyEngine(),
+                null, booking, JsonMapper.builder().build(), mock(CreatePaymentIntentUseCase.class));
+        var registry = mock(PaymentGatewayRegistry.class);
+        when(registry.getAdapter(PaymentProvider.VNPAY)).thenReturn(adapter);
+        realService.setPaymentGatewayRegistry(registry);
+
+        var handler = new VNPaySandboxVerifier(true, gateway, adapter, payments, orders, realService);
+        form.set("vnp_ResponseCode", "51");
+        form.set("vnp_TransactionStatus", "02");
+        form.set("vnp_TransactionNo", "0");
+        signForm(form);
+
+        handler.verify(customer, form);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        assertFalse(Boolean.TRUE.equals(payment.getIsActive()));
+        assertNull(payment.getProviderTransactionId());
+
+        // Idempotent replay on failed payment succeeds silently.
+        handler.verify(customer, form);
+        verifyNoInteractions(booking, refunds);
+
+        // Cannot downgrade an already succeeded payment.
+        payment.setStatus(PaymentStatus.SUCCESS);
+        assertThrows(InvalidOrderStateException.class, () -> handler.verify(customer, form));
+    }
+
+    @Test
     void rejectsMismatchWithoutApplyingPayment() {
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(UUID.randomUUID(), form));
+        assertThrows(UnauthorizedOrderAccessException.class, () -> verifier.verify(UUID.randomUUID(), form));
+
         for (var field : Map.of("vnp_Amount", "1", "vnp_TxnRef", UUID.randomUUID().toString(),
-                "vnp_SecureHash", "bad", "vnp_TransactionStatus", "02", "vnp_ResponseCode", "24",
-                "vnp_TransactionNo", "0").entrySet()) {
+                "vnp_TransactionStatus", "02", "vnp_ResponseCode", "24", "vnp_TransactionNo", "0").entrySet()) {
             String original = form.getFirst(field.getKey());
             form.set(field.getKey(), field.getValue());
-            assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+            signForm(form);
+            assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
             form.set(field.getKey(), original);
+            signForm(form);
         }
+
+        // Tampered responseCode=00 with txStatus=02 must fail too.
+        form.set("vnp_TransactionStatus", "02");
+        signForm(form);
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
+        form.set("vnp_TransactionStatus", "00");
+
+        // Invalid signature must fail.
+        form.set("vnp_SecureHash", "bad");
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
+        signForm(form);
+
         payment.setProvider(PaymentProvider.PAYOS);
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
         payment.setProvider(PaymentProvider.VNPAY);
         payment.setPaymentUrl(payment.getPaymentUrl().replace("TEST", "OTHER"));
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
         verifyNoInteractions(service);
     }
 
     @Test
     void refusesDisabledFallbackEvenForValidIntent() {
         var disabled = new VNPaySandboxVerifier(false, gateway, adapter, payments, orders, service);
-        assertThrows(ResponseStatusException.class, () -> disabled.verify(customer, form));
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> disabled.verify(customer, form));
+        assertEquals(404, ex.getStatusCode().value());
         verifyNoInteractions(payments, orders, service);
     }
 
@@ -134,17 +219,17 @@ class VNPaySandboxVerifierTest {
         other.setId(UUID.randomUUID());
         when(payments.findByProviderAndProviderTransactionId(PaymentProvider.VNPAY, "1234"))
                 .thenReturn(Optional.of(other));
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
         verifyNoInteractions(service);
     }
 
     @Test
     void rejectsDuplicateParametersAndMissingSignatureBeforeLocking() {
         form.add("vnp_TxnRef", id.toString());
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
         form.set("vnp_TxnRef", id.toString());
         form.remove("vnp_SecureHash");
-        assertThrows(ResponseStatusException.class, () -> verifier.verify(customer, form));
+        assertThrows(PaymentVerificationException.class, () -> verifier.verify(customer, form));
         verifyNoInteractions(payments, orders, service);
     }
 
