@@ -340,7 +340,7 @@ export function VendorOrders() {
         status: "CHECKED_IN" as const,
         checked_in_at: new Date().toLocaleTimeString("vi-VN"),
         departurePoint: "Bến thủy du lịch CT15 Sơn Trà",
-        image: "/images/scenes/coral-dive.jpg"
+        image: "/images/scenes/coral-dive.webp"
       };
       setScannerResult({
         type: "SUCCESS",
