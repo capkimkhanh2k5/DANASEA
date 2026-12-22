@@ -921,12 +921,12 @@ export function Auth() {
       </section>
 
       {/* Right Full-Height Form Panel (40%) */}
-      <div className="flex flex-col justify-center bg-white px-6 py-10 sm:px-10 lg:px-12">
-        <div className="w-full max-w-[400px] mx-auto space-y-5">
-          {/* Top Centered Brand Header */}
+      <div className="flex flex-col justify-between min-h-screen bg-white px-6 py-7 sm:px-10 lg:px-12">
+        {/* Top Brand & Mode Switcher Bar */}
+        <div className="w-full max-w-[400px] mx-auto flex items-center justify-between">
           <Link
             to="/"
-            className="flex items-center justify-center gap-2 hover:opacity-85 transition-opacity"
+            className="inline-flex items-center gap-2 hover:opacity-85 transition-opacity"
           >
             <img
               alt="DANASEA"
@@ -942,9 +942,20 @@ export function Auth() {
             </span>
           </Link>
 
+          <Link
+            to="/"
+            className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Trang chủ</span>
+          </Link>
+        </div>
+
+        {/* Center Main Form Content */}
+        <div className="w-full max-w-[400px] mx-auto my-auto py-8 space-y-6">
           {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
-          <div className="text-center">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">
+          <div>
+            <h1 className="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
               {activeTab === "login"
                 ? "Đăng nhập tài khoản"
                 : activeTab === "register"
@@ -1659,6 +1670,19 @@ export function Auth() {
             </div>
           )}
         </div>
+
+        {/* Bottom Legal Footer Strip */}
+        <footer className="w-full max-w-[400px] mx-auto pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>© 2026 DANASEA</span>
+          <div className="flex items-center gap-4">
+            <Link to="/terms" className="hover:text-slate-800 transition-colors">
+              Điều khoản
+            </Link>
+            <Link to="/privacy" className="hover:text-slate-800 transition-colors">
+              Bảo mật
+            </Link>
+          </div>
+        </footer>
       </div>
     </main>
   );
