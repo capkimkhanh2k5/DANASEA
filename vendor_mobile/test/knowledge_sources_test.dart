@@ -4,21 +4,32 @@ import 'package:vendor_mobile/core/widgets/knowledge_sources.dart';
 
 void main() {
   testWidgets(
-    'shows valid source metadata once and skips malformed references',
+    'collapses sources by default, groups by document without duplicating SOP prefix, and skips malformed references',
     (tester) async {
-      const hit = {
-        'docId': 'customer-weather',
-        'sectionId': 'assessment-colours',
-        'sectionTitle': 'Assessment colours',
-        'locale': 'en',
+      const hit1 = {
+        'docId': 'vendor-departures-incidents',
+        'sectionId': 'interruptions',
+        'title': 'SOP Vendor · Xử lý gián đoạn khởi hành',
+        'sectionTitle': 'Ngừng khởi hành',
+        'canonicalUrl': '/vendor/sop/departures-incidents#interruptions',
+        'locale': 'vi',
+      };
+      const hit2 = {
+        'docId': 'vendor-departures-incidents',
+        'sectionId': 'before-opening',
+        'title': 'SOP Vendor · Xử lý gián đoạn khởi hành',
+        'sectionTitle': 'Trước khi mở lịch',
+        'canonicalUrl': '/vendor/sop/departures-incidents#before-opening',
+        'locale': 'vi',
       };
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
             body: KnowledgeSources(
               results: [
-                hit,
-                hit,
+                hit1,
+                hit1,
+                hit2,
                 {
                   'docId': '../admin',
                   'sectionId': 'valid-section',
@@ -31,9 +42,14 @@ void main() {
         ),
       );
 
-      expect(find.text('Sources'), findsOneWidget);
-      expect(find.text('Assessment colours · EN'), findsOneWidget);
-      expect(find.text('Invalid source · EN'), findsNothing);
+      expect(find.text('Sources (1)'), findsOneWidget);
+      expect(find.text('SOP Vendor · Xử lý gián đoạn khởi hành'), findsNothing);
+      expect(find.text('Invalid source'), findsNothing);
+
+      await tester.tap(find.text('Sources (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SOP Vendor · Xử lý gián đoạn khởi hành'), findsOneWidget);
     },
   );
 }

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractCopilotKnowledgeSources, scrollToKnowledgeAnchor } from '../../../utils/knowledgeSources.ts';
+import { extractCopilotKnowledgeSources, groupCopilotKnowledgeSources, scrollToKnowledgeAnchor } from '../../../utils/knowledgeSources.ts';
 
 describe('Copilot knowledge citations and cold-load anchor helper', () => {
   it('builds role-scoped internal SOP and public policy pills safely', () => {
@@ -97,5 +97,54 @@ describe('Copilot knowledge citations and cold-load anchor helper', () => {
       assert.equal(id, 'bad%');
       return null;
     }), false);
+  });
+
+  it('groups multiple sections from the same document without duplicating SOP prefix', () => {
+    const groups = groupCopilotKnowledgeSources(
+      {
+        results: [
+          {
+            docId: 'vendor-departures-incidents',
+            sectionId: 'interruptions-and-urgent',
+            title: 'SOP Vendor · Xử lý gián đoạn khởi hành',
+            sectionTitle: 'Ngừng khởi hành hoặc hỗ trợ khẩn cấp',
+            canonicalUrl: '/vendor/sop/departures-incidents#interruptions-and-urgent',
+            locale: 'vi',
+            version: '1.0',
+          },
+          {
+            docId: 'vendor-departures-incidents',
+            sectionId: 'before-opening-or-changing',
+            title: 'SOP Vendor · Xử lý gián đoạn khởi hành',
+            sectionTitle: 'Trước khi mở hoặc đổi lịch khởi hành',
+            canonicalUrl: '/vendor/sop/departures-incidents#before-opening-or-changing',
+            locale: 'vi',
+            version: '1.0',
+          },
+          {
+            docId: 'customer-weather-reschedule',
+            sectionId: 'weather-or-operator-impact',
+            title: 'Đổi lịch khi thời tiết hoặc nhà điều hành ảnh hưởng',
+            sectionTitle: 'Khi thời tiết xấu',
+            canonicalUrl: '/policy/weather-reschedule#weather-or-operator-impact',
+            locale: 'vi',
+            version: '1.0',
+          },
+        ],
+      },
+      'vendor',
+    );
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0]?.label, 'SOP Vendor · Xử lý gián đoạn khởi hành');
+    assert.equal(
+      groups[0]?.href,
+      '/vendor/knowledge/vendor-departures-incidents?locale=vi#interruptions-and-urgent',
+    );
+    assert.deepEqual(groups[0]?.sectionTitles, [
+      'Ngừng khởi hành hoặc hỗ trợ khẩn cấp',
+      'Trước khi mở hoặc đổi lịch khởi hành',
+    ]);
+    assert.equal(groups[1]?.label, 'Policy · Đổi lịch khi thời tiết hoặc nhà điều hành ảnh hưởng');
+    assert.equal(groups[1]?.href, '/policy/weather-reschedule#weather-or-operator-impact');
   });
 });

@@ -41,6 +41,7 @@ final class CliProxyContextWindow {
 
     Prepared prepare(CliProxyDto.ChatRequest request) {
         long ceiling = properties.maxInputTokens();
+        // Safety ceiling for non-Gemini providers with smaller context windows (128K).
         if (!request.model().toLowerCase(Locale.ROOT).startsWith("gemini-")) {
             ceiling = Math.min(ceiling, (long) properties.fallbackContextTokens() - request.max_tokens());
         }

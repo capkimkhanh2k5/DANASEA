@@ -14,17 +14,32 @@ class ProxyConfigurationBindingTest {
             .withUserConfiguration(PropertiesConfiguration.class)
             .withPropertyValues("ai.cliproxy.enabled=true", "ai.cliproxy.base-url=http://localhost:8318/v1",
                     "ai.cliproxy.api-key=private-test-key", "ai.cliproxy.model=gemini-3.5-flash-lite",
-                    "ai.cliproxy.fallback-model=gpt-oss-120b-medium");
+                    "ai.cliproxy.fallback-model=gemini-4-hydrogen-medium");
 
     @Test void bindsModelSettingsAndDefaultsMaximumOutput() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
             var properties = context.getBean(CliProxyProperties.class);
             assertThat(properties.model()).isEqualTo("gemini-3.5-flash-lite");
+            assertThat(properties.fallbackModel()).isEqualTo("gemini-4-hydrogen-medium");
+            assertThat(properties.effectiveReasoningEffort()).isEqualTo("high");
+            assertThat(properties.effectiveFallbackReasoningEffort()).isNull();
             assertThat(properties.maxOutputTokens()).isEqualTo(65536);
             assertThat(properties.maxInputTokens()).isEqualTo(1048576);
             assertThat(properties.fallbackContextTokens()).isEqualTo(131072);
             assertThat(properties.inputSafetyTokens()).isEqualTo(8192);
+        });
+    }
+
+    @Test void reasoningEffortSplitsPrimaryAndFallbackAndTreatsBlankAsOmitted() {
+        runner.withPropertyValues(
+                "ai.cliproxy.reasoning-effort=",
+                "ai.cliproxy.fallback-reasoning-effort=low"
+        ).run(context -> {
+            assertThat(context).hasNotFailed();
+            var properties = context.getBean(CliProxyProperties.class);
+            assertThat(properties.effectiveReasoningEffort()).isNull();
+            assertThat(properties.effectiveFallbackReasoningEffort()).isEqualTo("low");
         });
     }
 

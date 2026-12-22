@@ -4,12 +4,22 @@ import 'package:mobile/core/widgets/knowledge_sources.dart';
 
 void main() {
   testWidgets(
-    'shows valid source metadata once and skips malformed references',
+    'collapses sources by default, groups by document, and skips malformed references',
     (tester) async {
-      const hit = {
+      const hit1 = {
         'docId': 'customer-weather',
         'sectionId': 'assessment-colours',
+        'title': 'Weather safety policy',
         'sectionTitle': 'Assessment colours',
+        'canonicalUrl': '/policy/weather#assessment-colours',
+        'locale': 'en',
+      };
+      const hit2 = {
+        'docId': 'customer-weather',
+        'sectionId': 'reschedule-rules',
+        'title': 'Weather safety policy',
+        'sectionTitle': 'Reschedule rules',
+        'canonicalUrl': '/policy/weather#reschedule-rules',
         'locale': 'en',
       };
       await tester.pumpWidget(
@@ -17,8 +27,9 @@ void main() {
           home: Scaffold(
             body: KnowledgeSources(
               results: [
-                hit,
-                hit,
+                hit1,
+                hit1,
+                hit2,
                 {
                   'docId': '../admin',
                   'sectionId': 'valid-section',
@@ -31,9 +42,14 @@ void main() {
         ),
       );
 
-      expect(find.text('Sources'), findsOneWidget);
-      expect(find.text('Assessment colours · EN'), findsOneWidget);
-      expect(find.text('Invalid source · EN'), findsNothing);
+      expect(find.text('Sources (1)'), findsOneWidget);
+      expect(find.text('Policy · Weather safety policy'), findsNothing);
+      expect(find.text('Invalid source'), findsNothing);
+
+      await tester.tap(find.text('Sources (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Policy · Weather safety policy'), findsOneWidget);
     },
   );
 }
