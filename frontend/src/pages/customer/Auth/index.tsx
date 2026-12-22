@@ -7,7 +7,6 @@ import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
 import { clearAuthTransitionState, resolveSafeReturnTo } from "../../../services/sessionEvents";
-import { AuthCinematicBackdrop } from "../../../components/customer/AuthCinematicBackdrop";
 import { GoogleLoginButton } from "../../../components/customer/GoogleLoginButton";
 import type { User, Role } from "../../../types";
 import {
@@ -873,10 +872,7 @@ export function Auth() {
   }
 
   return (
-    <main className="w-full min-h-screen flex items-center justify-center relative px-4 pt-24 pb-12 sm:pt-28 sm:pb-16 overflow-y-auto">
-      {/* Dynamic Auto-Rotating Coastal Scene Backdrop with Dark Cinematic Scrim */}
-      <AuthCinematicBackdrop autoRotateInterval={6500} />
-
+    <main className="w-full min-h-screen bg-slate-100 flex items-center justify-center relative px-4 pt-20 pb-8 sm:px-6 sm:pt-24 sm:pb-12">
       {/* Solid Green Success Toast */}
       {showSuccessToast && (
         <aside
@@ -891,51 +887,76 @@ export function Auth() {
         </aside>
       )}
 
-      {/* Focused Center Auth Card */}
-      <div className="w-full max-w-[440px] relative z-10 mx-auto my-auto">
-        <div className="w-full bg-white rounded-2xl shadow-xl shadow-slate-950/20 border border-slate-200/90 p-6 sm:p-7 space-y-4">
-          {/* Top Brand & Context Header */}
-          <div className="flex items-center justify-between pb-1">
-            <div className="flex items-center gap-2.5">
+      {/* Split-Screen 50/50 Auth Container */}
+      <div className="w-full max-w-[1040px] bg-white rounded-2xl shadow-xl border border-slate-200/90 overflow-hidden grid grid-cols-1 lg:grid-cols-2 min-h-[600px]">
+        {/* Left Visual Panel */}
+        <section
+          aria-label="Giới thiệu DANASEA"
+          className="hidden lg:flex relative flex-col justify-end p-10 bg-slate-900 text-white overflow-hidden"
+        >
+          <img
+            src="/images/scenes/danang-bay-sontra.jpg"
+            alt="Vịnh Đà Nẵng và bán đảo Sơn Trà"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-slate-950/55"
+          />
+
+          <div className="relative z-10 max-w-sm space-y-2.5">
+            <h2 className="text-[28px] font-bold leading-tight tracking-tight text-white">
+              Khám phá vịnh Đà Nẵng
+            </h2>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              Đặt lịch tour biển trực tuyến với lịch khởi hành thực, vé QR điện tử và thông tin an toàn hàng hải.
+            </p>
+          </div>
+        </section>
+
+        {/* Right Form Panel */}
+        <div className="flex flex-col justify-center bg-white p-6 sm:p-10 lg:p-12">
+          <div className="w-full max-w-[380px] mx-auto space-y-5">
+            {/* Top Centered Brand Header */}
+            <div className="flex items-center justify-center gap-2">
               <img
                 alt="DANASEA"
-                width={32}
-                height={32}
+                width={28}
+                height={28}
                 fetchPriority="high"
                 decoding="async"
-                className="h-8 w-8 object-contain shrink-0"
+                className="h-7 w-7 object-contain shrink-0"
                 src="/images/danasea-logo-sm.png"
               />
-              <span className="text-lg font-black tracking-tight text-slate-900">
+              <span className="text-base font-bold tracking-tight text-slate-900">
                 DANASEA
               </span>
             </div>
-          </div>
 
-          {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              {activeTab === "login"
-                ? "Đăng nhập tài khoản"
-                : activeTab === "register"
-                ? "Tạo tài khoản DANASEA"
-                : forgotStep === "email"
-                ? "Đặt lại mật khẩu"
-                : forgotStep === "otp"
-                ? "Đặt lại mật khẩu"
-                : "Hoàn tất đặt lại mật khẩu"}
-            </h1>
-            {activeTab === "forgot_password" && forgotStep === "email" && (
-              <p className="text-xs text-slate-500 leading-relaxed mt-1">
-                Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.
-              </p>
-            )}
-            {activeTab === "forgot_password" && forgotStep === "otp" && (
-              <p className="text-xs text-slate-500 leading-relaxed mt-1">
-                Nhập mã 6 chữ số gửi đến {forgotEmail} và mật khẩu mới.
-              </p>
-            )}
-          </div>
+            {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
+            <div className="text-center">
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+                {activeTab === "login"
+                  ? "Đăng nhập tài khoản"
+                  : activeTab === "register"
+                  ? "Tạo tài khoản DANASEA"
+                  : forgotStep === "email"
+                  ? "Đặt lại mật khẩu"
+                  : forgotStep === "otp"
+                  ? "Đặt lại mật khẩu"
+                  : "Hoàn tất đặt lại mật khẩu"}
+              </h1>
+              {activeTab === "forgot_password" && forgotStep === "email" && (
+                <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
+                  Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.
+                </p>
+              )}
+              {activeTab === "forgot_password" && forgotStep === "otp" && (
+                <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
+                  Nhập mã 6 chữ số gửi đến {forgotEmail} và mật khẩu mới.
+                </p>
+              )}
+            </div>
 
           {/* Banner Messages */}
           {banner && (
@@ -1628,6 +1649,7 @@ export function Auth() {
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
     </main>
