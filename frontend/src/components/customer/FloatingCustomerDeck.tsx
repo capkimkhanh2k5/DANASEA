@@ -37,6 +37,20 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
   return (
     <>
       <style>{`
+        @keyframes oceanWaveStage {
+          0% { opacity: 0; transform: translateY(14px); }
+          18% { opacity: 1; transform: translateY(0px); }
+          68% { opacity: 1; transform: translateY(0px); }
+          100% { opacity: 0; transform: translateY(10px); }
+        }
+        @keyframes waveRollBack {
+          0% { transform: translateX(0px); }
+          100% { transform: translateX(-36px); }
+        }
+        @keyframes waveRollFront {
+          0% { transform: translateX(-36px); }
+          100% { transform: translateX(0px); }
+        }
         @keyframes swimRise {
           0% { opacity: 0; transform: translateY(56px) scale(0.72); }
           25% { opacity: 1; }
@@ -168,32 +182,68 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             </div>
           )}
 
-          {/* Mascot AI Button: tách quỹ đạo bơi lên (swimRise) + uốn lượn (swimSway) mượt -> nhịp tim */}
+          {/* Mascot AI Button: sóng biển 2 lớp bo tròn khi xuất hiện rồi mờ dần -> nhịp tim */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            style={{ animation: 'swimRise 950ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both' }}
             className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
             {!isAiOpen && (
               <>
                 <span
                   aria-hidden="true"
-                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1250ms infinite both' }}
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1350ms infinite both' }}
                   className="pointer-events-none absolute inset-1.5 rounded-full border-[1.5px] border-sky-500/85 opacity-0"
                 />
                 <span
                   aria-hidden="true"
-                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1530ms infinite both' }}
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1630ms infinite both' }}
                   className="pointer-events-none absolute inset-2 rounded-full border-[1.25px] border-cyan-500/65 opacity-0"
                 />
               </>
             )}
+
+            {/* Sóng biển 2 lớp bo tròn lúc cá heo bơi lên, sau đó mờ dần và biến mất */}
+            <div
+              aria-hidden="true"
+              style={{ animation: 'oceanWaveStage 1450ms ease-in-out 200ms both' }}
+              className="pointer-events-none absolute -bottom-1 -left-4 -right-4 h-9 overflow-hidden rounded-b-full z-20"
+            >
+              <svg
+                width="144"
+                height="36"
+                viewBox="0 0 144 36"
+                fill="none"
+                style={{ animation: 'waveRollBack 1450ms linear 200ms both' }}
+                className="absolute bottom-0 left-0 opacity-85"
+              >
+                <path
+                  d="M0 16 C12 6, 24 6, 36 16 C48 26, 60 26, 72 16 C84 6, 96 6, 108 16 C120 26, 132 26, 144 16 L144 36 L0 36 Z"
+                  fill="#7DD3FC"
+                />
+              </svg>
+              <svg
+                width="144"
+                height="36"
+                viewBox="0 0 144 36"
+                fill="none"
+                style={{ animation: 'waveRollFront 1450ms linear 200ms both' }}
+                className="absolute bottom-0 left-0 opacity-90"
+              >
+                <path
+                  d="M0 22 C12 30, 24 30, 36 22 C48 14, 60 14, 72 22 C84 30, 96 30, 108 22 C120 14, 132 14, 144 22 L144 36 L0 36 Z"
+                  fill="#0284C7"
+                />
+              </svg>
+            </div>
+
             {/* Mascot Avatar SVG */}
-            <div style={{ animation: 'swimSway 950ms ease-in-out 250ms both' }} className="relative z-10">
-              <div style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 1250ms infinite' } : undefined}>
-                <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+            <div style={{ animation: 'swimRise 950ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both' }} className="relative z-10">
+              <div style={{ animation: 'swimSway 950ms ease-in-out 250ms both' }}>
+                <div style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 1350ms infinite' } : undefined}>
+                  <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+                </div>
               </div>
             </div>
           </button>
