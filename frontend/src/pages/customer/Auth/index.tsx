@@ -895,13 +895,13 @@ export function Auth() {
           className="hidden lg:flex relative flex-col justify-end p-10 bg-slate-900 text-white overflow-hidden"
         >
           <img
-            src="/images/scenes/danang-bay-sontra.jpg"
-            alt="Vịnh Đà Nẵng và bán đảo Sơn Trà"
+            src="/images/scenes/mykhe-danang-1.jpg"
+            alt="Bãi biển Mỹ Khê và bán đảo Sơn Trà, Đà Nẵng"
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-slate-950/55"
+            className="absolute inset-0 bg-slate-950/45"
           />
 
           <div className="relative z-10 max-w-sm space-y-2.5">
