@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -662,5 +663,71 @@ class RoleCopilotKnowledgeTest {
                         "vendor-onboarding-listings#sec-v3",
                         "vendor-reviews-settlement#sec-v4",
                         "vendor-departures-incidents#sec-v5");
+    }
+
+    @Test
+    @DisplayName("DEF-03: Câu hỏi SOP tự nhiên C03/C05/C06/D02/D05/D06 gọi search_knowledge thay vì lệch tool DB")
+    void naturalLanguageSopQuestionsRouteToKnowledgeAndC03CollectsDualSops() {
+        when(retrievalPort.search(argThat(q -> q != null && q.query() != null && q.query().contains("khieu nai"))))
+                .thenReturn(new KnowledgeSearchResult(
+                        "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                                new KnowledgeSearchHit("vendor-reviews-settlement", "respond-to-a-dispute",
+                                        "Phản hồi hồ sơ khiếu nại", "SOP Vendor", "vi", "1.0",
+                                        OffsetDateTime.now(ZoneOffset.UTC), "/vendor/sop/reviews-settlement#respond-to-a-dispute",
+                                        "Cung cấp log quét QR và bằng chứng đúng hạn.", 8.0, false)), 2L));
+        when(retrievalPort.search(argThat(q -> q == null || q.query() == null || !q.query().contains("khieu nai"))))
+                .thenReturn(new KnowledgeSearchResult(
+                        "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                                new KnowledgeSearchHit("vendor-departures-incidents", "check-in-no-shows",
+                                        "Check-in và vắng mặt", "SOP Vendor", "vi", "1.0",
+                                        OffsetDateTime.now(ZoneOffset.UTC), "/vendor/sop/departures-incidents#check-in-no-shows",
+                                        "Kiểm tra trạng thái check-in, hạn ghép đoàn và bằng chứng.", 8.0, false)), 2L));
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Đã đối chiếu quy trình SOP chính thức.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        var c03 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "sáng nay khách đi ghép đoàn tới muộn bị lỡ tàu không quét QR kịp, giờ họ quay lại mở khiếu nại đòi hoàn tiền thì bên mình xử lý sao?",
+                null, null, SupportedLanguage.VI);
+        assertThat(c03.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(c03.artifacts()).singleElement();
+        @SuppressWarnings("unchecked")
+        var c03Data = (Map<String, Object>) c03.artifacts().getFirst().get("data");
+        @SuppressWarnings("unchecked")
+        var c03Results = (List<Map<String, String>>) c03Data.get("results");
+        assertThat(c03Results)
+                .extracting(r -> r.get("docId"))
+                .containsExactlyInAnyOrder("vendor-departures-incidents", "vendor-reviews-settlement");
+
+        var c05 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "One guest left a nasty 1-star review saying the boat was dirty, how should I reply properly?",
+                null, null, SupportedLanguage.EN);
+        assertThat(c05.toolsUsed()).containsExactly("search_knowledge");
+
+        var c06 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "mình chuẩn bị mở thêm gói chèo SUP ngắm bình minh, cần chuẩn bị giấy tờ gì và dùng Listing Optimizer sao cho dễ duyệt?",
+                null, null, SupportedLanguage.VI);
+        assertThat(c06.toolsUsed()).containsExactly("search_knowledge");
+
+        var d02 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "How should moderators handle flagged risk queues and when can we close the case?",
+                null, null, SupportedLanguage.EN);
+        assertThat(d02.toolsUsed()).containsExactly("search_knowledge");
+
+        var d05 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "khi có tranh chấp giữa khách và vendor mà chỉ có mỗi log quét QR thôi thì thẩm định kiểu gì, các trạng thái xử lý trên hệ thống gồm những gì?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d05.toolsUsed()).containsExactly("search_knowledge");
+
+        var d061 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "khi nhận cảnh báo thời tiết trên hệ thống mà thấy tọa độ lệch hoặc thông tin tạm tính thì admin xử lý qua các trạng thái nào?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d061.toolsUsed()).containsExactly("search_knowledge");
+
+        var d062 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "duyệt hồ sơ vendor mới với bài đăng tour cần soi kỹ chỗ nào để tránh lệch giấy phép?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d062.toolsUsed()).containsExactly("search_knowledge");
     }
 }

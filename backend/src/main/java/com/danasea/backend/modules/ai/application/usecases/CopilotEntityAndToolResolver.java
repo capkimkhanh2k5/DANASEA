@@ -300,6 +300,9 @@ final class CopilotEntityAndToolResolver {
     String selectTool(String text, boolean admin, String rawMessage, String attachmentType, UUID attachmentId) {
         if (admin) {
             if (ADMIN_ORDER_RISK.matcher(text).find()
+                    && (hasUuid(rawMessage) || attachmentId != null
+                        || SHORT_ENTITY_CODE.matcher(rawMessage == null ? "" : rawMessage).find()
+                        || !isAdminRiskQueueProcedureCue(text))
                     || (AdminDecisionGuardrail.ADMIN_FRAUD_CANCEL_DEMAND.matcher(text).find()
                         && (hasUuid(rawMessage) || attachmentId != null))
                     || (("ORDER".equalsIgnoreCase(attachmentType) || "RISK_CASE".equalsIgnoreCase(attachmentType)
@@ -324,7 +327,11 @@ final class CopilotEntityAndToolResolver {
             }
             boolean gmvVsPayout = KnowledgeCitationService.GMV_OR_SALES.matcher(text).find()
                     && KnowledgeCitationService.PAYOUT_TERMS.matcher(text).find();
-            if (!gmvVsPayout && ((VENDOR_ACTOR.matcher(text).find() && VENDOR_DIAGNOSTIC_SIGNAL.matcher(text).find())
+            boolean nonDiagnosticProcedure = isWeatherAlertProcedureCue(text)
+                    || isVendorApprovalProcedureCue(text)
+                    || isDisputeAssessmentProcedureCue(text, rawMessage);
+            if (!gmvVsPayout && !nonDiagnosticProcedure
+                    && ((VENDOR_ACTOR.matcher(text).find() && VENDOR_DIAGNOSTIC_SIGNAL.matcher(text).find())
                     || isVendorDiagnosticOrRevenue(text, rawMessage))) {
                 return "admin_vendor_diagnostics";
             }
@@ -335,8 +342,12 @@ final class CopilotEntityAndToolResolver {
             if (CopilotRequest.matches(ADMIN_CANCELLATION, text) && !isWeatherAlertProcedureCue(text)) {
                 return "admin_booking_cancellation_breakdown";
             }
-            if (!gmvVsPayout && CopilotRequest.matches(ADMIN_DIAGNOSTICS, text)) return "admin_vendor_diagnostics";
-            if (CopilotRequest.matches(ADMIN_QUEUE, text)) return "admin_risk_and_support_queue_overview";
+            if (!gmvVsPayout && !nonDiagnosticProcedure && CopilotRequest.matches(ADMIN_DIAGNOSTICS, text)) {
+                return "admin_vendor_diagnostics";
+            }
+            if (CopilotRequest.matches(ADMIN_QUEUE, text) && !isAdminRiskQueueProcedureCue(text)) {
+                return "admin_risk_and_support_queue_overview";
+            }
             if (CopilotRequest.matches(ADMIN_OVERVIEW, text)) return "admin_platform_dashboard";
         } else {
             boolean hasPinnedEntity = attachmentType != null && attachmentId != null;
@@ -354,7 +365,10 @@ final class CopilotEntityAndToolResolver {
                 if (!pinnedSlotDetailQuery) return "vendor_slot_advisor";
             }
             if (isReviewDraftIntent(text, attachmentType)) return "vendor_review_reply_draft";
-            if (isVendorReviewCoachingIntent(text)) {
+            if (isVendorReviewCoachingIntent(text)
+                    && (hasPinnedEntity || hasUuid(rawMessage)
+                        || SHORT_ENTITY_CODE.matcher(rawMessage == null ? "" : rawMessage).find()
+                        || !isReviewResponseHowToCue(text))) {
                 boolean pinnedReviewDetailQuery = "REVIEW".equalsIgnoreCase(attachmentType) && attachmentId != null
                         && !CopilotRequest.matches(CopilotRequest.words(
                                 "diem yeu|diem manh|phan tich chat luong|coaching|tat ca|tong hop|phan tich danh gia"), text);
@@ -374,7 +388,12 @@ final class CopilotEntityAndToolResolver {
                 return "vendor_service_detail";
             }
             if (CopilotRequest.isServiceCount(text)) return "vendor_service_count";
-            if (CopilotRequest.matches(VENDOR_LISTING, text)) return "vendor_optimize_listing";
+            if (CopilotRequest.matches(VENDOR_LISTING, text)
+                    && (hasPinnedEntity || hasUuid(rawMessage)
+                        || SHORT_ENTITY_CODE.matcher(rawMessage == null ? "" : rawMessage).find()
+                        || !isOnboardingListingAdviceCue(text))) {
+                return "vendor_optimize_listing";
+            }
             if (CopilotRequest.matches(VENDOR_OVERVIEW, text)) {
                 boolean pinnedEntitySummaryQuery = hasPinnedEntity
                         && !CopilotRequest.matches(CopilotRequest.words("kpi|gian hang|kinh doanh|shop|doanh thu|toan bo"), text);
@@ -574,6 +593,96 @@ final class CopilotEntityAndToolResolver {
                         "hoa hong|commission|tien da thu|cash collected|bao cao|thong ke|so lieu|tong|report|totals?|timeseries|daily|weekly|monthly"), text);
     }
 
+    static boolean isAdminRiskQueueProcedureCue(String text) {
+        return text != null && Pattern.compile(
+                "\\b(?:how should (?:moderators?|admins?|we)|when can (?:we|moderators?|admins?)|quy trinh|the nao)\\b"
+                        + ".*\\b(?:risk|flagged|queues?|close (?:the )?case|cases?|moderators?|kiem duyet)\\b")
+                .matcher(text).find();
+    }
+
+    static boolean isDisputeAssessmentProcedureCue(String text, String rawMessage) {
+        if (text == null || !CopilotRequest.matches(AdminDecisionGuardrail.ADMIN_DISPUTE, text)) {
+            return false;
+        }
+        if (CopilotRequest.matches(DISPUTE_SUMMARY, text)
+                || CopilotRequest.matches(CopilotRequest.words("bao nhieu|pending|cho xu ly|thong ke|how many"), text)) {
+            return false;
+        }
+        if (rawMessage != null && (UUID_REGEX.matcher(rawMessage).find() || SHORT_ENTITY_CODE.matcher(rawMessage).find())) {
+            return false;
+        }
+        return Pattern.compile(
+                "\\b(?:tham dinh|xu ly|quy trinh|cac buoc|cac trang thai|trang thai.*gom|"
+                        + "what are the statuses|how (?:do|should) admins? assess)\\b")
+                .matcher(text).find();
+    }
+
+    static boolean isVendorApprovalProcedureCue(String text) {
+        if (text == null || CopilotRequest.isVendorRanking(text)
+                || CopilotRequest.isVendorStats(text)
+                || CopilotRequest.isVendorCompare(text)
+                || CopilotRequest.isRevenue(text)) {
+            return false;
+        }
+        return Pattern.compile(
+                "\\b(?:duyet ho so (?:vendor|doi tac)|xet duyet doi tac|reviewing vendors?|review vendors? and listings?|duyet bai dang)\\b"
+                        + "|\\bduyet\\b.*\\b(?:vendor moi|doi tac moi|giay phep)\\b")
+                .matcher(text).find();
+    }
+
+    static boolean isLateCheckinDisputeProcedureCue(String text) {
+        if (text == null) {
+            return false;
+        }
+        return Pattern.compile("\\b(?:xu ly sao|xu ly the nao|ben minh xu ly|lam gi|how (?:should|do) (?:we|i) handle)\\b")
+                .matcher(text).find()
+                && CopilotRequest.matches(CopilotRequest.words(
+                        "toi muon|tre han|tre gio|han ghep|lo tau|lo chuyen|khong quet qr|khong kip quet|"
+                                + "no[- ]?show|vang mat|missed (?:the )?(?:boat|departure)|late arrival"), text);
+    }
+
+    static boolean isReviewResponseHowToCue(String text) {
+        if (text == null || !CopilotRequest.matches(REVIEW_CONTEXT, text)) {
+            return false;
+        }
+        if (CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text)
+                || VENDOR_REVIEW_REPLY.matcher(text).find()) {
+            return false;
+        }
+        return Pattern.compile(
+                "\\b(?:how (?:should|do|can) (?:i|we|vendors?) (?:reply|respond)|cach (?:tra loi|phan hoi)|"
+                        + "(?:tra loi|phan hoi).*\\b(?:the nao|sao cho dung|properly|appropriately))\\b")
+                .matcher(text).find();
+    }
+
+    static boolean isOnboardingListingAdviceCue(String text) {
+        if (text == null) {
+            return false;
+        }
+        return Pattern.compile(
+                "\\b(?:chuan bi giay to|giay to gi|can giay to|dung listing optimizer|use listing optimizer|"
+                        + "sao cho de duyet|what documents|ho so gi)\\b")
+                .matcher(text).find()
+                && !CopilotRequest.matches(CopilotRequest.words(
+                        "thieu|con thieu|kiem tra|check|missing|audit|viet lai|soan|tao mo ta|sua mo ta|"
+                                + "rewrite|draft|improve my|optimize my|score my"), text);
+    }
+
+    static boolean isNaturalLanguageSopCue(String text, String rawMessage, boolean admin) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        if (admin) {
+            return isAdminRiskQueueProcedureCue(text)
+                    || isDisputeAssessmentProcedureCue(text, rawMessage)
+                    || isWeatherAlertProcedureCue(text)
+                    || isVendorApprovalProcedureCue(text);
+        }
+        return isLateCheckinDisputeProcedureCue(text)
+                || isReviewResponseHowToCue(text)
+                || isOnboardingListingAdviceCue(text);
+    }
+
     boolean isGeneralSopLookup(
             String strippedMessage,
             String normalized,
@@ -583,10 +692,13 @@ final class CopilotEntityAndToolResolver {
             UUID messageReference,
             boolean knowledgeEnabled
     ) {
-        if (!knowledgeEnabled || attachmentId != null || messageReference != null) {
+        if (!knowledgeEnabled || attachmentId != null || messageReference != null
+                || hasUuid(strippedMessage)
+                || (strippedMessage != null && SHORT_ENTITY_CODE.matcher(strippedMessage).find())) {
             return false;
         }
-        if (!SOP_PROCEDURAL_QUERY.matcher(intentNormalized).find()) {
+        if (!SOP_PROCEDURAL_QUERY.matcher(intentNormalized).find()
+                && !isNaturalLanguageSopCue(intentNormalized, strippedMessage, admin)) {
             return false;
         }
         boolean disputeProcedureConflict = CopilotRequest.matches(AdminDecisionGuardrail.ADMIN_DISPUTE, intentNormalized)

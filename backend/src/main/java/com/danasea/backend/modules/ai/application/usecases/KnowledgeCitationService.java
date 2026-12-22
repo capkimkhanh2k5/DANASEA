@@ -183,8 +183,10 @@ final class KnowledgeCitationService {
         if (CHECKIN_CONFLICT.matcher(intentNormalized).find()) {
             return true;
         }
-        return CopilotRequest.matches(CopilotRequest.words("tre han|han ghep|no show|vang mat"), intentNormalized)
-                && CopilotRequest.matches(CopilotRequest.words("khieu nai|tranh chap|dispute|bang chung"), intentNormalized);
+        return CopilotRequest.matches(
+                CopilotRequest.words("tre han|han ghep|no show|vang mat|toi muon|tre gio|lo tau|lo chuyen|khong quet qr|khong kip quet|missed (?:the )?(?:boat|departure)|late arrival"),
+                intentNormalized)
+                && CopilotRequest.matches(CopilotRequest.words("khieu nai|tranh chap|dispute|bang chung|hoan tien|refund|ghep doan"), intentNormalized);
     }
 
     String mergeKnowledgeFactBlocks(String primaryFacts, String secondaryFacts) {
@@ -248,15 +250,17 @@ final class KnowledgeCitationService {
                 if (CopilotRequest.matches(CopilotRequest.words("reconcil(?:e|ing|iation)|kiem tra hoan tien|doi soat giao dich"), text)) {
                     return english ? "check refunds and reconcile transactions" : "kiem tra hoan tien va doi soat";
                 }
-                if (CopilotRequest.matches(CopilotRequest.words("assess risk|moderate content"), text)
-                        || Pattern.compile("\\bdanh gia rui ro\\b.*\\bkiem duyet\\b").matcher(text).find()) {
+                if (CopilotRequest.matches(CopilotRequest.words("assess risk|moderate content|flagged|moderators?|risk queues?"), text)
+                        || Pattern.compile("\\bdanh gia rui ro\\b.*\\bkiem duyet\\b").matcher(text).find()
+                        || Pattern.compile("\\bclose (?:the )?case\\b").matcher(text).find()) {
                     return english ? "assess risk and moderate content" : "danh gia rui ro va kiem duyet";
                 }
                 if (CopilotRequest.matches(CopilotRequest.words("receive and route"), text)
                         || Pattern.compile("\\btiep nhan\\b.*\\bphan tuyen\\b").matcher(text).find()) {
                     return english ? "receive and route cases" : "tiep nhan va phan tuyen";
                 }
-                if (CopilotRequest.matches(CopilotRequest.words("review vendors|xet duyet doi tac"), text)) {
+                if (CopilotRequest.matches(CopilotRequest.words("review vendors|xet duyet doi tac|duyet ho so vendor|duyet ho so doi tac|duyet bai dang"), text)
+                        || Pattern.compile("\\bduyet\\b.*\\b(?:vendor moi|doi tac moi|giay phep)\\b").matcher(text).find()) {
                     return english ? "review vendors and listings" : "xet duyet doi tac va bai dang";
                 }
                 if (CopilotRequest.matches(CopilotRequest.words("privacy|withdraw knowledge|quyen rieng tu|vo hieu hoa tri thuc"), text)) {
@@ -288,6 +292,7 @@ final class KnowledgeCitationService {
                     : "xem quyet toan yeu cau chi tra payout hoan tien";
         }
         if (CHECKIN_CONFLICT.matcher(text).find()
+                || isVendorCheckinDisputeTurn(text, null)
                 || CopilotRequest.matches(CopilotRequest.words("tre han|han ghep|no show|vang mat|bang chung"), text)) {
             return english
                     ? "check-in and no-shows evidence late arrival"
@@ -300,6 +305,11 @@ final class KnowledgeCitationService {
                         ? "stop a departure handle an interruption or request urgent assistance"
                         : "dong ca gian doan ho tro khan cap";
             }
+            if (CopilotRequest.matches(CopilotRequest.words("chuan bi giay to|giay to gi|can giay to|dung listing optimizer|use listing optimizer|sao cho de duyet|what documents"), text)) {
+                return english
+                        ? "complete partner profile prepare listing use listing optimizer"
+                        : "hoan thanh ho so doi tac chuan bi bai dang dung listing optimizer";
+            }
             if (CopilotRequest.matches(CopilotRequest.words("partner profile|onboarding|ho so doi tac"), text)) {
                 return english ? "complete your partner profile" : "hoan thanh ho so doi tac";
             }
@@ -310,7 +320,9 @@ final class KnowledgeCitationService {
             if (CopilotRequest.matches(CopilotRequest.words("settlements?|payouts?|quyet toan|chi tra"), text)) {
                 return english ? "review settlements and request payouts" : "xem quyet toan va yeu cau chi tra";
             }
-            if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?reviews?|phan hoi danh gia"), text)) {
+            if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?reviews?|phan hoi danh gia"), text)
+                    || (CopilotRequest.matches(CopilotRequest.words("reviews?|danh gia"), text)
+                        && CopilotRequest.matches(CopilotRequest.words("reply|respond|tra loi|phan hoi"), text))) {
                 return english ? "respond to reviews" : "phan hoi danh gia";
             }
             if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?disputes?"), text)

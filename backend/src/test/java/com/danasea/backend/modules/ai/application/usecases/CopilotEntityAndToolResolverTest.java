@@ -58,4 +58,41 @@ class CopilotEntityAndToolResolverTest {
         assertThat(resolver.isForeignVendorReference(
                 "Xem vendor " + foreignVendor, "xem vendor " + foreignVendor, currentVendor)).isTrue();
     }
+
+    @Test
+    void routesNaturalLanguageSopQueriesInsteadOfAnalyticsOrEntityTools() {
+        VendorAiDataPort vendorData = mock(VendorAiDataPort.class);
+        AdminAiDataPort adminData = mock(AdminAiDataPort.class);
+        var resolver = new CopilotEntityAndToolResolver(vendorData, adminData, () -> null);
+
+        List<String> vendorSopQuestions = List.of(
+                "sáng nay khách đi ghép đoàn tới muộn bị lỡ tàu không quét QR kịp, giờ họ quay lại mở khiếu nại đòi hoàn tiền thì bên mình xử lý sao?",
+                "One guest left a nasty 1-star review saying the boat was dirty, how should I reply properly?",
+                "mình chuẩn bị mở thêm gói chèo SUP ngắm bình minh, cần chuẩn bị giấy tờ gì và dùng Listing Optimizer sao cho dễ duyệt?"
+        );
+        for (String q : vendorSopQuestions) {
+            String norm = CopilotRequest.normalize(q);
+            assertThat(resolver.isGeneralSopLookup(q, norm, norm, false, null, null, true)).as(q).isTrue();
+            assertThat(resolver.selectTool(norm, false, q, null, null)).as(q).isNull();
+        }
+
+        List<String> adminSopQuestions = List.of(
+                "How should moderators handle flagged risk queues and when can we close the case?",
+                "khi có tranh chấp giữa khách và vendor mà chỉ có mỗi log quét QR thôi thì thẩm định kiểu gì, các trạng thái xử lý trên hệ thống gồm những gì?",
+                "khi nhận cảnh báo thời tiết trên hệ thống mà thấy tọa độ lệch hoặc thông tin tạm tính thì admin xử lý qua các trạng thái nào?",
+                "duyệt hồ sơ vendor mới với bài đăng tour cần soi kỹ chỗ nào để tránh lệch giấy phép?"
+        );
+        for (String q : adminSopQuestions) {
+            String norm = CopilotRequest.normalize(q);
+            assertThat(resolver.isGeneralSopLookup(q, norm, norm, true, null, null, true)).as(q).isTrue();
+            assertThat(resolver.selectTool(norm, true, q, null, null)).as(q).isNull();
+        }
+
+        // Genuine coaching/analytics queries must still select analytics tools
+        String analyticsNorm = CopilotRequest.normalize("How to improve my low occupancy slots?");
+        assertThat(resolver.isGeneralSopLookup(
+                "How to improve my low occupancy slots?", analyticsNorm, analyticsNorm, false, null, null, true))
+                .isFalse();
+        assertThat(resolver.selectTool(analyticsNorm, false)).isEqualTo("vendor_slot_advisor");
+    }
 }

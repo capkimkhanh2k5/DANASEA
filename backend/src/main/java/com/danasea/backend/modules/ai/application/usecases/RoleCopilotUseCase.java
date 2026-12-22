@@ -665,7 +665,13 @@ public class RoleCopilotUseCase {
                 facts = unresolvedCodeNote;
             } else if (facts == null && sopLookupQuery) {
                 facts = lookupKnowledgeFacts(strippedMessage, context, artifacts, toolsUsed);
-                if (facts == null) {
+                boolean needsCanonicalSop = facts == null
+                        || (!admin && CopilotEntityAndToolResolver.isLateCheckinDisputeProcedureCue(intentNormalized));
+                if (needsCanonicalSop) {
+                    String targetedSop = attachRelevantSopIfNeeded(intentNormalized, admin, null, context, artifacts, toolsUsed);
+                    facts = knowledgeCitationService.mergeKnowledgeFactBlocks(facts, targetedSop);
+                }
+                if (facts == null || facts.isBlank()) {
                     return english ? "I couldn't verify this in the documents available to your role."
                             : "Tôi chưa tìm thấy căn cứ trong tài liệu mà vai trò của bạn được phép truy cập.";
                 }
