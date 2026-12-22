@@ -12,7 +12,7 @@
 .admin-vendors-tier-filter span { white-space: nowrap; font-weight: 500; line-height: 1; }
 .admin-vendors-tier-filter select { min-width: 140px; }
 .admin-vendors-table-scroll { overflow-x: auto; }
-.admin-vendors-table { min-width: 1040px; }
+.admin-vendors-table { min-width: 960px; }
 .admin-vendors-table th:first-child { width: 28%; }
 .admin-vendors-table th:nth-child(2) { width: 17%; }
 .admin-vendors-table th:nth-child(3) { width: 27%; }

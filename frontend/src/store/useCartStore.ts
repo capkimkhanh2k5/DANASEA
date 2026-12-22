@@ -10,6 +10,9 @@ export interface CartItem {
   flashSaleId?: string;
   originalUnitPrice?: number;
   quantity: number;
+  participantsCount?: number;
+  pricingUnit?: string;
+  maxPaxPerPackage?: number;
   unitPrice: number;
   // Denormalized data for UI display
   serviceName: string;
@@ -105,7 +108,14 @@ export const useCartStore = create<CartState>()(
           return {
             items: state.items.map((item) =>
               item.id === existingItem.id
-                ? { ...item, quantity: item.quantity + itemData.quantity }
+                ? {
+                    ...item,
+                    quantity: item.quantity + itemData.quantity,
+                    participantsCount:
+                      itemData.participantsCount !== undefined || item.participantsCount !== undefined
+                        ? (item.participantsCount ?? item.quantity) + (itemData.participantsCount ?? itemData.quantity)
+                        : undefined,
+                  }
                 : item
             )
           };
@@ -134,9 +144,19 @@ export const useCartStore = create<CartState>()(
       })),
       
       updateQuantity: (id, quantity) => set((state) => ({
-        items: state.items.map((item) => 
-          item.id === id ? { ...item, quantity: Math.max(1, quantity) } : item
-        )
+        items: state.items.map((item) => {
+          if (item.id !== id) return item;
+          const nextQty = Math.max(1, quantity);
+          const nextParticipants =
+            item.pricingUnit === 'PER_PACKAGE' && item.maxPaxPerPackage
+              ? Math.min(nextQty * item.maxPaxPerPackage, Math.max(1, item.participantsCount ?? nextQty))
+              : nextQty;
+          return {
+            ...item,
+            quantity: nextQty,
+            ...(item.participantsCount !== undefined ? { participantsCount: nextParticipants } : {}),
+          };
+        })
       })),
       
       clearCart: () => set({ items: [] }),
