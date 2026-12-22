@@ -57,7 +57,7 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
         }
         @keyframes heartbeatRing {
           0% { transform: scale(0.88); opacity: 0; }
-          15% { transform: scale(1.02); opacity: 0.72; }
+          15% { transform: scale(1.02); opacity: 0.88; }
           70%, 100% { transform: scale(1.95); opacity: 0; }
         }
       `}</style>
@@ -178,14 +178,14 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
                   aria-hidden="true"
                   style={{
                     animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1400ms infinite both',
-                    boxShadow: '0 0 12px rgba(56, 189, 248, 0.22)',
+                    boxShadow: '0 0 14px rgba(14, 165, 233, 0.35)',
                   }}
-                  className="pointer-events-none absolute inset-1.5 rounded-full border-[1.25px] border-sky-400/65 opacity-0"
+                  className="pointer-events-none absolute inset-1.5 rounded-full border-[1.5px] border-sky-500/85 opacity-0"
                 />
                 <span
                   aria-hidden="true"
                   style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1680ms infinite both' }}
-                  className="pointer-events-none absolute inset-2 rounded-full border border-cyan-400/45 opacity-0"
+                  className="pointer-events-none absolute inset-2 rounded-full border-[1.25px] border-cyan-500/65 opacity-0"
                 />
               </>
             )}
