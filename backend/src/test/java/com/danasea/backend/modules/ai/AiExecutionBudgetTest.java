@@ -110,7 +110,7 @@ class AiExecutionBudgetTest {
         assertThat(props.assistantTimeout()).isEqualTo(Duration.ofSeconds(120));
         assertThat(props.copilotTimeout()).isEqualTo(Duration.ofSeconds(30));
         assertThat(props.featureTimeout()).isEqualTo(Duration.ofSeconds(12));
-        assertThat(props.maxConcurrentRequests()).isEqualTo(8);
+        assertThat(props.maxConcurrentRequests()).isEqualTo(16);
         assertThat(props.maxModelCalls()).isEqualTo(6);
     }
 }

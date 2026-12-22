@@ -235,6 +235,19 @@ public class ChatUseCase {
                     chatHistoryService.finishProcessing(conversationId, processing);
                 }
             }
+            var preScopeOutcome = policyFastPathHandler.matchPreModerationScopeRestriction(
+                    effectiveContent, language);
+            if (preScopeOutcome != null) {
+                UUID processing = chatHistoryService.beginProcessing(conversationId);
+                try {
+                    String safeStoredMessage = SensitiveIdentitySanitizer.sanitizeForStorage(effectiveContent);
+                    chatHistoryService.appendMessage(conversationId, AiMessageRole.USER, safeStoredMessage, null);
+                    return finish(conversationId, preScopeOutcome.response(), preScopeOutcome.cards(),
+                            readContext(conversationId));
+                } finally {
+                    chatHistoryService.finishProcessing(conversationId, processing);
+                }
+            }
         }
 
         if (!moderationPort.isSafe(effectiveContent)) {

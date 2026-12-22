@@ -15,13 +15,13 @@ public record AiExecutionBudgetProperties(
         @DefaultValue("120s") Duration assistantTimeout,
         @DefaultValue("30s") Duration copilotTimeout,
         @DefaultValue("12s") Duration featureTimeout,
-        @DefaultValue("8") int maxConcurrentRequests,
+        @DefaultValue("16") int maxConcurrentRequests,
         @DefaultValue("6") int maxModelCalls
 ) {
     public static final Duration DEFAULT_ASSISTANT_TIMEOUT = AiExecutionBudget.LLM_REQUEST_TIMEOUT;
     public static final Duration DEFAULT_COPILOT_TIMEOUT = Duration.ofSeconds(30);
     public static final Duration DEFAULT_FEATURE_TIMEOUT = Duration.ofSeconds(12);
-    public static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 8;
+    public static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 16;
     public static final int DEFAULT_MAX_MODEL_CALLS = 6;
 
     public AiExecutionBudgetProperties {

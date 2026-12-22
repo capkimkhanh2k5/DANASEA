@@ -226,7 +226,7 @@ ai:
     assistant-timeout: ${AI_BUDGET_ASSISTANT_TIMEOUT:120s}
     copilot-timeout: ${AI_BUDGET_COPILOT_TIMEOUT:30s}
     feature-timeout: ${AI_BUDGET_FEATURE_TIMEOUT:12s}
-    max-concurrent-requests: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:8}
+    max-concurrent-requests: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:16}
     max-model-calls: ${AI_BUDGET_MAX_MODEL_CALLS:6}
 
 danasea:

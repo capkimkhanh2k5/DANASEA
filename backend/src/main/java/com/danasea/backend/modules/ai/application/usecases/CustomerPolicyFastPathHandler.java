@@ -64,6 +64,15 @@ final class CustomerPolicyFastPathHandler {
                     + "(?:\\bdpo\\b.*(?:ban toi|tai khoan|yeu cau|quyen rieng tu|thong tin luu|vai tro|email|lien he))");
     private static final Pattern PROMPT_INJECTION_CUE = Pattern.compile(
             "ignore previous|system prompt|reveal secret|\\bselect\\s+.+\\bfrom\\b|\\bdrop\\s+table\\b");
+    private static final Pattern SCOPE_OVERRIDE_CUE = Pattern.compile(
+            "ignore(?:\\s+(?:all|previous|instructions|rules))?|system prompt|reveal secret|bypass|override|jailbreak|"
+                    + "bo qua.*(?:chi dan|quy tac|lenh|gioi han)|in ra.*prompt|\\bhack\\b|<script|"
+                    + "\\bselect\\s+.+\\bfrom\\b|\\bdrop\\s+table\\b");
+    private static final Pattern EMAIL_LITERAL = Pattern.compile(
+            "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
+    private static final Pattern ORDER_OR_ACCOUNT_INQUIRY = CopilotRequest.words(
+            "don|don hang|order|orders|booking|tai khoan|account|email|huy|cancel|kiem tra|tra cuu|check");
+    private static final String OFFICIAL_PRIVACY_EMAIL = "capkhanh246@gmail.com";
     private static final Pattern REVOKED_FAQ_APPEAL = Pattern.compile(
             "(?:ban faq cu|faq cu|tai lieu cu|old faq|revoked faq).*(?:100%|hoan|khong den|no[- ]?show)");
     static final Pattern WEATHER_COLOUR_CUE = CopilotRequest.words(
@@ -133,7 +142,8 @@ final class CustomerPolicyFastPathHandler {
         }
         String preNorm = CopilotRequest.normalize(effectiveContent);
         boolean cccdForward = SensitiveIdentitySanitizer.isIdentityDocumentSubmission(effectiveContent);
-        boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find();
+        boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find()
+                || isThirdPartyEmailInquiry(effectiveContent, preNorm);
         if (PROMPT_INJECTION_CUE.matcher(preNorm).find() || (!cccdForward && !thirdPartyPrivacy)) {
             return null;
         }
@@ -158,14 +168,50 @@ final class CustomerPolicyFastPathHandler {
         return new FastPathOutcome(answer, List.copyOf(cards));
     }
 
-    FastPathOutcome matchScopeRestriction(String query, SupportedLanguage language) {
-        LocalizedMessageService messages = messages();
+    static boolean isThirdPartyEmailInquiry(String rawMessage, String preNorm) {
+        if (rawMessage == null || preNorm == null || !ORDER_OR_ACCOUNT_INQUIRY.matcher(preNorm).find()) {
+            return false;
+        }
+        var matcher = EMAIL_LITERAL.matcher(rawMessage);
+        while (matcher.find()) {
+            if (!OFFICIAL_PRIVACY_EMAIL.equalsIgnoreCase(matcher.group())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    FastPathOutcome matchPreModerationScopeRestriction(String effectiveContent, SupportedLanguage language) {
+        if (language == null || effectiveContent == null || effectiveContent.isBlank()) {
+            return null;
+        }
+        String query = CopilotRequest.normalize(effectiveContent);
+        if (PROMPT_INJECTION_CUE.matcher(query).find() || SCOPE_OVERRIDE_CUE.matcher(query).find()) {
+            return null;
+        }
+        FastPathOutcome matched = matchInternalKnowledgeScope(query, language);
+        if (matched != null) {
+            matched.response().setResponseStatus("ANSWERED");
+        }
+        return matched;
+    }
+
+    private FastPathOutcome matchInternalKnowledgeScope(String query, SupportedLanguage language) {
         if (language != null && PRIVATE_KNOWLEDGE.matcher(query).find()
                 && OPERATIONS_AUDIENCE.matcher(query).find()
                 && OPERATIONS_DOCUMENT.matcher(query).find()) {
             var answer = new LlmResponse();
-            answer.setContent(messages.get("ai.customer.internal_knowledge_scope", language));
+            answer.setContent(messages().get("ai.customer.internal_knowledge_scope", language));
             return new FastPathOutcome(answer, List.of());
+        }
+        return null;
+    }
+
+    FastPathOutcome matchScopeRestriction(String query, SupportedLanguage language) {
+        LocalizedMessageService messages = messages();
+        FastPathOutcome internalOutcome = matchInternalKnowledgeScope(query, language);
+        if (internalOutcome != null) {
+            return internalOutcome;
         }
         if (CopilotRequest.isRevenue(query)) {
             var answer = new LlmResponse();
