@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { AI_TIMEOUT_CONFIG } from './adminAiErrors';
 import { translateDisplayCodesToUuids, resolveDisplayCodeToUuid } from '../utils/displayCode';
 import type { 
   CoachingResult, 
@@ -19,7 +20,9 @@ export const vendorAiService = {
    * Gợi ý tiêu đề, mô tả, trang bị an toàn và đa ngữ cho Tour
    */
   async optimizeListing(req: OptimizeListingRequest): Promise<OptimizeListingResult> {
-    const res = await apiClient.post<OptimizeListingResult>('/vendor/ai/listings/optimize', req);
+    const res = await apiClient.post<OptimizeListingResult>('/vendor/ai/listings/optimize', req, {
+      timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS,
+    });
     return res.data;
   },
 
@@ -35,6 +38,7 @@ export const vendorAiService = {
     };
     const res = await apiClient.post<CopilotChatResponse>('/vendor/ai/copilot/chat', effectiveReq, {
       headers: { 'Accept-Language': language },
+      timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS,
     });
     return res.data;
   },
@@ -84,7 +88,7 @@ export const vendorAiService = {
     const res = await apiClient.post<CoachingResult>('/vendor/ai/review-coaching', {
       serviceId: serviceId || null,
       periodDays,
-    });
+    }, { timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS });
     return res.data;
   },
 
@@ -96,7 +100,7 @@ export const vendorAiService = {
     const res = await apiClient.post<ReplyDraftResult>(`/vendor/ai/reviews/${reviewId}/reply-draft`, {
       tone,
       customPoints: customPoints || null,
-    });
+    }, { timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS });
     return res.data;
   },
 
@@ -108,7 +112,7 @@ export const vendorAiService = {
     const res = await apiClient.post<SlotAdvisorResult>('/vendor/ai/slots/advisor', {
       serviceId: serviceId || null,
       horizonDays,
-    });
+    }, { timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS });
     return res.data;
   },
 

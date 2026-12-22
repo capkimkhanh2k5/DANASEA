@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.infrastructure.quyet.AiExecutionBudgetFilter;
+import com.danasea.backend.modules.ai.infrastructure.quyet.AiExecutionBudgetProperties;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -53,5 +54,63 @@ class AiExecutionBudgetTest {
             }
             assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(1))).isFalse();
         }
+    }
+
+    @Test void copilotRoutesDefaultToThirtySecondBudget() throws Exception {
+        var beans = new StaticListableBeanFactory();
+        var filter = new AiExecutionBudgetFilter(beans.getBeanProvider(MeterRegistry.class),
+                beans.getBeanProvider(ObjectMapper.class), beans.getBeanProvider(LocalizedMessageService.class));
+
+        for (String path : new String[] { "/api/vendor/ai/copilot/chat", "/api/admin/ai/copilot/chat" }) {
+            var request = new MockHttpServletRequest("POST", path);
+            filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+                assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(29))).isTrue();
+                assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(31))).isFalse();
+            });
+        }
+    }
+
+    @Test void budgetFilterRespectsConfiguredTimeoutOverrides() throws Exception {
+        var beans = new StaticListableBeanFactory();
+        var customProps = new AiExecutionBudgetProperties(
+                Duration.ofSeconds(90),
+                Duration.ofSeconds(45),
+                Duration.ofSeconds(18),
+                10,
+                4);
+        var filter = new AiExecutionBudgetFilter(
+                beans.getBeanProvider(MeterRegistry.class),
+                beans.getBeanProvider(ObjectMapper.class),
+                beans.getBeanProvider(LocalizedMessageService.class),
+                customProps);
+
+        filter.doFilter(new MockHttpServletRequest("POST", "/api/assistant/chat"), new MockHttpServletResponse(),
+                (req, res) -> {
+                    assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(89))).isTrue();
+                    assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(91))).isFalse();
+                });
+
+        for (String path : new String[] { "/api/vendor/ai/copilot/chat", "/api/admin/ai/copilot/chat" }) {
+            filter.doFilter(new MockHttpServletRequest("POST", path), new MockHttpServletResponse(),
+                    (req, res) -> {
+                        assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(44))).isTrue();
+                        assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(46))).isFalse();
+                    });
+        }
+
+        filter.doFilter(new MockHttpServletRequest("POST", "/api/ai/search"), new MockHttpServletResponse(),
+                (req, res) -> {
+                    assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(17))).isTrue();
+                    assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(19))).isFalse();
+                });
+    }
+
+    @Test void invalidOrNullBudgetPropertiesFallBackToSafeDefaults() {
+        var props = new AiExecutionBudgetProperties(null, Duration.ZERO, Duration.ofSeconds(-5), 0, -2);
+        assertThat(props.assistantTimeout()).isEqualTo(Duration.ofSeconds(120));
+        assertThat(props.copilotTimeout()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(props.featureTimeout()).isEqualTo(Duration.ofSeconds(12));
+        assertThat(props.maxConcurrentRequests()).isEqualTo(8);
+        assertThat(props.maxModelCalls()).isEqualTo(6);
     }
 }
