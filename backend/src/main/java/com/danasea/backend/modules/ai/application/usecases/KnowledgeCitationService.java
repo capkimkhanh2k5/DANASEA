@@ -59,6 +59,151 @@ final class KnowledgeCitationService {
         }
     }
 
+    List<AssistantArtifact> mergeCustomerKnowledgeCards(List<AssistantArtifact> cards) {
+        if (cards == null || cards.isEmpty()) {
+            return List.of();
+        }
+        long knowledgeCardCount = cards.stream()
+                .filter(c -> "KNOWLEDGE_SOURCES".equals(c.type()))
+                .count();
+        if (knowledgeCardCount <= 1) {
+            return cards;
+        }
+        int firstKnowledgeIdx = -1;
+        AssistantArtifact firstKnowledgeCard = null;
+        AssistantArtifact baseWithResults = null;
+        Map<String, Map<String, Object>> dedupedResults = new LinkedHashMap<>();
+        Map<String, AssistantArtifact.Source> sourceByRef = new LinkedHashMap<>();
+        Map<String, AssistantArtifact.Source> sourceById = new LinkedHashMap<>();
+
+        for (int i = 0; i < cards.size(); i++) {
+            AssistantArtifact card = cards.get(i);
+            if (!"KNOWLEDGE_SOURCES".equals(card.type())) {
+                continue;
+            }
+            if (firstKnowledgeIdx < 0) {
+                firstKnowledgeIdx = i;
+                firstKnowledgeCard = card;
+            }
+            if (card.sources() != null) {
+                for (AssistantArtifact.Source s : card.sources()) {
+                    if (s.reference() != null && !s.reference().isBlank()) {
+                        sourceByRef.putIfAbsent(s.reference(), s);
+                    }
+                    if (s.id() != null && !s.id().isBlank()) {
+                        sourceById.putIfAbsent(s.id(), s);
+                    }
+                }
+            }
+            Object rawResults = card.facts() == null ? null : card.facts().get("results");
+            if (rawResults instanceof List<?> items && !items.isEmpty()) {
+                if (baseWithResults == null) {
+                    baseWithResults = card;
+                }
+                for (Object obj : items) {
+                    if (!(obj instanceof Map<?, ?> rawMap)) {
+                        continue;
+                    }
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    rawMap.forEach((k, v) -> entry.put(String.valueOf(k), v));
+                    String docId = String.valueOf(entry.getOrDefault("docId", ""));
+                    String sectionId = String.valueOf(entry.getOrDefault("sectionId", ""));
+                    String locale = String.valueOf(entry.getOrDefault("locale", ""));
+                    String key = docId + "#" + sectionId + "#" + locale;
+                    Map<String, Object> existing = dedupedResults.get(key);
+                    if (existing == null || numericScore(entry) > numericScore(existing)) {
+                        dedupedResults.put(key, entry);
+                    }
+                }
+            }
+        }
+
+        AssistantArtifact consolidated;
+        if (dedupedResults.isEmpty()) {
+            consolidated = firstKnowledgeCard;
+        } else {
+            List<Map<String, Object>> sorted = new ArrayList<>(dedupedResults.values());
+            sorted.sort((a, b) -> Double.compare(numericScore(b), numericScore(a)));
+            if (sorted.size() > MAX_MERGED_SOURCES) {
+                sorted = new ArrayList<>(sorted.subList(0, MAX_MERGED_SOURCES));
+            }
+            boolean anyFallback = sorted.stream()
+                    .anyMatch(item -> Boolean.TRUE.equals(item.get("localeFallback")));
+            String mergedStatus = anyFallback ? "LOCALE_FALLBACK_AVAILABLE" : "OK";
+
+            AssistantArtifact base = baseWithResults != null ? baseWithResults : firstKnowledgeCard;
+            Map<String, Object> mergedFacts = base.facts() == null
+                    ? new LinkedHashMap<>()
+                    : new LinkedHashMap<>(base.facts());
+            mergedFacts.put("status", mergedStatus);
+            mergedFacts.put("results", List.copyOf(sorted));
+            mergedFacts.put("resultCount", sorted.size());
+
+            List<AssistantArtifact.Source> mergedSources = new ArrayList<>();
+            Set<String> seenRefs = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> item : sorted) {
+                String docId = String.valueOf(item.getOrDefault("docId", ""));
+                String sectionId = String.valueOf(item.getOrDefault("sectionId", ""));
+                String canonicalUrl = String.valueOf(item.getOrDefault("canonicalUrl", ""));
+                String sourceId = sectionId.isBlank() ? docId : docId + "#" + sectionId;
+                AssistantArtifact.Source existing = !canonicalUrl.isBlank()
+                        ? sourceByRef.get(canonicalUrl)
+                        : null;
+                if (existing == null && !sourceId.isBlank()) {
+                    existing = sourceById.get(sourceId);
+                }
+                if (existing != null) {
+                    if (seenRefs.add(existing.reference())) {
+                        mergedSources.add(existing);
+                    }
+                } else if (canonicalUrl.startsWith("/policy/") && seenRefs.add(canonicalUrl)) {
+                    mergedSources.add(new AssistantArtifact.Source(
+                            sourceId.isBlank() ? base.id() : sourceId,
+                            "KNOWLEDGE_DOCUMENT",
+                            canonicalUrl,
+                            java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)));
+                }
+            }
+            consolidated = new AssistantArtifact(
+                    base.id(),
+                    base.type(),
+                    base.tool(),
+                    mergedStatus,
+                    Map.copyOf(mergedFacts),
+                    List.copyOf(mergedSources),
+                    base.actions(),
+                    base.requiredInputs(),
+                    base.generatedTextVerified());
+        }
+
+        List<AssistantArtifact> output = new ArrayList<>(cards.size());
+        for (int i = 0; i < cards.size(); i++) {
+            AssistantArtifact card = cards.get(i);
+            if (!"KNOWLEDGE_SOURCES".equals(card.type())) {
+                output.add(card);
+            } else if (i == firstKnowledgeIdx && consolidated != null) {
+                output.add(consolidated);
+            }
+        }
+        return List.copyOf(output);
+    }
+
+    private static double numericScore(Map<String, Object> item) {
+        if (item == null) {
+            return 0.0;
+        }
+        Object raw = item.get("score");
+        if (raw instanceof Number n) {
+            return n.doubleValue();
+        }
+        if (raw != null) {
+            try {
+                return Double.parseDouble(String.valueOf(raw));
+            } catch (NumberFormatException ignored) { }
+        }
+        return 0.0;
+    }
+
     boolean isWeatherKnowledgeQuery(String query) {
         String normQuery = CopilotRequest.normalize(query);
         return normQuery.contains("thoi tiet") || normQuery.contains("weather") || normQuery.contains("canh bao");

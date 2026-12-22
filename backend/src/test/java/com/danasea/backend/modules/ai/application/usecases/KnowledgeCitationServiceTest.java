@@ -99,4 +99,47 @@ class KnowledgeCitationServiceTest {
         assertThat(ok).hasSize(1);
         assertThat(ok.getFirst().type()).isEqualTo("KNOWLEDGE_SOURCES");
     }
+
+    @Test
+    void mergesMultipleCustomerKnowledgeCardsIntoOneDedupedCardCappedAtFive() {
+        var now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        AssistantArtifact weatherToolCard = new AssistantArtifact(
+                "tool-1", "WEATHER_SUMMARY", "get_weather_forecast", "AVAILABLE",
+                Map.of(), List.of(), List.of(), List.of(), false);
+        AssistantArtifact ks1 = new AssistantArtifact(
+                "ks-1", "KNOWLEDGE_SOURCES", "search_knowledge", "OK",
+                Map.of("status", "OK", "requestedLocale", "vi", "results", List.of(
+                        Map.of("docId", "customer-refund-support", "sectionId", "dispute-and-refund-status", "locale", "vi", "score", 4.5, "canonicalUrl", "/policy/refund#dispute-and-refund-status", "localeFallback", false),
+                        Map.of("docId", "customer-refund-support", "sectionId", "cancellation-preview", "locale", "vi", "score", 4.0, "canonicalUrl", "/policy/refund#cancellation-preview", "localeFallback", false),
+                        Map.of("docId", "customer-weather", "sectionId", "assessment-colours", "locale", "vi", "score", 1.2, "canonicalUrl", "/policy/safety#assessment-colours", "localeFallback", false))),
+                List.of(
+                        new AssistantArtifact.Source("customer-refund-support#dispute-and-refund-status", "KNOWLEDGE_DOCUMENT", "/policy/refund#dispute-and-refund-status", now),
+                        new AssistantArtifact.Source("customer-refund-support#cancellation-preview", "KNOWLEDGE_DOCUMENT", "/policy/refund#cancellation-preview", now),
+                        new AssistantArtifact.Source("customer-weather#assessment-colours", "KNOWLEDGE_DOCUMENT", "/policy/safety#assessment-colours", now)),
+                List.of(), List.of(), false);
+        AssistantArtifact ks2 = new AssistantArtifact(
+                "ks-2", "KNOWLEDGE_SOURCES", "search_knowledge", "OK",
+                Map.of("status", "OK", "requestedLocale", "vi", "results", List.of(
+                        Map.of("docId", "customer-refund-support", "sectionId", "dispute-and-refund-status", "locale", "vi", "score", 6.0, "canonicalUrl", "/policy/refund#dispute-and-refund-status", "localeFallback", false),
+                        Map.of("docId", "customer-refund-support", "sectionId", "reschedule-request", "locale", "vi", "score", 3.5, "canonicalUrl", "/policy/refund#reschedule-request", "localeFallback", false),
+                        Map.of("docId", "customer-booking-check-in", "sectionId", "group-and-waiver", "locale", "vi", "score", 2.8, "canonicalUrl", "/policy/booking-guide#group-and-waiver", "localeFallback", false),
+                        Map.of("docId", "customer-privacy-account", "sectionId", "data-requests", "locale", "vi", "score", 2.1, "canonicalUrl", "/policy/privacy#data-requests", "localeFallback", false))),
+                List.of(
+                        new AssistantArtifact.Source("customer-refund-support#dispute-and-refund-status", "KNOWLEDGE_DOCUMENT", "/policy/refund#dispute-and-refund-status", now),
+                        new AssistantArtifact.Source("customer-refund-support#reschedule-request", "KNOWLEDGE_DOCUMENT", "/policy/refund#reschedule-request", now),
+                        new AssistantArtifact.Source("customer-booking-check-in#group-and-waiver", "KNOWLEDGE_DOCUMENT", "/policy/booking-guide#group-and-waiver", now),
+                        new AssistantArtifact.Source("customer-privacy-account#data-requests", "KNOWLEDGE_DOCUMENT", "/policy/privacy#data-requests", now)),
+                List.of(), List.of(), false);
+
+        List<AssistantArtifact> merged = service.mergeCustomerKnowledgeCards(List.of(weatherToolCard, ks1, ks2));
+        assertThat(merged).hasSize(2);
+        assertThat(merged.get(0).type()).isEqualTo("WEATHER_SUMMARY");
+        AssistantArtifact mergedKs = merged.get(1);
+        assertThat(mergedKs.type()).isEqualTo("KNOWLEDGE_SOURCES");
+        assertThat(mergedKs.status()).isEqualTo("OK");
+        assertThat(mergedKs.sources()).hasSize(KnowledgeCitationService.MAX_MERGED_SOURCES);
+        assertThat(mergedKs.sources().getFirst().reference()).isEqualTo("/policy/refund#dispute-and-refund-status");
+        assertThat(mergedKs.sources().stream().map(AssistantArtifact.Source::reference))
+                .doesNotContain("/policy/safety#assessment-colours");
+    }
 }

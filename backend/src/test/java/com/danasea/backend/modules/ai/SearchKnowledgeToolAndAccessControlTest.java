@@ -279,6 +279,19 @@ class SearchKnowledgeToolAndAccessControlTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void afternoonSlotEnglishQueryMeetsRelevanceThresholdOnEnglishRescheduleSection() {
+        String title = com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer.enrichForIndex(
+                "Request a different date or time");
+        String body = com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer.enrichForIndex(
+                "Reschedule requests can move a confirmed booking to another departure date or time slot before departure cutoff.");
+        String query = "miss shared snorkeling boat move to afternoon slot";
+        assertTrue(com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer
+                .meetsRelevanceThreshold(query, title, body));
+        assertTrue(com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer
+                .relevanceScoreFromEnriched(query, title, body) >= 3.5);
+    }
+
     private static boolean hasToolNamed(AIToolRegistry registry, String name) {
         return registry.getToolDefinitions().stream()
                 .anyMatch(def -> name.equals(def.get("name")));

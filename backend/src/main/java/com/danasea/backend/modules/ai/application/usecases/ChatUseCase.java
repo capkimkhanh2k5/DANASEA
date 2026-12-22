@@ -590,6 +590,7 @@ public class ChatUseCase {
     }
 
     private LlmResponse finish(UUID conversationId, LlmResponse response, List<AssistantArtifact> cards, ObjectNode state, String route) {
+        cards = knowledgeCitationService.mergeCustomerKnowledgeCards(cards);
         List<String> cardTools = cards.stream().map(AssistantArtifact::tool).filter(Objects::nonNull).toList();
         log.info("AI_CHAT_ROUTE_TRACE role=CUSTOMER conversationId={} route={} toolCount={} tools={}",
                 conversationId, route, cardTools.size(), cardTools);
