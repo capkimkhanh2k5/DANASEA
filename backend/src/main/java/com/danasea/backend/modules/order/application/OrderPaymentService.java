@@ -96,6 +96,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -112,6 +113,8 @@ import java.util.stream.Collectors;
 public class OrderPaymentService {
 
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,100}");
+    private static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter VNPAY_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private CommissionPolicyPort configuredCommission;
     private FlashSaleBookingPort flashSale;
     @Autowired
@@ -1601,24 +1604,31 @@ public class OrderPaymentService {
         String queryRef = snapshot.getProvider() == PaymentProvider.PAYOS
                 ? (snapshot.getPayosOrderCode() != null ? String.valueOf(snapshot.getPayosOrderCode()) : snapshot.getProviderOrderId())
                 : snapshot.getProviderOrderId();
-        String queryDate = snapshot.getProviderTransactionDate();
+        String rawTransactionDate = snapshot.getProviderTransactionDate();
+        String queryDate = rawTransactionDate != null ? rawTransactionDate.trim() : null;
+        boolean usedFallbackQueryDate = false;
         if (snapshot.getProvider() == PaymentProvider.VNPAY
                 && (queryDate == null || queryDate.isBlank())
                 && snapshot.getCreatedAt() != null) {
             queryDate = snapshot.getCreatedAt()
-                    .atZoneSameInstant(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+                    .atZoneSameInstant(VNPAY_ZONE)
+                    .format(VNPAY_DATE_FORMAT);
+            usedFallbackQueryDate = true;
+            log.warn("VNPay payment {} is missing persisted providerTransactionDate; falling back to createdAt {} -> {}",
+                    snapshot.getId(), snapshot.getCreatedAt(), queryDate);
         }
+        final String resolvedQueryDate = queryDate;
+        final boolean backfillTransactionDate = usedFallbackQueryDate;
 
         PaymentCaptureResult result;
         try {
             if (queryRef == null || queryRef.isBlank()
-                    || (snapshot.getProvider() == PaymentProvider.VNPAY && (queryDate == null || queryDate.isBlank()))) {
+                    || (snapshot.getProvider() == PaymentProvider.VNPAY && (resolvedQueryDate == null || resolvedQueryDate.isBlank()))) {
                 throw new PaymentGatewayException("Persisted gateway reference and transaction date are required.");
             }
             result = snapshot.getProvider() == PaymentProvider.PAYPAL && snapshot.getCaptureRequestedAt() != null
                     ? adapter.queryCapture(PaymentProvider.PAYPAL, queryRef)
-                    : adapter.queryPayment(snapshot.getProvider(), queryRef, queryDate);
+                    : adapter.queryPayment(snapshot.getProvider(), queryRef, resolvedQueryDate);
         } catch (Exception ex) {
             return recordReconciliationFailure(snapshot, "GATEWAY_QUERY_AWAITING_VERIFICATION: " + ex.getMessage());
         }
@@ -1638,6 +1648,10 @@ public class OrderPaymentService {
                 if (result != null && result.success() && "COMPLETED".equalsIgnoreCase(result.status())) {
                     validateCaptureResult(payment, result);
                     payment.setPaidAt(result.paidAt());
+                    if (backfillTransactionDate
+                            && (payment.getProviderTransactionDate() == null || payment.getProviderTransactionDate().isBlank())) {
+                        payment.setProviderTransactionDate(resolvedQueryDate);
+                    }
                     applyPaymentSuccess(payment, order, result.captureId(), null, null);
                     recordReconciliationAudit(payment, "RECONCILE_PAYMENT_SUCCESS");
                     return true;
