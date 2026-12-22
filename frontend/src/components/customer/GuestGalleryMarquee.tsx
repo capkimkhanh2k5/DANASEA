@@ -195,6 +195,9 @@ export const GuestGalleryMarquee: React.FC = () => {
     return <div ref={containerRef} className="min-h-px" aria-hidden="true" />;
   }
 
+  const row1Duration = Math.max(75, row1.length * 9);
+  const row2Duration = Math.max(75, row2.length * 9);
+
   return (
     <div ref={containerRef} className="py-8 sm:py-12 overflow-hidden bg-transparent">
       <style>{`
@@ -210,13 +213,13 @@ export const GuestGalleryMarquee: React.FC = () => {
           display: flex;
           width: max-content;
           will-change: transform;
-          animation: marquee-scroll-left 50s linear infinite;
+          animation: marquee-scroll-left 80s linear infinite;
         }
         .danasea-track-right {
           display: flex;
           width: max-content;
           will-change: transform;
-          animation: marquee-scroll-right 50s linear infinite;
+          animation: marquee-scroll-right 80s linear infinite;
         }
         .danasea-track-left:hover,
         .danasea-track-right:hover {
@@ -226,7 +229,10 @@ export const GuestGalleryMarquee: React.FC = () => {
 
       {/* Row 1: Left */}
       <div className="flex overflow-hidden mb-4 sm:mb-6">
-        <div className="danasea-track-left flex gap-4 sm:gap-6 pl-4">
+        <div
+          className="danasea-track-left flex gap-4 sm:gap-6 pl-4"
+          style={{ animationDuration: `${row1Duration}s` }}
+        >
           {[...row1, ...row1].map((card, idx) => (
             <div
               key={`r1-${idx}`}
@@ -255,7 +261,10 @@ export const GuestGalleryMarquee: React.FC = () => {
 
       {/* Row 2: Right */}
       <div className="flex overflow-hidden">
-        <div className="danasea-track-right flex gap-4 sm:gap-6 pl-4">
+        <div
+          className="danasea-track-right flex gap-4 sm:gap-6 pl-4"
+          style={{ animationDuration: `${row2Duration}s` }}
+        >
           {[...row2, ...row2].map((card, idx) => (
             <div
               key={`r2-${idx}`}
