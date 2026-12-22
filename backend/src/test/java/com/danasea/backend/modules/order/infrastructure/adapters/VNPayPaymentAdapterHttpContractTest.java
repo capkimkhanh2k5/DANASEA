@@ -270,6 +270,71 @@ class VNPayPaymentAdapterHttpContractTest {
     }
 
     @Test
+    void unsignedRefundErrorPreservesOnlyTheGatewayCode() {
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "{\"vnp_ResponseCode\":\"94\",\"vnp_Message\":\"sensitive refund detail\"}"));
+        GatewayRefundRequest request = new GatewayRefundRequest(PaymentProvider.VNPAY, "987654321", "ORDER1",
+                "20261222095137", new BigDecimal("650000"), "VND", true, "REFUND1");
+
+        assertThatThrownBy(() -> adapter.requestRefund(request))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay Refund gateway error 94: missing signature");
+    }
+
+    @Test
+    void unsignedErrorWithMalformedCodeOrWhitespaceSignatureDropsCode() {
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "{\"vnp_ResponseCode\":\"99\\nFORGED\",\"vnp_SecureHash\":\"   \"}"));
+
+        assertThatThrownBy(() -> adapter.queryPayment(PaymentProvider.VNPAY, "ORDER1", "20261222095137"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay QueryDR: missing signature");
+
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "{\"vnp_ResponseCode\":\"999\"}"));
+
+        assertThatThrownBy(() -> adapter.queryPayment(PaymentProvider.VNPAY, "ORDER1", "20261222095137"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay QueryDR: missing signature");
+    }
+
+    @Test
+    void mismatchedCommandIsRejectedAfterSignatureVerification() throws Exception {
+        GatewayRefundRequest request = new GatewayRefundRequest(PaymentProvider.VNPAY, "987654321", "ORDER-ACCEPT-1",
+                "20261102120000", new BigDecimal("1000000"), "VND", true, "REFUND-REQ-ACCEPT-1");
+
+        ObjectNode queryWithRefundCommand = (ObjectNode) MAPPER.readTree(loadFixture("vnpay-query-completed.json"));
+        queryWithRefundCommand.put("vnp_Command", "refund");
+        rehash(queryWithRefundCommand, true);
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, queryWithRefundCommand.toString()));
+
+        assertThatThrownBy(() -> adapter.queryRefund(request, "REFUND-ACCEPT-1"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay QueryDR: command mismatch");
+
+        ObjectNode refundWithQueryCommand = (ObjectNode) MAPPER.readTree(loadFixture("vnpay-refund-pending.json"));
+        refundWithQueryCommand.put("vnp_Command", "querydr");
+        rehash(refundWithQueryCommand, false);
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, refundWithQueryCommand.toString()));
+
+        assertThatThrownBy(() -> adapter.requestRefund(request))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay Refund: command mismatch");
+    }
+
+    @Test
+    void nonObjectApiResponseIsRejected() {
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "[]"));
+
+        assertThatThrownBy(() -> adapter.queryPayment(PaymentProvider.VNPAY, "ORDER1", "20261222095137"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay QueryDR: invalid response payload");
+    }
+
+    @Test
     void tamperedResponseFieldsAreRejected() throws Exception {
         String querydrJson = loadFixture("vnpay-query-completed.json");
         ObjectNode rootNode = (ObjectNode) MAPPER.readTree(querydrJson);

@@ -356,11 +356,19 @@ public class VNPayPaymentAdapter implements PaymentGatewayPort {
 
     private void verifyApiResponse(JsonNode root, boolean query) {
         String operation = query ? "VNPay QueryDR" : "VNPay Refund";
-        String signature = root.path("vnp_SecureHash").asText("");
+        if (root == null || !root.isObject()) {
+            log.warn("{} response rejected: invalid JSON object payload", operation);
+            throw new PaymentGatewayException(operation + ": invalid response payload");
+        }
+        String rawCode = root.path("vnp_ResponseCode").asText("");
+        String sanitizedCode = rawCode.matches("[0-9]{2}") ? rawCode : "unknown";
+        String responseId = sanitizeLogToken(root.path("vnp_ResponseId").asText(""));
+        String signature = root.path("vnp_SecureHash").asText("").trim();
         if (signature.isBlank()) {
             // Unsigned gateway errors are diagnostic only. Never echo free-form provider text.
-            String code = root.path("vnp_ResponseCode").asText("");
-            String error = code.matches("[0-9]{2}") && !"00".equals(code) ? " gateway error " + code : "";
+            log.warn("{} response rejected: missing signature (responseCode={}, responseId={})",
+                    operation, sanitizedCode, responseId);
+            String error = rawCode.matches("[0-9]{2}") && !"00".equals(rawCode) ? " gateway error " + rawCode : "";
             throw new PaymentGatewayException(operation + error + ": missing signature");
         }
         List<String> fields = new ArrayList<>(List.of("vnp_ResponseId", "vnp_Command", "vnp_ResponseCode",
@@ -371,14 +379,28 @@ public class VNPayPaymentAdapter implements PaymentGatewayPort {
         String expected = hmacSHA512(vnpayProperties.hashSecret(), raw);
         if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
                 signature.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
+            log.warn("{} response rejected: invalid signature (responseCode={}, responseId={})",
+                    operation, sanitizedCode, responseId);
             throw new PaymentGatewayException(operation + ": invalid signature");
         }
         if (!vnpayProperties.tmnCode().equals(root.path("vnp_TmnCode").asText())) {
+            log.warn("{} response rejected: merchant mismatch (responseCode={}, responseId={})",
+                    operation, sanitizedCode, responseId);
             throw new PaymentGatewayException(operation + ": merchant mismatch");
         }
         if (!(query ? "querydr" : "refund").equals(root.path("vnp_Command").asText())) {
+            log.warn("{} response rejected: command mismatch (responseCode={}, responseId={})",
+                    operation, sanitizedCode, responseId);
             throw new PaymentGatewayException(operation + ": command mismatch");
         }
+    }
+
+    private static String sanitizeLogToken(String value) {
+        if (value == null || value.isBlank()) {
+            return "none";
+        }
+        String trimmed = value.trim();
+        return trimmed.matches("[A-Za-z0-9_-]{1,64}") ? trimmed : "invalid";
     }
 
     private void requireContext(GatewayRefundRequest request) {
