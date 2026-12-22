@@ -1,13 +1,12 @@
 import type { HttpRequestError } from "../../../types/http";
 import { useState, useEffect } from "react";
-import { useLocation, useNavigate, useSearchParams, Navigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams, Navigate, Link } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
 import { clearAuthTransitionState, resolveSafeReturnTo } from "../../../services/sessionEvents";
-import { AuthCinematicBackdrop } from "../../../components/customer/AuthCinematicBackdrop";
 import { GoogleLoginButton } from "../../../components/customer/GoogleLoginButton";
 import type { User, Role } from "../../../types";
 import {
@@ -873,10 +872,7 @@ export function Auth() {
   }
 
   return (
-    <main className="w-full min-h-screen flex items-center justify-center relative px-4 pt-24 pb-12 sm:pt-28 sm:pb-16 overflow-y-auto">
-      {/* Dynamic Auto-Rotating Coastal Scene Backdrop with Dark Cinematic Scrim */}
-      <AuthCinematicBackdrop autoRotateInterval={6500} />
-
+    <main className="w-full min-h-screen bg-white grid grid-cols-1 lg:grid-cols-[3fr_2fr]">
       {/* Solid Green Success Toast */}
       {showSuccessToast && (
         <aside
@@ -891,30 +887,75 @@ export function Auth() {
         </aside>
       )}
 
-      {/* Focused Center Auth Card */}
-      <div className="w-full max-w-[440px] relative z-10 mx-auto my-auto">
-        <div className="w-full bg-white rounded-2xl shadow-xl shadow-slate-950/20 border border-slate-200/90 p-6 sm:p-7 space-y-4">
-          {/* Top Brand & Context Header */}
-          <div className="flex items-center justify-between pb-1">
-            <div className="flex items-center gap-2.5">
-              <img
-                alt="DANASEA"
-                width={32}
-                height={32}
-                fetchPriority="high"
-                decoding="async"
-                className="h-8 w-8 object-contain shrink-0"
-                src="/images/danasea-logo-sm.png"
-              />
-              <span className="text-lg font-black tracking-tight text-slate-900">
-                DANASEA
-              </span>
-            </div>
-          </div>
+      {/* Left Full-Bleed Visual Panel */}
+      <section
+        aria-label="Giới thiệu DANASEA"
+        className="hidden lg:flex relative flex-col justify-between p-12 bg-slate-900 text-white overflow-hidden"
+      >
+        <img
+          src="/images/scenes/mykhe-danang-1.jpg"
+          alt="Bãi biển Mỹ Khê và bán đảo Sơn Trà, Đà Nẵng"
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-slate-950/60"
+        />
 
+        <Link
+          to="/"
+          className="relative z-10 inline-flex items-center gap-2 self-start text-sm font-semibold text-white/90 hover:text-white transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Về trang chủ</span>
+        </Link>
+
+        <div className="relative z-10 max-w-md space-y-3">
+          <h2 className="text-3xl font-bold leading-tight tracking-tight text-white">
+            Khám phá vịnh Đà Nẵng
+          </h2>
+          <p className="text-sm text-white/95 leading-relaxed">
+            Đặt lịch tour biển trực tuyến với lịch khởi hành thực, vé QR điện tử và thông tin an toàn hàng hải.
+          </p>
+        </div>
+      </section>
+
+      {/* Right Full-Height Form Panel (40%) */}
+      <div className="flex flex-col justify-between min-h-screen bg-white px-6 py-7 sm:px-10 lg:px-12">
+        {/* Top Brand & Mode Switcher Bar */}
+        <div className="w-full max-w-[400px] mx-auto flex items-center justify-between">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 hover:opacity-85 transition-opacity"
+          >
+            <img
+              alt="DANASEA"
+              width={28}
+              height={28}
+              fetchPriority="high"
+              decoding="async"
+              className="h-7 w-7 object-contain shrink-0"
+              src="/images/danasea-logo-sm.png"
+            />
+            <span className="text-base font-bold tracking-tight text-slate-900">
+              DANASEA
+            </span>
+          </Link>
+
+          <Link
+            to="/"
+            className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Trang chủ</span>
+          </Link>
+        </div>
+
+        {/* Center Main Form Content */}
+        <div className="w-full max-w-[400px] mx-auto my-auto py-8 space-y-6">
           {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
           <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
               {activeTab === "login"
                 ? "Đăng nhập tài khoản"
                 : activeTab === "register"
@@ -926,12 +967,12 @@ export function Auth() {
                 : "Hoàn tất đặt lại mật khẩu"}
             </h1>
             {activeTab === "forgot_password" && forgotStep === "email" && (
-              <p className="text-xs text-slate-500 leading-relaxed mt-1">
+              <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
                 Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.
               </p>
             )}
             {activeTab === "forgot_password" && forgotStep === "otp" && (
-              <p className="text-xs text-slate-500 leading-relaxed mt-1">
+              <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
                 Nhập mã 6 chữ số gửi đến {forgotEmail} và mật khẩu mới.
               </p>
             )}
@@ -1013,8 +1054,8 @@ export function Auth() {
 
           {/* TAB 1: LOGIN */}
           {activeTab === "login" && (
-            <div className="space-y-3.5 block">
-              <form className="space-y-3" onSubmit={handleLoginSubmit}>
+            <div className="space-y-4 block">
+              <form className="space-y-3.5" onSubmit={handleLoginSubmit}>
                 <div className="space-y-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">
                     Địa chỉ Email
@@ -1629,6 +1670,19 @@ export function Auth() {
             </div>
           )}
         </div>
+
+        {/* Bottom Legal Footer Strip */}
+        <footer className="w-full max-w-[400px] mx-auto pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>© 2026 DANASEA</span>
+          <div className="flex items-center gap-4">
+            <Link to="/terms" className="hover:text-slate-800 transition-colors">
+              Điều khoản
+            </Link>
+            <Link to="/privacy" className="hover:text-slate-800 transition-colors">
+              Bảo mật
+            </Link>
+          </div>
+        </footer>
       </div>
     </main>
   );
