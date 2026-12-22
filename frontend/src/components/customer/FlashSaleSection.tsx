@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FlashSaleExperience } from '../../data/customerHomeData';
 import { useWishlistStore } from '../../store/useWishlistStore';
@@ -6,13 +6,20 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 import { Clock, Star, MapPin } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
 import { FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
+import {
+  computeFlashSaleCountdown,
+  getServerNowMs,
+  isSameFlashSaleCountdownDisplay,
+  subscribeFlashSaleTick,
+} from '../../utils/flashSaleCountdown';
 import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
 interface FlashSaleSectionProps {
   experiences?: FlashSaleExperience[];
+  onExpired?: () => void;
 }
 
-export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {}) {
+export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSectionProps = {}) {
   const navigate = useNavigate();
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const { language, t } = useLanguageStore();
@@ -35,27 +42,65 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
     return () => observer.disconnect();
   }, []);
 
-  // Real-time backend-synchronized countdown: derives from active flash sale endTime
+  const parsedEndTimes = useMemo(
+    () =>
+      experiences
+        .map((item) => (item.endTime ? Date.parse(item.endTime) : Number.NaN))
+        .filter((ts) => Number.isFinite(ts))
+        .sort((a, b) => a - b),
+    [experiences],
+  );
+
+  // Real-time backend-synchronized countdown: derives from earliest active flash sale endTime
   const calculateTimeLeft = useCallback(() => {
-    const targetTime = experiences[0]?.endTime ? new Date(experiences[0].endTime).getTime() : 0;
-    const now = Date.now();
-    const diff = Math.max(0, Math.floor((targetTime - now) / 1000));
-    return {
-      hours: Math.floor(diff / 3600),
-      minutes: Math.floor((diff % 3600) / 60),
-      seconds: diff % 60,
-    };
-  }, [experiences]);
+    const now = getServerNowMs();
+    const targetTime = parsedEndTimes.find((ts) => ts > now) ?? 0;
+    return computeFlashSaleCountdown(targetTime, now);
+  }, [parsedEndTimes]);
 
   const [timeLeft, setTimeLeft] = useState(calculateTimeLeft);
+  const hadActiveRef = useRef(timeLeft.totalSeconds > 0);
+  const notifiedExpiredRef = useRef(false);
 
   useEffect(() => {
-    setTimeLeft(calculateTimeLeft());
-    const timer = setInterval(() => {
-      setTimeLeft(calculateTimeLeft());
-    }, 1000);
-    return () => clearInterval(timer);
+    hadActiveRef.current = calculateTimeLeft().totalSeconds > 0;
+    notifiedExpiredRef.current = false;
   }, [calculateTimeLeft]);
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+
+    const update = () => {
+      if (!active) return;
+      const next = calculateTimeLeft();
+      setTimeLeft((prev) => (isSameFlashSaleCountdownDisplay(prev, next) ? prev : next));
+      if (next.totalSeconds > 0) {
+        hadActiveRef.current = true;
+      } else {
+        if (hadActiveRef.current && !notifiedExpiredRef.current) {
+          notifiedExpiredRef.current = true;
+          onExpired?.();
+        }
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
+      }
+    };
+
+    const initial = calculateTimeLeft();
+    setTimeLeft((prev) => (isSameFlashSaleCountdownDisplay(prev, initial) ? prev : initial));
+    if (initial.totalSeconds > 0) {
+      hadActiveRef.current = true;
+      unsubscribe = subscribeFlashSaleTick(update);
+    }
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [calculateTimeLeft, onExpired]);
 
   const formatNumber = (num: number) => String(num).padStart(2, '0');
 
@@ -74,38 +119,58 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
         </div>
 
         {/* Countdown Clock */}
-        <div className="flex items-center gap-3 bg-white px-4 py-2 rounded-2xl border border-slate-200/90 shrink-0 self-start sm:self-auto">
-          <div className="flex items-center gap-1.5 text-amber-700 font-semibold text-[13px]">
-            <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>{t.flashSale.endsIn}</span>
-          </div>
-          <div className="flex items-center gap-1 font-bold text-sm tabular-nums">
-            <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.hours)}h</span>
-            <span className="text-slate-400 font-bold">:</span>
-            <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.minutes)}m</span>
-            <span className="text-slate-400 font-bold">:</span>
-            <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.seconds)}s</span>
-          </div>
+        <div
+          role="timer"
+          aria-live="off"
+          aria-label={t.flashSale.countdownAriaLabel}
+          className="flex items-center gap-3 bg-white px-4 py-2 rounded-2xl border border-slate-200/90 shrink-0 self-start sm:self-auto"
+        >
+          {timeLeft.totalSeconds === 0 ? (
+            <div className="flex items-center gap-1.5 text-slate-600 font-semibold text-[13px]">
+              <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+              <span>{t.flashSale.ended}</span>
+            </div>
+          ) : timeLeft.mode === 'days_only' ? (
+            <div className="flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="font-bold text-[13px] text-slate-900 tabular-nums">
+                {t.flashSale.daysLeft.replace('{count}', String(timeLeft.days))}
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 text-amber-700 font-semibold text-[13px]">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>{t.flashSale.endsIn}</span>
+              </div>
+              <div className="flex items-center gap-1 font-bold text-sm tabular-nums">
+                {timeLeft.mode === 'days_hours_minutes' ? (
+                  <>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">
+                      {`${timeLeft.days} ${timeLeft.days === 1 ? t.flashSale.dayUnit : t.flashSale.dayUnitPlural}`}
+                    </span>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.hours)}h</span>
+                    <span className="text-slate-400 font-bold">:</span>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.minutes)}m</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.hours)}h</span>
+                    <span className="text-slate-400 font-bold">:</span>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.minutes)}m</span>
+                    <span className="text-slate-400 font-bold">:</span>
+                    <span className="bg-slate-900 text-white px-2.5 py-1 rounded-md text-[13px]">{formatNumber(timeLeft.seconds)}s</span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
       {/* Flash Sale Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-6">
-        {experiences.length === 0 ? (
-          Array.from({ length: 4 }).map((_, idx) => (
-            <div key={`flash-skeleton-${idx}`} className="bg-white rounded-2xl overflow-hidden border border-slate-200/80 animate-pulse flex flex-col">
-              <div className="aspect-[4/3] bg-slate-200" />
-              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                <div className="space-y-2">
-                  <div className="h-4 bg-slate-200 rounded w-3/4" />
-                  <div className="h-3 bg-slate-200 rounded w-1/2" />
-                </div>
-                <div className="h-5 bg-slate-200 rounded w-1/3" />
-              </div>
-            </div>
-          ))
-        ) : (
-          experiences.map((item, idx) => {
+        {experiences.map((item, idx) => {
           const isSaved = isInWishlist(item.id);
           const title = language === 'en' ? item.titleEn : item.title;
           const category = language === 'en' ? item.categoryEn : item.category;
@@ -235,7 +300,7 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
               </div>
             </div>
           );
-        }))}
+        })}
       </div>
     </div>
   );

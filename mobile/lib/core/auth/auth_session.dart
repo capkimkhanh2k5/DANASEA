@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../l10n/app_localizations.dart';
+import '../utils/flash_sale_countdown.dart';
 
 class AuthFailure implements Exception {
   final String message;
@@ -106,6 +107,12 @@ class AuthSession {
       }
       if (data != null) req.write(jsonEncode(data));
       final response = await req.close().timeout(const Duration(seconds: 60));
+      final dateHeader = response.headers.value(HttpHeaders.dateHeader);
+      if (dateHeader != null && dateHeader.isNotEmpty) {
+        try {
+          FlashSaleCountdown.syncServerClock(HttpDate.parse(dateHeader));
+        } catch (_) {}
+      }
       final text = await utf8.decoder
           .bind(response)
           .join()

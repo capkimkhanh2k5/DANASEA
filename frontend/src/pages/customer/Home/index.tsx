@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 
@@ -21,6 +21,7 @@ import { resolveServicePromotion } from "../../../utils/servicePromotion";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { SEOHead } from "../../../components/common/SEOHead";
 import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
+import { buildSearchUrl, formatLocalDateIso, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
 
 interface ChatMessage {
   chatPrompt: string;
@@ -134,12 +135,9 @@ export function Home() {
   // Search Capsule State
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [selectedRegions, setSelectedRegions] = useState<string[]>(['Mỹ Khê']);
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
-  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => formatLocalDateIso());
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
-  const [selectedTime, setSelectedTime] = useState<string>('05:30');
+  const [selectedTime, setSelectedTime] = useState<string>('');
   const [guests, setGuests] = useState<number>(2);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [mobileSearchTab, setMobileSearchTab] = useState<'region' | 'date' | 'time' | 'guests'>('region');
@@ -179,11 +177,15 @@ export function Home() {
   // Active Flash Sales loaded from real API GET /api/flash-sales/active
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
 
-  useEffect(() => {
+  const refreshActiveFlashSales = useCallback(() => {
     flashSaleService.getActiveFlashSales()
       .then((items) => setActiveFlashSales(items || []))
       .catch(() => setActiveFlashSales([]));
   }, []);
+
+  useEffect(() => {
+    refreshActiveFlashSales();
+  }, [refreshActiveFlashSales]);
 
   // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
   const featuredActivities: ActivityCardData[] = useMemo(() => {
@@ -230,6 +232,7 @@ export function Home() {
         price: promo.effectivePrice,
         originalPrice: promo.strikethroughPrice,
         flashSalePercent: promo.flashSalePercent || undefined,
+        flashSaleEndTime: promo.flashSale?.endsAt ?? null,
         vendorVoucherLabelVi: promo.bestVendorVoucher?.shortLabelVi ?? null,
         vendorVoucherLabelEn: promo.bestVendorVoucher?.shortLabelEn ?? null,
         estimatedAfterVoucherPrice: promo.bestVendorVoucher?.estimatedAfterVoucherPrice ?? null,
@@ -308,18 +311,22 @@ export function Home() {
 
   const handleRegionChange = (region: string) => {
     if (selectedRegions.includes(region)) {
-      if (selectedRegions.length > 1) {
-        setSelectedRegions(selectedRegions.filter(r => r !== region));
-      }
+      setSelectedRegions(selectedRegions.filter(r => r !== region));
     } else {
       setSelectedRegions([...selectedRegions, region]);
     }
   };
 
   const handleSearchExecute = () => {
-    const locParam = selectedRegions.join(',');
     setIsMobileSearchOpen(false);
-    navigate(`/search?location=${encodeURIComponent(locParam)}&q=${encodeURIComponent(locParam)}&date=${encodeURIComponent(selectedDate)}&time=${encodeURIComponent(selectedTime)}&guests=${guests}`);
+    navigate(
+      buildSearchUrl({
+        location: selectedRegions,
+        date: selectedDate,
+        time: selectedTime,
+        guests,
+      }),
+    );
   };
 
   const BEACH_OPTIONS = [
@@ -359,13 +366,6 @@ export function Home() {
       descEn: 'Soft white sand, sunset beach camp',
       img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=160&auto=format&fit=crop&q=80',
     },
-  ];
-
-  const TIME_OPTIONS = [
-    { val: '05:30', label: '05:30' },
-    { val: '08:30', label: '08:30' },
-    { val: '14:30', label: '14:30' },
-    { val: '16:30', label: '16:30' },
   ];
 
   const calendarYear = calendarViewDate.getFullYear();
@@ -466,20 +466,20 @@ export function Home() {
               - Quick Discovery: Subtle frosted trending tags
              ========================================================================= */}
 
-          {/* DESKTOP SEARCH CONTAINER - CAPSULE PILL DESIGN (sm:block) */}
+          {/* DESKTOP SEARCH CONTAINER - CAPSULE PILL DESIGN (md:block) */}
           <div
             ref={searchRef}
             data-ui="search-deck"
-            className="hidden sm:block animate-hero-4 w-full max-w-4xl bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all duration-300 relative z-30"
+            className="hidden md:block animate-hero-4 w-full max-w-4xl bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all duration-300 relative z-30"
           >
             <div className="flex items-center relative">
-              {/* 1. Destination / Địa điểm */}
-              <div className="relative flex-1">
+              {/* 1. Destination / Điểm đến */}
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => toggleDropdown('region')}
                   aria-expanded={activeDropdown === 'region'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'region'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -487,13 +487,13 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
                     {t.hero.search.destination}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
                     {selectedRegions.length > 0
                       ? selectedRegions.join(', ')
-                      : (language === 'en' ? 'Select bays' : 'Chọn điểm đến')}
+                      : t.hero.search.destinationEmpty}
                   </span>
                 </button>
 
@@ -542,7 +542,7 @@ export function Home() {
                                 ? 'bg-sky-600 border-sky-600 text-white'
                                 : 'border-slate-300 bg-white'
                             }`}>
-                              {isSelected && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
+                              {isSelected && <Check className="w-3 h-3 text-white shrink-0" />}
                             </div>
                           </div>
                         );
@@ -555,13 +555,13 @@ export function Home() {
               {/* Inset Divider */}
               <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
 
-              {/* 2. Date / Ngày đi */}
-              <div className="relative flex-1">
+              {/* 2. Date / Ngày trải nghiệm */}
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => toggleDropdown('date')}
                   aria-expanded={activeDropdown === 'date'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'date'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -569,11 +569,11 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
                     {t.hero.search.date}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
-                    {selectedDate || (language === 'en' ? 'Select date' : 'Chọn ngày')}
+                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                    {selectedDate || t.hero.search.dateEmpty}
                   </span>
                 </button>
 
@@ -642,6 +642,21 @@ export function Home() {
                         );
                       })}
                     </div>
+
+                    {selectedDate && (
+                      <div className="pt-2.5 mt-2.5 border-t border-slate-100 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedDate('');
+                            setActiveDropdown(null);
+                          }}
+                          className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer px-2 py-1"
+                        >
+                          {language === 'en' ? 'Clear date (Any date)' : 'Xóa ngày (Bất kỳ ngày nào)'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -650,12 +665,12 @@ export function Home() {
               <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
 
               {/* 3. Time Window / Khung giờ */}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => toggleDropdown('time')}
                   aria-expanded={activeDropdown === 'time'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'time'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -663,22 +678,36 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
-                    {language === 'en' ? 'Time' : 'Khung giờ'}
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
+                    {t.hero.search.time}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
-                    {selectedTime}
+                    {selectedTime || t.hero.search.timeEmpty}
                   </span>
                 </button>
 
                 {/* Popover: Functional Time Slots */}
                 {activeDropdown === 'time' && (
-                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-52 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                  <div className="animate-popover-in absolute top-full left-1/2 -translate-x-1/2 mt-3 w-56 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
                     <p className="text-xs font-bold text-slate-800 mb-2 pb-1.5 border-b border-slate-100">
                       {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
                     </p>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {TIME_OPTIONS.map((slot) => {
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTime('');
+                          setActiveDropdown(null);
+                        }}
+                        className={`col-span-2 flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                          selectedTime === ''
+                            ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                            : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                        }`}
+                      >
+                        <span>{t.hero.search.timeEmpty}</span>
+                      </button>
+                      {SEARCH_TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
                           <button
@@ -707,12 +736,12 @@ export function Home() {
               <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
 
               {/* 4. Guests / Số khách */}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => toggleDropdown('guests')}
                   aria-expanded={activeDropdown === 'guests'}
-                  className={`w-full flex flex-col justify-center px-4 sm:px-5 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
                     activeDropdown === 'guests'
                       ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
                       : activeDropdown !== null
@@ -720,7 +749,7 @@ export function Home() {
                       : 'hover:bg-white/15'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs">
+                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
                     {t.hero.search.guests}
                   </span>
                   <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
@@ -799,8 +828,8 @@ export function Home() {
             </div>
           </div>
 
-          {/* MOBILE SEARCH TRIGGER BAR (block sm:hidden) */}
-          <div data-ui="search-mobile-bar" className="block sm:hidden animate-hero-4 w-full max-w-md mx-auto relative z-30">
+          {/* MOBILE SEARCH TRIGGER BAR (block md:hidden) */}
+          <div data-ui="search-mobile-bar" className="block md:hidden animate-hero-4 w-full max-w-md mx-auto relative z-30">
             <button
               type="button"
               onClick={() => setIsMobileSearchOpen(true)}
@@ -815,9 +844,21 @@ export function Home() {
                     {language === 'en' ? 'Where on Da Nang Coast?' : 'Khám phá biển Đà Nẵng ở đâu?'}
                   </div>
                   <div className="text-[11px] text-white/80 truncate flex items-center gap-1.5 mt-0.5">
-                    <span className="font-semibold text-white">{selectedRegions.join(', ') || 'Điểm đến'}</span>
+                    <span className="font-semibold text-white">
+                      {selectedRegions.join(', ') || t.hero.search.destinationEmpty}
+                    </span>
                     <span>•</span>
-                    <span>{selectedDate.split('-').reverse().slice(0, 2).join('/')}</span>
+                    <span>
+                      {selectedDate
+                        ? selectedDate.split('-').reverse().slice(0, 2).join('/')
+                        : t.hero.search.dateEmpty}
+                    </span>
+                    {selectedTime && (
+                      <>
+                        <span>•</span>
+                        <span>{selectedTime}</span>
+                      </>
+                    )}
                     <span>•</span>
                     <span>{guests} {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}</span>
                   </div>
@@ -831,7 +872,7 @@ export function Home() {
 
           {/* MOBILE SEARCH SHEET MODAL */}
           {isMobileSearchOpen && (
-            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex flex-col justify-end sm:hidden animate-in fade-in duration-200">
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex flex-col justify-end md:hidden animate-in fade-in duration-200">
               <div
                 className="w-full max-h-[90vh] bg-white rounded-t-3xl  flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300"
                 onClick={(e) => e.stopPropagation()}
@@ -864,7 +905,7 @@ export function Home() {
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {language === 'en' ? 'Bays' : 'Điểm đến'}
+                    {t.hero.search.destination}
                   </button>
                   <button
                     type="button"
@@ -875,7 +916,7 @@ export function Home() {
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {language === 'en' ? 'Date' : 'Ngày đi'}
+                    {language === 'en' ? 'Date' : 'Ngày'}
                   </button>
                   <button
                     type="button"
@@ -886,7 +927,7 @@ export function Home() {
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {language === 'en' ? 'Time' : 'Khung giờ'}
+                    {t.hero.search.time}
                   </button>
                   <button
                     type="button"
@@ -897,7 +938,7 @@ export function Home() {
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {language === 'en' ? 'Guests' : 'Số khách'}
+                    {t.hero.search.guests}
                   </button>
                 </div>
 
@@ -940,7 +981,7 @@ export function Home() {
                               <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
                                 isSelected ? 'bg-sky-600 border-sky-600 text-white' : 'border-slate-300 bg-white'
                               }`}>
-                                {isSelected && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
+                                {isSelected && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
                               </div>
                             </div>
                           );
@@ -951,6 +992,18 @@ export function Home() {
 
                   {mobileSearchTab === 'date' && (
                     <div className="space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-500">{t.hero.search.date}</span>
+                        {selectedDate && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDate('')}
+                            className="font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                          >
+                            {language === 'en' ? 'Clear date' : 'Xóa ngày'}
+                          </button>
+                        )}
+                      </div>
                       <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                         <button
                           type="button"
@@ -1019,7 +1072,21 @@ export function Home() {
                       <div className="text-xs font-semibold text-slate-500 mb-2">
                         {language === 'en' ? 'Select Time' : 'Chọn khung giờ'}
                       </div>
-                      {TIME_OPTIONS.map((slot) => {
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTime('')}
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                          selectedTime === ''
+                            ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                            : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                        }`}
+                      >
+                        <span className="font-semibold">{t.hero.search.timeEmpty}</span>
+                        {selectedTime === '' && (
+                          <CheckCircle2 className="w-4 h-4 text-sky-700 shrink-0" />
+                        )}
+                      </button>
+                      {SEARCH_TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
                         return (
                           <button
@@ -1091,7 +1158,8 @@ export function Home() {
                     type="button"
                     onClick={() => {
                       setSelectedRegions(['Mỹ Khê']);
-                      setSelectedTime('05:30');
+                      setSelectedDate(formatLocalDateIso());
+                      setSelectedTime('');
                       setGuests(2);
                     }}
                     className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline px-2 cursor-pointer"
@@ -1126,7 +1194,7 @@ export function Home() {
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-14 sm:space-y-16">
           
           {/* 1. Flash Sale Section (Ưu đãi giờ vàng giới hạn) */}
-          <FlashSaleSection experiences={flashSaleList} />
+          <FlashSaleSection experiences={flashSaleList} onExpired={refreshActiveFlashSales} />
 
 
           {/* Signature Alternating Video Spotlights with Curving Dashed Connectors */}

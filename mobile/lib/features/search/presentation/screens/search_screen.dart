@@ -13,6 +13,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/service_promotion_helper.dart';
+import '../../../../core/widgets/flash_sale_thumbnail_badge.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -1508,43 +1509,63 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ),
                     ),
-                  // Ocean condition badge (live weather + AI distance)
+                  // Ocean condition badge + Flash Sale countdown badge
                   Positioned(
                     bottom: 10,
                     left: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceBright.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.waves,
-                            size: 12,
-                            color: AppColors.secondary,
-                          ),
-                          const SizedBox(width: 4),
-                          LocalizedText(
-                            _aiDistanceByServiceId.containsKey(srv.id)
-                                ? 'Cách bạn ${_aiDistanceByServiceId[srv.id]!.toStringAsFixed(1)} km'
-                                : (_weatherSnapshot?.waveHeight != null
-                                      ? 'Sóng thực tế: ${_weatherSnapshot!.waveHeight!.toStringAsFixed(1)}m'
-                                      : (srv.weatherSensitive
-                                            ? 'Theo dõi sóng biển'
-                                            : 'Hoạt động mọi thời tiết')),
-                            style: AppTypography.labelSm(
-                              color: AppColors.secondary,
-                              fontWeight: FontWeight.w700,
+                    right: 10,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceBright
+                                  .withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.waves,
+                                  size: 12,
+                                  color: AppColors.secondary,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: LocalizedText(
+                                    _aiDistanceByServiceId.containsKey(srv.id)
+                                        ? 'Cách bạn ${_aiDistanceByServiceId[srv.id]!.toStringAsFixed(1)} km'
+                                        : (_weatherSnapshot?.waveHeight != null
+                                              ? 'Sóng thực tế: ${_weatherSnapshot!.waveHeight!.toStringAsFixed(1)}m'
+                                              : (srv.weatherSensitive
+                                                    ? 'Theo dõi sóng biển'
+                                                    : 'Hoạt động mọi thời tiết')),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.labelSm(
+                                      color: AppColors.secondary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                        ),
+                        if (promo.hasFlashSale && promo.bestFlashSale != null) ...[
+                          const SizedBox(width: 8),
+                          FlashSaleThumbnailBadge(
+                            endsAt: promo.bestFlashSale!.endsAt,
+                            discountPercent: promo.discountPercent!,
+                          ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
                   // AI Compare toggle badge
@@ -1591,29 +1612,6 @@ class _SearchScreenState extends State<SearchScreen> {
                       ),
                     ),
                   ),
-                  if (promo.hasFlashSale)
-                    Positioned(
-                      bottom: 10,
-                      right: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFB91C1C),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: LocalizedText(
-                          '⚡ Flash Sale -${promo.discountPercent}%',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),

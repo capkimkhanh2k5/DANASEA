@@ -5,12 +5,14 @@ import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/flash_sale_countdown.dart';
 
 class FlashSaleSection extends StatefulWidget {
   final List<FlashSaleModel> items;
   final SaleRatings? ratings;
   final ValueChanged<FlashSaleModel>? onItemTap;
   final VoidCallback? onSeeAll;
+  final VoidCallback? onExpired;
 
   const FlashSaleSection({
     super.key,
@@ -18,6 +20,7 @@ class FlashSaleSection extends StatefulWidget {
     this.ratings,
     this.onItemTap,
     this.onSeeAll,
+    this.onExpired,
   });
 
   @override
@@ -29,21 +32,27 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
   Timer? _timer;
   Timer? _autoScrollTimer;
   final ScrollController _scrollController = ScrollController();
-  Duration _remaining = const Duration(hours: 3, minutes: 45, seconds: 20);
+  FlashSaleCountdown _countdown = FlashSaleCountdown.fromDuration(Duration.zero);
   bool _isUserInteracting = false;
+  bool _notifiedExpired = false;
 
   @override
   void initState() {
     super.initState();
-    _calculateRemaining();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        _calculateRemaining();
-      }
-    });
+    _countdown = _computeCountdown();
+    _syncTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _startAutoScroll();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FlashSaleSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items != oldWidget.items) {
+      _notifiedExpired = false;
+      _calculateRemaining();
+    }
   }
 
   void _startAutoScroll() {
@@ -78,25 +87,46 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
     });
   }
 
-  void _calculateRemaining() {
-    if (widget.items.isEmpty) return;
-    final now = DateTime.now();
-    DateTime? minEnd;
-    for (final it in widget.items) {
-      if (it.endsAt.isAfter(now)) {
-        if (minEnd == null || it.endsAt.isBefore(minEnd)) {
-          minEnd = it.endsAt;
-        }
-      }
+  FlashSaleCountdown _computeCountdown() {
+    if (widget.items.isEmpty) {
+      return FlashSaleCountdown.fromDuration(Duration.zero);
     }
-    if (minEnd != null) {
-      final diff = minEnd.difference(now);
+    return FlashSaleCountdown.fromDuration(
+      FlashSaleCountdown.resolveEarliestRemaining(
+        widget.items.map((e) => e.endsAt),
+      ),
+    );
+  }
+
+  void _syncTimer() {
+    if (_countdown.isExpired || widget.items.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (_timer != null && _timer!.isActive) return;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
-        setState(() {
-          _remaining = diff.isNegative ? Duration.zero : diff;
-        });
+        _calculateRemaining();
       }
+    });
+  }
+
+  void _calculateRemaining() {
+    final wasActive = !_countdown.isExpired;
+    final next = _computeCountdown();
+    if (mounted && !_countdown.sameDisplayAs(next)) {
+      setState(() {
+        _countdown = next;
+      });
+    } else {
+      _countdown = next;
     }
+    if (wasActive && next.isExpired && !_notifiedExpired) {
+      _notifiedExpired = true;
+      widget.onExpired?.call();
+    }
+    _syncTimer();
   }
 
   @override
@@ -122,7 +152,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
     return '${buffer.toString().split('').reversed.join()} đ';
   }
 
-  Widget _buildTimeBox(String value) {
+  Widget _buildTimeBox(String text) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
@@ -137,7 +167,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
         ],
       ),
       child: Text(
-        value.padLeft(2, '0'),
+        text,
         style: const TextStyle(
           color: Colors.white,
           fontSize: 11.5,
@@ -147,15 +177,91 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
     );
   }
 
+  Widget _buildCountdownTimer() {
+    switch (_countdown.mode) {
+      case FlashSaleCountdownMode.daysOnly:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(6),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 3,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Text(
+            'Còn ${_countdown.days} ngày',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        );
+      case FlashSaleCountdownMode.daysHoursMinutes:
+        final hoursText = '${_countdown.hours.toString().padLeft(2, '0')}h';
+        final minutesText = '${_countdown.minutes.toString().padLeft(2, '0')}m';
+        return Row(
+          children: [
+            _buildTimeBox('${_countdown.days} ngày'),
+            const SizedBox(width: 4),
+            _buildTimeBox(hoursText),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.5),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ),
+            _buildTimeBox(minutesText),
+          ],
+        );
+      case FlashSaleCountdownMode.hoursMinutesSeconds:
+        return Row(
+          children: [
+            _buildTimeBox(_countdown.hours.toString().padLeft(2, '0')),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.5),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ),
+            _buildTimeBox(_countdown.minutes.toString().padLeft(2, '0')),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.5),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ),
+            _buildTimeBox(_countdown.seconds.toString().padLeft(2, '0')),
+          ],
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) {
       return const SizedBox.shrink();
     }
-
-    final hours = _remaining.inHours;
-    final minutes = _remaining.inMinutes % 60;
-    final seconds = _remaining.inSeconds % 60;
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppShapes.spaceLg),
@@ -167,101 +273,102 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
             padding: const EdgeInsets.symmetric(
               horizontal: AppShapes.gutterMobile,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Text(
-                        'FLASH SALE',
-                        style: AppTypography.headlineSm(
-                          color: const Color(0xFFD32F2F),
-                          fontWeight: FontWeight.w800,
-                        ).copyWith(letterSpacing: 0.6, fontSize: 16.5),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFEBEE),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: const Color(0xFFFFCDD2),
-                            width: 0.8,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final seeAllWidth = widget.onSeeAll != null ? 40.0 : 0.0;
+                final available =
+                    (constraints.maxWidth - 8.0 - seeAllWidth)
+                        .clamp(0.0, double.infinity);
+                final maxCountdownWidth = available * 0.52;
+
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'FLASH SALE',
+                                style: AppTypography.headlineSm(
+                                  color: const Color(0xFFD32F2F),
+                                  fontWeight: FontWeight.w800,
+                                ).copyWith(letterSpacing: 0.6, fontSize: 16.5),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFEBEE),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: const Color(0xFFFFCDD2),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'GIỜ VÀNG',
+                                  style: TextStyle(
+                                    color: Color(0xFFD32F2F),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: const Text(
-                          'GIỜ VÀNG',
-                          style: TextStyle(
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+
+                    // Countdown Timer Box
+                    Flexible(
+                      flex: 0,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxCountdownWidth),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: _buildCountdownTimer(),
+                        ),
+                      ),
+                    ),
+
+                    // Arrow button to full Flash Sale Screen
+                    if (widget.onSeeAll != null) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: widget.onSeeAll,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFEBEE),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFFFCDD2),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 13,
                             color: Color(0xFFD32F2F),
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                     ],
-                  ),
-                ),
-
-                // Countdown Timer Box
-                Row(
-                  children: [
-                    _buildTimeBox('$hours'),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 2.5),
-                      child: Text(
-                        ':',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                    _buildTimeBox('$minutes'),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 2.5),
-                      child: Text(
-                        ':',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                    _buildTimeBox('$seconds'),
                   ],
-                ),
-
-                // Arrow button to full Flash Sale Screen
-                if (widget.onSeeAll != null) ...[
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: widget.onSeeAll,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFEBEE),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFFFFCDD2),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 13,
-                        color: Color(0xFFD32F2F),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 12),
@@ -279,7 +386,11 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
               return false;
             },
             child: SizedBox(
-              height: 258,
+              height:
+                  258 +
+                  (((MediaQuery.textScalerOf(context).scale(14.0) / 14.0) - 1.0)
+                          .clamp(0.0, 1.0) *
+                      70.0),
               child: ListView.builder(
                 controller: _scrollController,
                 physics: const BouncingScrollPhysics(),

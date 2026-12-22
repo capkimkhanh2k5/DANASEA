@@ -2,6 +2,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getAuthEpoch, useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { expireSession, getTokenExpiryMs } from './sessionEvents';
+import { syncServerClockFromHttpDate } from '../utils/flashSaleCountdown';
 
 /**
  * Production-ready API interaction telemetry record.
@@ -266,6 +267,12 @@ function redactBinaryPayload(payload: unknown): unknown {
 // Response Interceptor: Record Telemetry & Structured Logging
 apiClient.interceptors.response.use(
   (response) => {
+    const headers = response.headers as Record<string, unknown> & { get?: (name: string) => unknown };
+    const dateHeader = typeof headers?.get === 'function' ? headers.get('date') : headers?.date;
+    if (typeof dateHeader === 'string') {
+      syncServerClockFromHttpDate(dateHeader);
+    }
+
     const config = response.config as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string };
     const method = (config.method || 'GET').toUpperCase();
     const url = config.url || '';

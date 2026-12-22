@@ -62,6 +62,16 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$minutes phút';
   }
 
+  Future<void> _refreshFlashSales() async {
+    try {
+      final apiFlashSales = await _catalog.flashSales();
+      if (!mounted) return;
+      setState(() {
+        _flashSales = apiFlashSales;
+      });
+    } catch (_) {}
+  }
+
   Future<void> _loadCatalog() async {
     setState(() {
       _loading = true;
@@ -289,6 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
             FlashSaleSection(
               items: _flashSales.take(7).toList(),
               ratings: _ratings,
+              onExpired: _refreshFlashSales,
               onItemTap: (item) {
                 Navigator.push(
                   context,
