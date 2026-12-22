@@ -20,7 +20,8 @@ import {
   ArrowDown,
   X,
   Hourglass,
-  Edit2
+  Edit2,
+  Video
 } from 'lucide-react';
 import { 
   AtlasPageHeader, 
@@ -46,6 +47,10 @@ import type { CategoryDto } from '../../../types/category';
 import { LocationPicker } from '../../../components/vendor/LocationPicker';
 import { toast } from '../../../store/useToastStore';
 import { extractErrorMessage } from '../../../utils/errorHandler';
+import {
+  getCloudinaryVideoPosterUrl,
+  optimizeCloudinaryVideoUrl,
+} from '../../../utils/videoOptimizer';
 
 type FormTab = 'CONTENT_SAFETY' | 'IMAGES' | 'OPTIONS' | 'SAFETY_DOCS';
 
@@ -143,9 +148,12 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   const [minWindKmh, setMinWindKmh] = useState<number | null>(10);
   const [maxWaveM, setMaxWaveM] = useState<number | null>(1.2);
 
-  // Tab 2: Images
+  // Tab 2: Images & Promotional Video
   const [images, setImages] = useState<ServiceImageDto[]>([]);
   const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState<boolean>(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
 
   // Tab 3: Options
   const [options, setOptions] = useState<VendorServiceOptionDto[]>([]);
@@ -252,6 +260,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       setMinWindKmh(svc.minWindKmh);
       setMaxWaveM(svc.maxWaveM);
       setImages(svc.images || []);
+      setVideoUrl(svc.videoUrl || null);
       setOptions(opts || []);
       setSafetyDocs(docs || []);
     }).catch((err: unknown) => {
@@ -475,6 +484,74 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       // Revert if API failed
       setImages(images);
     }
+  };
+
+  // Tab 2: Upload / Replace Promotional Video
+  const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!currentServiceId) {
+      toast.warning('Vui lòng lưu thông tin dịch vụ (Lưu nháp) trước khi tải video lên.');
+      e.target.value = '';
+      return;
+    }
+
+    const allowedTypes = ['video/mp4', 'video/webm', 'video/quicktime'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Chỉ hỗ trợ định dạng video MP4, WebM hoặc MOV.');
+      e.target.value = '';
+      return;
+    }
+
+    const maxBytes = 30 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      toast.error('Dung lượng video tối đa là 30MB.');
+      e.target.value = '';
+      return;
+    }
+
+    setIsUploadingVideo(true);
+    setVideoUploadProgress(0);
+    try {
+      const uploaded = await vendorService.uploadVideo(currentServiceId, file, (pct) => {
+        setVideoUploadProgress(pct);
+      });
+      setVideoUrl(uploaded.videoUrl);
+      showToast('Đã tải video giới thiệu lên thành công.');
+      e.target.value = '';
+    } catch (err: unknown) {
+      console.error('[ServiceForm] Lỗi tải video:', err);
+      toast.error(extractErrorMessage(err, 'Tải video lên thất bại'));
+    } finally {
+      setIsUploadingVideo(false);
+      setVideoUploadProgress(null);
+    }
+  };
+
+  // Tab 2: Delete Promotional Video
+  const handleDeleteVideo = () => {
+    if (!currentServiceId || !videoUrl) return;
+    setConfirmDialog({
+      title: 'Xóa video giới thiệu',
+      description: 'Bạn có chắc chắn muốn xóa video giới thiệu khỏi dịch vụ này?',
+      confirmText: 'Xóa video',
+      variant: 'danger',
+      onConfirm: async () => {
+        setIsConfirmingAction(true);
+        try {
+          await vendorService.deleteVideo(currentServiceId);
+          setVideoUrl(null);
+          showToast('Đã xóa video giới thiệu thành công.');
+          setConfirmDialog(null);
+        } catch (err: unknown) {
+          console.error('[ServiceForm] Lỗi xóa video:', err);
+          toast.error(extractErrorMessage(err, 'Không thể xóa video'));
+        } finally {
+          setIsConfirmingAction(false);
+        }
+      },
+    });
   };
 
   // Tab 3: Create / Edit Option
@@ -1113,6 +1190,88 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                     ))}
                   </div>
                 )}
+
+                {/* Promotional Video Section */}
+                <div className="pt-6 border-t border-slate-100 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Video giới thiệu dịch vụ (Tùy chọn)</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Hỗ trợ MP4, WebM hoặc MOV, tối đa 30MB. Nên dùng clip 5–15 giây để hiển thị mượt trên trang chủ và tìm kiếm.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800 transition-colors cursor-pointer shadow-xs">
+                        {isUploadingVideo ? <Loader2 className="w-4 h-4 animate-spin text-sky-200" /> : <Video className="w-4 h-4" />}
+                        <span>{isUploadingVideo ? 'Đang tải video...' : (videoUrl ? 'Thay video' : 'Tải video lên')}</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          onChange={handleVideoFileChange}
+                          disabled={isUploadingVideo}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {videoUrl && (
+                        <button
+                          type="button"
+                          onClick={handleDeleteVideo}
+                          disabled={isUploadingVideo}
+                          aria-label="Xóa video giới thiệu"
+                          className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Xóa video</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isUploadingVideo && videoUploadProgress !== null && (
+                    <div className="max-w-xl space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                        <span>Đang tải video lên Cloudinary...</span>
+                        <span className="tabular-nums">{videoUploadProgress}%</span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-valuenow={videoUploadProgress}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        className="h-2 w-full rounded-full bg-slate-100 overflow-hidden"
+                      >
+                        <div
+                          className="h-full bg-sky-700 transition-all duration-200 ease-out"
+                          style={{ width: `${videoUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {videoUrl ? (
+                    <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 max-w-xl aspect-video">
+                      <video
+                        src={optimizeCloudinaryVideoUrl(videoUrl, {
+                          width: 720,
+                          quality: 'auto:good',
+                          muted: false,
+                        })}
+                        poster={getCloudinaryVideoPosterUrl(videoUrl, { width: 720 }) || undefined}
+                        controls
+                        preload="metadata"
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="py-8 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 text-center">
+                      <Video className="w-6 h-6 text-slate-400 mx-auto mb-2" />
+                      <p className="text-xs font-medium text-slate-600">Chưa có video giới thiệu cho dịch vụ này</p>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

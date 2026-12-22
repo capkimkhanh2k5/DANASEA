@@ -46,6 +46,7 @@ public class Service extends BaseDomainModel {
     private BigDecimal avgRating;
     private Integer ratingCount;
     private Integer viewCount;
+    private String videoUrl;
     @Builder.Default
     private OperationType operationType = OperationType.FIXED_DEPARTURE;
 

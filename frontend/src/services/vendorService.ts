@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { apiClient } from './apiClient';
 import type {
   VendorServiceDto,
@@ -7,6 +8,8 @@ import type {
   CreateServiceOptionRequest,
   UpdateServiceOptionRequest,
   ServiceImageDto,
+  ServiceVideoDto,
+  VideoUploadSignatureDto,
   SafetyDocumentDto,
   VendorServiceSlotDto,
   CreateServiceSlotRequest,
@@ -83,6 +86,7 @@ export const vendorService = {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      timeout: 60_000,
     });
     return res.data;
   },
@@ -98,6 +102,58 @@ export const vendorService = {
     return res.data || [];
   },
 
+  async uploadVideo(
+    serviceId: string,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<ServiceVideoDto> {
+    const sigRes = await apiClient.post<VideoUploadSignatureDto>(
+      `/vendor/services/${serviceId}/video/upload-signature`
+    );
+    const sig = sigRes.data;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('api_key', sig.apiKey);
+    formData.append('timestamp', String(sig.timestamp));
+    formData.append('folder', sig.folder);
+    formData.append('eager', sig.eager);
+    formData.append('eager_async', sig.eagerAsync ? 'true' : 'false');
+    formData.append('allowed_formats', sig.allowedFormats);
+    formData.append('signature', sig.signature);
+
+    const cloudRes = await axios.post<{
+      secure_url: string;
+      public_id: string;
+      version: number | string;
+      signature: string;
+      bytes?: number;
+    }>(sig.uploadUrl, formData, {
+      timeout: 180_000,
+      onUploadProgress: (progressEvent) => {
+        if (!onProgress || !progressEvent.total) return;
+        const pct = Math.min(95, Math.round((progressEvent.loaded * 95) / progressEvent.total));
+        onProgress(pct);
+      },
+    });
+
+    const uploaded = cloudRes.data;
+    const confirmRes = await apiClient.put<ServiceVideoDto>(
+      `/vendor/services/${serviceId}/video`,
+      {
+        publicId: uploaded.public_id,
+        version: String(uploaded.version),
+        signature: uploaded.signature,
+      }
+    );
+    onProgress?.(100);
+    return confirmRes.data;
+  },
+
+  async deleteVideo(serviceId: string): Promise<void> {
+    await apiClient.delete(`/vendor/services/${serviceId}/video`);
+  },
+
   // 4. SAFETY DOCUMENTS (V06 Tab 4)
   async getSafetyDocuments(serviceId: string): Promise<SafetyDocumentDto[]> {
     const res = await apiClient.get<SafetyDocumentDto[]>(`/vendor/services/${serviceId}/safety-documents`);
@@ -111,6 +167,7 @@ export const vendorService = {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      timeout: 60_000,
     });
     return res.data;
   },
@@ -127,6 +184,7 @@ export const vendorService = {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      timeout: 60_000,
     });
     return res.data;
   },

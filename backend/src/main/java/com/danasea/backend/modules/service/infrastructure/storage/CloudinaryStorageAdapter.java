@@ -1,7 +1,15 @@
 package com.danasea.backend.modules.service.infrastructure.storage;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,6 +26,16 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
     private static final Logger log = LoggerFactory.getLogger(CloudinaryStorageAdapter.class);
     private static final Pattern SIGNED_PATTERN = Pattern.compile("/s--[^/]+--/");
     private static final Pattern VERSION_PATTERN = Pattern.compile("(?:^|/)v(\\d+)/");
+    private static final Pattern NUMERIC_VERSION_PATTERN = Pattern.compile("^\\d+$");
+    private static final Set<String> ALLOWED_VIDEO_FORMATS = Set.of("mp4", "webm", "mov");
+    private static final int VIDEO_UPLOAD_CHUNK_SIZE_BYTES = 6_000_000;
+    public static final String VIDEO_EAGER_TRANSFORMS = String.join("|",
+            "ac_none,c_limit,fps_30,q_auto:good,vc_auto,w_720/mp4",
+            "ac_none,c_limit,fps_24,q_auto:eco,vc_auto,w_480/mp4",
+            "ac_none,c_limit,fps_30,q_auto:good,vc_auto,w_720/webm",
+            "ac_none,c_limit,fps_24,q_auto:eco,vc_auto,w_480/webm"
+    );
+    public static final String VIDEO_ALLOWED_FORMATS = "mp4,webm,mov";
 
     private final Cloudinary cloudinary;
 
@@ -49,16 +67,7 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
             }
 
             Map<?, ?> uploadResult = cloudinary.uploader().upload(fileData, params);
-            Object secureUrl = uploadResult.get("secure_url");
-            if (secureUrl == null) {
-                secureUrl = uploadResult.get("url");
-            }
-
-            if (secureUrl == null) {
-                throw new FileStorageException("Cloudinary upload did not return a valid URL.");
-            }
-
-            String uploadedUrl = secureUrl.toString();
+            String uploadedUrl = extractUploadedUrl(uploadResult);
             if (isAuthenticated) {
                 return buildSignedCdnUrl(uploadResult, uploadedUrl);
             }
@@ -70,6 +79,183 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
             log.error("Failed to upload file to Cloudinary: {}", e.getMessage(), e);
             throw new FileStorageException("Failed to upload file to Cloudinary: " + e.getMessage(), e);
         }
+    }
+
+    @Override
+    public String uploadVideo(Path videoFile, String originalFilename, String folder) {
+        if (videoFile == null || !Files.exists(videoFile)) {
+            throw new FileStorageException("Video file does not exist for streaming upload.");
+        }
+
+        try {
+            if (Files.size(videoFile) <= 0) {
+                throw new FileStorageException("Cannot upload empty video file.");
+            }
+
+            Map<String, Object> params = new HashMap<>();
+            if (folder != null && !folder.isBlank()) {
+                params.put("folder", folder);
+            }
+            params.put("resource_type", "video");
+            params.put("chunk_size", VIDEO_UPLOAD_CHUNK_SIZE_BYTES);
+            params.put("eager", VIDEO_EAGER_TRANSFORMS);
+            params.put("eager_async", true);
+            if (originalFilename != null && !originalFilename.isBlank()) {
+                params.put("use_filename", true);
+                params.put("unique_filename", true);
+            }
+
+            Map<?, ?> uploadResult = cloudinary.uploader().uploadLarge(videoFile.toFile(), params);
+            return extractUploadedUrl(uploadResult);
+        } catch (FileStorageException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Failed to stream video to Cloudinary: {}", e.getMessage(), e);
+            throw new FileStorageException("Failed to upload video to Cloudinary: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public VideoUploadSignature createSignedVideoUpload(String folder) {
+        if (folder == null || folder.isBlank()) {
+            throw new FileStorageException("Upload folder must not be blank.");
+        }
+        String cloudName = cloudinary.config != null ? cloudinary.config.cloudName : null;
+        String apiKey = cloudinary.config != null ? cloudinary.config.apiKey : null;
+        String apiSecret = cloudinary.config != null ? cloudinary.config.apiSecret : null;
+        if (isBlank(cloudName) || isBlank(apiKey) || isBlank(apiSecret)) {
+            throw new FileStorageException("Cloudinary credentials are not configured.");
+        }
+
+        long timestamp = Instant.now().getEpochSecond();
+        Map<String, Object> paramsToSign = new HashMap<>();
+        paramsToSign.put("allowed_formats", VIDEO_ALLOWED_FORMATS);
+        paramsToSign.put("eager", VIDEO_EAGER_TRANSFORMS);
+        paramsToSign.put("eager_async", "true");
+        paramsToSign.put("folder", folder);
+        paramsToSign.put("timestamp", timestamp);
+
+        String signature = cloudinary.apiSignRequest(paramsToSign, apiSecret);
+        String uploadUrl = "https://api.cloudinary.com/v1_1/" + cloudName + "/video/upload";
+
+        return new VideoUploadSignature(
+                cloudName,
+                apiKey,
+                timestamp,
+                folder,
+                VIDEO_EAGER_TRANSFORMS,
+                true,
+                VIDEO_ALLOWED_FORMATS,
+                signature,
+                uploadUrl
+        );
+    }
+
+    @Override
+    public Optional<String> verifyAndResolveUploadedVideo(
+            String publicId,
+            String version,
+            String signature,
+            String expectedFolder,
+            long maxBytes) {
+        if (isBlank(publicId) || isBlank(version) || isBlank(signature) || isBlank(expectedFolder) || maxBytes <= 0) {
+            return Optional.empty();
+        }
+        String cloudName = cloudinary.config != null ? cloudinary.config.cloudName : null;
+        String apiSecret = cloudinary.config != null ? cloudinary.config.apiSecret : null;
+        if (isBlank(cloudName) || isBlank(apiSecret)) {
+            return Optional.empty();
+        }
+
+        String trimmedPublicId = publicId.trim();
+        String trimmedVersion = version.trim();
+        if (!NUMERIC_VERSION_PATTERN.matcher(trimmedVersion).matches()) {
+            return Optional.empty();
+        }
+
+        String normalizedFolder = expectedFolder.trim();
+        String folderPrefix = normalizedFolder.endsWith("/") ? normalizedFolder : normalizedFolder + "/";
+        if (!trimmedPublicId.startsWith(folderPrefix)
+                || trimmedPublicId.contains("..")
+                || trimmedPublicId.contains("?")
+                || trimmedPublicId.contains("#")
+                || trimmedPublicId.chars().anyMatch(Character::isWhitespace)) {
+            return Optional.empty();
+        }
+
+        String expectedSignature = cloudinary.apiSignRequest(
+                Map.of("public_id", trimmedPublicId, "version", trimmedVersion),
+                apiSecret
+        );
+        if (expectedSignature == null || !MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                signature.trim().getBytes(StandardCharsets.UTF_8))) {
+            return Optional.empty();
+        }
+
+        Map<?, ?> resource;
+        try {
+            resource = cloudinary.api().resource(trimmedPublicId, Map.of("resource_type", "video"));
+        } catch (Exception ex) {
+            log.warn("Failed to verify uploaded video resource {} with Cloudinary Admin API: {}",
+                    trimmedPublicId, ex.getMessage());
+            return Optional.empty();
+        }
+
+        String resourceType = resource != null && resource.get("resource_type") instanceof String rt ? rt : null;
+        String format = resource != null && resource.get("format") instanceof String fmt
+                ? fmt.toLowerCase(Locale.ROOT)
+                : null;
+        long resourceBytes = resource != null && resource.get("bytes") instanceof Number num ? num.longValue() : -1L;
+        Object versionObj = resource != null ? resource.get("version") : null;
+        String resourceVersion = versionObj != null ? String.valueOf(versionObj) : null;
+
+        if (!"video".equals(resourceType)
+                || format == null
+                || !ALLOWED_VIDEO_FORMATS.contains(format)
+                || resourceBytes <= 0
+                || resourceBytes > maxBytes
+                || !trimmedVersion.equals(resourceVersion)) {
+            log.warn("Rejected unverified or oversized direct video upload publicId={} type={} format={} bytes={} version={}",
+                    trimmedPublicId, resourceType, format, resourceBytes, resourceVersion);
+            destroyUnverifiedVideoQuietly(trimmedPublicId);
+            return Optional.empty();
+        }
+
+        return Optional.of("https://res.cloudinary.com/"
+                + cloudName
+                + "/video/upload/v"
+                + trimmedVersion
+                + "/"
+                + trimmedPublicId
+                + "."
+                + format);
+    }
+
+    private void destroyUnverifiedVideoQuietly(String publicId) {
+        try {
+            cloudinary.uploader().destroy(publicId, Map.of("resource_type", "video", "invalidate", true));
+        } catch (Exception ex) {
+            log.warn("Failed to destroy rejected direct video asset {}: {}", publicId, ex.getMessage());
+        }
+    }
+
+    private String extractUploadedUrl(Map<?, ?> uploadResult) {
+        if (uploadResult == null) {
+            throw new FileStorageException("Cloudinary upload did not return a response.");
+        }
+        Object secureUrl = uploadResult.get("secure_url");
+        if (secureUrl == null) {
+            secureUrl = uploadResult.get("url");
+        }
+        if (secureUrl == null) {
+            throw new FileStorageException("Cloudinary upload did not return a valid URL.");
+        }
+        return secureUrl.toString();
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     @Override
@@ -87,8 +273,9 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
 
             Map<String, Object> params = new HashMap<>();
             params.put("invalidate", true);
-            if (fileUrl.contains("/raw/")) {
-                params.put("resource_type", "raw");
+            String resourceType = extractResourceType(fileUrl);
+            if (!"image".equals(resourceType)) {
+                params.put("resource_type", resourceType);
             }
             if (fileUrl.contains("/authenticated/")) {
                 params.put("type", "authenticated");

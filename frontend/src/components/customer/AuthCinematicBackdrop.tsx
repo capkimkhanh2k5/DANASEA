@@ -9,22 +9,22 @@ export interface ImageScene {
 const AUTH_SCENES: ImageScene[] = [
   {
     id: 'hero',
-    url: '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.jpg',
+    url: '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.webp',
     label: 'Bãi biển Mỹ Khê',
   },
   {
     id: 'bays',
-    url: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.jpg',
+    url: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.webp',
     label: 'Vịnh Bán Đảo Sơn Trà',
   },
   {
     id: 'sports',
-    url: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.jpg',
+    url: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.webp',
     label: 'Đại Dương & Thể Thao Biển',
   },
   {
     id: 'sunset',
-    url: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.jpg',
+    url: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.webp',
     label: 'Hoàng Hôn Non Nước',
   },
 ];
@@ -38,14 +38,28 @@ export const AuthCinematicBackdrop: React.FC<AuthCinematicBackdropProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [loadedSceneIndices, setLoadedSceneIndices] = useState<number[]>([0]);
+
+  // Preload only the upcoming scene lazily shortly before transition so initial load fetches only 1 image
+  useEffect(() => {
+    const nextIndex = (currentIndex + 1) % AUTH_SCENES.length;
+    const delayMs = Math.max(1200, autoRotateInterval - 1500);
+    const preloadTimer = window.setTimeout(() => {
+      setLoadedSceneIndices((prev) =>
+        prev.includes(nextIndex) ? prev : [...prev, nextIndex]
+      );
+    }, delayMs);
+
+    return () => window.clearTimeout(preloadTimer);
+  }, [currentIndex, autoRotateInterval]);
 
   // 1. Auto-transition interval
   useEffect(() => {
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % AUTH_SCENES.length);
     }, autoRotateInterval);
 
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [autoRotateInterval]);
 
   // 2. Mouse Parallax Drift
@@ -120,6 +134,9 @@ export const AuthCinematicBackdrop: React.FC<AuthCinematicBackdropProps> = ({
         >
           {AUTH_SCENES.map((scene, idx) => {
             const isActive = idx === currentIndex;
+            if (!isActive && !loadedSceneIndices.includes(idx)) {
+              return null;
+            }
 
             return (
               <img
@@ -128,6 +145,8 @@ export const AuthCinematicBackdrop: React.FC<AuthCinematicBackdropProps> = ({
                 alt=""
                 aria-hidden="true"
                 loading={idx === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+                fetchPriority={idx === 0 ? 'high' : 'low'}
                 className={`absolute inset-0 w-full h-full object-cover transition-all duration-1000 ease-in-out ${
                   isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
                 }`}

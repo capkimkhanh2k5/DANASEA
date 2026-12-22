@@ -130,8 +130,12 @@ export function DanaseaAppShowcase() {
                   {/* Phone Screen Container */}
                   <div className="rounded-[30px] bg-slate-100 overflow-hidden flex flex-col select-none relative max-h-[500px]">
                     <img
-                      src="/images/danasea-app-screen.png"
+                      src="/images/danasea-app-screen.webp"
                       alt="Giao diện ứng dụng di động DANASEA"
+                      width={460}
+                      height={1024}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-auto object-cover block"
                     />
                   </div>

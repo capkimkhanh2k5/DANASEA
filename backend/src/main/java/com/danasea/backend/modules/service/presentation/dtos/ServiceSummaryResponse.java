@@ -26,4 +26,5 @@ public class ServiceSummaryResponse {
     private int reviewCount;
     private int viewCount;
     private String primaryImageUrl;
+    private String videoUrl;
 }

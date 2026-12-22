@@ -23,6 +23,7 @@ import {
   Calendar,
   Smile,
   Layers,
+  Play,
 } from 'lucide-react';
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
@@ -33,6 +34,16 @@ import { SEOHead } from '../../../components/common/SEOHead';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getSiteOrigin } from '../../../utils/seo';
 import { resolveBestFlashSale, resolveServicePromotion } from '../../../utils/servicePromotion';
+import {
+  getDetailMainImageUrl,
+  getDetailTileImageUrl,
+  getLightboxImageUrl,
+  getCloudinarySrcSet,
+} from '../../../utils/imageOptimizer';
+import {
+  getCloudinaryVideoPosterUrl,
+  optimizeCloudinaryVideoUrl,
+} from '../../../utils/videoOptimizer';
 import type { ServiceDetailDto, ServiceOptionDto, StructuredSlotDto } from '../../../types/service';
 import { cleanServiceDescription, getServiceDurationMinutes } from '../../../data/serviceDurations';
 
@@ -111,11 +122,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [isTransitioning, setIsTransitioning] = useState<boolean>(true);
   const [isHoveringGallery] = useState<boolean>(false);
 
-  // Lightbox Modal state for full-screen image preview
+  // Lightbox Modal state for full-screen image or video preview
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
   const [lightboxIndex, setLightboxIndex] = useState<number>(0);
+  const [isVideoModalOpen, setIsVideoModalOpen] = useState<boolean>(false);
+  const [videoModalError, setVideoModalError] = useState<boolean>(false);
+  const [videoRetryNonce, setVideoRetryNonce] = useState<number>(0);
 
   const handleOpenLightbox = (index: number) => {
+    setIsVideoModalOpen(false);
     setLightboxIndex(index);
     setIsLightboxOpen(true);
   };
@@ -485,14 +500,21 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => clearInterval(timer);
   }, [allImages.length, isHoveringGallery]);
 
-  // Keyboard navigation & body scroll lock for Lightbox Modal
+  // Keyboard navigation & body scroll lock for Image / Video Lightbox Modal
   useEffect(() => {
-    if (!isLightboxOpen) return;
+    if (!isLightboxOpen && !isVideoModalOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsLightboxOpen(false);
-      if (e.key === 'ArrowLeft') setLightboxIndex((prev) => (prev - 1 + allImages.length) % allImages.length);
-      if (e.key === 'ArrowRight') setLightboxIndex((prev) => (prev + 1) % allImages.length);
+      if (e.key === 'Escape') {
+        setIsLightboxOpen(false);
+        setIsVideoModalOpen(false);
+      }
+      if (isLightboxOpen && e.key === 'ArrowLeft') {
+        setLightboxIndex((prev) => (prev - 1 + allImages.length) % allImages.length);
+      }
+      if (isLightboxOpen && e.key === 'ArrowRight') {
+        setLightboxIndex((prev) => (prev + 1) % allImages.length);
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -502,7 +524,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
     };
-  }, [isLightboxOpen, allImages.length]);
+  }, [isLightboxOpen, isVideoModalOpen, allImages.length]);
 
   const handleAddToCart = () => {
     if (!service) return;
@@ -701,7 +723,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           {/* =========================================================================
               AIRBNB SIGNATURE PHOTO GALLERY: Mosaic 5-Photo Grid (Desktop) & Carousel (Mobile)
              ========================================================================= */}
-          <section data-ui="gallery" className="w-full">
+          <section data-ui="gallery" className="w-full relative">
             {/* Desktop / Tablet: Adaptive Real Photo Grid */}
             {allImages.length <= 1 ? (
               <div
@@ -709,8 +731,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 className="hidden md:block h-[420px] rounded-2xl overflow-hidden relative shadow-xs border border-slate-200/80 bg-slate-100 cursor-pointer group select-none"
               >
                 <img
-                  src={allImages[0]}
+                  src={getDetailMainImageUrl(allImages[0])}
+                  srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                  sizes="(max-width: 768px) 100vw, 66vw"
                   alt={`${service.name} - Ảnh chính`}
+                  fetchPriority="high"
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                 />
               </div>
@@ -723,8 +749,17 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     className="relative group overflow-hidden cursor-pointer"
                   >
                     <img
-                      src={img}
+                      src={idx === 0 ? getDetailMainImageUrl(img) : getDetailTileImageUrl(img)}
+                      srcSet={
+                        idx === 0
+                          ? getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })
+                          : getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })
+                      }
+                      sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 1}`}
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      fetchPriority={idx === 0 ? 'high' : 'auto'}
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
@@ -738,8 +773,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   className="col-span-2 row-span-2 relative group overflow-hidden cursor-pointer"
                 >
                   <img
-                    src={allImages[0]}
+                    src={getDetailMainImageUrl(allImages[0])}
+                    srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                    sizes="(max-width: 768px) 100vw, 66vw"
                     alt={`${service.name} - Ảnh chính`}
+                    fetchPriority="high"
+                    decoding="async"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                   />
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
@@ -751,8 +790,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     className="col-span-2 row-span-1 relative group overflow-hidden cursor-pointer"
                   >
                     <img
-                      src={img}
+                      src={getDetailTileImageUrl(img)}
+                      srcSet={getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })}
+                      sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
@@ -767,8 +810,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   className="col-span-2 row-span-2 relative group overflow-hidden cursor-pointer select-none"
                 >
                   <img
-                    src={allImages[0]}
+                    src={getDetailMainImageUrl(allImages[0])}
+                    srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                    sizes="(max-width: 768px) 100vw, 66vw"
                     alt={`${service.name} - Ảnh chính`}
+                    fetchPriority="high"
+                    decoding="async"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                   />
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
@@ -780,8 +827,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     className="relative group overflow-hidden cursor-pointer select-none"
                   >
                     <img
-                      src={img}
+                      src={getDetailTileImageUrl(img)}
+                      srcSet={getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })}
+                      sizes="(max-width: 768px) 100vw, 25vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
@@ -807,10 +858,17 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   {slides.map((imgUrl, sIdx) => (
                     <div key={sIdx} className="w-full h-full shrink-0 relative overflow-hidden flex items-center justify-center bg-slate-900">
                       <img
-                        src={imgUrl}
+                        src={sIdx === 1 ? getDetailMainImageUrl(imgUrl) : getDetailTileImageUrl(imgUrl)}
+                        srcSet={
+                          sIdx === 1
+                            ? getCloudinarySrcSet(imgUrl, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })
+                            : getCloudinarySrcSet(imgUrl, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })
+                        }
+                        sizes="100vw"
                         alt={`${service.name} - slide ${sIdx + 1}`}
                         className="w-full h-full object-cover select-none"
                         loading={sIdx <= 2 ? 'eager' : 'lazy'}
+                        decoding="async"
                       />
                     </div>
                   ))}
@@ -821,6 +879,23 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 </div>
               </div>
             </div>
+
+            {/* Facade Video Trigger Button (loads heavy video player only on explicit click) */}
+            {service.videoUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsLightboxOpen(false);
+                  setVideoModalError(false);
+                  setIsVideoModalOpen(true);
+                }}
+                aria-label={language === 'en' ? 'Watch experience video' : 'Xem video trải nghiệm'}
+                className="absolute bottom-3.5 left-3.5 z-20 inline-flex items-center gap-2 px-4 h-10 rounded-xl bg-slate-950/85 hover:bg-slate-950 text-white text-xs sm:text-sm font-bold border border-white/25 shadow-md backdrop-blur-xs transition-colors cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-white shrink-0" />
+                <span>{language === 'en' ? 'Watch video' : 'Xem video'}</span>
+              </button>
+            )}
           </section>
 
           {/* Lưu ý an toàn biển (Thanh mỏng trải dài ngang đúng 1 dòng duy nhất) */}
@@ -1671,10 +1746,77 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
             onClick={(e) => e.stopPropagation()}
           >
             <img
-              src={allImages[lightboxIndex]}
+              src={getLightboxImageUrl(allImages[lightboxIndex])}
               alt={`${service.name} - ${lightboxIndex + 1}`}
               className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl transition-all duration-300"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Video Lightbox Modal */}
+      {isVideoModalOpen && service.videoUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 sm:p-8 animate-fade-in select-none"
+          onClick={() => setIsVideoModalOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setIsVideoModalOpen(false)}
+            aria-label={language === 'en' ? 'Close video player' : 'Đóng trình phát video'}
+            className="absolute top-5 right-5 w-10 h-10 rounded-xl bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center transition-colors cursor-pointer z-50 shadow-md"
+          >
+            <X className="w-5 h-5 text-slate-900" />
+          </button>
+
+          <div
+            className="relative w-full max-w-4xl aspect-video bg-slate-950 rounded-2xl overflow-hidden shadow-2xl border border-white/15"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {videoModalError ? (
+              <div className="relative w-full h-full flex items-center justify-center">
+                <img
+                  src={getCloudinaryVideoPosterUrl(service.videoUrl, { width: 1200 }) || getDetailMainImageUrl(allImages[0])}
+                  alt={service.name}
+                  className="absolute inset-0 w-full h-full object-cover opacity-40"
+                />
+                <div className="relative z-10 text-center px-6 max-w-md space-y-3">
+                  <p className="text-sm sm:text-base font-semibold text-white">
+                    {language === 'en'
+                      ? 'Unable to load this experience video right now.'
+                      : 'Không thể phát video trải nghiệm lúc này.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVideoModalError(false);
+                      setVideoRetryNonce((prev) => prev + 1);
+                    }}
+                    className="inline-flex items-center justify-center px-4 h-9 rounded-xl bg-white text-slate-900 text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    {language === 'en' ? 'Try again' : 'Thử lại'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <video
+                key={`${service.videoUrl}-${videoRetryNonce}`}
+                src={optimizeCloudinaryVideoUrl(service.videoUrl, {
+                  width: 1280,
+                  quality: 'auto:good',
+                  muted: false,
+                })}
+                poster={getCloudinaryVideoPosterUrl(service.videoUrl, { width: 1200 }) || getDetailMainImageUrl(allImages[0])}
+                controls
+                autoPlay
+                playsInline
+                preload="metadata"
+                onError={() => setVideoModalError(true)}
+                className="w-full h-full object-contain bg-black"
+              />
+            )}
           </div>
         </div>
       )}

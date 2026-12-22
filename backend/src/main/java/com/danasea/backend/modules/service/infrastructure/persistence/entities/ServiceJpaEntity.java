@@ -90,6 +90,9 @@ public class ServiceJpaEntity extends BaseJpaEntity {
     @Column(name = "service_code", length = 24)
     private String serviceCode;
 
+    @Column(name = "video_url", columnDefinition = "TEXT")
+    private String videoUrl;
+
     @PrePersist
     private void ensureServiceCode() {
         if (getId() == null) {

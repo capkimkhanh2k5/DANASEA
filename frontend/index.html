@@ -42,9 +42,10 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/logo192.png" />
 
-    <!-- Preload critical LCP & Brand assets for instant first-visit paint -->
+    <!-- Preload critical Brand asset & Preconnect media CDN -->
     <link rel="preload" as="image" href="/images/danasea-logo-sm.png" fetchpriority="high" />
-    <link rel="preload" as="image" href="/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.jpg" fetchpriority="high" />
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <link rel="dns-prefetch" href="https://res.cloudinary.com" />
 
     <!-- Google Web Fonts Preconnect -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

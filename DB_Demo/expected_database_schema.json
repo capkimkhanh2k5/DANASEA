@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V68",
+  "reviewedMigrations": "V1-V69",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -5015,6 +5015,12 @@
             "tsvector",
             false,
             "s"
+          ],
+          [
+            "video_url",
+            "text",
+            false,
+            ""
           ]
         ]
       },

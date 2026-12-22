@@ -38,6 +38,7 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
@@ -65,6 +66,7 @@ interface DisplayExperience {
   location: string;
   area: 'Sơn Trà' | 'Mỹ Khê' | 'Bãi Rạng' | 'Non Nước';
   imageUrl: string;
+  videoUrl?: string | null;
   duration?: string;
   badge?: string;
   vendorBadgeTier?: BadgeTier;
@@ -583,6 +585,7 @@ export function Search() {
                 location: item.address ? item.address.split(',')[0].trim() : formatAreaLocation(determinedArea, language === 'en'),
                 area: determinedArea,
                 imageUrl: getCardThumbnailUrl(item.primaryImageUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?auto=format&fit=crop&w=800&q=80'),
+                videoUrl: item.videoUrl || undefined,
                 duration: formatServiceDuration(getServiceDurationMinutes(item.id, 'duration' in item && typeof item.duration === 'number' ? item.duration : null), language === 'en'),
                 vendorBadgeTier: item.vendorBadgeTier ? normalizeBadgeTier(item.vendorBadgeTier) : undefined,
                 categoryId: ('categoryId' in item && typeof item.categoryId === 'string' ? item.categoryId : undefined) || (item.name.toLowerCase().includes('sup') ? 'cheo-sup-kayak' : item.name.toLowerCase().includes('lặn') || item.name.toLowerCase().includes('san hô') ? 'lan-ngam-san-ho' : item.name.toLowerCase().includes('cano') || item.name.toLowerCase().includes('dù') ? 'cano-du-bay' : 'mo-to-nuoc-jetski'),
@@ -1421,17 +1424,31 @@ export function Search() {
                       onClick={() => navigate(getTourUrl(service))}
                       className="group bg-white rounded-2xl border border-slate-200/90 hover:border-sky-400 transition-colors duration-150 flex flex-col sm:flex-row overflow-hidden cursor-pointer"
                     >
-                      {/* Left: Image Box (~280px) */}
+                      {/* Left: Image / Video Preview Box (~280px) */}
                       <div className="relative w-full sm:w-64 md:w-72 h-48 sm:h-auto shrink-0 overflow-hidden bg-slate-100">
-                        <img
-                          src={service.imageUrl}
-                          alt={(language === 'en' && service.nameEn) ? service.nameEn : service.name}
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.src = FALLBACK_CARD_IMAGE;
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-                        />
+                        {service.videoUrl ? (
+                          <SmartPreviewVideo
+                            videoUrl={service.videoUrl}
+                            posterUrl={service.imageUrl}
+                            fallbackPosterUrl={FALLBACK_CARD_IMAGE}
+                            posterCropOptions={{ aspectRatio: '3:2', crop: 'fill', gravity: 'auto' }}
+                            alt={(language === 'en' && service.nameEn) ? service.nameEn : service.name}
+                            mode="hover-or-tap"
+                            showPreviewBadge
+                            manualPlayLabel={isEn ? 'Preview service video' : 'Xem trước video dịch vụ'}
+                            className="w-full h-full"
+                          />
+                        ) : (
+                          <img
+                            src={service.imageUrl}
+                            alt={(language === 'en' && service.nameEn) ? service.nameEn : service.name}
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_CARD_IMAGE;
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                          />
+                        )}
                         
                         {/* Status / Discount Badge (Klook Orange Style) */}
                         {service.hasFlashSale && (

@@ -13,11 +13,13 @@ import {
   getHeroImageUrl,
   getCardThumbnailUrl,
   getStageCardImageUrl,
+  getCloudinarySrcSet,
   FALLBACK_HERO_IMAGE,
   FALLBACK_CARD_IMAGE,
 } from '../../../utils/imageOptimizer';
 import { Star, ArrowRight, ChevronLeft, ChevronRight, MapPin, Clock, Zap, Tag } from 'lucide-react';
 import { SEOHead } from '../../../components/common/SEOHead';
+import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { getTourUrl } from '../../../utils/seo';
 import { resolveServicePromotion } from '../../../utils/servicePromotion';
 
@@ -37,6 +39,7 @@ interface HeroFeaturedSpot {
   imageUrl: string;
   bgImageUrl?: string;
   videoUrl?: string;
+  fallbackVideoUrl?: string;
   searchFilter: string;
   link?: string;
 }
@@ -67,7 +70,9 @@ const HERO_FEATURED_SPOTS: HeroFeaturedSpot[] = [
     locationEn: 'Son Tra Peninsula',
     category: 'Lặn san hô',
     price: '450.000 ₫',
-    imageUrl: '/images/hero/01-lan-ngam-san-ho-sontra.jpg',
+    imageUrl: '/images/hero/01-lan-ngam-san-ho-sontra.webp',
+    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920812/danasea/home/spotlights/son-tra-ocean.mp4',
+    fallbackVideoUrl: '/videos/danasea_ocean_10s_720p.mp4',
     searchFilter: 'lan-ngam-san-ho',
   },
   {
@@ -82,7 +87,7 @@ const HERO_FEATURED_SPOTS: HeroFeaturedSpot[] = [
     locationEn: 'My Khe Beach',
     category: 'Chèo SUP',
     price: '200.000 ₫',
-    imageUrl: '/images/hero/02-cheo-sup-binh-minh-my-khe.jpg',
+    imageUrl: '/images/hero/02-cheo-sup-binh-minh-my-khe.webp',
     searchFilter: 'cheo-sup-kayak',
   },
   {
@@ -97,7 +102,9 @@ const HERO_FEATURED_SPOTS: HeroFeaturedSpot[] = [
     locationEn: 'My Khe Bay',
     category: 'Dù bay cano',
     price: '650.000 ₫',
-    imageUrl: '/images/hero/03-du-bay-cano-vinh-da-nang.jpg',
+    imageUrl: '/images/hero/03-du-bay-cano-vinh-da-nang.webp',
+    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920817/danasea/home/spotlights/my-khe-sunset.mp4',
+    fallbackVideoUrl: '/videos/danasea_sunset_10s_720p.mp4',
     searchFilter: 'cano-du-bay',
   },
   {
@@ -112,7 +119,9 @@ const HERO_FEATURED_SPOTS: HeroFeaturedSpot[] = [
     locationEn: 'Non Nuoc Beach',
     category: 'Mô tô nước',
     price: '550.000 ₫',
-    imageUrl: '/images/hero/04-mo-to-nuoc-jetski-bien-non-nuoc.jpg',
+    imageUrl: '/images/hero/04-mo-to-nuoc-jetski-bien-non-nuoc.webp',
+    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920822/danasea/home/spotlights/bai-rang-banana-boat.mp4',
+    fallbackVideoUrl: '/videos/danasea_banana_boat_10s_720p.mp4',
     searchFilter: 'jetski-mo-to-nuoc',
   },
 ];
@@ -266,6 +275,7 @@ export function Explore() {
         ...spot,
         targetServiceId: matchedService ? matchedService.id : spot.id,
         imageUrl: spot.imageUrl,
+        videoUrl: matchedService?.videoUrl || spot.videoUrl,
         price: promo ? formatPrice(promo.effectivePrice, spot.price) : spot.price,
         originalPrice: promo?.strikethroughPrice ? formatPrice(promo.strikethroughPrice) : null,
         flashSalePercent: promo?.flashSalePercent || 0,
@@ -497,18 +507,48 @@ export function Explore() {
                   isCurrent ? 'opacity-100 z-1' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                <img
-                  src={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
-                  alt={spot.name}
-                  loading={idx === 0 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  onError={(e) => {
-                    e.currentTarget.src = FALLBACK_HERO_IMAGE;
-                  }}
-                  className={`w-full h-full object-cover object-center transition-transform duration-[7000ms] ease-out ${
-                    isCurrent ? 'scale-[1.02]' : 'scale-100'
-                  }`}
-                />
+                {spot.videoUrl ? (
+                  <SmartPreviewVideo
+                    videoUrl={spot.videoUrl}
+                    fallbackVideoUrl={spot.fallbackVideoUrl}
+                    posterUrl={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
+                    fallbackPosterUrl={FALLBACK_HERO_IMAGE}
+                    posterSizes="100vw"
+                    posterCropOptions={{ aspectRatio: '16:9', crop: 'fill', gravity: 'auto' }}
+                    alt={spot.name}
+                    mode="viewport"
+                    isActive={isCurrent}
+                    preloadRootMargin="200px 0px"
+                    posterFetchPriority={idx === 0 ? 'high' : 'low'}
+                    posterLoading={idx === 0 ? 'eager' : 'lazy'}
+                    manualPlayLabel={language === 'en' ? `Play ${spot.nameEn}` : `Phát video ${spot.name}`}
+                    className="w-full h-full"
+                    mediaClassName={`w-full h-full object-cover object-center transition-transform duration-[7000ms] ease-out ${
+                      isCurrent ? 'scale-[1.02]' : 'scale-100'
+                    }`}
+                  />
+                ) : (
+                  <img
+                    src={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
+                    srcSet={getCloudinarySrcSet(spot.bgImageUrl || spot.imageUrl, [480, 768, 1200, 1920], {
+                      aspectRatio: '16:9',
+                      crop: 'fill',
+                      gravity: 'auto',
+                      quality: 'auto:good',
+                    })}
+                    sizes="100vw"
+                    alt={spot.name}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={idx === 0 ? 'high' : 'low'}
+                    decoding="async"
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_HERO_IMAGE;
+                    }}
+                    className={`w-full h-full object-cover object-center transition-transform duration-[7000ms] ease-out ${
+                      isCurrent ? 'scale-[1.02]' : 'scale-100'
+                    }`}
+                  />
+                )}
                 <div
                   className="absolute inset-0 pointer-events-none"
                   style={{ background: 'linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.2) 100%)' }} /* taste-skill-ignore */

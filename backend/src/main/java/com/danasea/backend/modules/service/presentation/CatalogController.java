@@ -158,6 +158,7 @@ public class CatalogController {
                 .reviewCount(r.getReviewCount())
                 .viewCount(r.getViewCount())
                 .primaryImageUrl(r.getPrimaryImageUrl())
+                .videoUrl(r.getVideoUrl())
                 .build()
         ).collect(Collectors.toList());
 
@@ -400,6 +401,7 @@ public class CatalogController {
                 .categoryId(result.getCategoryId())
                 .categoryName(result.getCategoryName())
                 .imageUrls(result.getImageUrls())
+                .videoUrl(result.getVideoUrl())
                 .availableSlots(result.getAvailableSlots())
                 .options(result.getOptions())
                 .vendorId(result.getVendorId())

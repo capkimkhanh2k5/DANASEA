@@ -105,6 +105,7 @@ public class SearchServicesUseCase {
                 .reviewCount(service.getRatingCount() != null ? service.getRatingCount() : 0)
                 .viewCount(service.getViewCount() != null ? service.getViewCount() : 0)
                 .primaryImageUrl(primaryImageUrl)
+                .videoUrl(service.getVideoUrl())
                 .build();
     }
 

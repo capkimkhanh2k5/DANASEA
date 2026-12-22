@@ -21,6 +21,23 @@ export interface ServiceImageDto {
   createdAt: string;
 }
 
+export interface ServiceVideoDto {
+  serviceId: string;
+  videoUrl: string;
+}
+
+export interface VideoUploadSignatureDto {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  folder: string;
+  eager: string;
+  eagerAsync: boolean;
+  allowedFormats: string;
+  signature: string;
+  uploadUrl: string;
+}
+
 export interface VendorServiceDto {
   id: string;
   vendorId: string;
@@ -50,6 +67,7 @@ export interface VendorServiceDto {
   ratingCount: number;
   viewCount: number;
   images: ServiceImageDto[];
+  videoUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }

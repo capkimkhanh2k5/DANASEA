@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { apiClient } from '../../services/apiClient';
+import { getAvatarImageUrl } from '../../utils/imageOptimizer';
 
 interface GuestCard {
   customerAvatar?: string;
@@ -42,12 +43,17 @@ const getInitials = (name: string): string => {
 const GuestAvatar: React.FC<{ avatarUrl?: string; name: string }> = ({ avatarUrl, name }) => {
   const [hasError, setHasError] = useState(false);
   const palette = getAvatarPalette(name);
+  const optimizedAvatar = getAvatarImageUrl(avatarUrl, 96);
 
-  if (avatarUrl && !hasError) {
+  if (optimizedAvatar && !hasError) {
     return (
       <img
-        src={avatarUrl}
+        src={optimizedAvatar}
         alt={name}
+        width={44}
+        height={44}
+        loading="lazy"
+        decoding="async"
         className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0"
         onError={() => setHasError(true)}
       />
@@ -65,11 +71,34 @@ const GuestAvatar: React.FC<{ avatarUrl?: string; name: string }> = ({ avatarUrl
 
 export const GuestGalleryMarquee: React.FC = () => {
   const { language } = useLanguageStore();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [shouldFetch, setShouldFetch] = useState(false);
   const [row1, setRow1] = useState<GuestCard[]>([]);
   const [row2, setRow2] = useState<GuestCard[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Defer review network batch until user scrolls within 400px so LCP and spotlight videos get full bandwidth
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setShouldFetch(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShouldFetch(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
+    if (!shouldFetch) return;
     let isMounted = true;
     async function loadRealShowcase() {
       try {
@@ -79,34 +108,42 @@ export const GuestGalleryMarquee: React.FC = () => {
         if (!Array.isArray(services) || services.length === 0) return;
 
         const cards: GuestCard[] = [];
+        const reviewCandidates = services.filter(
+          (s: { reviewCount?: number }) => s.reviewCount === undefined || s.reviewCount > 0
+        );
 
-        // 1. Gather real reviews from real services (CHỈ LẤY ĐÁNH GIÁ 4-5 SAO)
-        for (const s of services) {
-          try {
-            const revRes = await apiClient.get(`/services/${s.id}/reviews`, { params: { size: 10 } });
-            const reviews = revRes.data?.data?.content || revRes.data?.content || [];
-            if (Array.isArray(reviews)) {
-              for (const r of reviews) {
-                const rating = r.rating || 5;
-                // Bắt buộc chỉ nhận đánh giá chất lượng cao 4 sao hoặc 5 sao
-                if (r.isVisible !== false && r.comment && r.comment.trim() && rating >= 4) {
-                  cards.push({
-                    customerAvatar: r.customerAvatar?.trim() || undefined,
-                    guestName: r.customerName || (language === 'en' ? 'Verified Guest' : 'Du khách DANASEA'),
-                    guestLocation: language === 'en' ? 'Verified Experience' : 'Đã trải nghiệm',
-                    activity: s.name,
-                    activityEn: s.nameEn || s.name,
-                    quote: r.comment,
-                    quoteEn: r.comment,
-                    rating,
-                    isReal: true,
-                  });
-                }
+        // Fetch reviews concurrently in small batches of 4 instead of 12 sequential requests
+        const batchSize = 4;
+        for (let i = 0; i < reviewCandidates.length; i += batchSize) {
+          const batch = reviewCandidates.slice(i, i + batchSize);
+          const responses = await Promise.allSettled(
+            batch.map((s: { id: string }) =>
+              apiClient.get(`/services/${s.id}/reviews`, { params: { size: 10 } })
+            )
+          );
+          responses.forEach((result, idx) => {
+            if (result.status !== 'fulfilled') return;
+            const s = batch[idx];
+            const reviews = result.value.data?.data?.content || result.value.data?.content || [];
+            if (!Array.isArray(reviews)) return;
+            for (const r of reviews) {
+              const rating = r.rating || 5;
+              // Bắt buộc chỉ nhận đánh giá chất lượng cao 4 sao hoặc 5 sao
+              if (r.isVisible !== false && r.comment && r.comment.trim() && rating >= 4) {
+                cards.push({
+                  customerAvatar: r.customerAvatar?.trim() || undefined,
+                  guestName: r.customerName || (language === 'en' ? 'Verified Guest' : 'Du khách DANASEA'),
+                  guestLocation: language === 'en' ? 'Verified Experience' : 'Đã trải nghiệm',
+                  activity: s.name,
+                  activityEn: s.nameEn || s.name,
+                  quote: r.comment,
+                  quoteEn: r.comment,
+                  rating,
+                  isReal: true,
+                });
               }
             }
-          } catch {
-            // Ignore individual service review error
-          }
+          });
         }
 
         // Lọc trùng triệt để: loại bỏ các đánh giá trùng lặp nội dung hoặc trùng tên
@@ -152,18 +189,14 @@ export const GuestGalleryMarquee: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [language]);
+  }, [language, shouldFetch]);
 
-  if (isLoading && row1.length === 0) {
-    return null;
-  }
-
-  if (row1.length === 0 && row2.length === 0) {
-    return null;
+  if (!shouldFetch || (isLoading && row1.length === 0) || (row1.length === 0 && row2.length === 0)) {
+    return <div ref={containerRef} className="min-h-px" aria-hidden="true" />;
   }
 
   return (
-    <div className="py-8 sm:py-12 overflow-hidden bg-transparent">
+    <div ref={containerRef} className="py-8 sm:py-12 overflow-hidden bg-transparent">
       <style>{`
         @keyframes marquee-scroll-left {
           0% { transform: translate3d(0, 0, 0); }
