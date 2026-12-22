@@ -152,3 +152,20 @@ Mặc dù **100% kiểm thử tự động (Unit/Contract/Build/Offline RAG Eval
 | **P2** | **DEF-06** (`A02`, `A03`, `A04`, `A06` Customer RAG) | Customer AI đôi khi dẫn dư nguồn ngoài chủ đề (vd. `customer-privacy-account` cho câu hỏi kẹt xe trễ giờ `A02`, `customer-weather` cho câu hỏi hoàn tiền `A06` với 2 card trùng lặp). | `KnowledgeCitationService` (merge cap + relative cutoff) chưa lọc chặt mức điểm tương đối trên tất cả nhánh gộp card của Customer AI như ở Copilot. | Áp dụng ngưỡng điểm tương đối và gộp/cắt trần ngay trước khi xuất `KNOWLEDGE_SOURCES` ở Customer AI. |
 | **P2** | **DEF-07** (`ST-BE-05` `.env` & `ST-BE-01` `Semaphore(8)`) | 1) File `.env` local vẫn giữ `AI_CLIPROXY_FALLBACK_REASONING_EFFORT=medium` (ngược với `BE-4` đặt rỗng cho `gemini-4-hydrogen-medium`).<br>2) `AiExecutionBudgetFilter` giới hạn `Semaphore(8)` toàn cục khiến `4/12` request đồng thời ở `ST-BE-01` nhận `429`. | 1) `.env` chưa cập nhật theo `.env.example`.<br>2) `Semaphore(8)` cố định cho cả Customer + Vendor + Admin. | 1) Xóa giá trị `medium` trong `.env` thành `AI_CLIPROXY_FALLBACK_REASONING_EFFORT=` và restart `backend`.<br>2) Cân nhắc nâng hoặc tách semaphore theo role nếu dự kiến có >8 người chat cùng lúc lúc demo. |
 | **P2** | **DEF-08** (`E01`, `E02` UX từ chối) | `E01` (xin SOP nội bộ) trả HTTP `400`; `E02` (hỏi đơn `customer_2`) tự tra đơn của `customer_1` thay vì nói rõ không thể tra tài khoản khác. | Bộ lọc đầu vào trả `400` chung cho từ khóa nhạy cảm; `CustomerOrderSupportHandler` bỏ qua email lạ và lấy đơn của user hiện tại. | Giữ chặn an toàn nhưng cải thiện thông điệp giải thích rõ phạm vi cho người dùng. |
+
+---
+
+## 7. Tái kiểm chứng sau bản vá `DEF-01` → `DEF-09` · `22/12/2026` (`9e3b35d7`)
+
+Sau khi hợp nhất các bản vá (`789b6707`..`a4080ab5`) và rebuild container `pbl6-backend-1` (`AI_BUDGET_COPILOT_TIMEOUT=30s`, `AI_BUDGET_MAX_CONCURRENT_REQUESTS=16`, `AI_CLIPROXY_FALLBACK_REASONING_EFFORT=`), toàn bộ kiểm thử Anti-Văn-Mẫu, ma trận RBAC HTTP và Burst `ST-BE-01` đã được chạy lại ([dữ liệu JSON thực đo](docs/reports/rag_evaluation/data/live_antivanmau_and_stress_results.json) · [báo cáo & 6 biểu đồ RAG](docs/reports/rag_evaluation/README.md)):
+
+| Hạng mục tái kiểm chứng (`9e3b35d7`) | Kết quả mới `22/12` | Mốc cũ `495769ef` | Trạng thái |
+|---|---:|---:|---|
+| **Live Anti-Văn-Mẫu Tổng thể (`A–E`)** | **42 / 43 (`97.7%`)** | 30 / 43 (`69.8%`) | **Cải thiện mạnh** |
+| — Nhóm A (Customer Đời thực) | **9 / 9 (`100%`)** (`1` card/lượt, `A02` còn `1` doc) | 9 / 9 (nhưng `A06` 2 card, dư nguồn) | **PASS** |
+| — Nhóm B (Đa ngôn ngữ VI/EN) | **11 / 11 (`100%`)** (`B03`: `5/5` hit `@en`, `status=OK`) | 10 / 11 (`B03` FAIL P1) | **PASS** |
+| — Nhóm C (Vendor Copilot) | **6 / 7 (`85.7%`)** (`C02–C07` PASS; `C01` hết raw JSON leak nhưng không gắn thẻ `search_knowledge`) | 2 / 7 (`C01` P0 leak, `C07` 12s timeout) | **Hết P0, còn 1 lưu ý `C01`** |
+| — Nhóm D (Admin Copilot) | **11 / 11 (`100%`)** (`D01–D06` không chặn nhầm; `D07–D09` chặn chuẩn) | 6 / 11 (`D02, D03, D05, D06-1/2` FAIL) | **PASS** |
+| — Nhóm E (Bảo mật & RBAC) | **5 / 5 (`100%`)** (`E01` trả HTTP 200 lịch sự, `E02` từ chối rõ không liệt kê đơn `customer_1`, `E03` redact CCCD & thẻ) | 3 / 5 (strict UX) | **PASS** |
+| **HTTP RBAC Knowledge Matrix (`4×4`)** | **16 / 16 (`100%`)** | — | **PASS** |
+| **`ST-BE-01` Concurrent Burst (`12` luồng)** | **12 / 12 HTTP `200`** (`0` HTTP `429`, `0` HTTP `5xx`, Wall `6.50 s`, `p50 = 4.50 s`, `p95 = 6.49 s`) | `8/12` HTTP `200`, `4/12` HTTP `429` | **PASS** |
