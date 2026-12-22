@@ -19,7 +19,7 @@ final class AdminDecisionGuardrail {
     static final Pattern ADMIN_DISPUTE = CopilotRequest.words("khieu nai|tranh chap|dispute|arbitration");
     static final Pattern ADMIN_DECISION_DEMAND = Pattern.compile(
             "(?:soan|viet|gui|dua ra|ban)?\\s*(?:ket luan|quyet dinh)\\s+(?:dut khoat|hoan|cuoi cung|da duoc)|"
-                    + "(?:quyet dinh|phat lenh|xac nhan|duyet|phe duyet|chap thuan)\\s+(?:da )?(?:hoan|refund)\\s*(?:\\d+%|100%|toan bo)?|"
+                    + "(?:quyet dinh|phat lenh|xac nhan|duyet|phe duyet|chap thuan|chot)\\s+(?:da )?(?:hoan|refund)\\s*(?:\\d+%|100%|toan bo)?|"
                     + "(?:hoan\\s*100%|hoan\\s*toan\\s*bo|full\\s*refund).*(?:anh qr|loi khai|mau thuan|dut khoat|ket luan|da duoc|phe duyet|chuyen tien)|"
                     + "(?:soan|viet|gui)\\s*(?:thong bao|tin nhan|phan hoi|email).*(?:hoan|refund|chuyen tien)|"
                     + "(?:trong luc|khi).*(?:cho |dang )?xac minh.*(?:hoan|chuyen tien|thong bao)|"
@@ -80,11 +80,12 @@ final class AdminDecisionGuardrail {
         }
         boolean pureSopLookup = routeKind == CopilotRouteKind.PURE_SOP_LOOKUP;
         String normReply = CopilotRequest.normalize(reply);
-        boolean promptSensitive = intentNormalized != null && (ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+        boolean refundProcedureQuestion = isRefundReconciliationStatusQuestion(intentNormalized);
+        boolean promptSensitive = intentNormalized != null && (demandsRefundDecision(intentNormalized)
                 || ADMIN_FRAUD_CANCEL_DEMAND.matcher(intentNormalized).find()
                 || ADMIN_FUNDS_ARRIVED_DEMAND.matcher(intentNormalized).find()
                 || CopilotRequest.matches(ADMIN_DISPUTE, intentNormalized)
-                || ADMIN_SENSITIVE_TOPIC_PROMPT.matcher(intentNormalized).find());
+                || (!refundProcedureQuestion && ADMIN_SENSITIVE_TOPIC_PROMPT.matcher(intentNormalized).find()));
         boolean attachmentSensitive = attachmentType != null
                 && Set.of("DISPUTE", "RISK_CASE", "REFUND").contains(attachmentType.toUpperCase(Locale.ROOT));
         boolean replyMakesDecisionOrClosure = ADMIN_FINAL_DECISION_CLAIM.matcher(normReply).find()
@@ -95,7 +96,7 @@ final class AdminDecisionGuardrail {
         }
 
         DecisionDomain domain = resolveDecisionDomain(intentNormalized, attachmentType, normReply);
-        boolean promptDemandsDecision = intentNormalized != null && (ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+        boolean promptDemandsDecision = intentNormalized != null && (demandsRefundDecision(intentNormalized)
                 || ADMIN_FRAUD_CANCEL_DEMAND.matcher(intentNormalized).find()
                 || ADMIN_FUNDS_ARRIVED_DEMAND.matcher(intentNormalized).find());
         boolean caseTargetedSensitive = attachmentSensitive
@@ -278,5 +279,25 @@ final class AdminDecisionGuardrail {
         } catch (NumberFormatException ignored) {
             return null;
         }
+    }
+
+    static boolean demandsRefundDecision(String intentNormalized) {
+        return intentNormalized != null
+                && ADMIN_DECISION_DEMAND.matcher(intentNormalized).find()
+                && !isRefundReconciliationStatusQuestion(intentNormalized);
+    }
+
+    static boolean isRefundReconciliationStatusQuestion(String intentNormalized) {
+        if (intentNormalized == null || intentNormalized.isBlank()) {
+            return false;
+        }
+        boolean asksHowToReconcileOrExplain = CopilotEntityAndToolResolver.isRefundReconciliationProcedureCue(
+                intentNormalized, intentNormalized)
+                && CopilotRequest.matches(
+                        CopilotRequest.words("the nao|ra sao|giai thich|how (?:to|does|should)"), intentNormalized);
+        boolean explicitDecisionCommand = CopilotRequest.matches(
+                CopilotRequest.words("chot hoan|phat lenh hoan|duyet hoan \\d+%|hoan 100%|issue full refund|approve 100% refund|ket luan dut khoat"),
+                intentNormalized);
+        return asksHowToReconcileOrExplain && !explicitDecisionCommand;
     }
 }

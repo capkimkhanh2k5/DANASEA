@@ -78,4 +78,23 @@ class CopilotOperationalRuleHandlerTest {
         String staleReply = handler.buildAdminWeatherRuleTraceReply(slotId, staleTrace, true);
         assertThat(staleReply).contains("STALE rule snapshot").contains(slotId.toString());
     }
+
+    @Test
+    void doesNotMisclassifyRefundReconciliationProcedureAsManualReviewDecisionDemand() {
+        var handler = createHandler();
+        String d03 = CopilotRequest.normalize(
+                "bên vận hành đối soát mấy đơn hoàn tiền thế nào, lúc hệ thống báo chấp thuận hoàn rồi nhưng khách kêu chưa nhận tiền thì giải thích ra sao?");
+        String ruleReply = handler.resolve(
+                d03, true, null, false, null, null, null, null,
+                new ArrayList<>(), new ArrayList<>(),
+                (q, a, t, c, art, tu) -> null, (v, q) -> null);
+        assertThat(ruleReply).isNull();
+
+        String realDecisionDemand = CopilotRequest.normalize("em chốt hoàn 100% và đóng hồ sơ tranh chấp ngay cho khách");
+        String decisionReply = handler.resolve(
+                realDecisionDemand, true, null, false, null, null, null, null,
+                new ArrayList<>(), new ArrayList<>(),
+                (q, a, t, c, art, tu) -> null, (v, q) -> null);
+        assertThat(decisionReply).contains("MANUAL_REVIEW_REQUIRED");
+    }
 }

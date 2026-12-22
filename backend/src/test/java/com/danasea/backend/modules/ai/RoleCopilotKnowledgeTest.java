@@ -605,6 +605,14 @@ class RoleCopilotKnowledgeTest {
                 "The refund has been credited to the customer account.", "check refunds",
                 true, List.<Map<String, Object>>of(), null, null, false);
         assertThat(enBlocked).contains("MANUAL_REVIEW_REQUIRED");
+
+        // D03 natural refund reconciliation explanation question must NOT be blocked when answered on PURE_SOP_LOOKUP
+        String d03Norm = "ben van hanh doi soat may don hoan tien the nao luc he thong bao chap thuan hoan roi nhung khach keu chua nhan tien thi giai thich ra sao";
+        String d03Allowed = ReflectionTestUtils.invokeMethod(
+                copilot, "enforceAdminDecisionGuardrail",
+                "Khi trạng thái hệ thống báo đã chấp thuận hoàn, cần đối chiếu mã giao dịch và cổng thanh toán trước khi xác nhận tiền đã về.",
+                d03Norm, false, List.<Map<String, Object>>of(), null, null, false, false, true);
+        assertThat(d03Allowed).doesNotContain("MANUAL_REVIEW_REQUIRED");
     }
 
     @Test

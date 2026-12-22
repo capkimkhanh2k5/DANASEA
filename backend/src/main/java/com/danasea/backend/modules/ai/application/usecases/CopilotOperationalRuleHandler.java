@@ -127,7 +127,7 @@ final class CopilotOperationalRuleHandler {
             List<String> toolsUsed,
             SopAttachmentFn sopAttacher
     ) {
-        if (AdminDecisionGuardrail.ADMIN_DECISION_DEMAND.matcher(normalized).find()) {
+        if (AdminDecisionGuardrail.demandsRefundDecision(normalized)) {
             boolean hasDisputeTarget = "DISPUTE".equalsIgnoreCase(attachmentType) && attachmentId != null;
             AiEntityReferenceResolver resolver = entityResolverSupplier.get();
             if (!hasDisputeTarget && resolver != null) {

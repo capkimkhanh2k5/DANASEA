@@ -359,7 +359,10 @@ final class CopilotTurnExecutionEngine {
                 try {
                     JsonNode existingNode = mapper.valueToTree(tData);
                     factSummaries.add(tn + "=" + truncateFact(existingNode.toString(), 1800));
-                    fallbackLines.add(formatSingleToolFallback(tn, existingNode, period, message, normalized, intentNormalized, english));
+                    if (!SearchKnowledgeTool.NAME.equals(tn) && !"KNOWLEDGE_SOURCES".equals(existing.get("type"))) {
+                        fallbackLines.add(formatSingleToolFallback(
+                                tn, existingNode, period, message, normalized, intentNormalized, english));
+                    }
                 } catch (Exception ignored) {}
             }
         }
@@ -408,7 +411,10 @@ final class CopilotTurnExecutionEngine {
                     toolName, args.toString(), activeTools, context, artifacts, toolsUsed);
             if (data != null) {
                 factSummaries.add(toolName + "=" + truncateFact(data.toString(), 1800));
-                fallbackLines.add(formatSingleToolFallback(toolName, data, period, message, normalized, intentNormalized, english));
+                if (!SearchKnowledgeTool.NAME.equals(toolName)) {
+                    fallbackLines.add(formatSingleToolFallback(
+                            toolName, data, period, message, normalized, intentNormalized, english));
+                }
             }
         }
         if (factSummaries.isEmpty()) {
@@ -421,7 +427,10 @@ final class CopilotTurnExecutionEngine {
             return synthesized;
         }
         routeHolder[0] = "fast_path";
-        return String.join("\n\n", fallbackLines);
+        if (!fallbackLines.isEmpty()) {
+            return String.join("\n\n", fallbackLines);
+        }
+        return formatKnowledgeFallbackSummary(artifacts, english);
     }
 
     String executeCopilotToolLoop(
@@ -581,7 +590,7 @@ final class CopilotTurnExecutionEngine {
         return data;
     }
 
-    private String formatSingleToolFallback(
+    String formatSingleToolFallback(
             String toolName, JsonNode data, TimeRange period, String message, String normalized, String intentNormalized, boolean english
     ) {
         return switch (toolName) {
@@ -602,7 +611,45 @@ final class CopilotTurnExecutionEngine {
             case "vendor_review_reply_draft" -> data.path("draftedReply").asText(CopilotReportAnswer.unavailable(english));
             case "vendor_service_count" -> CopilotReportAnswer.vendorServices(data, CopilotRequest.isPublishedCount(intentNormalized), english);
             case "vendor_text_assessment", "admin_text_assessment" -> CopilotReportAnswer.contentAssessment(data, english);
-            default -> toolName + ": " + truncateFact(data.toString(), 400);
+            case SearchKnowledgeTool.NAME -> formatKnowledgeNodeSummary(data, english);
+            default -> english
+                    ? "Operational data has been retrieved. Please review the structured details below."
+                    : "Đã tra cứu dữ liệu vận hành. Vui lòng xem thông tin chi tiết bên dưới.";
         };
+    }
+
+    private String formatKnowledgeFallbackSummary(List<Map<String, Object>> artifacts, boolean english) {
+        for (Map<String, Object> artifact : artifacts) {
+            if ("KNOWLEDGE_SOURCES".equals(artifact.get("type")) || SearchKnowledgeTool.NAME.equals(artifact.get("tool"))) {
+                Object data = artifact.get("data");
+                if (data != null) {
+                    return formatKnowledgeNodeSummary(mapper.valueToTree(data), english);
+                }
+            }
+        }
+        return english
+                ? "Relevant DANASEA policy references are attached below."
+                : "Các tài liệu quy định liên quan của DANASEA đã được đính kèm bên dưới.";
+    }
+
+    private String formatKnowledgeNodeSummary(JsonNode data, boolean english) {
+        List<String> titles = new ArrayList<>();
+        if (data != null && data.path("results").isArray()) {
+            for (JsonNode item : data.path("results")) {
+                String title = item.path("sectionTitle").asText("").trim();
+                if (!title.isBlank() && !titles.contains(title)) {
+                    titles.add(title);
+                }
+                if (titles.size() >= 3) break;
+            }
+        }
+        if (titles.isEmpty()) {
+            return english
+                    ? "Relevant DANASEA policy guidance is attached in the sources below."
+                    : "Hướng dẫn quy định liên quan của DANASEA đã được đính kèm ở phần nguồn bên dưới.";
+        }
+        return english
+                ? "Relevant DANASEA guidance sections found: " + String.join("; ", titles) + ". See the attached sources below."
+                : "Đã đối chiếu các mục hướng dẫn liên quan của DANASEA: " + String.join("; ", titles) + ". Vui lòng xem chi tiết ở phần nguồn bên dưới.";
     }
 }

@@ -1,12 +1,16 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -16,6 +20,10 @@ import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePo
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort.CopilotMessage;
 import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort;
+import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
+import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
+import com.danasea.backend.modules.ai.domain.models.LlmResponse;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import tools.jackson.databind.ObjectMapper;
 
 class CopilotTurnExecutionEngineTest {
@@ -74,5 +82,74 @@ class CopilotTurnExecutionEngineTest {
         assertThat(CopilotTurnExecutionEngine.truncateFact("abcdefgh", 4)).isEqualTo("abcd...");
         assertThat(CopilotTurnExecutionEngine.firstUuid(mapper.nullNode(), mapper.readTree("\"" + serviceId + "\"")))
                 .isEqualTo(serviceId);
+    }
+
+    @Test
+    void neverLeaksRawSearchKnowledgeJsonOnFallback() {
+        var llm = mock(LlmClientPort.class);
+        var unavailable = new LlmResponse();
+        unavailable.setContent("Mô hình AI tạm thời không khả dụng.");
+        when(llm.generateResponse(any())).thenReturn(unavailable);
+        when(llm.generateResponse(any(), any())).thenReturn(unavailable);
+
+        var vendorData = mock(VendorAiDataPort.class);
+        var adminData = mock(AdminAiDataPort.class);
+        var store = mock(AiExtendedInsightStorePort.class);
+        var resolver = new CopilotEntityAndToolResolver(vendorData, adminData, () -> null);
+        var toolHelper = new CopilotToolInvocationHelper(
+                mapper, Map.of(), Map.of(), new KnowledgeCitationService(),
+                () -> null, () -> null, () -> null);
+        var engine = new CopilotTurnExecutionEngine(
+                llm, store, mapper, vendorData, adminData,
+                Map.of(), Map.of(), resolver, toolHelper);
+
+        var knowledgeData = mapper.createObjectNode().put("status", "OK");
+        knowledgeData.putArray("results").addObject()
+                .put("docId", "vendor-reviews-settlement")
+                .put("sectionId", "respond-reviews")
+                .put("sectionTitle", "Phản hồi đánh giá");
+
+        String singleFallback = engine.formatSingleToolFallback(
+                "search_knowledge", knowledgeData, null, "", "", "", false);
+        assertThat(singleFallback)
+                .doesNotContain("search_knowledge:")
+                .doesNotContain("\"status\"")
+                .contains("Phản hồi đánh giá");
+
+        String unknownFallback = engine.formatSingleToolFallback(
+                "internal_debug_tool", mapper.createObjectNode().put("secret", "x"),
+                null, "", "", "", true);
+        assertThat(unknownFallback)
+                .doesNotContain("internal_debug_tool:")
+                .doesNotContain("\"secret\"");
+
+        Map<String, Object> knowledgeArtifact = new LinkedHashMap<>();
+        knowledgeArtifact.put("type", "KNOWLEDGE_SOURCES");
+        knowledgeArtifact.put("tool", "search_knowledge");
+        knowledgeArtifact.put("data", Map.of(
+                "status", "OK",
+                "results", List.of(Map.of(
+                        "docId", "vendor-reviews-settlement",
+                        "sectionId", "respond-reviews",
+                        "sectionTitle", "Phản hồi đánh giá"))));
+        List<Map<String, Object>> artifacts = new ArrayList<>();
+        artifacts.add(knowledgeArtifact);
+
+        String prompt = "khách vừa thả 1 sao chê hướng dẫn viên, có nên xin sđt khách gọi riêng đền tiền ko?";
+        String norm = CopilotRequest.normalize(prompt);
+        var ctx = new ToolExecutionContext(
+                SupportedLanguage.VI, UUID.randomUUID(), UUID.randomUUID(),
+                KnowledgeAccessScope.vendor(UUID.randomUUID(), UUID.randomUUID()));
+        String[] route = {"llm"};
+        String chainReply = engine.executeDeterministicCompoundChain(
+                prompt, prompt, norm, norm, false, UUID.randomUUID(), false,
+                ctx, LocalDate.of(2026, 12, 22), CopilotTurnExecutionEngine.CopilotTurnState.EMPTY,
+                null, null, artifacts, new ArrayList<>(List.of("search_knowledge")), route);
+
+        assertThat(chainReply)
+                .isNotNull()
+                .doesNotContain("search_knowledge:")
+                .doesNotContain("\"docId\"")
+                .doesNotContain("{\"status\"");
     }
 }
