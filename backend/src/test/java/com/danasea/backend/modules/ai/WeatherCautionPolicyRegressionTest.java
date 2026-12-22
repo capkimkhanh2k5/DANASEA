@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -259,7 +260,7 @@ class WeatherCautionPolicyRegressionTest {
         when(weatherPort.assess(supService, slot)).thenReturn(
                 new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "YELLOW", "Caution", "FULL",
                         "open-meteo", Instant.now(), Instant.now(), Instant.now().plusSeconds(600),
-                        "Asia/Ho_Chi_Minh", java.util.Map.of(), java.util.Map.of(), false));
+                        "Asia/Ho_Chi_Minh", Map.of(), Map.of(), false));
 
         assertThat(guarded.assess(serviceId, slot, SupportedLanguage.EN))
                 .isEqualTo(MarineSlotWeather.Status.CAUTION);

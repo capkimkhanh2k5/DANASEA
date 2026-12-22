@@ -2,6 +2,8 @@ package com.danasea.backend.modules.report.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
@@ -44,7 +46,7 @@ import com.danasea.backend.configs.AbstractExternalInfrastructureIntegrationTest
 class JpaReportDataAdapterAdversarialStressTest extends AbstractExternalInfrastructureIntegrationTest {
 
     @MockitoBean
-    private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager<byte[]> proxyManager;
+    private LettuceBasedProxyManager<byte[]> proxyManager;
 
     @Autowired private JpaReportDataAdapter adapter;
 

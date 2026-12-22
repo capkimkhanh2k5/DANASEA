@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.concurrent.Semaphore;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
@@ -23,16 +24,45 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE - 100)
-@RequiredArgsConstructor
 public class AiExecutionBudgetFilter extends OncePerRequestFilter {
     private final ObjectProvider<MeterRegistry> metrics;
     private final ObjectProvider<ObjectMapper> mapper;
     private final ObjectProvider<LocalizedMessageService> messages;
-    private final Semaphore concurrentRequests = new Semaphore(8);
+    private final AiExecutionBudgetProperties properties;
+    private final Semaphore concurrentRequests;
+
+    @Autowired
+    public AiExecutionBudgetFilter(
+            ObjectProvider<MeterRegistry> metrics,
+            ObjectProvider<ObjectMapper> mapper,
+            ObjectProvider<LocalizedMessageService> messages,
+            ObjectProvider<AiExecutionBudgetProperties> budgetProperties) {
+        this(metrics, mapper, messages, budgetProperties != null
+                ? budgetProperties.getIfAvailable(AiExecutionBudgetProperties::defaults)
+                : AiExecutionBudgetProperties.defaults());
+    }
+
+    public AiExecutionBudgetFilter(
+            ObjectProvider<MeterRegistry> metrics,
+            ObjectProvider<ObjectMapper> mapper,
+            ObjectProvider<LocalizedMessageService> messages) {
+        this(metrics, mapper, messages, AiExecutionBudgetProperties.defaults());
+    }
+
+    public AiExecutionBudgetFilter(
+            ObjectProvider<MeterRegistry> metrics,
+            ObjectProvider<ObjectMapper> mapper,
+            ObjectProvider<LocalizedMessageService> messages,
+            AiExecutionBudgetProperties properties) {
+        this.metrics = metrics;
+        this.mapper = mapper;
+        this.messages = messages;
+        this.properties = properties != null ? properties : AiExecutionBudgetProperties.defaults();
+        this.concurrentRequests = new Semaphore(this.properties.maxConcurrentRequests());
+    }
 
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
@@ -49,14 +79,34 @@ public class AiExecutionBudgetFilter extends OncePerRequestFilter {
         }
         MeterRegistry registry = metrics.getIfAvailable();
         Timer.Sample timer = registry == null ? null : Timer.start(registry);
-        String route = request.getRequestURI().equals("/api/assistant/chat") ? "assistant" : "customer_features";
-        Duration timeout = "assistant".equals(route) || request.getRequestURI().startsWith("/api/ai/review-summaries/")
-                ? AiExecutionBudget.LLM_REQUEST_TIMEOUT : Duration.ofSeconds(12);
-        try (var budget = AiExecutionBudget.open(timeout, 6)) {
+        String path = request.getRequestURI();
+        String route = resolveRoute(path);
+        Duration timeout = resolveTimeout(path);
+        try (var budget = AiExecutionBudget.open(timeout, properties.maxModelCalls())) {
             chain.doFilter(request, response);
         } finally {
             concurrentRequests.release();
             if (timer != null) timer.stop(registry.timer("danasea.ai.request.duration", "group", route, "status", Integer.toString(response.getStatus())));
         }
+    }
+
+    private String resolveRoute(String path) {
+        if ("/api/assistant/chat".equals(path)) {
+            return "assistant";
+        }
+        if (path.startsWith("/api/vendor/ai/") || path.startsWith("/api/admin/ai/")) {
+            return "copilot";
+        }
+        return "customer_features";
+    }
+
+    private Duration resolveTimeout(String path) {
+        if ("/api/assistant/chat".equals(path) || path.startsWith("/api/ai/review-summaries/")) {
+            return properties.assistantTimeout();
+        }
+        if (path.startsWith("/api/vendor/ai/") || path.startsWith("/api/admin/ai/")) {
+            return properties.copilotTimeout();
+        }
+        return properties.featureTimeout();
     }
 }

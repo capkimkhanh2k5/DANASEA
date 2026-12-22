@@ -31,6 +31,7 @@ import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AIToolRegistry;
 import com.danasea.backend.modules.ai.infrastructure.knowledge.AiKnowledgeProperties;
+import com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer;
 import com.danasea.backend.modules.ai.presentation.controllers.KnowledgeController;
 import com.danasea.backend.security.authorization.domain.models.AuthorizationSubject;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -277,6 +278,58 @@ class SearchKnowledgeToolAndAccessControlTest {
         SecurityContextHolder.getContext().setAuthentication(vendorAuth);
         mockMvc.perform(get("/api/ai/knowledge/customer-booking-check-in"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void afternoonSlotEnglishQueryMeetsRelevanceThresholdOnEnglishRescheduleSection() {
+        String title = KnowledgeTextNormalizer.enrichForIndex(
+                "Request a different date or time");
+        String body = KnowledgeTextNormalizer.enrichForIndex(
+                "Reschedule requests can move a confirmed booking to another departure date or time slot before departure cutoff.");
+        String query = "miss shared snorkeling boat move to afternoon slot";
+        assertTrue(KnowledgeTextNormalizer
+                .meetsRelevanceThreshold(query, title, body));
+        assertTrue(KnowledgeTextNormalizer
+                .relevanceScoreFromEnriched(query, title, body) >= 3.5);
+    }
+
+    @Test
+    void lateArrivalAndWeatherPrecisionAvoidCrossHomonymAndSynonymInflation() {
+        String sharedTitle = KnowledgeTextNormalizer.enrichForIndex("Ghép đoàn, thuê riêng và đến muộn");
+        String sharedBody = KnowledgeTextNormalizer.enrichForIndex(
+                "Với ca ghép đoàn, mốc có mặt chuẩn là trước giờ ca 30 phút và hạn chót check-in trước giờ ca 15 phút. Đến muộn quá hạn sẽ mất lượt đi ca.");
+        String privacyTitle = KnowledgeTextNormalizer.enrichForIndex("Các loại dữ liệu cá nhân và bên liên quan");
+        String privacyBody = KnowledgeTextNormalizer.enrichForIndex(
+                "Tài liệu ghi nhận lịch sử đặt chỗ, trạng thái check-in và thông tin liên hệ.");
+
+        String a02LlmQuery = "trễ 20 phút ghép đoàn check-in";
+        double sharedScore = KnowledgeTextNormalizer.relevanceScoreFromEnriched(a02LlmQuery, sharedTitle, sharedBody);
+        double privacyScore = KnowledgeTextNormalizer.relevanceScoreFromEnriched(a02LlmQuery, privacyTitle, privacyBody);
+        assertTrue(sharedScore >= 10.0);
+        assertTrue(privacyScore < sharedScore * 0.55);
+
+        String a02RawQuery = "ê xe kẹt ở cầu Rồng chắc tới bến trễ 20 phút, mình đi ghép đoàn á có bị bỏ lại ko hay qua ca sau đc?";
+        double rawShared = KnowledgeTextNormalizer.relevanceScoreFromEnriched(a02RawQuery, sharedTitle, sharedBody);
+        double rawPrivacy = KnowledgeTextNormalizer.relevanceScoreFromEnriched(a02RawQuery, privacyTitle, privacyBody);
+        assertTrue(rawShared > rawPrivacy);
+
+        // Unaccented "tre" from "trẻ em" must NOT inject late-arrival ("den_muon") synonym
+        List<String> childTokens = KnowledgeTextNormalizer.extractMeaningfulTokens(
+                "nhà mình có trẻ 6 tuổi và người không biết bơi, đi lặn ngắm san hô có được không?");
+        assertFalse(childTokens.contains("den_muon"));
+
+        // D06-1 weather alert query must strongly outrank generic "xử lý dữ liệu" title noise
+        String adminWeatherTitle = KnowledgeTextNormalizer.enrichForIndex("Xử lý cảnh báo thời tiết");
+        String adminWeatherBody = KnowledgeTextNormalizer.enrichForIndex(
+                "Khi nhận cảnh báo có thông tin tạm tính hoặc tọa độ lệch, admin ghi lý do và theo dõi trạng thái cảnh báo.");
+        String privacyHandlingTitle = KnowledgeTextNormalizer.enrichForIndex("Xử lý và lưu trữ dữ liệu");
+        String privacyHandlingBody = KnowledgeTextNormalizer.enrichForIndex(
+                "Ghi nhận báo cáo thời tiết và tòa án khi có yêu cầu.");
+        String d061Query = "khi nhận cảnh báo thời tiết trên hệ thống mà thấy tọa độ lệch hoặc thông tin tạm tính thì admin xử lý qua các trạng thái nào?";
+        double weatherScore = KnowledgeTextNormalizer.relevanceScoreFromEnriched(d061Query, adminWeatherTitle, adminWeatherBody);
+        double genericPrivacyScore = KnowledgeTextNormalizer.relevanceScoreFromEnriched(d061Query, privacyHandlingTitle, privacyHandlingBody);
+        assertTrue(weatherScore >= 10.0);
+        assertTrue(genericPrivacyScore < weatherScore * 0.55);
     }
 
     private static boolean hasToolNamed(AIToolRegistry registry, String name) {

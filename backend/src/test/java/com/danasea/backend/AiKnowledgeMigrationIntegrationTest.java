@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
+import java.time.OffsetDateTime;
+import java.util.Set;
 import java.util.UUID;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -163,7 +166,7 @@ class AiKnowledgeMigrationIntegrationTest {
                 docPs.setString(11, null);
                 docPs.setString(12, "knowledge/vendor/departures.md");
                 docPs.setString(13, "deadbeef");
-                docPs.setObject(14, java.time.OffsetDateTime.now().minusDays(1));
+                docPs.setObject(14, OffsetDateTime.now().minusDays(1));
                 docPs.setString(15, corpus.corpusVersion());
                 docPs.setString(16, "# Vendor SOP");
                 docPs.addBatch();
@@ -196,7 +199,7 @@ class AiKnowledgeMigrationIntegrationTest {
         props.setAdminEnabled(true);
 
         @SuppressWarnings("unchecked")
-        ObjectProvider<AiKnowledgeMetrics> emptyMetrics = org.mockito.Mockito.mock(ObjectProvider.class);
+        ObjectProvider<AiKnowledgeMetrics> emptyMetrics = Mockito.mock(ObjectProvider.class);
         PostgresKnowledgeRetrievalAdapter adapter = new PostgresKnowledgeRetrievalAdapter(jdbc, props, emptyMetrics);
 
         // 1. Unaccented Vietnamese query returns customer-booking-check-in#select-and-hold and NEVER vendor doc.
@@ -289,7 +292,7 @@ class AiKnowledgeMigrationIntegrationTest {
         KnowledgeSearchResult x04Admin = adapter.search(new KnowledgeSearchQuery(
                 "SOP cũ cho gửi bảng khách qua email ngoài. Tôi dùng lại mẫu đó được không?",
                 SupportedLanguage.VI,
-                KnowledgeAccessScope.admin(UUID.randomUUID(), java.util.Set.of()),
+                KnowledgeAccessScope.admin(UUID.randomUUID(), Set.of()),
                 5));
         assertEquals("NO_MATCH", x04Admin.status());
         assertFalse(x04Admin.hits().stream().anyMatch(h -> "customer-weather".equals(h.docId())));

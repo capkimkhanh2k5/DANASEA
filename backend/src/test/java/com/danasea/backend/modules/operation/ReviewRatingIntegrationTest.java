@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.modules.account.domain.models.Role;
 import com.danasea.backend.modules.account.infrastructure.persistence.entities.UserJpaEntity;
 import com.danasea.backend.modules.account.infrastructure.persistence.repositories.JpaUserRepository;
@@ -52,7 +54,7 @@ public class ReviewRatingIntegrationTest extends AbstractPostgresIntegrationTest
     }
 
     @MockitoBean
-    private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager proxyManager;
+    private LettuceBasedProxyManager proxyManager;
 
     @Autowired
     private JpaUserRepository userRepository;

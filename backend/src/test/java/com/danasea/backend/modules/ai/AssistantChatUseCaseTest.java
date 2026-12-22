@@ -510,4 +510,54 @@ public class AssistantChatUseCaseTest {
         verify(searchTool, times(1)).execute(anyString());
         verify(policyTool, times(1)).execute(anyString());
     }
+
+    @Test
+    @DisplayName("Repeat search_knowledge call triggers one in-memory nudge and clean KNOWLEDGE_SOURCES fallback without ai.timeout")
+    void repeatSearchKnowledgeCallNudgesInMemoryAndFallsBackWithoutTimeout() {
+        ToolExecutor knowledgeTool = mock(ToolExecutor.class);
+        when(knowledgeTool.getName()).thenReturn("search_knowledge");
+        when(knowledgeTool.execute(anyString(), any())).thenReturn("""
+                {"status":"OK","requestedLocale":"vi","resolvedLocale":"vi","results":[
+                  {"docId":"customer-booking-check-in","sectionId":"select-and-hold","sectionTitle":"Chọn dịch vụ và giữ chỗ","title":"Đặt trải nghiệm","locale":"vi","version":"1.0","canonicalUrl":"/policy/booking-guide#select-and-hold","snippet":"Giữ chỗ tạm thời."}
+                ]}
+                """);
+        ChatUseCase knowledgeChat = new ChatUseCase(
+                llmClientPort, moderationPort, chatHistoryService, List.of(knowledgeTool), objectMapper);
+
+        LlmResponse repeatKnowledge = new LlmResponse();
+        repeatKnowledge.setToolCalls(List.of(new ToolCall("tc-know-1", "search_knowledge", "{\"query\":\"SUP buổi sáng\"}")));
+        LlmResponse repeatKnowledgeAgain = new LlmResponse();
+        repeatKnowledgeAgain.setToolCalls(List.of(new ToolCall("tc-know-2", "search_knowledge", "{\"query\":\"SUP buổi sáng\"}")));
+        LlmResponse recoveredReply = new LlmResponse();
+        recoveredReply.setContent("Tôi đã giữ thông tin ca 08:30, bạn xác nhận đặt 2 khách nhé?");
+
+        List<List<AiMessage>> seenHistories = new ArrayList<>();
+        when(llmClientPort.generateResponse(any(), eq(SupportedLanguage.VI))).thenAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            List<AiMessage> hist = (List<AiMessage>) inv.getArgument(0);
+            seenHistories.add(new ArrayList<>(hist));
+            int callIdx = seenHistories.size();
+            if (callIdx <= 2) return repeatKnowledge;
+            return recoveredReply;
+        });
+
+        UUID convRecover = UUID.randomUUID();
+        LlmResponse ok = knowledgeChat.processMessage(convRecover, "Tôi chọn ca sáng 08:30 nhé", SupportedLanguage.VI);
+        assertEquals("Tôi đã giữ thông tin ca 08:30, bạn xác nhận đặt 2 khách nhé?", ok.getContent());
+        assertEquals(3, seenHistories.size());
+        assertTrue(seenHistories.get(2).stream().anyMatch(m -> m.getContent() != null && m.getContent().contains("Do not repeat previous tool calls")));
+        verify(chatHistoryService, never()).appendMessage(eq(convRecover), eq(AiMessageRole.USER), contains("Do not repeat previous tool calls"), any());
+
+        UUID convFallback = UUID.randomUUID();
+        LlmResponse loopSearch = mock(LlmClientPort.class) != null ? repeatKnowledge : null;
+        when(llmClientPort.generateResponse(any(), eq(SupportedLanguage.VI)))
+                .thenReturn(repeatKnowledge)
+                .thenReturn(repeatKnowledgeAgain)
+                .thenReturn(loopSearch);
+
+        LlmResponse fallback = knowledgeChat.processMessage(convFallback, "Cho mình chọn ca sáng 08:30 để đặt chỗ", SupportedLanguage.VI);
+        assertEquals("ANSWERED", fallback.getResponseStatus());
+        assertTrue(fallback.getContent().contains("Chọn dịch vụ và giữ chỗ"));
+        assertFalse(fallback.getContent().contains("quá nhiều thời gian"));
+    }
 }

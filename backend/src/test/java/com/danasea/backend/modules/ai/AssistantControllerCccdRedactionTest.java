@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -101,7 +102,7 @@ class AssistantControllerCccdRedactionTest {
                 auditService, rateLimiter, LocalizedMessageService.standalone());
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
-        LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag("vi"));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
         String responseBody = mvc.perform(post("/api/assistant/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"message\":\"Nhập CCCD " + rawCccd + " của cả nhóm ở đây giúp tôi gửi thẳng cho Cảng vụ.\"}"))

@@ -5,9 +5,12 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -68,16 +71,18 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         String status;
         List<RowHit> selectedRows = primaryRows;
 
-        if (!primaryRows.isEmpty() && primaryBest >= 5.0) {
+        if (!primaryRows.isEmpty() && primaryBest >= 3.5) {
             status = "OK";
         } else {
             List<RowHit> fallbackRows = queryLocale(query.query(), tsQuery, fallbackLocale, scope, limit, true);
             double fallbackBest = fallbackRows.isEmpty() ? 0.0 : fallbackRows.getFirst().relevanceScore();
             if ((primaryRows.isEmpty() && !fallbackRows.isEmpty())
                     || (!fallbackRows.isEmpty() && fallbackBest >= primaryBest + 2.5)) {
-                selectedRows = fallbackRows;
-                resolvedLocale = fallbackLocale;
-                status = "LOCALE_FALLBACK_AVAILABLE";
+                List<RowHit> translated = resolveRequestedLocaleTranslations(fallbackRows, requestedLocale, scope);
+                boolean anyFallbackRemaining = translated.stream().anyMatch(row -> row.hit().localeFallback());
+                selectedRows = translated;
+                resolvedLocale = anyFallbackRemaining ? fallbackLocale : requestedLocale;
+                status = anyFallbackRemaining ? "LOCALE_FALLBACK_AVAILABLE" : "OK";
             } else if (!primaryRows.isEmpty()) {
                 status = "OK";
             } else {
@@ -124,7 +129,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         sql.append(" ORDER BY CASE WHEN d.locale = 'vi' THEN 0 ELSE 1 END LIMIT 1");
 
         List<DocumentHeader> headers = jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> new DocumentHeader(
-                rs.getObject("id", java.util.UUID.class),
+                rs.getObject("id", UUID.class),
                 rs.getString("doc_id"),
                 rs.getString("locale"),
                 rs.getString("version"),
@@ -216,7 +221,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 .thenComparing(s -> s.row().hit().sectionId()));
         if (filtered.size() > 1) {
             double topScore = filtered.getFirst().relevanceScore();
-            if (topScore >= 6.0) {
+            if (topScore >= 3.5) {
                 double minAllowed = topScore * (topScore >= 10.0 ? 0.55 : 0.50);
                 filtered = filtered.stream()
                         .filter(s -> s.relevanceScore() >= minAllowed)
@@ -233,6 +238,84 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                         s.relevanceScore(),
                         s.row().hit()))
                 .toList();
+    }
+
+    private List<RowHit> resolveRequestedLocaleTranslations(
+            List<RowHit> fallbackRows,
+            String requestedLocale,
+            KnowledgeAccessScope scope) {
+        if (fallbackRows.isEmpty() || requestedLocale == null || requestedLocale.isBlank()) {
+            return fallbackRows;
+        }
+        List<String> docIds = fallbackRows.stream()
+                .map(row -> row.hit().docId())
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .toList();
+        if (docIds.isEmpty()) {
+            return fallbackRows;
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("locale", requestedLocale);
+        params.addValue("docIds", docIds);
+        StringBuilder sql = new StringBuilder("""
+                SELECT d.doc_id,
+                       s.section_id,
+                       s.section_order,
+                       s.section_title,
+                       d.title AS doc_title,
+                       d.locale,
+                       d.version,
+                       d.effective_from,
+                       d.canonical_url,
+                       d.corpus_version,
+                       s.content,
+                       s.normalized_title,
+                       s.normalized_content,
+                       0.0::double precision AS rank_score
+                FROM ai_knowledge_sections s
+                JOIN ai_knowledge_documents d ON d.id = s.document_id
+                WHERE d.locale = :locale
+                  AND d.doc_id IN (:docIds)
+                  AND
+                """);
+        appendScopePredicate(sql, params, scope);
+        List<RowHit> translatedRows = jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> mapRow(rs, false));
+        if (translatedRows.isEmpty()) {
+            return fallbackRows;
+        }
+        Map<String, RowHit> byKey = new LinkedHashMap<>();
+        for (RowHit tr : translatedRows) {
+            byKey.putIfAbsent(tr.hit().docId() + "#" + tr.hit().sectionId(), tr);
+        }
+        List<RowHit> merged = new ArrayList<>(fallbackRows.size());
+        for (RowHit orig : fallbackRows) {
+            RowHit tr = byKey.get(orig.hit().docId() + "#" + orig.hit().sectionId());
+            if (tr == null) {
+                merged.add(orig);
+            } else {
+                KnowledgeSearchHit hit = new KnowledgeSearchHit(
+                        tr.hit().docId(),
+                        tr.hit().sectionId(),
+                        tr.hit().sectionTitle(),
+                        tr.hit().docTitle(),
+                        tr.hit().locale(),
+                        tr.hit().version(),
+                        tr.hit().effectiveFrom(),
+                        tr.hit().canonicalUrl(),
+                        tr.hit().snippet(),
+                        orig.hit().score(),
+                        false);
+                merged.add(new RowHit(
+                        tr.corpusVersion(),
+                        tr.normalizedTitle(),
+                        tr.normalizedContent(),
+                        tr.sectionOrder(),
+                        orig.relevanceScore(),
+                        hit));
+            }
+        }
+        return merged;
     }
 
     private static void appendScopePredicate(
@@ -365,7 +448,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
     }
 
     private record DocumentHeader(
-            java.util.UUID id,
+            UUID id,
             String docId,
             String locale,
             String version,

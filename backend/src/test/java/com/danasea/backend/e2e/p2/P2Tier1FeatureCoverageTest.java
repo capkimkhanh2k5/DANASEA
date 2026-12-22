@@ -12,6 +12,7 @@ import com.danasea.backend.modules.order.domain.events.PaymentSuccessEvent;
 import com.danasea.backend.modules.service.presentation.CatalogController;
 import com.danasea.backend.modules.service.presentation.dtos.ServiceDetailResponse;
 import tools.jackson.databind.JsonNode;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -49,7 +50,7 @@ public class P2Tier1FeatureCoverageTest extends BaseE2ETest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray())
-                .andExpect(jsonPath("$.content.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+                .andExpect(jsonPath("$.content.length()").value(Matchers.greaterThanOrEqualTo(1)));
     }
 
     @Test
@@ -190,7 +191,7 @@ public class P2Tier1FeatureCoverageTest extends BaseE2ETest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.slots").isArray())
-                .andExpect(jsonPath("$.slots.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.slots.length()").value(Matchers.greaterThanOrEqualTo(1)))
                 .andExpect(jsonPath("$.slots[0].slotId").exists())
                 .andExpect(jsonPath("$.slots[0].startTime").exists())
                 .andExpect(jsonPath("$.slots[0].endTime").exists())
@@ -358,7 +359,7 @@ public class P2Tier1FeatureCoverageTest extends BaseE2ETest {
                         .header("Authorization", "Bearer " + customerToken)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.updatedCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
+                .andExpect(jsonPath("$.updatedCount").value(Matchers.greaterThanOrEqualTo(2)));
     }
 
     @Test
@@ -370,7 +371,7 @@ public class P2Tier1FeatureCoverageTest extends BaseE2ETest {
                         .header("Authorization", "Bearer " + customerToken)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.unreadCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+                .andExpect(jsonPath("$.unreadCount").value(Matchers.greaterThanOrEqualTo(1)));
     }
 
     @Test

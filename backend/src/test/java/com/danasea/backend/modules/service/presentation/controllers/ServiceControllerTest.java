@@ -1,4 +1,7 @@
 package com.danasea.backend.modules.service.presentation.controllers;
+
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.security.authentication.application.ports.TokenProvider;
 import com.danasea.backend.security.authentication.application.ports.UserAccountPort;
 import com.danasea.backend.security.authorization.application.ports.AuthorizationPort;
@@ -128,7 +131,7 @@ class ServiceControllerTest {
     @MockitoBean
     private AuthorizationPort authorizationPort;
     @MockitoBean
-    private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager<byte[]> lettuceBasedProxyManager;
+    private LettuceBasedProxyManager<byte[]> lettuceBasedProxyManager;
 
     private final UUID serviceId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();

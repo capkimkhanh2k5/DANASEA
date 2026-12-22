@@ -1,5 +1,6 @@
 package com.danasea.backend.security.authentication.presentation.filter;
 
+import io.github.bucket4j.distributed.ExpirationAfterWriteStrategy;
 import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
@@ -37,7 +38,7 @@ public class RateLimitFilterIntegrationTest {
         StatefulRedisConnection<byte[], byte[]> connection = redisClient.connect(ByteArrayCodec.INSTANCE);
 
         LettuceBasedProxyManager<byte[]> proxyManager = LettuceBasedProxyManager.builderFor(connection)
-                .withExpirationStrategy(io.github.bucket4j.distributed.ExpirationAfterWriteStrategy
+                .withExpirationStrategy(ExpirationAfterWriteStrategy
                         .basedOnTimeForRefillingBucketUpToMax(Duration.ofSeconds(10)))
                 .build();
 
