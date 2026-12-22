@@ -42,10 +42,16 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           65% { opacity: 1; transform: translateY(-5px) scale(1.06); }
           100% { opacity: 1; transform: translateY(0) scale(1); }
         }
-        @keyframes aiWaveRing {
-          0% { transform: scale(0.72); opacity: 0.85; }
-          70% { transform: scale(1.75); opacity: 0; }
-          100% { transform: scale(1.75); opacity: 0; }
+        @keyframes dolphinHeartbeat {
+          0%, 56%, 100% { transform: scale(1); }
+          14% { transform: scale(1.14); }
+          28% { transform: scale(0.98); }
+          42% { transform: scale(1.09); }
+        }
+        @keyframes heartbeatRing {
+          0% { transform: scale(0.8); opacity: 0; }
+          14% { transform: scale(1.02); opacity: 0.85; }
+          58%, 100% { transform: scale(1.75); opacity: 0; }
         }
       `}</style>
       {/* Cửa sổ Pop-up Trợ lý Hải Trình */}
@@ -151,30 +157,28 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             </div>
           )}
 
-          {/* Mascot AI Button với hiệu ứng trồi lên lúc vào web + xung nhịp tỏa sóng */}
+          {/* Mascot AI Button: xuất hiện trồi lên -> lặp nhịp tim (heart-beat) liên tục */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden animate-[dolphinPopIn_500ms_cubic-bezier(0.22,1,0.36,1)_both] motion-reduce:animate-none"
+            style={{ animation: 'dolphinPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden motion-reduce:animate-none!"
           >
             {!isAiOpen && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-1 rounded-full border-[1.5px] border-sky-500/80 animate-[aiWaveRing_2.2s_ease-out_500ms_infinite] motion-reduce:animate-none"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-1 rounded-full border-[1.5px] border-cyan-500/70 animate-[aiWaveRing_2.2s_ease-out_1.6s_infinite] motion-reduce:animate-none"
-                />
-              </>
+              <span
+                aria-hidden="true"
+                style={{ animation: 'heartbeatRing 1.8s ease-out 550ms infinite' }}
+                className="pointer-events-none absolute inset-1 rounded-full border-2 border-sky-500/80 motion-reduce:animate-none!"
+              />
             )}
             {/* Mascot Avatar SVG */}
-            <DanaseaAiMascot
-              size={58}
-              className="relative z-10 drop-shadow-lg animate-[floatSlow_3.2s_ease-in-out_550ms_infinite] motion-reduce:animate-none"
-            />
+            <div
+              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 550ms infinite' } : undefined}
+              className="relative z-10 motion-reduce:animate-none!"
+            >
+              <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+            </div>
           </button>
         </div>
       </aside>
