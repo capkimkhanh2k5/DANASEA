@@ -94,7 +94,7 @@ export function AdminPayouts() {
         setVendors(vList);
         const vMap = new Map(vList.map(v => [v.id, v]));
 
-        const pList: PayoutRequestItem[] = (pRes as { content?: PayoutRequestItem[] }).content || [];
+        const pList: (PayoutRequestItem & { payoutCode?: string | null })[] = pRes.content || [];
         const sList: SettlementResponse[] = (res as { content?: SettlementResponse[] }).content || [];
         const sMap = new Map(sList.map(s => [s.id, s]));
 
@@ -107,13 +107,15 @@ export function AdminPayouts() {
             const periodStr = s ? `${s.periodStart.slice(0, 10)} – ${s.periodEnd.slice(0, 10)}` : 'Kỳ đối soát hoàn tất';
             return {
               id: p.id,
+              payoutCode: p.payoutCode,
+              settlementCode: s?.settlementCode,
               vendorId: p.vendorId,
               settlementId: p.settlementId,
               amount: Number(p.amount) || 0,
               status: p.status as unknown as PayoutExtended['status'],
               processedBy: p.processedBy ? 'Ban Quản trị DANASEA' : '',
               processedAt: p.processedAt || p.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(p.vendorId, 'VEN')}`,
+              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(v?.vendorCode || p.vendorId, 'VEN')}`,
               bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
               bankAccountNumber: v?.bankAccountNumber || '****',
               bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chủ tài khoản đối tác',
@@ -133,13 +135,14 @@ export function AdminPayouts() {
             const v = vMap.get(s.vendorId);
             return {
               id: s.id,
+              settlementCode: s.settlementCode,
               vendorId: s.vendorId,
               settlementId: s.id,
               amount: s.netPayableAmount,
               status: (s.status === 'PAID' || s.status === 'FINALIZED' ? 'PAID' : (s.status as string) === 'APPROVED' ? 'APPROVED' : 'REQUESTED') as unknown as PayoutExtended['status'],
               processedBy: s.status === 'FINALIZED' ? 'Ban Quản trị DANASEA' : '',
               processedAt: s.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(s.vendorId, 'VEN')}`,
+              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(v?.vendorCode || s.vendorId, 'VEN')}`,
               bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
               bankAccountNumber: v?.bankAccountNumber || 'Chưa cập nhật số TK',
               bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chưa cập nhật chủ TK',
@@ -235,6 +238,10 @@ export function AdminPayouts() {
   const selectedPayout = useMemo(() => {
     return payouts.find(p => p.id === selectedPayoutId) || filteredPayouts[0] || payouts[0];
   }, [payouts, selectedPayoutId, filteredPayouts]);
+
+  const settlementCode = selectedDetail && selectedDetail.id === selectedPayout?.settlementId
+    ? selectedDetail.settlementCode || selectedPayout.settlementCode
+    : selectedPayout?.settlementCode;
 
   // Handlers
   const handleApproveDisbursement = async () => {
@@ -723,13 +730,13 @@ export function AdminPayouts() {
                       className="admin-payouts__info-val admin-payouts__info-val--mono"
                       title={selectedPayout.settlementId}
                     >
-                      #{formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}
+                      #{formatDisplayCode(settlementCode || selectedPayout.settlementId, 'STL')}
                     </span>
                     <button
                       type="button"
                       className="admin-payouts__copy-btn"
                       onClick={() => {
-                        const stlCode = `#${formatDisplayCode((selectedPayout as { settlementCode?: string }).settlementCode || selectedPayout.settlementId, 'STL')}`;
+                        const stlCode = `#${formatDisplayCode(settlementCode || selectedPayout.settlementId, 'STL')}`;
                         navigator.clipboard?.writeText(stlCode);
                         setNotice(`Đã sao chép mã bảng quyết toán: ${stlCode}`);
                       }}

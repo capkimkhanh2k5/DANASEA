@@ -754,7 +754,7 @@ export function Disputes() {
                         onClick={() => setIsRefundModalOpen(true)}
                       >
                         <RotateCcw size={15} aria-hidden="true" />
-                        Chấp thuận &amp; Hoàn tiền (Mô phỏng SEPAY)
+                        Chấp thuận &amp; Hoàn tiền (Mô phỏng)
                       </AdminButton>
                     </>
                   ) : (

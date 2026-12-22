@@ -5,6 +5,8 @@ import {
   filterMasterOrders,
   formatSubOrderCommissionRate,
   getOrderStatusMeta,
+  getOrderPaymentMeta,
+  selectOrderPayment,
   matchesOrderStatusTab,
   normalizeCommissionRatePercent,
   ordersToCsv,
@@ -13,6 +15,31 @@ import {
   type AdminOrderTabFilter,
 } from '../ordersModel.ts';
 import type { MasterOrder } from '../../../../types/index.ts';
+
+describe('DAN-29 — payment and fulfillment are independent', () => {
+  test('distinguishes unpaid, non-refundable, refunded and missing states', () => {
+    assert.equal(getOrderPaymentMeta('UNPAID').label, 'Chưa thanh toán');
+    assert.equal(getOrderPaymentMeta('NO_REFUND').label, 'Đã thanh toán, không hoàn tiền');
+    assert.equal(getOrderPaymentMeta('REFUNDED').label, 'Đã hoàn tiền');
+    assert.equal(getOrderPaymentMeta('PAID').label, 'Đã thanh toán');
+    assert.equal(getOrderPaymentMeta().tone, 'neutral');
+    assert.equal(getOrderPaymentMeta('UNKNOWN').tone, 'neutral');
+  });
+
+  test('matches the correct order and keeps failed attempts separate', () => {
+    const order: AdminDisplayOrder = {
+      id: 'a', customerId: 'c', status: 'CANCELLED', paymentStatus: 'NO_REFUND',
+      totalAmount: 100, discountAmount: 0, discountCodeId: '',
+    };
+    const failed = { masterOrderId: 'a', status: 'FAILED' };
+    const success = { masterOrderId: 'a', status: 'SUCCESS' };
+    const refunded = { masterOrderId: 'a', status: 'REFUNDED' };
+    assert.equal(selectOrderPayment([{ ...success, masterOrderId: 'b' }], order), undefined);
+    assert.equal(selectOrderPayment([failed, success], order), success);
+    assert.equal(selectOrderPayment([failed, success], { ...order, paymentStatus: 'UNPAID' }), failed);
+    assert.equal(selectOrderPayment([failed, refunded], { ...order, paymentStatus: 'REFUNDED' }), refunded);
+  });
+});
 
 describe('ordersModel — formatDisplayCode and SUB prefix', () => {
   test('formats MasterOrder and SubOrder seeds distinctly', () => {

@@ -122,6 +122,7 @@ export function AdminFlashSales() {
   const [details, setDetails] = useState<AdminFlashSaleDetail[]>([]);
   const [isTruncated, setIsTruncated] = useState(false);
   const [eligibleOptions, setEligibleOptions] = useState<FlashSaleEligibleOption[]>([]);
+  const [vendorCodes, setVendorCodes] = useState<Map<string, string>>(() => new Map());
   const [vendorMap, setVendorMap] = useState<Map<string, string>>(() => new Map());
   const [serviceInfoMap, setServiceInfoMap] = useState<Map<string, { name: string; vendorId: string }>>(() => new Map());
 
@@ -230,14 +231,17 @@ export function AdminFlashSales() {
     setIsTruncated(salesRes.value.isTruncated);
 
     const nextVendorMap = new Map<string, string>();
+    const nextVendorCodes = new Map<string, string>();
     if (vendorsRes.status === 'fulfilled' && vendorsRes.value?.content) {
       vendorsRes.value.content.forEach(v => {
+        if (v.vendorCode) nextVendorCodes.set(v.id, v.vendorCode);
         if (v.id && v.businessName) {
           nextVendorMap.set(v.id, v.businessName);
         }
       });
     }
     setVendorMap(nextVendorMap);
+    setVendorCodes(nextVendorCodes);
 
     const nextServiceMap = new Map<string, { name: string; vendorId: string }>();
     if (servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value)) {
@@ -1640,7 +1644,7 @@ export function AdminFlashSales() {
               ) : (
                 vendorChoices.map(v => (
                   <option key={v.id} value={v.id}>
-                    {v.name} (#{formatDisplayCode(v.id, 'VEN')})
+                    {v.name} (#{formatDisplayCode(vendorCodes.get(v.id) || v.id, 'VEN')})
                   </option>
                 ))
               )}

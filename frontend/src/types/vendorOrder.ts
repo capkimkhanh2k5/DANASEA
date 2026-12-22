@@ -45,6 +45,11 @@ export interface VendorSubOrderDto {
   customerName?: string;
   customerPhone?: string;
   customerEmail?: string;
+  bookingDate?: string;
+  bookingTime?: string;
+  endTime?: string;
+  paymentStatus?: string;
+  paymentProvider?: string;
   dateStr?: string;
   timeSlot?: string;
 }
