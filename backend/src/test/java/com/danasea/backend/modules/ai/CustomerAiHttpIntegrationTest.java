@@ -404,7 +404,7 @@ class CustomerAiHttpIntegrationTest extends BaseSecurityIntegrationTest {
 
     @Test void postgresHistoryQueryFiltersInternalRowsPreservesEmptyToolCallsAndHasV70Index() throws Exception {
         Integer indexCount = jdbc.queryForObject(
-                "select count(*) from pg_indexes where tablename = 'ai_messages' and indexname = 'idx_ai_messages_conversation_created_at'",
+                "select count(*) from pg_indexes where schemaname = current_schema() and tablename = 'ai_messages' and indexname = 'idx_ai_messages_conversation_created_at'",
                 Integer.class);
         assertThat(indexCount).isEqualTo(1);
 
