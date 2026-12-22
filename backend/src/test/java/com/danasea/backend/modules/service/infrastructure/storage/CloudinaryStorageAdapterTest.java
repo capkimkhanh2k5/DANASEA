@@ -1,6 +1,9 @@
 package com.danasea.backend.modules.service.infrastructure.storage;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -297,5 +300,64 @@ class CloudinaryStorageAdapterTest {
 
         assertEquals(expectedSignedUrl, result);
         assertTrue(realAdapter.isSignedAuthenticatedUrl(result));
+    }
+
+    @Test
+    void shouldStreamUploadVideoWithEagerAsyncAndChunkSize() throws IOException {
+        Path tempVideo = Files.createTempFile("danasea-adapter-test-", ".mp4");
+        try {
+            Files.write(tempVideo, new byte[] {0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'});
+            String secureUrl = "https://res.cloudinary.com/demo/video/upload/v123/services/videos/promo.mp4";
+            when(uploader.uploadLarge(any(File.class), anyMap())).thenReturn(Map.of("secure_url", secureUrl));
+
+            String result = adapter.uploadVideo(tempVideo, "promo.mp4", "services/svc-1/videos");
+
+            assertEquals(secureUrl, result);
+            verify(uploader).uploadLarge(
+                    eq(tempVideo.toFile()),
+                    argThat(params ->
+                            "services/svc-1/videos".equals(params.get("folder")) &&
+                            "video".equals(params.get("resource_type")) &&
+                            Integer.valueOf(6_000_000).equals(params.get("chunk_size")) &&
+                            CloudinaryStorageAdapter.VIDEO_EAGER_TRANSFORMS.equals(params.get("eager")) &&
+                            Boolean.TRUE.equals(params.get("eager_async"))
+                    )
+            );
+        } finally {
+            Files.deleteIfExists(tempVideo);
+        }
+    }
+
+    @Test
+    void shouldCreateAndVerifyDirectSignedVideoUploadWithRealSdk() {
+        Cloudinary realCloudinary = new Cloudinary(Map.of(
+                "cloud_name", "xmxguqpi",
+                "api_key", "734928193669124",
+                "api_secret", "zXCLYLKCtXr95OQ9GnkkQTPLd_Q",
+                "secure", "true"
+        ));
+        CloudinaryStorageAdapter realAdapter = new CloudinaryStorageAdapter(realCloudinary);
+        String folder = "services/123/videos";
+
+        var sig = realAdapter.createSignedVideoUpload(folder);
+        assertEquals("xmxguqpi", sig.cloudName());
+        assertEquals(folder, sig.folder());
+        assertTrue(sig.eagerAsync());
+        assertNotNull(sig.signature());
+        assertEquals("https://api.cloudinary.com/v1_1/xmxguqpi/video/upload", sig.uploadUrl());
+
+        String publicId = folder + "/promo_clip";
+        String version = "1797920812";
+        String validResponseSig = realCloudinary.apiSignRequest(
+                Map.of("public_id", publicId, "version", version),
+                "zXCLYLKCtXr95OQ9GnkkQTPLd_Q"
+        );
+        String secureUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v" + version + "/" + publicId + ".mp4";
+
+        assertTrue(realAdapter.verifyUploadedVideo(publicId, version, validResponseSig, secureUrl, folder));
+        assertFalse(realAdapter.verifyUploadedVideo(publicId, version, "tampered", secureUrl, folder));
+        assertFalse(realAdapter.verifyUploadedVideo("services/other/videos/clip", version, validResponseSig, secureUrl, folder));
+        assertFalse(realAdapter.verifyUploadedVideo(publicId, version, validResponseSig,
+                "https://res.cloudinary.com/evil/video/upload/v" + version + "/" + publicId + ".mp4", folder));
     }
 }

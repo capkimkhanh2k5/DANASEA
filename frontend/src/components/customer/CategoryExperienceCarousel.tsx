@@ -6,6 +6,7 @@ import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { ArrowRight, Star, Tag, Zap } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
+import { FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
 import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
 interface CategoryExperienceCarouselProps {
@@ -199,7 +200,7 @@ export function CategoryExperienceCarousel({
                         <SmartPreviewVideo
                           videoUrl={item.videoUrl}
                           posterUrl={item.imageUrl}
-                          fallbackPosterUrl={item.imageUrl}
+                          fallbackPosterUrl={FALLBACK_CARD_IMAGE}
                           alt={cardTitle}
                           mode="hover-or-tap"
                           showPreviewBadge

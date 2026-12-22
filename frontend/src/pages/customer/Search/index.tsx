@@ -1430,7 +1430,7 @@ export function Search() {
                           <SmartPreviewVideo
                             videoUrl={service.videoUrl}
                             posterUrl={service.imageUrl}
-                            fallbackPosterUrl={service.imageUrl}
+                            fallbackPosterUrl={FALLBACK_CARD_IMAGE}
                             alt={(language === 'en' && service.nameEn) ? service.nameEn : service.name}
                             mode="hover-or-tap"
                             showPreviewBadge

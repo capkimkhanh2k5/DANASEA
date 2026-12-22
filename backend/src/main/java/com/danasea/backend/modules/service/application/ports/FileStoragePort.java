@@ -1,6 +1,24 @@
 package com.danasea.backend.modules.service.application.ports;
 
+import java.nio.file.Path;
+
 public interface FileStoragePort {
+
+    /**
+     * Signed direct-upload parameters returned to clients for browser-to-Cloudinary video uploads.
+     */
+    record VideoUploadSignature(
+            String cloudName,
+            String apiKey,
+            long timestamp,
+            String folder,
+            String eager,
+            boolean eagerAsync,
+            String allowedFormats,
+            String signature,
+            String uploadUrl
+    ) {
+    }
 
     /**
      * Uploads file data to remote storage.
@@ -11,6 +29,32 @@ public interface FileStoragePort {
      * @return secure URL of the uploaded file
      */
     String uploadFile(byte[] fileData, String originalFilename, String folder);
+
+    /**
+     * Streams a temporary video file on disk to remote storage using chunked upload and eager transcoding.
+     */
+    default String uploadVideo(Path videoFile, String originalFilename, String folder) {
+        throw new UnsupportedOperationException("Streaming video upload is not supported");
+    }
+
+    /**
+     * Generates a short-lived signed upload payload so browsers can upload videos directly to Cloudinary.
+     */
+    default VideoUploadSignature createSignedVideoUpload(String folder) {
+        throw new UnsupportedOperationException("Direct signed video upload is not supported");
+    }
+
+    /**
+     * Verifies Cloudinary's upload response signature, cloud origin, and expected asset folder.
+     */
+    default boolean verifyUploadedVideo(
+            String publicId,
+            String version,
+            String signature,
+            String secureUrl,
+            String expectedFolder) {
+        return false;
+    }
 
     /**
      * Deletes a file from remote storage by its URL or identifier.

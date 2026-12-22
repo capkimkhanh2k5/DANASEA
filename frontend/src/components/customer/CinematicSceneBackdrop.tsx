@@ -14,17 +14,17 @@ const IMAGE_SCENES: ImageScene[] = [
   },
   {
     id: 'bays',
-    url: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.jpg',
+    url: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.webp',
     label: 'Vịnh Bán Đảo Sơn Trà',
   },
   {
     id: 'sports',
-    url: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.jpg',
+    url: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.webp',
     label: 'Đại Dương & Thể Thao Biển',
   },
   {
     id: 'sunset',
-    url: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.jpg',
+    url: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.webp',
     label: 'Hoàng Hôn Non Nước Lãng Mạn',
   },
 ];

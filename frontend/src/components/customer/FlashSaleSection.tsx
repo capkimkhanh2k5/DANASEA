@@ -5,6 +5,7 @@ import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { Clock, Star, MapPin } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
+import { FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
 import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
 interface FlashSaleSectionProps {
@@ -135,7 +136,7 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                   <SmartPreviewVideo
                     videoUrl={item.videoUrl}
                     posterUrl={item.imageUrl}
-                    fallbackPosterUrl={item.imageUrl}
+                    fallbackPosterUrl={FALLBACK_CARD_IMAGE}
                     alt={title}
                     mode="hover-or-tap"
                     showPreviewBadge

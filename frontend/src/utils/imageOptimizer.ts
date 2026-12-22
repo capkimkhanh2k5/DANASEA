@@ -17,7 +17,7 @@ export interface CloudinaryTransformOptions {
 }
 
 // Local high-res scenic ocean fallbacks (stored directly in /public/images/scenes)
-export const FALLBACK_HERO_IMAGE = '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.jpg';
+export const FALLBACK_HERO_IMAGE = '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.webp';
 export const FALLBACK_CARD_IMAGE = '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.webp';
 
 /**
@@ -93,15 +93,60 @@ export function optimizeCloudinaryUrl(
   const prefix = cleanUrl.substring(0, uploadIndex + uploadToken.length);
   const rest = cleanUrl.substring(uploadIndex + uploadToken.length);
 
-  // If URL already has existing transformations right after /upload/, replace or append
-  const match = rest.match(/^(?:(?:[a-z]_[a-zA-Z0-9_:-]+,?)+\/)?(.*)$/);
+  // If URL already has existing transformations right after /upload/, strip all transform segments
+  const match = rest.match(/^(?:(?:[a-z]{1,3}_[a-zA-Z0-9_.:-]+,?)+\/)*(.*)$/);
   const remainingPath = match && match[1] ? match[1] : rest;
 
   return `${prefix}${transformString}/${remainingPath}`;
 }
 
 /**
- * Preset for Large Hero Banners (Full-width, 16:9, Ultra-sharp 1920px)
+ * Generates a responsive `srcSet` string across target widths for Cloudinary upload images.
+ * Returns undefined for local or non-Cloudinary URLs so callers can bind it directly to `<img>`.
+ */
+export function getCloudinarySrcSet(
+  url?: string | null,
+  widths: number[] = [480, 768, 1200, 1920],
+  options: Omit<CloudinaryTransformOptions, 'width' | 'height'> = {}
+): string | undefined {
+  if (!url || typeof url !== 'string') {
+    return undefined;
+  }
+  const cleanUrl = url.trim();
+  if (!cleanUrl || !cleanUrl.includes('res.cloudinary.com') || !cleanUrl.includes('/upload/')) {
+    return undefined;
+  }
+
+  return widths
+    .map((width) => {
+      const transformed = optimizeCloudinaryUrl(cleanUrl, {
+        quality: 'auto:good',
+        ...options,
+        width,
+      });
+      return `${transformed} ${width}w`;
+    })
+    .join(', ');
+}
+
+/**
+ * Preset for circular user avatars with AI face-detection crop.
+ */
+export function getAvatarImageUrl(url?: string | null, size = 96): string {
+  if (!url || !url.trim()) {
+    return '';
+  }
+  return optimizeCloudinaryUrl(url, {
+    width: size,
+    height: size,
+    crop: 'fill',
+    gravity: 'face',
+    quality: 'auto:good',
+  });
+}
+
+/**
+ * Preset for Large Hero Banners (Full-width, 16:9, crisp 1920px)
  */
 export function getHeroImageUrl(url?: string | null, fallback = FALLBACK_HERO_IMAGE): string {
   if (!url || !url.trim()) return fallback;
@@ -111,7 +156,7 @@ export function getHeroImageUrl(url?: string | null, fallback = FALLBACK_HERO_IM
     aspectRatio: '16:9',
     crop: 'fill',
     gravity: 'auto',
-    quality: 'auto:best',
+    quality: 'auto:good',
     sharpen: 50,
   });
 }
@@ -132,7 +177,7 @@ export function getCardThumbnailUrl(url?: string | null, fallback = FALLBACK_CAR
 }
 
 /**
- * Preset for Featured 3D Stage / Showcase Cards (Aspect 4:3, High Resolution 1200x900, crystal clear)
+ * Preset for Featured 3D Stage / Showcase Cards (Aspect 4:3, High Resolution 1200x900)
  */
 export function getStageCardImageUrl(url?: string | null, fallback = FALLBACK_HERO_IMAGE): string {
   if (!url || !url.trim()) return fallback;
@@ -142,7 +187,7 @@ export function getStageCardImageUrl(url?: string | null, fallback = FALLBACK_HE
     aspectRatio: '4:3',
     crop: 'fill',
     gravity: 'auto',
-    quality: 'auto:best',
+    quality: 'auto:good',
     sharpen: 30,
   });
 }

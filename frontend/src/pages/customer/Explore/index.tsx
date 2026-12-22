@@ -13,6 +13,7 @@ import {
   getHeroImageUrl,
   getCardThumbnailUrl,
   getStageCardImageUrl,
+  getCloudinarySrcSet,
   FALLBACK_HERO_IMAGE,
   FALLBACK_CARD_IMAGE,
 } from '../../../utils/imageOptimizer';
@@ -512,6 +513,7 @@ export function Explore() {
                     fallbackVideoUrl={spot.fallbackVideoUrl}
                     posterUrl={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
                     fallbackPosterUrl={FALLBACK_HERO_IMAGE}
+                    posterSizes="100vw"
                     alt={spot.name}
                     mode="viewport"
                     isActive={isCurrent}
@@ -527,6 +529,13 @@ export function Explore() {
                 ) : (
                   <img
                     src={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
+                    srcSet={getCloudinarySrcSet(spot.bgImageUrl || spot.imageUrl, [480, 768, 1200, 1920], {
+                      aspectRatio: '16:9',
+                      crop: 'fill',
+                      gravity: 'auto',
+                      quality: 'auto:good',
+                    })}
+                    sizes="100vw"
                     alt={spot.name}
                     loading={idx === 0 ? 'eager' : 'lazy'}
                     fetchPriority={idx === 0 ? 'high' : 'low'}

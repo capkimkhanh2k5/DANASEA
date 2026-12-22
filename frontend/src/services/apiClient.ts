@@ -198,9 +198,16 @@ apiClient.interceptors.request.use(
     const url = `${config.baseURL || ''}${config.url || ''}`;
 
     // Sanitize data (mask sensitive keys)
+    const isBinaryPayload =
+      (typeof FormData !== 'undefined' && config.data instanceof FormData) ||
+      (typeof Blob !== 'undefined' && config.data instanceof Blob) ||
+      (typeof ArrayBuffer !== 'undefined' && config.data instanceof ArrayBuffer);
+
     let sanitizedData: unknown = undefined;
     if (config.data) {
-      if (typeof config.data === 'object' && config.data !== null) {
+      if (isBinaryPayload) {
+        sanitizedData = '[Binary/FormData]';
+      } else if (typeof config.data === 'object' && config.data !== null) {
         const copy = { ...(config.data as Record<string, unknown>) };
         if ('password' in copy) copy.password = '******';
         if ('oldPassword' in copy) copy.oldPassword = '******';
@@ -245,6 +252,17 @@ declare module 'axios' {
   }
 }
 
+function redactBinaryPayload(payload: unknown): unknown {
+  if (
+    (typeof FormData !== 'undefined' && payload instanceof FormData) ||
+    (typeof Blob !== 'undefined' && payload instanceof Blob) ||
+    (typeof ArrayBuffer !== 'undefined' && payload instanceof ArrayBuffer)
+  ) {
+    return '[Binary/FormData omitted]';
+  }
+  return payload;
+}
+
 // Response Interceptor: Record Telemetry & Structured Logging
 apiClient.interceptors.response.use(
   (response) => {
@@ -264,7 +282,7 @@ apiClient.interceptors.response.use(
       url,
       status,
       statusText: response.statusText,
-      requestPayload: config.data,
+      requestPayload: redactBinaryPayload(config.data),
       responsePayload: response.data,
     });
     if (telemetryLogs.length > MAX_TELEMETRY_LOGS) {
@@ -340,7 +358,7 @@ apiClient.interceptors.response.use(
       url,
       status,
       statusText: error.response?.statusText,
-      requestPayload: config.data,
+      requestPayload: redactBinaryPayload(config.data),
       responsePayload: responseData,
       error: error.message,
     });

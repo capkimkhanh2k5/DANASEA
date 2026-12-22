@@ -38,6 +38,7 @@ import {
   getDetailMainImageUrl,
   getDetailTileImageUrl,
   getLightboxImageUrl,
+  getCloudinarySrcSet,
 } from '../../../utils/imageOptimizer';
 import {
   getCloudinaryVideoPosterUrl,
@@ -125,6 +126,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
   const [lightboxIndex, setLightboxIndex] = useState<number>(0);
   const [isVideoModalOpen, setIsVideoModalOpen] = useState<boolean>(false);
+  const [videoModalError, setVideoModalError] = useState<boolean>(false);
+  const [videoRetryNonce, setVideoRetryNonce] = useState<number>(0);
 
   const handleOpenLightbox = (index: number) => {
     setIsVideoModalOpen(false);
@@ -729,6 +732,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               >
                 <img
                   src={getDetailMainImageUrl(allImages[0])}
+                  srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                  sizes="(max-width: 768px) 100vw, 66vw"
                   alt={`${service.name} - Ảnh chính`}
                   fetchPriority="high"
                   decoding="async"
@@ -745,6 +750,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={idx === 0 ? getDetailMainImageUrl(img) : getDetailTileImageUrl(img)}
+                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 1}`}
                       loading={idx === 0 ? 'eager' : 'lazy'}
                       fetchPriority={idx === 0 ? 'high' : 'auto'}
@@ -763,6 +770,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 >
                   <img
                     src={getDetailMainImageUrl(allImages[0])}
+                    srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                    sizes="(max-width: 768px) 100vw, 66vw"
                     alt={`${service.name} - Ảnh chính`}
                     fetchPriority="high"
                     decoding="async"
@@ -778,6 +787,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={getDetailTileImageUrl(img)}
+                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
                       loading="lazy"
                       decoding="async"
@@ -796,6 +807,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 >
                   <img
                     src={getDetailMainImageUrl(allImages[0])}
+                    srcSet={getCloudinarySrcSet(allImages[0], [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                    sizes="(max-width: 768px) 100vw, 66vw"
                     alt={`${service.name} - Ảnh chính`}
                     fetchPriority="high"
                     decoding="async"
@@ -811,6 +824,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={getDetailTileImageUrl(img)}
+                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      sizes="(max-width: 768px) 100vw, 25vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
                       loading="lazy"
                       decoding="async"
@@ -840,6 +855,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div key={sIdx} className="w-full h-full shrink-0 relative overflow-hidden flex items-center justify-center bg-slate-900">
                       <img
                         src={sIdx === 1 ? getDetailMainImageUrl(imgUrl) : getDetailTileImageUrl(imgUrl)}
+                        srcSet={getCloudinarySrcSet(imgUrl, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                        sizes="100vw"
                         alt={`${service.name} - slide ${sIdx + 1}`}
                         className="w-full h-full object-cover select-none"
                         loading={sIdx <= 2 ? 'eager' : 'lazy'}
@@ -861,6 +878,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 type="button"
                 onClick={() => {
                   setIsLightboxOpen(false);
+                  setVideoModalError(false);
                   setIsVideoModalOpen(true);
                 }}
                 aria-label={language === 'en' ? 'Watch experience video' : 'Xem video trải nghiệm'}
@@ -1749,19 +1767,48 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
             className="relative w-full max-w-4xl aspect-video bg-slate-950 rounded-2xl overflow-hidden shadow-2xl border border-white/15"
             onClick={(e) => e.stopPropagation()}
           >
-            <video
-              src={optimizeCloudinaryVideoUrl(service.videoUrl, {
-                width: 1280,
-                quality: 'auto:good',
-                muted: false,
-              })}
-              poster={getCloudinaryVideoPosterUrl(service.videoUrl, { width: 1200 }) || getDetailMainImageUrl(allImages[0])}
-              controls
-              autoPlay
-              playsInline
-              preload="metadata"
-              className="w-full h-full object-contain bg-black"
-            />
+            {videoModalError ? (
+              <div className="relative w-full h-full flex items-center justify-center">
+                <img
+                  src={getCloudinaryVideoPosterUrl(service.videoUrl, { width: 1200 }) || getDetailMainImageUrl(allImages[0])}
+                  alt={service.name}
+                  className="absolute inset-0 w-full h-full object-cover opacity-40"
+                />
+                <div className="relative z-10 text-center px-6 max-w-md space-y-3">
+                  <p className="text-sm sm:text-base font-semibold text-white">
+                    {language === 'en'
+                      ? 'Unable to load this experience video right now.'
+                      : 'Không thể phát video trải nghiệm lúc này.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVideoModalError(false);
+                      setVideoRetryNonce((prev) => prev + 1);
+                    }}
+                    className="inline-flex items-center justify-center px-4 h-9 rounded-xl bg-white text-slate-900 text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    {language === 'en' ? 'Try again' : 'Thử lại'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <video
+                key={`${service.videoUrl}-${videoRetryNonce}`}
+                src={optimizeCloudinaryVideoUrl(service.videoUrl, {
+                  width: 1280,
+                  quality: 'auto:good',
+                  muted: false,
+                })}
+                poster={getCloudinaryVideoPosterUrl(service.videoUrl, { width: 1200 }) || getDetailMainImageUrl(allImages[0])}
+                controls
+                autoPlay
+                playsInline
+                preload="metadata"
+                onError={() => setVideoModalError(true)}
+                className="w-full h-full object-contain bg-black"
+              />
+            )}
           </div>
         </div>
       )}

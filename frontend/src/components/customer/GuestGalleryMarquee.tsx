@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { apiClient } from '../../services/apiClient';
+import { getAvatarImageUrl } from '../../utils/imageOptimizer';
 
 interface GuestCard {
   customerAvatar?: string;
@@ -42,12 +43,17 @@ const getInitials = (name: string): string => {
 const GuestAvatar: React.FC<{ avatarUrl?: string; name: string }> = ({ avatarUrl, name }) => {
   const [hasError, setHasError] = useState(false);
   const palette = getAvatarPalette(name);
+  const optimizedAvatar = getAvatarImageUrl(avatarUrl, 96);
 
-  if (avatarUrl && !hasError) {
+  if (optimizedAvatar && !hasError) {
     return (
       <img
-        src={avatarUrl}
+        src={optimizedAvatar}
         alt={name}
+        width={44}
+        height={44}
+        loading="lazy"
+        decoding="async"
         className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0"
         onError={() => setHasError(true)}
       />

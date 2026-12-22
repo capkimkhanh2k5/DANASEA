@@ -6,13 +6,14 @@ import {
   shouldAllowAutoplayVideo,
 } from '../../utils/videoOptimizer';
 import { activeVideoManager } from '../../utils/activeVideoManager';
-import { FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
+import { FALLBACK_CARD_IMAGE, getCloudinarySrcSet } from '../../utils/imageOptimizer';
 
 export interface SmartPreviewVideoProps {
   videoUrl?: string | null;
   fallbackVideoUrl?: string | null;
   posterUrl?: string | null;
   fallbackPosterUrl?: string | null;
+  posterSizes?: string;
   alt: string;
   mode?: 'viewport' | 'hover-or-tap';
   isActive?: boolean;
@@ -31,6 +32,7 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
   fallbackVideoUrl,
   posterUrl,
   fallbackPosterUrl,
+  posterSizes = '(max-width: 768px) 100vw, 50vw',
   alt,
   mode = 'viewport',
   isActive = true,
@@ -60,7 +62,7 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [useFallbackVideo, setUseFallbackVideo] = useState<boolean>(false);
   const [hasVideoError, setHasVideoError] = useState<boolean>(false);
-  const [posterFailed, setPosterFailed] = useState<boolean>(false);
+  const [posterAttemptIndex, setPosterAttemptIndex] = useState<number>(0);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -99,23 +101,32 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
     return useFallbackVideo ? '' : primarySrc;
   }, [hasVideoError, useFallbackVideo, primarySrc, backupSrc]);
 
-  const resolvedPoster = useMemo(() => {
+  const posterCandidates = useMemo(() => {
     const derivedCloudinaryPoster = getCloudinaryVideoPosterUrl(videoUrl, {
       width: isMobileViewport ? 600 : 900,
       quality: 'auto:good',
     });
-    const candidates = [
+    const raw = [
       posterUrl?.trim() || '',
       derivedCloudinaryPoster || '',
       fallbackPosterUrl?.trim() || '',
       FALLBACK_CARD_IMAGE,
     ].filter(Boolean);
+    return Array.from(new Set(raw));
+  }, [posterUrl, videoUrl, isMobileViewport, fallbackPosterUrl]);
 
-    if (posterFailed) {
-      return fallbackPosterUrl?.trim() || FALLBACK_CARD_IMAGE;
+  const resolvedPoster =
+    posterCandidates[Math.min(posterAttemptIndex, posterCandidates.length - 1)] || FALLBACK_CARD_IMAGE;
+
+  const posterSrcSet = useMemo(() => {
+    if (!resolvedPoster || resolvedPoster.includes('/video/upload/')) {
+      return undefined;
     }
-    return candidates[0];
-  }, [posterUrl, videoUrl, isMobileViewport, fallbackPosterUrl, posterFailed]);
+    return getCloudinarySrcSet(resolvedPoster, [480, 768, 1200], {
+      crop: 'limit',
+      quality: 'auto:good',
+    });
+  }, [resolvedPoster]);
 
   useEffect(() => {
     setUseFallbackVideo(false);
@@ -124,7 +135,7 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
   }, [videoUrl, fallbackVideoUrl]);
 
   useEffect(() => {
-    setPosterFailed(false);
+    setPosterAttemptIndex(0);
   }, [posterUrl, fallbackPosterUrl, videoUrl]);
 
   // Viewport observers for buffering ahead and playing only while visible
@@ -163,8 +174,16 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
     };
   }, [mode, preloadRootMargin, playThreshold]);
 
-  // Register interactive video controller with global singleton
+  // Register hover-or-tap preview players with global singleton (leave viewport players independent)
   useEffect(() => {
+    if (mode !== 'hover-or-tap') {
+      return () => {
+        if (hoverTimerRef.current !== null) {
+          window.clearTimeout(hoverTimerRef.current);
+        }
+      };
+    }
+
     activeVideoManager.register(playerId, {
       pause: () => {
         const el = videoRef.current;
@@ -182,10 +201,11 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
         window.clearTimeout(hoverTimerRef.current);
       }
     };
-  }, [playerId]);
+  }, [playerId, mode]);
 
   const shouldLoadElement =
     Boolean(activeVideoSrc) &&
+    isActive &&
     (mode === 'viewport'
       ? shouldAttachSource && (allowAutoplay || userRequestedPlay)
       : isHoverActive || userRequestedPlay);
@@ -272,7 +292,9 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
     }
     setShouldAttachSource(true);
     setUserRequestedPlay(true);
-    activeVideoManager.requestPlay(playerId);
+    if (mode === 'hover-or-tap') {
+      activeVideoManager.requestPlay(playerId);
+    }
   };
 
   const handleVideoError = () => {
@@ -302,12 +324,14 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
     >
       <img
         src={resolvedPoster}
+        srcSet={posterSrcSet}
+        sizes={posterSrcSet ? posterSizes : undefined}
         alt={alt}
         loading={effectiveLoading}
         fetchPriority={posterFetchPriority}
         decoding="async"
         onError={() => {
-          if (!posterFailed) setPosterFailed(true);
+          setPosterAttemptIndex((prev) => (prev + 1 < posterCandidates.length ? prev + 1 : prev));
         }}
         className={`absolute inset-0 ${mediaClassName}`}
       />
@@ -316,7 +340,7 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
         <video
           ref={videoRef}
           src={activeVideoSrc}
-          preload="auto"
+          preload={shouldPlay ? 'auto' : 'metadata'}
           loop
           muted
           playsInline

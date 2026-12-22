@@ -47,6 +47,10 @@ import type { CategoryDto } from '../../../types/category';
 import { LocationPicker } from '../../../components/vendor/LocationPicker';
 import { toast } from '../../../store/useToastStore';
 import { extractErrorMessage } from '../../../utils/errorHandler';
+import {
+  getCloudinaryVideoPosterUrl,
+  optimizeCloudinaryVideoUrl,
+} from '../../../utils/videoOptimizer';
 
 type FormTab = 'CONTENT_SAFETY' | 'IMAGES' | 'OPTIONS' | 'SAFETY_DOCS';
 
@@ -149,6 +153,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [isUploadingVideo, setIsUploadingVideo] = useState<boolean>(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
 
   // Tab 3: Options
   const [options, setOptions] = useState<VendorServiceOptionDto[]>([]);
@@ -494,7 +499,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
 
     const allowedTypes = ['video/mp4', 'video/webm', 'video/quicktime'];
     if (!allowedTypes.includes(file.type)) {
-      toast.error('Chỉ hỗ trợ định dạng video MP4 hoặc WebM.');
+      toast.error('Chỉ hỗ trợ định dạng video MP4, WebM hoặc MOV.');
       e.target.value = '';
       return;
     }
@@ -507,8 +512,11 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
     }
 
     setIsUploadingVideo(true);
+    setVideoUploadProgress(0);
     try {
-      const uploaded = await vendorService.uploadVideo(currentServiceId, file);
+      const uploaded = await vendorService.uploadVideo(currentServiceId, file, (pct) => {
+        setVideoUploadProgress(pct);
+      });
       setVideoUrl(uploaded.videoUrl);
       showToast('Đã tải video giới thiệu lên thành công.');
       e.target.value = '';
@@ -517,6 +525,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       toast.error(extractErrorMessage(err, 'Tải video lên thất bại'));
     } finally {
       setIsUploadingVideo(false);
+      setVideoUploadProgress(null);
     }
   };
 
@@ -1188,7 +1197,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                     <div>
                       <h3 className="text-sm font-bold text-slate-900">Video giới thiệu dịch vụ (Tùy chọn)</h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Hỗ trợ MP4 hoặc WebM, tối đa 30MB. Nên dùng clip 5–15 giây để hiển thị mượt trên trang chủ và tìm kiếm.
+                        Hỗ trợ MP4, WebM hoặc MOV, tối đa 30MB. Nên dùng clip 5–15 giây để hiển thị mượt trên trang chủ và tìm kiếm.
                       </p>
                     </div>
 
@@ -1220,10 +1229,36 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                     </div>
                   </div>
 
+                  {isUploadingVideo && videoUploadProgress !== null && (
+                    <div className="max-w-xl space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                        <span>Đang tải video lên Cloudinary...</span>
+                        <span className="tabular-nums">{videoUploadProgress}%</span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-valuenow={videoUploadProgress}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        className="h-2 w-full rounded-full bg-slate-100 overflow-hidden"
+                      >
+                        <div
+                          className="h-full bg-sky-700 transition-all duration-200 ease-out"
+                          style={{ width: `${videoUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {videoUrl ? (
                     <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 max-w-xl aspect-video">
                       <video
-                        src={videoUrl}
+                        src={optimizeCloudinaryVideoUrl(videoUrl, {
+                          width: 720,
+                          quality: 'auto:good',
+                          muted: false,
+                        })}
+                        poster={getCloudinaryVideoPosterUrl(videoUrl, { width: 720 }) || undefined}
                         controls
                         preload="metadata"
                         playsInline
