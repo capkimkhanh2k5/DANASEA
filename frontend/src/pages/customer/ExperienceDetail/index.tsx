@@ -60,6 +60,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const datePickerRef = useRef<HTMLDivElement>(null);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [qty, setQty] = useState<number>(1);
+  const [participantsCount, setParticipantsCount] = useState<number>(1);
   const [isWaiverChecked, setIsWaiverChecked] = useState<boolean>(false);
   const [isAdding, setIsAdding] = useState<boolean>(false);
   const [showAddSuccess, setShowAddSuccess] = useState<boolean>(false);
@@ -88,6 +89,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   useEffect(() => {
     if (editingCartItem) {
       if (editingCartItem.quantity > 0) setQty(editingCartItem.quantity);
+      if (editingCartItem.participantsCount && editingCartItem.participantsCount > 0) {
+        setParticipantsCount(editingCartItem.participantsCount);
+      } else if (editingCartItem.quantity > 0) {
+        setParticipantsCount(editingCartItem.quantity);
+      }
       if (editingCartItem.optionId) setSelectedOptionId(editingCartItem.optionId);
       if (editingCartItem.selectedDate || editingCartItem.date) {
         setSelectedDate(editingCartItem.selectedDate || editingCartItem.date);
@@ -388,6 +394,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   );
   const unitPrice = activePromotion.effectivePrice;
   const totalPrice = qty * unitPrice;
+  const isPerPackage = selectedOption?.pricingUnit === 'PER_PACKAGE';
+  const maxPaxPerPackage = isPerPackage ? Math.max(1, selectedOption?.maxPaxPerPackage || 1) : 1;
+  const maxPackageGuests = Math.max(1, qty * maxPaxPerPackage);
+  const effectiveParticipants = isPerPackage
+    ? Math.min(maxPackageGuests, Math.max(1, participantsCount))
+    : qty;
 
   // Capacity validation & In-Cart Tracking
   const existingCartItem = useMemo(() => {
@@ -521,6 +533,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           flashSaleId: activePromotion.flashSale?.flashSaleId,
           originalUnitPrice: activePromotion.strikethroughPrice ?? undefined,
           quantity: qty,
+          participantsCount: effectiveParticipants,
+          pricingUnit: selectedOption?.pricingUnit,
+          maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
           unitPrice: unitPrice,
           serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
           thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800',
@@ -543,6 +558,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         locationName: 'Đà Nẵng',
         vendorName: service.businessName || 'DANASEA Official Partner',
         quantity: qty,
+        participantsCount: effectiveParticipants,
+        pricingUnit: selectedOption?.pricingUnit,
+        maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
         unitPrice: unitPrice,
         serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
         serviceNameEn: `${service.nameEn || service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
@@ -554,6 +572,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       setIsAdding(false);
       setShowAddSuccess(true);
       setQty(1);
+      setParticipantsCount(1);
       setTimeout(() => setShowAddSuccess(false), 3500);
     }, 400);
   };
@@ -1359,18 +1378,26 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     </div>
                   </div>
 
-                  {/* Quantity */}
+                  {/* Quantity (Packages or Guests) */}
                   <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
                     <div className="flex flex-col">
                       <span className="text-sm font-bold text-slate-900">
-                        {language === 'en' ? 'Guests' : 'Số lượng người'}
+                        {isPerPackage
+                          ? (language === 'en' ? 'Packages' : 'Số lượng gói')
+                          : (language === 'en' ? 'Guests' : 'Số lượng người')}
                       </span>
                       {activeSlot && (
                         <span className="text-[13px] text-slate-500 tabular-nums">
                           {isSlotFullInCart
                             ? (language === 'en' ? `Added maximum ${inCartQuantity} spots to cart` : `Đã thêm đủ tối đa ${inCartQuantity} chỗ vào giỏ`)
                             : inCartQuantity > 0
-                            ? (language === 'en' ? `Can add up to ${remainingAddableCapacity} more` : `Có thể thêm tối đa ${remainingAddableCapacity} vé nữa`)
+                            ? (language === 'en'
+                                ? `Can add up to ${remainingAddableCapacity} more`
+                                : `Có thể thêm tối đa ${remainingAddableCapacity} ${isPerPackage ? 'gói' : 'vé'} nữa`)
+                            : isPerPackage
+                            ? (language === 'en'
+                                ? `Max ${remainingAddableCapacity} package(s) · up to ${maxPaxPerPackage} guests/pkg`
+                                : `Tối đa ${remainingAddableCapacity} gói · tối đa ${maxPaxPerPackage} người/gói`)
                             : (language === 'en' ? `Max ${remainingAddableCapacity} guests` : `Tối đa ${remainingAddableCapacity} người`)}
                         </span>
                       )}
@@ -1378,7 +1405,13 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        onClick={() => setQty(Math.max(1, qty - 1))}
+                        onClick={() => {
+                          const nextQty = Math.max(1, qty - 1);
+                          setQty(nextQty);
+                          if (isPerPackage) {
+                            setParticipantsCount((prev) => Math.min(nextQty * maxPaxPerPackage, Math.max(1, prev)));
+                          }
+                        }}
                         disabled={qty <= 1 || isSlotFullInCart}
                         aria-label={language === 'en' ? 'Decrease quantity' : 'Giảm số lượng'}
                         className="w-8 h-8 rounded-lg bg-white border border-slate-300 text-slate-700 flex items-center justify-center font-bold hover:bg-slate-100 transition-colors active:scale-95 disabled:opacity-40 cursor-pointer"
@@ -1397,6 +1430,45 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       </button>
                     </div>
                   </div>
+
+                  {/* Guest Count for PER_PACKAGE (does not multiply package price) */}
+                  {isPerPackage && (
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                      <div className="flex flex-col">
+                        <span className="text-sm font-bold text-slate-900">
+                          {language === 'en' ? 'Guests' : 'Số người tham gia'}
+                        </span>
+                        <span className="text-[13px] text-slate-500 tabular-nums">
+                          {language === 'en'
+                            ? `Up to ${maxPackageGuests} guests in ${qty} package(s)`
+                            : `Tối đa ${maxPackageGuests} người cho ${qty} gói`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setParticipantsCount(Math.max(1, effectiveParticipants - 1))}
+                          disabled={effectiveParticipants <= 1 || isSlotFullInCart}
+                          aria-label={language === 'en' ? 'Decrease guests' : 'Giảm số người'}
+                          className="w-8 h-8 rounded-lg bg-white border border-slate-300 text-slate-700 flex items-center justify-center font-bold hover:bg-slate-100 transition-colors active:scale-95 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="font-bold text-base text-slate-900 min-w-[20px] text-center tabular-nums">
+                          {effectiveParticipants}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setParticipantsCount(Math.min(maxPackageGuests, effectiveParticipants + 1))}
+                          disabled={effectiveParticipants >= maxPackageGuests || isSlotFullInCart}
+                          aria-label={language === 'en' ? 'Increase guests' : 'Tăng số người'}
+                          className="w-8 h-8 rounded-lg bg-white border border-slate-300 text-slate-700 flex items-center justify-center font-bold hover:bg-slate-100 transition-colors active:scale-95 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Waiver Checkbox */}
                   {service.waiverRequired && (

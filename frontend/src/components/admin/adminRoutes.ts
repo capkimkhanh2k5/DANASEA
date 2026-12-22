@@ -9,7 +9,7 @@ export const adminNavigation = [
   },
   {
     id: 'partners', label: 'Đối tác & trải nghiệm', icon: Building2, items: [
-      { to: '/admin/role-applications', label: 'Duyệt vai trò', pageTitle: 'Danh sách đăng kí hợp tác', icon: UserCheck },
+      { to: '/admin/role-applications', label: 'Duyệt vai trò', pageTitle: 'Danh sách đăng ký hợp tác', icon: UserCheck },
       { to: '/admin/vendor-approval', label: 'Phê duyệt đối tác', pageTitle: 'Phê duyệt đối tác', icon: Building2 },
       { to: '/admin/service-approval', label: 'Kiểm duyệt dịch vụ', pageTitle: 'Kiểm duyệt dịch vụ', icon: ShieldCheck },
       { to: '/admin/categories', label: 'Danh mục trải nghiệm', pageTitle: 'Danh mục trải nghiệm', icon: FolderKanban },

@@ -264,7 +264,7 @@ export function Checkout() {
       slotId: i.slotId,
       quantity: i.quantity,
       optionId: i.optionId,
-      participantsCount: i.quantity,
+      participantsCount: i.participantsCount ?? i.quantity,
       allowSplit: false,
       ...(i.flashSaleId ? { flashSaleId: i.flashSaleId } : {}),
     }));
@@ -453,7 +453,7 @@ export function Checkout() {
               slotId: item.slotId,
               quantity: item.quantity,
               optionId: item.optionId,
-              participantsCount: item.quantity,
+              participantsCount: item.participantsCount ?? item.quantity,
               allowSplit: false,
               ...(item.flashSaleId ? { flashSaleId: item.flashSaleId } : {}),
             })) });
