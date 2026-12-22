@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import { orderService } from "../../../services/orderService";
+import { apiClient } from "../../../services/apiClient";
 import { paymentService } from "../../../services/paymentService";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useCartStore } from "../../../store/useCartStore";
@@ -29,12 +30,14 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
   const isEn = language === 'en';
   const customerId = useAuthStore((state) => state.isAuthenticated ? state.user?.id : undefined);
   const [retry, setRetry] = useState(0);
-  const [status, setStatus] = useState<{ key: string; payment?: PaymentResponse }>();
+  const [status, setStatus] = useState<{ key: string; payment?: PaymentResponse; cancelledAfterPayment?: boolean }>();
 
+  const vnpayReturn = pathname === "/payment/vnpay-return";
   const paymentId = searchParams.get("paymentId") ?? searchParams.get("vnp_TxnRef");
   const orderId = searchParams.get("orderId");
   const token = searchParams.get("token");
-  const leftGateway = cancelled || searchParams.get("status") === "cancelled" || searchParams.get("vnp_ResponseCode") === "24";
+  const vnpayCancelled = searchParams.get("vnp_ResponseCode") === "24";
+  const leftGateway = cancelled || searchParams.get("status") === "cancelled" || vnpayCancelled;
   const canVerify = Boolean(paymentId && paymentIdPattern.test(paymentId));
   const requestKey = `${customerId}:${pathname}${search}:${retry}`;
   const verified = customerId && status?.key === requestKey ? status : undefined;
@@ -45,9 +48,32 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let requestedReconciliation = false;
+    let sandboxReturn = false;
 
     const verify = async (attempt: number) => {
       try {
+        const returnPath = "/payments/sandbox/vnpay/return";
+        if (vnpayReturn && !leftGateway && attempt === 0) {
+          // Older backends and disabled deployments keep the normal status polling flow.
+          const capability = await apiClient.get<boolean>(returnPath, { signal: controller.signal })
+            .catch(() => undefined);
+          if (controller.signal.aborted) return;
+          sandboxReturn = capability?.data === true;
+        }
+        if (sandboxReturn && attempt === 0) {
+          // Keep signed Return fields out of the normal API telemetry.
+          const accessToken = useAuthStore.getState().accessToken;
+          if (!accessToken) throw new Error("Authentication required");
+          const response = await fetch("/api" + returnPath, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: new URLSearchParams(search),
+            signal: controller.signal,
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+          });
+          if (!response.ok) throw new Error("Unable to verify Sandbox return");
+        }
         let detail = await paymentService.getPaymentDetail(paymentId, controller.signal);
         if (controller.signal.aborted) return;
         if (orderId && detail.masterOrderId !== orderId) {
@@ -65,7 +91,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
           }
         }
 
-        if (detail.status === "PENDING" && !requestedReconciliation
+        if (!sandboxReturn && detail.status === "PENDING" && !requestedReconciliation
             && ["VNPAY", "PAYOS", "ZALOPAY"].includes(detail.provider)
             && (!detail.reconciliationNextAttemptAt || Date.parse(detail.reconciliationNextAttemptAt) <= Date.now())) {
           requestedReconciliation = true;
@@ -81,6 +107,13 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
         }
 
         if (controller.signal.aborted) return;
+        if (sandboxReturn && detail.status === "SUCCESS") {
+          const order = await orderService.getOrderDetail(detail.masterOrderId);
+          if (controller.signal.aborted) return;
+          setStatus({ key: requestKey, payment: detail, cancelledAfterPayment: order.status === "CANCELLED" });
+          if (["PAID", "PARTIALLY_COMPLETED", "COMPLETED"].includes(order.status)) clearPurchasedItems(paymentId);
+          return;
+        }
         setStatus({ key: requestKey, payment: detail });
         if (detail.status === "SUCCESS") {
           const order = await orderService.getOrderDetail(detail.masterOrderId);
@@ -104,7 +137,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [canVerify, customerId, leftGateway, orderId, paymentId, requestKey, token]);
+  }, [canVerify, customerId, leftGateway, orderId, paymentId, requestKey, search, token, vnpayReturn]);
 
   let title = isEn ? "Verifying Payment" : "Đang xác minh thanh toán";
   let description = isEn
@@ -125,6 +158,13 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
     description = isEn
       ? "Please sign in to the account used to make this booking."
       : "Vui lòng đăng nhập vào tài khoản đã dùng để đặt vé.";
+  } else if (verified?.cancelledAfterPayment) {
+    title = isEn ? "Payment received for a cancelled order" : "Đã nhận thanh toán cho đơn đã hủy";
+    description = isEn
+      ? "No ticket was issued. Check your order for refund status."
+      : "Đơn này không được cấp vé. Vui lòng xem trạng thái hoàn tiền trong mục Đơn hàng.";
+    Icon = AlertCircle;
+    iconClass = "bg-amber-50 text-amber-700";
   } else if (payment?.status === "SUCCESS") {
     title = isEn ? "Payment Confirmed!" : "Thanh toán đã được xác nhận";
     description = isEn
@@ -132,6 +172,14 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
       : "Xem tình trạng đơn hàng và vé của quý khách trong mục Đơn hàng.";
     Icon = CheckCircle2;
     iconClass = "bg-emerald-50 text-emerald-700";
+  } else if (vnpayReturn && vnpayCancelled && payment?.provider === "VNPAY"
+      && (payment.status === "PENDING" || payment.status === "FAILED")) {
+    title = isEn ? "You cancelled payment at VNPay" : "Quý khách đã hủy thao tác thanh toán tại VNPay";
+    description = isEn
+      ? "Check your order status before trying to pay again."
+      : "Vui lòng kiểm tra trạng thái đơn hàng trước khi thanh toán lại.";
+    Icon = AlertCircle;
+    iconClass = "bg-amber-50 text-amber-700";
   } else if (payment?.status === "FAILED") {
     title = isEn ? "Payment Not Completed" : "Thanh toán chưa hoàn tất";
     description = isEn
