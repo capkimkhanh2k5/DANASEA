@@ -729,5 +729,18 @@ class RoleCopilotKnowledgeTest {
                 "duyệt hồ sơ vendor mới với bài đăng tour cần soi kỹ chỗ nào để tránh lệch giấy phép?",
                 null, null, SupportedLanguage.VI);
         assertThat(d062.toolsUsed()).containsExactly("search_knowledge");
+
+        LlmResponse d03Reply = new LlmResponse();
+        d03Reply.setResponseStatus("ANSWERED");
+        d03Reply.setContent("Khi hệ thống báo đã chấp thuận hoàn, cần đối chiếu mã giao dịch và cổng thanh toán trước khi xác nhận tiền đã về tài khoản.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(d03Reply);
+
+        var d03 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "bên vận hành đối soát mấy đơn hoàn tiền thế nào, lúc hệ thống báo chấp thuận hoàn rồi nhưng khách kêu chưa nhận tiền thì giải thích ra sao?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d03.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(d03.message())
+                .doesNotContain("MANUAL_REVIEW_REQUIRED")
+                .contains("chấp thuận hoàn");
     }
 }

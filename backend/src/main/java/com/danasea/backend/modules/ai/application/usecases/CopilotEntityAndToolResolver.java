@@ -676,7 +676,8 @@ final class CopilotEntityAndToolResolver {
             return isAdminRiskQueueProcedureCue(text)
                     || isDisputeAssessmentProcedureCue(text, rawMessage)
                     || isWeatherAlertProcedureCue(text)
-                    || isVendorApprovalProcedureCue(text);
+                    || isVendorApprovalProcedureCue(text)
+                    || isRefundReconciliationProcedureCue(text, rawMessage);
         }
         return isLateCheckinDisputeProcedureCue(text)
                 || isReviewResponseHowToCue(text)
