@@ -22,6 +22,7 @@ import { SEOHead } from '../../../components/common/SEOHead';
 import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { getTourUrl } from '../../../utils/seo';
 import { resolveServicePromotion } from '../../../utils/servicePromotion';
+import { buildSearchUrl } from '../../../utils/searchQuery';
 
 interface HeroFeaturedSpot {
   id: string;
@@ -122,7 +123,7 @@ const HERO_FEATURED_SPOTS: HeroFeaturedSpot[] = [
     imageUrl: '/images/hero/04-mo-to-nuoc-jetski-bien-non-nuoc.webp',
     videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920822/danasea/home/spotlights/bai-rang-banana-boat.mp4',
     fallbackVideoUrl: '/videos/danasea_banana_boat_10s_720p.mp4',
-    searchFilter: 'jetski-mo-to-nuoc',
+    searchFilter: 'mo-to-nuoc-jetski',
   },
 ];
 
@@ -191,7 +192,7 @@ const CURATED_ITINERARIES: CuratedItinerary[] = [
       'Fresh catch prepared and served on board',
     ],
     estimatedCost: '1.200.000 ₫/khách',
-    targetCategory: 'du-thuyen-hoang-hon',
+    targetCategory: 'du-thuyen-ngam-hoang-hon',
   },
 ];
 
@@ -281,7 +282,7 @@ export function Explore() {
         flashSalePercent: promo?.flashSalePercent || 0,
         rating: matchedService ? formatRating(matchedService.averageRating, spot.rating) : spot.rating,
         reviewCount: matchedService?.reviewCount || spot.reviewCount,
-        link: matchedService ? getTourUrl(matchedService) : `/search?category=${spot.searchFilter}`,
+        link: matchedService ? getTourUrl(matchedService) : buildSearchUrl({ category: spot.searchFilter }),
       };
     });
   }, [liveServices]);
@@ -586,7 +587,7 @@ export function Explore() {
 
             <div>
               <Link
-                to={currentHero.link || `/search?category=${currentHero.searchFilter}`}
+                to={currentHero.link || buildSearchUrl({ category: currentHero.searchFilter })}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm transition-colors w-fit active:scale-95 cursor-pointer"
               >
                 <span>{language === 'en' ? 'Explore This Experience' : 'Khám phá trải nghiệm này'}</span>
@@ -930,7 +931,7 @@ export function Explore() {
         items={topVisitedList}
         renderItem={(item) => (
           <Link
-            to={item.link || `/search?category=${item.searchFilter}`}
+            to={item.link || buildSearchUrl({ category: item.searchFilter })}
             className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
           >
             <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
@@ -991,7 +992,7 @@ export function Explore() {
         items={weatherRecommendedList}
         renderItem={(item) => (
           <Link
-            to={item.link || `/search?category=${item.searchFilter}`}
+            to={item.link || buildSearchUrl({ category: item.searchFilter })}
             className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
           >
             <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
@@ -1105,7 +1106,7 @@ export function Explore() {
                     </div>
 
                     <Link
-                      to={`/search?category=${itin.targetCategory}`}
+                      to={buildSearchUrl({ category: itin.targetCategory })}
                       className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[13px] sm:text-sm font-semibold transition-colors cursor-pointer"
                     >
                       <span>{language === 'en' ? 'Book Route →' : 'Đặt theo lộ trình →'}</span>
