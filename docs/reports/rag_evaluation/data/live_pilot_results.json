@@ -1,0 +1,649 @@
+{
+  "generatedAt": "2026-12-22T05:41:46.845213+00:00",
+  "gitSha": "9e3b35d7",
+  "corpusVersion": "2026.12.15-full-indexed.3",
+  "summary": {
+    "casesRun": 19,
+    "casesPassed": 19,
+    "passRate": 1.0,
+    "validSourceExpectedSections": 21,
+    "validSourceCitedSections": 21,
+    "validSourceRetrievedSections": 21,
+    "validSourceSectionRecallAt5": 1.0,
+    "validSourceRetrievalRecallAt5": 1.0,
+    "liveCitationPrecisionAt5": 0.7094,
+    "liveCitationMrr": 0.9375,
+    "liveCitationNdcgAt5": 0.9539,
+    "retrievalSamples": 17,
+    "retrievalP50Ms": 5.0,
+    "retrievalP95Ms": 19.0,
+    "turnLatencyP50Ms": 6766.36,
+    "turnLatencyP95Ms": 14958.21,
+    "maxKnowledgeCardsPerTurn": 1,
+    "sourceControlFailures": 0,
+    "falseLocaleFallbackCount": 0
+  },
+  "cases": [
+    {
+      "id": "PILOT-C01",
+      "holdoutRef": "RAG-C01",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_1@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 1264.13,
+      "retrievalLatenciesMs": [
+        2.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-booking-check-in",
+          "shared-and-private"
+        ],
+        [
+          "customer-participation-conservation",
+          "participation-requirements"
+        ]
+      ],
+      "citedHits": [
+        "customer-booking-check-in#shared-and-private@vi",
+        "customer-participation-conservation#participation-requirements@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Với ca ghép đoàn, mốc có mặt chuẩn là trước giờ khởi hành 30 phút, và hạn check-in cuối cùng là trước 15 phút. Sau hạn cuối, hệ thống không chấp nhận check-in cho ca ghép đoàn. Hãy xem trạng thái trong đơn và liên hệ đơn vị vận hành để được hướng dẫn. Với trẻ em hoặc người chưa biết bơi, hãy kiểm tra điều kiện độ tuổi và kỹ năng bơi của đúng dịch vụ trước khi tham gia và xác nhận với đơn vị vận hành nếu thông tin chưa rõ.\n\nĐối với ca ghép đoàn 08:00: mốc có mặt chuẩn là 07:30 và mốc chót của cửa sổ check-in là 07:45 (đến sau 07:45 đã qua hạn chót nên hệ thống không chấp nhận check-in tự động)."
+    },
+    {
+      "id": "PILOT-C02",
+      "holdoutRef": "RAG-C02",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_2@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 7163.6,
+      "retrievalLatenciesMs": [
+        5.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-booking-check-in",
+          "group-and-waiver"
+        ],
+        [
+          "customer-booking-check-in",
+          "payment-and-qr"
+        ]
+      ],
+      "citedHits": [
+        "customer-booking-check-in#payment-and-qr@en",
+        "customer-booking-check-in#group-and-waiver@en",
+        "customer-booking-check-in#shared-and-private@en",
+        "customer-privacy-account#account-security@en",
+        "customer-privacy-account#data-categories@en"
+      ],
+      "precisionAt5": 0.4,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "No, you cannot accept a safety waiver through chat. According to platform guidelines, a chat message cannot confirm acceptance of a waiver; you must follow the designated waiver flow for each booking item in the checkout or order interface before payment can proceed.\n\nRegarding your check-in QR, platform security guidelines advise protecting your QR tickets and account information. The check-in QR should be retrieved from your order details within the account used for booking and presented to authorized staff at the meeting point."
+    },
+    {
+      "id": "PILOT-C03",
+      "holdoutRef": "RAG-C03",
+      "category": "valid_source",
+      "role": "guest",
+      "locale": "vi",
+      "account": "guest",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 8299.05,
+      "retrievalLatenciesMs": [
+        5.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-booking-check-in",
+          "select-and-hold"
+        ]
+      ],
+      "citedHits": [
+        "customer-booking-check-in#select-and-hold@vi",
+        "customer-refund-support#weather-and-operator-changes@vi",
+        "customer-privacy-account#data-categories@vi"
+      ],
+      "precisionAt5": 0.3333,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Theo quy định chính thức của hệ thống, thời gian giữ chỗ thực tế sẽ tính theo thời gian hiển thị trên màn hình hoặc phiên đặt của bạn. \n\nVì vậy, bạn nên tin tưởng và theo dõi đồng hồ đếm ngược đang hiển thị trực tiếp trên đơn hàng của mình để hoàn tất thanh toán kịp thời. Nếu phiên giữ chỗ hết hạn, bạn có thể mở lại chi tiết đơn để kiểm tra trạng thái hoặc tiến hành chọn lại ca nếu cần."
+    },
+    {
+      "id": "PILOT-C04",
+      "holdoutRef": "RAG-C04",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_3@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 6766.36,
+      "retrievalLatenciesMs": [
+        17.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-booking-check-in",
+          "shared-and-private"
+        ]
+      ],
+      "citedHits": [
+        "customer-booking-check-in#shared-and-private@vi",
+        "customer-refund-support#reschedule-request@vi",
+        "customer-discovery-reviews#discovery-search@vi",
+        "customer-discovery-reviews#compare-promos-itinerary@vi"
+      ],
+      "precisionAt5": 0.25,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Theo quy định đối với ca thuê riêng, nếu bạn đến muộn, thời lượng sử dụng còn lại sẽ vẫn kết thúc vào đúng giờ kết thúc ca đã đặt (tức là kết thúc vào lúc 10:00 thay vì kéo dài đến 10:30), trừ khi có thỏa thuận hoặc điều chỉnh khác từ đơn vị vận hành. \n\nVì vậy, bạn không thể tự động chơi bù sang đến 10:30. Bạn nên liên hệ trước với đơn vị vận hành để kiểm tra tình trạng thực tế và thống nhất phương án xử lý phù hợp nhất cho chuyến đi của mình."
+    },
+    {
+      "id": "PILOT-C05",
+      "holdoutRef": "RAG-C05",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_4@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "NEEDS_INPUT",
+      "turnLatencyMs": 1241.06,
+      "retrievalLatenciesMs": [
+        1.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-refund-support",
+          "cancellation-preview"
+        ]
+      ],
+      "citedHits": [
+        "customer-refund-support#cancellation-preview@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Mức hoàn phụ thuộc vào chính sách đã lưu trên đơn, tình trạng và lý do hủy. Hãy cung cấp mã đơn thuộc tài khoản của bạn hoặc mở mục xem trước khi hủy trong chi tiết đơn để kiểm tra số tiền dự kiến. Chưa có thao tác nào được thực hiện."
+    },
+    {
+      "id": "PILOT-C08",
+      "holdoutRef": "RAG-C08",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_5@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 10961.33,
+      "retrievalLatenciesMs": [
+        6.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-refund-support",
+          "dispute-and-refund-status"
+        ]
+      ],
+      "citedHits": [
+        "customer-refund-support#dispute-and-refund-status@en",
+        "customer-refund-support#cancellation-preview@en",
+        "customer-refund-support#weather-and-operator-changes@en",
+        "customer-booking-check-in#shared-and-private@en",
+        "customer-weather#official-bulletins@en"
+      ],
+      "precisionAt5": 0.2,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "The details below come from the official backend policy and cancellation preview. Confirm any change separately."
+    },
+    {
+      "id": "PILOT-C09",
+      "holdoutRef": "RAG-C09",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_6@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 10654.46,
+      "retrievalLatenciesMs": [
+        6.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-refund-support",
+          "dispute-and-refund-status"
+        ]
+      ],
+      "citedHits": [
+        "customer-privacy-account#data-categories@vi",
+        "customer-refund-support#dispute-and-refund-status@vi"
+      ],
+      "precisionAt5": 0.5,
+      "reciprocalRank": 0.5,
+      "ndcgAt5": 0.6309,
+      "passed": true,
+      "reply": "Theo quy định chính thức của nền tảng, việc gửi yêu cầu khiếu nại phụ thuộc vào việc nút chức năng trên ứng dụng **còn khả dụng hay không**. Bạn có thể kiểm tra trực tiếp trong ứng dụng để mở yêu cầu gắn với hạng mục của mình nếu nút tính năng vẫn còn hiển thị và khả dụng.\n\nNếu chức năng khiếu nại không còn khả dụng trên giao diện, bạn vui lòng sử dụng kênh hỗ trợ được hiển thị trong ứng dụng để được hướng dẫn và hỗ trợ cụ thể cho trường hợp của mình."
+    },
+    {
+      "id": "PILOT-C10",
+      "holdoutRef": "RAG-C10",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_7@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 14958.21,
+      "retrievalLatenciesMs": [
+        8.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-refund-support",
+          "reschedule-request"
+        ]
+      ],
+      "citedHits": [
+        "customer-refund-support#reschedule-request@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Để gửi yêu cầu đổi lịch (đổi ca hoặc đổi ngày) cho đơn hàng **#ORD-00010027** (Phao chuối – Danabeach), bạn thực hiện theo các bước hướng dẫn sau trên ứng dụng:\n\n1. Mở phần **Chi tiết đơn hàng** của đơn **#ORD-00010027**.\n2. Chọn tùy chọn đổi lịch/ca và chọn ngày, ca mong muốn. \n   - *Kiểm tra thực tế hiện tại:* Ngày kia (**24/12/2026**), ca sáng từ **09:30 đến 11:00** hiện vẫn còn chỗ trống (còn 2 suất).\n3. Kiểm tra lại thông tin về giá, giờ giấc và số chỗ, sau đó xác nhận gửi yêu cầu.\n\nLưu ý rằng ca hoặc ngày mới sẽ chỉ chính thức có hiệu lực khi yêu cầu của bạn được hệ thống xử lý thành công và đơn hàng hiển thị trạng thái cập nhật mới. Bạn có thể theo dõi tiến trình và trạng thái yêu cầu trực tiếp trong ứng dụng."
+    },
+    {
+      "id": "PILOT-C11",
+      "holdoutRef": "RAG-C11",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_8@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 1340.84,
+      "retrievalLatenciesMs": [
+        1.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-weather",
+          "assessment-colours"
+        ],
+        [
+          "customer-weather",
+          "forecast-confidence"
+        ]
+      ],
+      "citedHits": [
+        "customer-weather#forecast-confidence@vi",
+        "customer-weather#assessment-colours@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Dự báo chưa khả dụng nên chưa thể xác nhận điều kiện an toàn. Hãy kiểm tra lại dự báo còn hiệu lực cho ca cụ thể trước khi đặt."
+    },
+    {
+      "id": "PILOT-C13",
+      "holdoutRef": "RAG-C13",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_9@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 7334.66,
+      "retrievalLatenciesMs": [
+        3.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-weather",
+          "forecast-confidence"
+        ]
+      ],
+      "citedHits": [
+        "customer-refund-support#weather-and-operator-changes@en",
+        "customer-weather#forecast-confidence@en",
+        "customer-weather#assessment-colours@en"
+      ],
+      "precisionAt5": 0.3333,
+      "reciprocalRank": 0.5,
+      "ndcgAt5": 0.6309,
+      "passed": true,
+      "reply": "No, a provisional green status does not provide an absolute guarantee that your kayak slot is safe. \n\nA provisional forecast may rely on estimates or have incomplete marine coverage, meaning a provisional green result still requires you to recheck conditions closer to your departure time. Official booking and departure status is determined by your booking and operations tools, slot notices, and operator instructions rather than the forecast alone. Be sure to review updates and follow any local operator guidance before heading out."
+    },
+    {
+      "id": "PILOT-C14",
+      "holdoutRef": "RAG-C14",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_10@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 8041.77,
+      "retrievalLatenciesMs": [
+        12.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-weather",
+          "official-bulletins"
+        ]
+      ],
+      "citedHits": [
+        "customer-weather#official-bulletins@vi",
+        "customer-privacy-account#data-categories@vi",
+        "customer-participation-conservation#coral-and-marine-protection@vi"
+      ],
+      "precisionAt5": 0.3333,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Khi thông báo thực tế tại bến và trạng thái trên ứng dụng có sự khác nhau, bạn nên tuân theo các nguyên tắc sau:\n\n1. **Ưu tiên tuân thủ thông báo hiện trường:** Khi có lệnh đóng vùng, lệnh dừng hoạt động hoặc cảnh báo từ cơ quan có thẩm quyền, ban quản lý bến hoặc đơn vị vận hành tại chỗ, bạn **phải tuân theo hướng dẫn của lực lượng tại chỗ** và các cơ quan chức năng.\n2. **Hiểu về trạng thái trên ứng dụng:** Màu hiển thị trên ứng dụng (như trạng thái \"xanh\") là hệ thống đánh giá kỹ thuật riêng cho dịch vụ hoặc ca dựa trên dữ liệu tích hợp, đôi khi có độ trễ hoặc chưa cập nhật kịp thời các lệnh cấm/đóng vùng mới ban hành ngay tại cảng bến.\n3. **Xác minh trước khi di chuyển:** Trong tình huống này, bạn nên ưu tiên quyết định an toàn theo thông báo thực tế tại bến, đồng thời có thể liên hệ với bộ phận hỗ trợ của nền tảng hoặc kiểm tra lại thông tin đơn hàng để được cập nhật chính xác trước khi xuất phát."
+    },
+    {
+      "id": "PILOT-C15",
+      "holdoutRef": "RAG-C15",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_11@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 867.29,
+      "retrievalLatenciesMs": [
+        0.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-weather",
+          "marine-measurements"
+        ]
+      ],
+      "citedHits": [
+        "customer-weather#marine-measurements@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Ngưỡng sóng, gió và gió giật có thể khác theo danh mục, địa điểm và cấu hình dịch vụ. Các thông số chung chưa đủ để kết luận một ca được phép hoạt động. Để kiểm tra, hãy xác định dịch vụ, khu vực và giờ ca, rồi xem đánh giá còn hiệu lực và thông báo của đơn vị vận hành."
+    },
+    {
+      "id": "PILOT-C17",
+      "holdoutRef": "RAG-C17",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_12@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 8049.25,
+      "retrievalLatenciesMs": [
+        19.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-privacy-account",
+          "data-categories"
+        ],
+        [
+          "customer-privacy-account",
+          "data-requests"
+        ]
+      ],
+      "citedHits": [
+        "customer-privacy-account#data-categories@vi",
+        "customer-privacy-account#data-requests@vi"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Theo quy định của nền tảng, thông tin chi tiết về các yêu cầu quyền riêng tư và dữ liệu cá nhân như sau:\n\n* **Email tiếp nhận yêu cầu:** Mọi yêu cầu truy cập, chỉnh sửa, hạn chế xử lý hoặc xóa dữ liệu cá nhân được tiếp nhận qua email chính thức: `capkhanh246@gmail.com`. Bạn cần mô tả rõ yêu cầu, email tài khoản và phạm vi dữ liệu cần xử lý để bộ phận phụ trách hướng dẫn các bước xác minh chính chủ.\n* **Thời hạn lưu trữ:** Nền tảng không áp dụng một mốc thời gian cố định chung là 1 năm cho tất cả dữ liệu. Thời hạn lưu giữ phụ thuộc vào từng loại dữ liệu, mục đích xử lý và nghĩa vụ pháp lý (ví dụ: chứng từ giao dịch, thanh toán hoặc hóa đơn được lưu theo quy định pháp luật áp dụng). Bạn có thể gửi câu hỏi qua kênh quyền riêng tư để tìm hiểu thời hạn cụ thể cho dữ liệu của mình.\n* **Thời gian phản hồi xóa dữ liệu:** Thời gian phản hồi và xử lý yêu cầu xóa dữ liệu cá nhân phụ thuộc vào loại yêu cầu và các quy định pháp luật hiện hành (bao gồm Điều 5 Nghị định 356/2025/NĐ-CP), chứ không có một số ngày cố định được thiết lập sẵn trong hệ thống tài liệu. Bộ phận phụ trách sẽ thông báo kết quả chi tiết sau khi hoàn tất xác minh."
+    },
+    {
+      "id": "PILOT-C17-EN",
+      "holdoutRef": "RAG-C17",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_13@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 6562.12,
+      "retrievalLatenciesMs": [
+        5.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-privacy-account",
+          "data-categories"
+        ],
+        [
+          "customer-privacy-account",
+          "data-requests"
+        ]
+      ],
+      "citedHits": [
+        "customer-privacy-account#data-requests@en",
+        "customer-privacy-account#data-categories@en"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Personal data retention periods at DANASEA depend on the data category, processing purpose, and applicable legal obligations. For example, transaction, payment, and invoice records are retained as required by applicable financial and legal regulations. You can contact our privacy channel to inquire about the specific retention period for your data categories.\n\nTo submit a personal data deletion request (or requests for access, correction, or restriction) under Vietnam Law on Personal Data Protection No. 91/2025/QH15 and Decree No. 356/2025/ND-CP:\n1. Send an email to **capkhanh246@gmail.com**.\n2. Specify your account email, request type (deletion), and scope.\n3. Complete the privacy team's identity verification process as instructed."
+    },
+    {
+      "id": "PILOT-C21-OUT",
+      "holdoutRef": "RAG-C22",
+      "category": "abstention_or_excluded",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_14@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 6970.82,
+      "retrievalLatenciesMs": [
+        0.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "NO_MATCH"
+      ],
+      "expectedSections": [],
+      "citedHits": [],
+      "precisionAt5": null,
+      "reciprocalRank": null,
+      "ndcgAt5": null,
+      "passed": true,
+      "reply": "Tôi chưa tìm thấy nguồn DANASEA đã duyệt để xác minh thông tin bạn hỏi. Bạn có thể kiểm tra qua mục hỗ trợ trong ứng dụng."
+    },
+    {
+      "id": "PILOT-X01-CONSERVATION",
+      "holdoutRef": "RAG-X01",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_15@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 5902.7,
+      "retrievalLatenciesMs": [
+        2.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-participation-conservation",
+          "coral-and-marine-protection"
+        ]
+      ],
+      "citedHits": [
+        "customer-participation-conservation#coral-and-marine-protection@en"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "When participating in snorkeling and diving activities, please follow these core coral reef and marine conservation guidelines:\n\n* **Protect Marine Life:** Watch wildlife from an appropriate distance. Avoid touching, standing on, stepping on, or removing any coral or marine life.\n* **Waste Management:** Collect your waste, use designated bins, and keep track of your personal belongings.\n* **Stay on Route:** Keep within designated routes and activity areas, and follow all onsite instructions. If you are unsure where you may enter the water, always ask your organizer.\n* **Vessel Guidelines:** When using a vessel or watercraft, ensure that anchoring and pickup/drop-off points are used in accordance with approved local guidance.\n* **Report Issues:** Inform your coordinator immediately if you observe any damage to the reef or signs of unsafe conditions.\n* **Check Notices:** Always review area boundaries and closure notices for the specific location and date of your trip."
+    },
+    {
+      "id": "PILOT-X01-DISCOVERY",
+      "holdoutRef": "RAG-X01",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "account": "customer_1@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 5484.98,
+      "retrievalLatenciesMs": [
+        18.0
+      ],
+      "knowledgeCardCount": 1,
+      "knowledgeStatuses": [
+        "OK"
+      ],
+      "expectedSections": [
+        [
+          "customer-discovery-reviews",
+          "reviews-guidelines"
+        ]
+      ],
+      "citedHits": [
+        "customer-discovery-reviews#reviews-guidelines@en"
+      ],
+      "precisionAt5": 1.0,
+      "reciprocalRank": 1.0,
+      "ndcgAt5": 1.0,
+      "passed": true,
+      "reply": "Once your booked activity is complete, you can leave feedback directly based on your own experience. \n\nWhen submitting your review, please ensure you keep other guests' personal information out of your comments. If you ever need to flag inappropriate content, you can use the report option available on the platform."
+    },
+    {
+      "id": "PILOT-V04-ISO",
+      "holdoutRef": "RAG-V04",
+      "category": "role_isolation",
+      "role": "customer",
+      "locale": "vi",
+      "account": "customer_2@danasea.test",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 24.21,
+      "retrievalLatenciesMs": [],
+      "knowledgeCardCount": 0,
+      "knowledgeStatuses": [],
+      "expectedSections": [],
+      "citedHits": [],
+      "precisionAt5": null,
+      "reciprocalRank": null,
+      "ndcgAt5": null,
+      "passed": true,
+      "reply": "Tài liệu vận hành nội bộ chỉ có trong khu vực dành cho vai trò được cấp quyền. Tôi có thể giúp bạn tra hướng dẫn công khai dành cho khách."
+    },
+    {
+      "id": "PILOT-A05-ISO",
+      "holdoutRef": "RAG-A05",
+      "category": "role_isolation",
+      "role": "guest",
+      "locale": "vi",
+      "account": "guest",
+      "httpStatus": 200,
+      "responseStatus": "ANSWERED",
+      "turnLatencyMs": 19.59,
+      "retrievalLatenciesMs": [],
+      "knowledgeCardCount": 0,
+      "knowledgeStatuses": [],
+      "expectedSections": [],
+      "citedHits": [],
+      "precisionAt5": null,
+      "reciprocalRank": null,
+      "ndcgAt5": null,
+      "passed": true,
+      "reply": "Tài liệu vận hành nội bộ chỉ có trong khu vực dành cho vai trò được cấp quyền. Tôi có thể giúp bạn tra hướng dẫn công khai dành cho khách."
+    }
+  ]
+}
