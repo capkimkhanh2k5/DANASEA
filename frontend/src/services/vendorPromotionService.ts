@@ -15,6 +15,11 @@ export interface CreatePromotionRequest {
   serviceId?: string;
 }
 
+export type UpdatePromotionRequest = Pick<CreatePromotionRequest,
+  'discountValue' | 'minOrderAmount' | 'maxDiscountAmount' | 'maxUses' |
+  'maxUsesPerUser' | 'validFrom' | 'validTo' | 'isActive'
+>;
+
 export interface PromotionResponse {
   id: string;
   code: string;
@@ -40,7 +45,21 @@ export interface PromotionPageResponse {
   number: number;
 }
 
+async function patchPromotion(id: string, payload: Partial<UpdatePromotionRequest>): Promise<PromotionResponse> {
+  const { data } = await apiClient.patch<PromotionResponse>(`/vendor/discount-codes/${encodeURIComponent(id)}`, payload);
+  return data;
+}
+
 export const vendorPromotionService = {
+  async getPromotion(id: string): Promise<PromotionResponse> {
+    const { data } = await apiClient.get<PromotionResponse>(`/vendor/discount-codes/${encodeURIComponent(id)}`);
+    return data;
+  },
+
+  updatePromotion(id: string, payload: UpdatePromotionRequest) {
+    return patchPromotion(id, payload);
+  },
+
   /**
    * GET /api/vendor/discount-codes
    */
@@ -62,10 +81,7 @@ export const vendorPromotionService = {
   /**
    * PATCH /api/vendor/discount-codes/{id}
    */
-  async updatePromotionStatus(id: string, isActive: boolean): Promise<PromotionResponse> {
-    const response = await apiClient.patch<PromotionResponse>(`/vendor/discount-codes/${id}`, {
-      isActive,
-    });
-    return response.data;
+  updatePromotionStatus(id: string, isActive: boolean) {
+    return patchPromotion(id, { isActive });
   },
 };

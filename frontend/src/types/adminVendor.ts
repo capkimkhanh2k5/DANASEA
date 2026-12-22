@@ -18,6 +18,7 @@ export interface VendorDocumentResponse {
 }
 
 export interface AdminVendorResponse {
+  vendorCode?: string | null;
   id: string;
   userId: string;
   businessName: string;

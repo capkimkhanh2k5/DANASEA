@@ -13,6 +13,7 @@ import {
 } from '../../../data/adminMockData';
 import { adminOrderService, getAdminOrderError } from '../../../services/adminOrderService';
 import { adminUserService } from '../../../services/adminUserService';
+import type { PaymentResponse } from '../../../types/adminOrder';
 import type { AdminUserSummaryDto } from '../../../types/adminUser';
 import type { MasterOrder, SubOrder, Payment, Refund } from '../../../types';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
@@ -21,6 +22,8 @@ import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   filterMasterOrders,
   getOrderStatusMeta,
+  getOrderPaymentMeta,
+  selectOrderPayment,
   matchesOrderStatusTab,
   ordersToCsv,
   relatedSubOrders,
@@ -55,32 +58,12 @@ function OrderStatus({ status }: { status: MasterOrder['status'] }) {
   return <AdminBadge tone={tone}>{label}</AdminBadge>;
 }
 
-function OrderPaymentBadge({ order, payment }: { order: MasterOrder; payment?: Payment }) {
-  const ext = order as AdminDisplayOrder;
-  const pStatus = (ext.paymentStatus || payment?.status) as string | undefined;
-  const provider = ext.paymentProvider || payment?.provider;
-  const oStatus = order.status as string;
+type AdminPayment = (Payment | PaymentResponse) & { paymentCode?: string | null; paidAt?: string | null };
 
-  if (
-    pStatus === 'PAID' ||
-    pStatus === 'COMPLETED' ||
-    pStatus === 'SUCCESS' ||
-    oStatus === 'COMPLETED' ||
-    oStatus === 'PAID' ||
-    oStatus === 'PARTIALLY_COMPLETED'
-  ) {
-    return <AdminBadge tone="teal">{provider ? `Đã thanh toán · ${provider}` : 'Đã thanh toán'}</AdminBadge>;
-  }
-  if (pStatus === 'REFUNDED' || oStatus === 'REFUNDED') {
-    return <AdminBadge tone="rose">Đã hoàn tiền</AdminBadge>;
-  }
-  if (pStatus === 'FAILED' || oStatus === 'CANCELLED') {
-    return <AdminBadge tone="rose">Thanh toán thất bại</AdminBadge>;
-  }
-  if (pStatus === 'PENDING' || pStatus === 'UNPAID' || oStatus === 'PENDING') {
-    return <AdminBadge tone="amber">Chờ thanh toán</AdminBadge>;
-  }
-  return <AdminBadge tone="neutral">Chưa có dữ liệu thanh toán</AdminBadge>;
+function OrderPaymentBadge({ order, payment }: { order: AdminDisplayOrder; payment?: AdminPayment }) {
+  const { label, tone } = getOrderPaymentMeta(order.paymentStatus || payment?.status);
+  const provider = order.paymentProvider || payment?.provider;
+  return <AdminBadge tone={tone}>{tone === 'teal' && provider ? `${label} · ${provider}` : label}</AdminBadge>;
 }
 
 export function OrderDetailContent({
@@ -97,7 +80,7 @@ export function OrderDetailContent({
   demo: boolean;
   simulatedReasons: Record<string, string>;
   onRefund: (sub: SubOrder) => void;
-  payment?: Payment;
+  payment?: AdminPayment;
   refund?: Refund;
 }) {
   const ext = master as DemoMasterOrderExtended;
@@ -347,7 +330,7 @@ export function OrderDetailContent({
       <section className="admin-detail-section">
         <div className="admin-orders-detail-heading">
           <h3>Thanh toán &amp; hoàn tiền</h3>
-          <OrderPaymentBadge order={master} payment={payment} />
+          <OrderPaymentBadge order={master} payment={demo ? payment : undefined} />
         </div>
 
         {payment ? (
@@ -390,24 +373,24 @@ export function OrderDetailContent({
               </div>
               <div>
                 <dt>Thời gian xác nhận</dt>
-                <dd>{dateTime((payment as unknown as { paidAt?: string }).paidAt || payment.createdAt)}</dd>
+                <dd>{dateTime(payment.paidAt ?? undefined)}</dd>
               </div>
               <div>
                 <dt>Trạng thái giao dịch</dt>
                 <dd>
-                  <AdminBadge tone={payment.status === 'COMPLETED' || (payment.status as string) === 'SUCCESS' ? 'teal' : payment.status === 'REFUNDED' ? 'rose' : payment.status === 'FAILED' ? 'rose' : 'amber'}>
-                    {payment.status === 'COMPLETED' || (payment.status as string) === 'SUCCESS' ? 'Giao dịch thành công' : payment.status === 'REFUNDED' ? 'Đã hoàn tiền' : payment.status === 'FAILED' ? 'Thất bại' : 'Đang xử lý'}
+                  <AdminBadge tone={payment.status === 'COMPLETED' || payment.status === 'SUCCESS' ? 'teal' : payment.status === 'REFUNDED' ? 'rose' : payment.status === 'FAILED' ? 'rose' : 'amber'}>
+                    {payment.status === 'COMPLETED' || payment.status === 'SUCCESS' ? 'Giao dịch thành công' : payment.status === 'REFUNDED' ? 'Đã hoàn tiền' : payment.status === 'FAILED' ? 'Thất bại' : 'Đang xử lý'}
                   </AdminBadge>
                 </dd>
               </div>
               <div>
                 <dt>Mã lệnh nội bộ</dt>
                 <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <code title={payment.id}>#{resolveEntityDisplayCode((payment as { paymentCode?: string }).paymentCode, payment.id, 'PAYU')}</code>
+                  <code title={payment.id}>#{resolveEntityDisplayCode(payment.paymentCode, payment.id, 'PAYU')}</code>
                   <button
                     type="button"
                     className="admin-copy-mini-btn"
-                    onClick={() => copyRawValue(`#${resolveEntityDisplayCode((payment as { paymentCode?: string }).paymentCode, payment.id, 'PAYU')}`, `pay-${payment.id}`)}
+                    onClick={() => copyRawValue(`#${resolveEntityDisplayCode(payment.paymentCode, payment.id, 'PAYU')}`, `pay-${payment.id}`)}
                     title={copiedId === `pay-${payment.id}` ? 'Đã sao chép' : 'Sao chép mã thanh toán'}
                     aria-label="Sao chép mã thanh toán"
                     style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--admin-muted, #737373)' }}
@@ -473,7 +456,6 @@ export function OrderDetailContent({
           </>
         ) : (
           <>
-            <AdminBadge tone="neutral">Chưa có dữ liệu thanh toán</AdminBadge>
             <p className="admin-detail-note">Chưa có bản ghi thanh toán để đối chiếu tại đây.</p>
             <AdminDisclosure title="Dữ liệu đối soát" description="Các thông tin còn thiếu để xác minh giao dịch">
               <dl className="admin-detail-grid">
@@ -535,7 +517,7 @@ export function AdminOrders() {
   const refundMap = useMemo(() => (demo ? new Map(MOCK_ADMIN_REFUNDS.map(r => [r.subOrderId, r])) : new Map()), [demo]);
 
   const [liveSubOrders, setLiveSubOrders] = useState<AdminDisplaySubOrder[]>([]);
-  const [livePayments, setLivePayments] = useState<Payment[]>([]);
+  const [livePayments, setLivePayments] = useState<PaymentResponse[]>([]);
 
   useEffect(() => {
     if (demo) return;
@@ -551,11 +533,11 @@ export function AdminOrders() {
         setLiveUsers(users);
         const uMap = new Map<string, AdminUserSummaryDto>(users.map(u => [u.id, u]));
 
-        const mappedOrders: DemoMasterOrderExtended[] = (res.content || []).map(o => {
+        const mappedOrders: AdminDisplayOrder[] = (res.content || []).map(o => {
           const u = uMap.get(o.customerId);
           return {
             id: o.id,
-            orderCode: (o as { orderCode?: string | null }).orderCode ?? null,
+            orderCode: o.orderCode ?? null,
             customerId: o.customerId,
             customerName: u?.fullName || u?.email || '',
             totalAmount: o.totalAmount,
@@ -564,7 +546,7 @@ export function AdminOrders() {
             finalAmount: (o.totalAmount || 0) - (o.discountAmount || 0),
             status: o.status as unknown as MasterOrder['status'],
             totalItems: o.totalItems || 0,
-            paymentStatus: o.paymentStatus as DemoMasterOrderExtended['paymentStatus'],
+            paymentStatus: o.paymentStatus,
             paymentProvider: undefined,
             createdAt: o.createdAt,
             updatedAt: o.updatedAt,
@@ -633,21 +615,7 @@ export function AdminOrders() {
         });
         setLiveSubOrders(mappedSubs);
       }
-      if (paymentsRes?.content) {
-        const mappedP = paymentsRes.content.map(p => ({
-          id: p.id,
-          paymentCode: (p as { paymentCode?: string | null }).paymentCode ?? null,
-          masterOrderId: p.masterOrderId,
-          provider: p.provider as unknown as Payment['provider'],
-          providerTransactionId: p.providerTransactionId || '',
-          amount: p.amount,
-          status: p.status as unknown as Payment['status'],
-          rawWebhookPayload: '',
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt,
-        }));
-        setLivePayments(mappedP);
-      }
+      setLivePayments(paymentsRes?.content ?? []);
     });
 
     return () => {
@@ -681,8 +649,8 @@ export function AdminOrders() {
     if (demo) {
       return selectedMaster ? paymentMap.get(selectedMaster.id) : undefined;
     }
-    return livePayments.find(p => p.masterOrderId === selectedOrderId) || livePayments[0];
-  }, [demo, selectedMaster, selectedOrderId, paymentMap, livePayments]);
+    return selectOrderPayment(livePayments, selectedMaster);
+  }, [demo, selectedMaster, paymentMap, livePayments]);
 
   const selectedRefund = selectedSubs.find(s => refundMap.has(s.id)) ? refundMap.get(selectedSubs.find(s => refundMap.has(s.id))!.id) : undefined;
 
@@ -767,7 +735,7 @@ export function AdminOrders() {
                 setSearchQuery(event.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Tìm theo tên khách, mã Master Order hoặc mã khách hàng..."
+              placeholder="Tìm theo tên khách, mã đơn hoặc mã khách hàng..."
               aria-label="Tìm kiếm đơn hàng"
             />
           </div>

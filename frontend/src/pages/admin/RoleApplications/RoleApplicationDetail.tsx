@@ -14,6 +14,16 @@ interface RoleApplicationDetailProps {
   isSubmitting: boolean;
 }
 
+function reviewerLabel({ status, reviewedBy }: PartnerApplicationResponse) {
+  if (status === 'PENDING') return 'Chưa xét duyệt';
+  const reviewer = reviewedBy?.trim();
+  if (!reviewer) return 'Thiếu thông tin người xét duyệt';
+  if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(reviewer)) {
+    return `#${formatDisplayCode(reviewer, 'USR')}`;
+  }
+  return reviewer;
+}
+
 export function RoleApplicationDetail({
   application,
   onApprove,
@@ -92,7 +102,7 @@ export function RoleApplicationDetail({
             <div className="space-y-0.5">
               <strong className="font-bold text-emerald-950">Đơn đã được phê duyệt thành công</strong>
               <p className="text-emerald-800 leading-relaxed">
-                Tài khoản khách hàng đã được cấp quyền VENDOR. Đối tác cần hoàn thiện hồ sơ pháp lý tại Kênh đối tác trước khi đăng dịch vụ.
+                Tài khoản khách hàng đã được cấp quyền đối tác. Đối tác cần hoàn thiện hồ sơ pháp lý tại Kênh đối tác trước khi đăng dịch vụ.
               </p>
             </div>
           </div>
@@ -159,7 +169,7 @@ export function RoleApplicationDetail({
           </div>
           <div>
             <dt className="text-slate-500">Quản trị viên xét duyệt</dt>
-            <dd className="font-mono text-slate-800">{application.reviewedBy || 'Chưa có'}</dd>
+            <dd className="font-mono text-slate-800">{reviewerLabel(application)}</dd>
           </div>
           <div>
             <dt className="text-slate-500">Thời điểm hoàn tất xét duyệt</dt>
@@ -186,7 +196,7 @@ export function RoleApplicationDetail({
               onClick={() => setIsApproveOpen(true)}
               className="w-full sm:w-auto"
             >
-              Phê duyệt chuyển VENDOR
+              Phê duyệt thành đối tác
             </AdminButton>
           </div>
         </section>
@@ -213,7 +223,7 @@ export function RoleApplicationDetail({
             <div>
               <p className="font-semibold">Hệ quả nghiệp vụ:</p>
               <ul className="list-disc list-inside mt-1 space-y-0.5 text-sky-800">
-                <li>Tài khoản người dùng sẽ được nâng cấp thành <strong>ROLE_VENDOR</strong>.</li>
+                <li>Tài khoản khách hàng sẽ được cấp quyền <strong>đối tác</strong>.</li>
                 <li>Phiên đăng nhập cũ của khách hàng sẽ bị vô hiệu hóa để bảo đảm tính an toàn.</li>
                 <li>Đối tác sau đó phải bổ sung Giấy phép kinh doanh &amp; Chứng chỉ cứu sinh an toàn (Quy trình 2) trước khi mở bán tour.</li>
               </ul>

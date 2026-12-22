@@ -144,7 +144,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
     if (!searchQuery.trim()) return orders;
     const q = searchQuery.trim().toLowerCase();
     return orders.filter((o) => {
-      const displayCode = formatDisplayCode(o.id, 'ORD').toLowerCase();
+      const displayCode = formatDisplayCode(o.orderCode || o.id, 'ORD').toLowerCase();
       const rawId = (o.id || '').toLowerCase();
       const customerId = (o.customerId || '').toLowerCase();
       return (
@@ -162,7 +162,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
     if (!searchQuery.trim()) return disputes;
     const q = searchQuery.trim().toLowerCase();
     return disputes.filter((d) => {
-      const displayCode = formatDisplayCode(d.id, 'DISP').toLowerCase();
+      const displayCode = formatDisplayCode(d.disputeCode || d.id, 'DISP').toLowerCase();
       const rawId = (d.id || '').toLowerCase();
       const orderCode = d.orderId ? formatDisplayCode(d.orderId, 'ORD').toLowerCase() : '';
       const reason = (d.reason || '').toLowerCase();
@@ -352,7 +352,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             ) : (
               <div className="copilot-context-picker__grid">
                 {filteredOrders.map((order) => {
-                  const dispCode = formatDisplayCode(order.id, 'ORD');
+                  const dispCode = formatDisplayCode(order.orderCode || order.id, 'ORD');
                   const isSelected = selectedItem?.id === order.id && selectedItem.type === 'ORDER';
                   const isCopied = copiedCode === `#${dispCode}`;
 
@@ -446,7 +446,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             ) : (
               <div className="copilot-context-picker__grid">
                 {filteredDisputes.map((dispute) => {
-                  const dispCode = formatDisplayCode(dispute.id, 'DISP');
+                  const dispCode = formatDisplayCode(dispute.disputeCode || dispute.id, 'DISP');
                   const orderCode = dispute.orderId ? formatDisplayCode(dispute.orderId, 'ORD') : null;
                   const isSelected = selectedItem?.id === dispute.id && selectedItem.type === 'DISPUTE';
                   const isCopied = copiedCode === `#${dispCode}`;

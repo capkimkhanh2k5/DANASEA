@@ -113,7 +113,21 @@
   gap: 8px;
 }
 
+.admin-payouts__action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-payouts__action-bar > button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .admin-payouts__search-box {
+  flex: 1 1 220px;
+  min-width: 0;
   position: relative;
   width: 100%;
 }

@@ -13,6 +13,7 @@ export interface SettlementLineItemResponse {
 }
 
 export interface SettlementResponse {
+  settlementCode?: string | null;
   id: string;
   vendorId: string;
   periodStart: string;
@@ -27,6 +28,7 @@ export interface SettlementResponse {
 }
 
 export interface SettlementDetailResponse {
+  settlementCode?: string | null;
   id: string;
   vendorId: string;
   periodStart: string;

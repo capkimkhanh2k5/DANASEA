@@ -14,6 +14,7 @@ export type DisputeReason =
   | string;
 
 export interface DisputeResponse {
+  disputeCode?: string | null;
   id: string;
   orderId: string;
   subOrderId: string;
