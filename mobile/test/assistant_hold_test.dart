@@ -85,4 +85,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('DANASEA PRIVACY POLICY'), findsOneWidget);
   });
+
+  testWidgets('hold card renders weather assessment and hides action button on weather_unsafe', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AssistantHoldCard(
+            raw: {
+              'facts': {
+                'serviceName': 'SUP Mân Thái',
+                'date': '2027-02-01',
+                'weatherForecastTier': 'WAITING_FOR_FORECAST_BEYOND_16_DAYS',
+                'weatherAssessment': {'status': 'WAITING_FOR_FORECAST'},
+              },
+              'actions': [
+                {
+                  'type': 'CONFIRM_BOOKING',
+                  'parameters': {'cardId': 'card-1'},
+                },
+              ],
+            },
+            conversationId: 'c',
+            onLogin: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('Forecast pending (>16 days'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AssistantHoldCard(
+            raw: {
+              'facts': {
+                'serviceName': 'SUP Mân Thái',
+                'date': '2026-12-23',
+                'weatherAssessment': {'status': 'UNSAFE', 'alertLevel': 'RED'},
+              },
+              'actions': [
+                {
+                  'type': 'CONFIRM_BOOKING',
+                  'parameters': {'cardId': 'card-2'},
+                },
+              ],
+              'confirmationOutcome': {
+                'status': 'weather_unsafe',
+                'message': 'Cảnh báo thời tiết mức ĐỎ',
+              },
+            },
+            conversationId: 'c',
+            onLogin: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('RED alert (unsafe)'), findsOneWidget);
+    expect(find.textContaining('Cảnh báo thời tiết mức ĐỎ'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
+  });
 }

@@ -168,13 +168,22 @@ class ItineraryLifecycleHttpIntegrationTest extends BaseSecurityIntegrationTest 
         assertThat(store.trackedSlotIds(0, 100)).doesNotContain(firstSlot, secondSlot);
     }
 
-    @Test void horizonBeyond14DaysIsRejectedAtSearchAndPreviewEndpoints() throws Exception {
-        LocalDate day30 = LocalDate.now(TravelContext.ZONE).plusDays(30);
-        String body = "{\"query\":\"SUP\",\"partySize\":2,\"from\":\"" + day30 + "\",\"to\":\"" + day30 + "\"}";
+    @Test void horizonBeyond16DaysIsRejectedAtPreviewWhileSearchAllows90Days() throws Exception {
+        LocalDate today = LocalDate.now(TravelContext.ZONE);
+        LocalDate day17 = today.plusDays(17);
+        LocalDate day30 = today.plusDays(30);
+        LocalDate day91 = today.plusDays(91);
+        String body17 = "{\"query\":\"SUP\",\"partySize\":2,\"from\":\"" + day17 + "\",\"to\":\"" + day17 + "\"}";
+        String body30 = "{\"query\":\"SUP\",\"partySize\":2,\"from\":\"" + day30 + "\",\"to\":\"" + day30 + "\"}";
+        String body91 = "{\"query\":\"SUP\",\"partySize\":2,\"from\":\"" + day91 + "\",\"to\":\"" + day91 + "\"}";
         mvc.perform(post("/api/ai/itineraries/preview").with(user(owner.toString()).roles("CUSTOMER"))
-                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+                .contentType(MediaType.APPLICATION_JSON).content(body17)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/ai/itineraries/preview").with(user(owner.toString()).roles("CUSTOMER"))
+                .contentType(MediaType.APPLICATION_JSON).content(body30)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/ai/search").with(user(owner.toString()).roles("CUSTOMER"))
-                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+                .contentType(MediaType.APPLICATION_JSON).content(body30)).andExpect(status().isOk());
+        mvc.perform(post("/api/ai/search").with(user(owner.toString()).roles("CUSTOMER"))
+                .contentType(MediaType.APPLICATION_JSON).content(body91)).andExpect(status().isBadRequest());
     }
 
     @Test void postgresCatalogPrecisionHandlesSupVsKayakAndNonSwimmerDivingExclusionAndMultiArea() throws Exception {

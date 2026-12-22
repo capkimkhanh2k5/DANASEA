@@ -315,6 +315,13 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
               </div>
             )}
 
+            {outcome?.status === 'weather_unsafe' && (
+              <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-1.5 text-[11px]">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{outcome.message || (isEn ? 'This departure has a RED weather alert and cannot be held.' : 'Ca này đang có cảnh báo thời tiết ĐỎ nên chưa thể giữ chỗ.')}</span>
+              </div>
+            )}
+
             {outcome?.status === 'success' && <BookingHoldResult outcome={outcome} language={language} />}
 
             {/* U29 / U30 / U31 Itinerary Proposal Accept / Reject */}

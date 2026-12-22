@@ -311,4 +311,57 @@ describe('assistantCardSummary — RAG citations and weather caution', () => {
     assert.ok(summary);
     assert.ok(summary.rows.some((row) => /xác nhận lại/i.test(row.value)));
   });
+
+  it('renders marine weather tier/status rows on BOOKING_CONFIRMATION cards', () => {
+    const greenSummary = summarizeAssistantCard(
+      {
+        id: 'book-green',
+        type: 'BOOKING_CONFIRMATION',
+        status: 'CONFIRMATION_PENDING',
+        facts: {
+          serviceName: 'Chèo SUP Mân Thái',
+          optionName: 'Suất sáng',
+          date: '2027-01-03',
+          participants: 2,
+          weatherForecastTier: 'FULL_FORECAST',
+          weatherAssessment: { status: 'ACCEPTABLE', alertLevel: 'GREEN' },
+        },
+      },
+      'vi',
+    );
+    assert.ok(greenSummary?.rows.some((r) => r.label === 'Thời tiết biển' && /Xanh \(phù hợp\)/.test(r.value)));
+
+    const waitSummary = summarizeAssistantCard(
+      {
+        id: 'book-wait',
+        type: 'BOOKING_CONFIRMATION',
+        status: 'CONFIRMATION_PENDING',
+        facts: {
+          serviceName: 'Chèo SUP Mân Thái',
+          date: '2027-02-01',
+          participants: 2,
+          weatherForecastTier: 'WAITING_FOR_FORECAST_BEYOND_16_DAYS',
+          weatherAssessment: { status: 'WAITING_FOR_FORECAST' },
+        },
+      },
+      'en',
+    );
+    assert.ok(waitSummary?.rows.some((r) => r.label === 'Marine weather' && /Forecast pending \(>16 days/.test(r.value)));
+
+    const redSummary = summarizeAssistantCard(
+      {
+        id: 'book-red',
+        type: 'BOOKING_CONFIRMATION',
+        status: 'CONFIRMATION_PENDING',
+        facts: {
+          serviceName: 'Chèo SUP Mân Thái',
+          date: '2026-12-23',
+          participants: 2,
+          weatherAssessment: { status: 'UNSAFE', alertLevel: 'RED' },
+        },
+      },
+      'vi',
+    );
+    assert.ok(redSummary?.rows.some((r) => r.label === 'Thời tiết biển' && /Cảnh báo ĐỎ \(không an toàn\)/.test(r.value)));
+  });
 });
