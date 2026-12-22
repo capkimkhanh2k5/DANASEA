@@ -1,6 +1,6 @@
 import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeAssistantCard } from '../assistantCardSummary.ts';
+import { extractCustomerKnowledgeGroups, summarizeAssistantCard } from '../assistantCardSummary.ts';
 import type { AssistantCard } from '../../../services/aiService.ts';
 
 test('reads platform refund tiers and stays distinct from an order-specific quote', () => {
@@ -208,6 +208,63 @@ describe('assistantCardSummary — RAG citations and weather caution', () => {
     assert.equal(summary.rows[0].label, 'Policy · Bảo vệ rạn san hô và khu vực biển');
     assert.equal(summary.rows[0].href, '/policy/conservation#coral-and-marine-protection');
     assert.match(summary.note ?? '', /Vietnamese source/i);
+  });
+
+  it('groups KNOWLEDGE_SOURCES across cards by docId while filtering unsafe hrefs', () => {
+    const groups = extractCustomerKnowledgeGroups(
+      [
+        {
+          id: 'k-1',
+          type: 'KNOWLEDGE_SOURCES',
+          tool: 'search_knowledge',
+          status: 'OK',
+          facts: {
+            status: 'OK',
+            results: [
+              {
+                docId: 'customer-weather',
+                sectionId: 'weather-rule',
+                title: 'Chính sách thời tiết',
+                sectionTitle: 'Thời tiết xấu',
+                version: '1.0',
+                canonicalUrl: '/policy/weather#weather-rule',
+              },
+              {
+                docId: 'customer-weather',
+                sectionId: 'reschedule-rule',
+                title: 'Chính sách thời tiết',
+                sectionTitle: 'Đổi ngày miễn phí',
+                version: '1.0',
+                canonicalUrl: '/policy/weather#reschedule-rule',
+              },
+            ],
+          },
+        },
+        {
+          id: 'k-2',
+          type: 'KNOWLEDGE_SOURCES',
+          tool: 'search_knowledge',
+          status: 'OK',
+          facts: {
+            status: 'OK',
+            results: [
+              {
+                docId: 'bad-xss',
+                sectionId: 'xss',
+                title: 'Bad link',
+                sectionTitle: 'XSS',
+                version: '1.0',
+                canonicalUrl: 'javascript:alert(1)',
+              },
+            ],
+          },
+        },
+      ],
+      'vi',
+    );
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0]?.label, 'Policy · Chính sách thời tiết');
+    assert.equal(groups[0]?.href, '/policy/weather#weather-rule');
   });
 
   it('shows honest NO_MATCH state and hides DISABLED state', () => {

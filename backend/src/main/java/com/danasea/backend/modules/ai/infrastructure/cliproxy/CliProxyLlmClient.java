@@ -53,6 +53,8 @@ public class CliProxyLlmClient implements LlmClientPort {
     private final String apiKey;
     private final String defaultModel;
     private final String fallbackModel;
+    private final String reasoningEffort;
+    private final String fallbackReasoningEffort;
     private final int maxOutputTokens;
     private final CliProxyContextWindow contextWindow;
 
@@ -84,6 +86,8 @@ public class CliProxyLlmClient implements LlmClientPort {
         this.apiKey = properties != null ? properties.apiKey() : null;
         this.defaultModel = properties != null ? properties.model() : null;
         this.fallbackModel = properties != null ? properties.fallbackModel() : null;
+        this.reasoningEffort = properties != null ? properties.effectiveReasoningEffort() : "high";
+        this.fallbackReasoningEffort = properties != null ? properties.effectiveFallbackReasoningEffort() : "high";
         this.maxOutputTokens = properties != null ? properties.maxOutputTokens() : 65536;
         var effectiveProperties = properties != null ? properties
                 : new CliProxyProperties(true, baseUrl, apiKey, defaultModel, fallbackModel);
@@ -104,6 +108,8 @@ public class CliProxyLlmClient implements LlmClientPort {
         this.apiKey = apiKey;
         this.defaultModel = defaultModel;
         this.fallbackModel = fallbackModel;
+        this.reasoningEffort = "high";
+        this.fallbackReasoningEffort = "high";
         this.maxOutputTokens = 65536;
         var properties = new CliProxyProperties(true, "", apiKey, defaultModel, fallbackModel);
         var counter = new CliProxyTokenCounter(restClient, apiKey);
@@ -170,13 +176,13 @@ public class CliProxyLlmClient implements LlmClientPort {
     ) {
         try {
             log.info("Attempting primary CLI Proxy model: {}", defaultModel);
-            return callModel(messages, defaultModel, promptLanguage, systemPrompt, explicitTools);
+            return callModel(messages, defaultModel, reasoningEffort, promptLanguage, systemPrompt, explicitTools);
         } catch (Exception ex) {
             if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
             log.warn("CLI Proxy primary model {} failed ({}). Attempting secondary model {}",
                     defaultModel, ex.getClass().getSimpleName(), fallbackModel);
             try {
-                return callModel(messages, fallbackModel, promptLanguage, systemPrompt, explicitTools);
+                return callModel(messages, fallbackModel, fallbackReasoningEffort, promptLanguage, systemPrompt, explicitTools);
             } catch (Exception fallbackEx) {
                 if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
                 log.error("CLI Proxy secondary model {} also failed: {}", fallbackModel, fallbackEx.getClass().getSimpleName());
@@ -191,6 +197,7 @@ public class CliProxyLlmClient implements LlmClientPort {
     private LlmResponse callModel(
             List<AiMessage> messages,
             String model,
+            String effort,
             SupportedLanguage language,
             String systemPrompt,
             List<Map<String, Object>> explicitTools
@@ -248,7 +255,7 @@ public class CliProxyLlmClient implements LlmClientPort {
                 model,
                 chatMessages,
                 tools.isEmpty() ? null : tools,
-                "high", maxOutputTokens
+                effort, maxOutputTokens
         );
 
         final CliProxyContextWindow.Prepared prepared;
@@ -257,7 +264,7 @@ public class CliProxyLlmClient implements LlmClientPort {
         } catch (CliProxyContextWindow.InputLimitException exception) {
             int recoveryOutput = Math.min(8192, Math.max(64, request.max_tokens() / 4));
             if (!model.toLowerCase(Locale.ROOT).startsWith("gemini-") && recoveryOutput < request.max_tokens()) {
-                var recovery = new CliProxyDto.ChatRequest(model, request.messages(), request.tools(), "high", recoveryOutput);
+                var recovery = new CliProxyDto.ChatRequest(model, request.messages(), request.tools(), effort, recoveryOutput);
                 return callPreparedModel(contextWindow.prepare(recovery), model, language);
             }
             throw exception;

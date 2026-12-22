@@ -21,7 +21,6 @@ import {
   Clock,
   MapPin,
   CheckCircle2,
-  Check,
   XCircle,
   CalendarClock,
   ChevronsLeft,
@@ -36,7 +35,6 @@ import {
 
 import { toast } from "../../../store/useToastStore";
 import { extractErrorMessage } from "../../../utils/errorHandler";
-import { getAuthoritativeCustomer } from "../../../data/demoCustomerMap";
 import { formatDisplayCode, matchesDisplayCodeOrId } from "../../../utils/displayCode";
 import type { VendorServiceDto, VendorServiceSlotDto } from "../../../types/vendorService";
 import type { VendorSubOrderDto, VendorBookingItemDto, EarlyDispatchSuggestion } from "../../../types/vendorOrder";
@@ -62,6 +60,7 @@ export interface RefundDetail {
 
 export interface OrderItem {
   id: string; // Sub-order ID (e.g. SUB-89412-01)
+  isSubOrder?: boolean;
   orderNumber: string; // Master order ID (e.g. DNS-89412)
   bookingItemId?: string; // Booking item ID for API rejection
   serviceId?: string;
@@ -133,7 +132,23 @@ export function VendorOrders() {
   // Refund detail view modal
   const [selectedRefundOrder, setSelectedRefundOrder] = useState<OrderItem | null>(null);
 
-  // Core loader function
+  const resolvePaymentDisplay = (provider?: string | null, paymentStatus?: string | null): string => {
+  if (provider && provider.trim()) return provider.trim();
+  switch ((paymentStatus || "").toUpperCase()) {
+    case "PAID":
+      return "Đã thanh toán";
+    case "UNPAID":
+    case "PENDING":
+      return "Chờ thanh toán";
+    case "REFUNDED":
+    case "PARTIALLY_REFUNDED":
+      return "Đã hoàn tiền";
+    case "FAILED":
+      return "Thanh toán thất bại";
+    default:
+      return "Chưa ghi nhận";
+  }
+};
   const loadData = useCallback(async () => {
     try {
       const [ordersRes, bookingsRes, myServices] = await Promise.allSettled([
@@ -142,12 +157,21 @@ export function VendorOrders() {
         vendorService.getMyServices(),
       ]);
 
-      const subOrders: VendorSubOrderDto[] =
+      const subOrdersRaw: VendorSubOrderDto[] =
         ordersRes.status === "fulfilled" ? ordersRes.value.content || [] : [];
       const bookingItems: VendorBookingItemDto[] =
         bookingsRes.status === "fulfilled" ? bookingsRes.value.content || [] : [];
       const servicesList: VendorServiceDto[] =
         myServices.status === "fulfilled" ? myServices.value || [] : [];
+
+      // Enrich sub-orders with real customer & payment status from /vendor/sub-orders/{id}
+      const subOrderDetails = await Promise.allSettled(
+        subOrdersRaw.map((so) => vendorOrderService.getSubOrder(so.id))
+      );
+      const subOrders: VendorSubOrderDto[] = subOrdersRaw.map((so, idx) => {
+        const res = subOrderDetails[idx];
+        return res && res.status === "fulfilled" && res.value ? { ...so, ...res.value } : so;
+      });
 
       const serviceMap = new Map<string, VendorServiceDto>();
       servicesList.forEach((s) => serviceMap.set(s.id, s));
@@ -181,28 +205,25 @@ export function VendorOrders() {
           status = matchedSub.status;
         }
 
-        const authCustomer = getAuthoritativeCustomer(b.itemId) 
-          || getAuthoritativeCustomer(subId) 
-          || getAuthoritativeCustomer(b.bookingId);
+        const slotTime = matchedSub?.bookingTime && matchedSub?.endTime
+          ? `${matchedSub.bookingTime.slice(0, 5)} - ${matchedSub.endTime.slice(0, 5)}`
+          : b.bookingTime
+          ? b.bookingTime.slice(0, 5)
+          : "Chưa cập nhật";
 
         mergedList.push({
           id: subId,
+          isSubOrder: Boolean(matchedSub),
           orderNumber: `DNS-${(b.itemId || b.bookingId || subId).replace(/-/g, '').slice(-5).toUpperCase()}`,
           bookingItemId: b.itemId,
           serviceId: b.serviceId,
           slotId: b.slotId || undefined,
           serviceTitle: srv?.name || "Dịch vụ thể thao biển",
-          customerName: (matchedSub?.customerName && matchedSub.customerName !== "Khách đặt chỗ")
-            ? matchedSub.customerName
-            : authCustomer.name,
-          customerPhone: (matchedSub?.customerPhone && matchedSub.customerPhone !== "Chưa cập nhật")
-            ? matchedSub.customerPhone
-            : authCustomer.phone,
-          customerEmail: (matchedSub?.customerEmail && matchedSub.customerEmail !== "—")
-            ? matchedSub.customerEmail
-            : authCustomer.email,
-          timeSlot: b.bookingTime ? b.bookingTime.slice(0, 5) : "08:00 - 10:00",
-          dateStr: b.bookingDate || "Hôm nay",
+          customerName: matchedSub?.customerName || "Khách đặt chỗ",
+          customerPhone: matchedSub?.customerPhone || "Chưa cập nhật",
+          customerEmail: matchedSub?.customerEmail || undefined,
+          timeSlot: slotTime,
+          dateStr: matchedSub?.bookingDate || b.bookingDate || "Chưa cập nhật",
           guestCount: b.quantity || 1,
           unitPrice: b.price || total / (b.quantity || 1),
           totalAmount: total,
@@ -213,7 +234,7 @@ export function VendorOrders() {
           checked_in_at: matchedSub?.checkedInAt || (status === "CHECKED_IN" ? "Đã soát vé" : null),
           departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
           image: srv?.images?.[0]?.url || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80",
-          paymentMethod: "VNPay QR",
+          paymentMethod: resolvePaymentDisplay(matchedSub?.paymentProvider, matchedSub?.paymentStatus),
         });
       });
 
@@ -225,24 +246,23 @@ export function VendorOrders() {
           const total = so.finalAmount ?? so.subtotalAmount;
           const commission = total * 0.1;
           const payout = total - commission;
-          const authCustomer = getAuthoritativeCustomer(so.id);
+          const slotTime = so.bookingTime && so.endTime
+            ? `${so.bookingTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
+            : so.bookingTime
+            ? so.bookingTime.slice(0, 5)
+            : "Chưa cập nhật";
           mergedList.push({
             id: so.id,
+            isSubOrder: true,
             orderNumber: `DNS-${(so.id || '').replace(/-/g, '').slice(-5).toUpperCase()}`,
             serviceId: so.serviceId,
             slotId: so.slotId || undefined,
             serviceTitle: srv?.name || "Trải nghiệm thể thao biển",
-            customerName: (so.customerName && so.customerName !== "Khách đặt chỗ")
-              ? so.customerName
-              : authCustomer.name,
-            customerPhone: (so.customerPhone && so.customerPhone !== "Chưa cập nhật")
-              ? so.customerPhone
-              : authCustomer.phone,
-            customerEmail: (so.customerEmail && so.customerEmail !== "—")
-              ? so.customerEmail
-              : authCustomer.email,
-            timeSlot: "08:00 - 10:00",
-            dateStr: "Hôm nay",
+            customerName: so.customerName || "Khách đặt chỗ",
+            customerPhone: so.customerPhone || "Chưa cập nhật",
+            customerEmail: so.customerEmail || undefined,
+            timeSlot: slotTime,
+            dateStr: so.bookingDate || "Chưa cập nhật",
             guestCount: so.quantity || 1,
             unitPrice: so.unitPrice || total / (so.quantity || 1),
             totalAmount: total,
@@ -253,7 +273,7 @@ export function VendorOrders() {
             checked_in_at: so.checkedInAt || null,
             departurePoint: srv?.locationName || srv?.address || "Bến thủy Đà Nẵng",
             image: srv?.images?.[0]?.url || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80",
-            paymentMethod: "VNPay QR",
+            paymentMethod: resolvePaymentDisplay(so.paymentProvider, so.paymentStatus),
           });
         }
       });
@@ -431,41 +451,6 @@ export function VendorOrders() {
           message: errMsg
         });
       } else {
-        const matched = orders.find((o) => o.id.toUpperCase() === rawInput.toUpperCase() || o.orderNumber.toUpperCase() === rawInput.toUpperCase());
-        if (matched) {
-          const subDisplayCode = formatDisplayCode(matched.id, 'SUB');
-          if (matched.checked_in_at !== null) {
-            setScannerResult({
-              type: "USED",
-              order: matched,
-              message: `Vé #${subDisplayCode} của khách ${matched.customerName} đã được check-in vào lúc ${matched.checked_in_at}. Không được check-in lặp lại!`
-            });
-            return;
-          }
-          if (matched.status === "PENDING") {
-            setScannerResult({
-              type: "INVALID",
-              order: matched,
-              message: `Đơn hàng #${subDisplayCode} chưa được xác nhận, chưa thể thực hiện check-in!`
-            });
-            return;
-          }
-          if (matched.status === "REJECTED" || matched.status === "CANCELLED" || matched.status === "REFUNDED") {
-            setScannerResult({
-              type: "INVALID",
-              order: matched,
-              message: `Đơn hàng #${subDisplayCode} ở trạng thái ${matched.status}, không thể thực hiện check-in!`
-            });
-            return;
-          }
-          setScannerResult({
-            type: "SUCCESS",
-            order: matched,
-            message: `Vé hợp lệ! Khách: ${matched.customerName} (${matched.guestCount} khách). Sẵn sàng xuất bến!`
-          });
-          return;
-        }
-
         setScannerResult({
           type: "INVALID",
           message: errMsg || `Mã vé "${rawInput}" không hợp lệ hoặc không tồn tại.`
@@ -475,23 +460,6 @@ export function VendorOrders() {
     } finally {
       setIsCheckingIn(false);
     }
-  };
-
-  // Perform admission and record checked_in_at
-  const handleConfirmAdmit = (orderId: string) => {
-    const checkinTime = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("vi-VN");
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? { ...o, status: "COMPLETED", checked_in_at: checkinTime }
-          : o
-      )
-    );
-    setScannerResult({
-      type: "USED",
-      message: `Đã check-in thành công và cấp phát phao bảo hộ cho đơn #${formatDisplayCode(orderId, 'SUB')}! (${checkinTime})`
-    });
-    toast.success(`Check-in thành công đơn #${formatDisplayCode(orderId, 'SUB')}! Đã ghi nhận thời gian xuất bến.`);
   };
 
   // Điều phối khách chơi ca sớm (FIFO Early Dispatch)
@@ -521,7 +489,7 @@ export function VendorOrders() {
       setScannerResult((prev) => ({
         ...prev,
         earlyDispatchSuggestion: null,
-        message: `Đã xác thực & chuyển sang ca sớm ${formattedSlot} thành công (FIFO)!`
+        message: `Đã check-in & chuyển sang ca sớm ${formattedSlot} thành công (FIFO)!`
       }));
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err) || "Không thể điều phối sang ca sớm.");
@@ -530,15 +498,7 @@ export function VendorOrders() {
     }
   };
 
-  // Confirm pending order
-  const handleConfirmOrder = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: "CONFIRMED" } : o))
-    );
-    toast.success(`Đã duyệt xác nhận đơn #${formatDisplayCode(orderId, 'SUB')}! Khách có thể đến xuất bến.`);
-  };
-
-  // Reject order
+  // Reject order via real backend API (never mutate local state on API error)
   const handleRejectOrder = async () => {
     if (!rejectOrderId) return;
     const targetOrder = orders.find((o) => o.id === rejectOrderId);
@@ -553,11 +513,7 @@ export function VendorOrders() {
       toast.success(`Đã từ chối đơn #${formatDisplayCode(rejectOrderId, 'SUB')} với lý do: ${rejectReason}`);
       setRejectOrderId(null);
     } catch (err: unknown) {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === rejectOrderId ? { ...o, status: "REJECTED" } : o))
-      );
-      toast.warning(`Đã cập nhật từ chối đơn (${extractErrorMessage(err)})`);
-      setRejectOrderId(null);
+      toast.error(extractErrorMessage(err) || "Không thể từ chối đơn hàng. Vui lòng thử lại.");
     } finally {
       setIsRejecting(false);
     }
@@ -656,10 +612,11 @@ export function VendorOrders() {
 
   // Selected Order for Drawer
   const drawerOrder = orders.find((o) => o.id === drawerOrderId) || null;
+  const isDrawerSubOrder = drawerOrder?.isSubOrder;
 
   // Real-time refresh of suborder when inspecting via drawer
   useEffect(() => {
-    if (!drawerOrderId) return;
+    if (!drawerOrderId || !isDrawerSubOrder) return;
     vendorOrderService.getSubOrder(drawerOrderId)
       .then((detail) => {
         if (detail && detail.status) {
@@ -670,6 +627,11 @@ export function VendorOrders() {
                     ...o,
                     status: (detail.status as OrderItem['status']) || o.status,
                     totalAmount: detail.finalAmount ?? o.totalAmount,
+                    customerName: detail.customerName || o.customerName,
+                    customerPhone: detail.customerPhone || o.customerPhone,
+                    customerEmail: detail.customerEmail || o.customerEmail,
+                    checked_in_at: detail.checkedInAt || o.checked_in_at,
+                    paymentMethod: resolvePaymentDisplay(detail.paymentProvider, detail.paymentStatus),
                   }
                 : o
             )
@@ -679,7 +641,7 @@ export function VendorOrders() {
       .catch((err) => {
         console.warn('[VendorOrders] Could not refresh suborder detail from server:', err);
       });
-  }, [drawerOrderId]);
+  }, [drawerOrderId, isDrawerSubOrder]);
 
   // Financial calculations matching Atlas Orders
   const totalGrossRevenue = useMemo(() => {
@@ -1201,8 +1163,8 @@ export function VendorOrders() {
                   </div>
                 )}
                 <div className="flex justify-between py-1">
-                  <span className="text-slate-500">Phương thức thanh toán:</span>
-                  <span className="font-medium text-slate-800">{drawerOrder.paymentMethod || "VNPay"}</span>
+                  <span className="text-slate-500">Thanh toán:</span>
+                  <span className="font-medium text-slate-800">{drawerOrder.paymentMethod || "Chưa ghi nhận"}</span>
                 </div>
               </div>
 
@@ -1257,19 +1219,14 @@ export function VendorOrders() {
             {/* Drawer Actions Footer */}
             <div className="p-5 border-t border-slate-200/80 bg-slate-50/50 flex flex-col gap-2">
               {drawerOrder.status === "PENDING" && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => { handleConfirmOrder(drawerOrder.id); setDrawerOrderId(null); }}
-                    className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <Check className="w-4 h-4" />
-                    Xác nhận đơn
-                  </button>
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-500">
+                    Đơn đang chờ khách hoàn tất thanh toán để hệ thống tự động xác nhận.
+                  </p>
                   <button
                     type="button"
                     onClick={() => { setRejectOrderId(drawerOrder.id); setDrawerOrderId(null); }}
-                    className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <XCircle className="w-4 h-4" />
                     Từ chối đơn
@@ -1456,14 +1413,9 @@ export function VendorOrders() {
                 )}
 
                 {scannerResult.type === "SUCCESS" && scannerResult.order && (
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmAdmit(scannerResult.order!.id)}
-                    className="mt-2 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="w-4 h-4" />
-                    Xác nhận Khách Xuất Bến &amp; Cấp Áo Phao
-                  </button>
+                  <p className="mt-2 text-xs font-medium text-emerald-700">
+                    Trạng thái đơn đã được cập nhật sang Đã check-in trên hệ thống.
+                  </p>
                 )}
               </div>
             )}

@@ -96,7 +96,9 @@ services:
       AI_CLIPROXY_BASE_URL: ${AI_CLIPROXY_BASE_URL:-http://host.docker.internal:8318/v1}
       AI_CLIPROXY_API_KEY: ${AI_CLIPROXY_API_KEY:-sk-cliproxy-pbl6-local-key}
       AI_CLIPROXY_MODEL: ${AI_CLIPROXY_MODEL:-gemini-3.5-flash-lite}
-      AI_CLIPROXY_FALLBACK_MODEL: ${AI_CLIPROXY_FALLBACK_MODEL:-gpt-oss-120b-medium}
+      AI_CLIPROXY_FALLBACK_MODEL: ${AI_CLIPROXY_FALLBACK_MODEL:-gemini-4-hydrogen-medium}
+      AI_CLIPROXY_REASONING_EFFORT: ${AI_CLIPROXY_REASONING_EFFORT:-high}
+      AI_CLIPROXY_FALLBACK_REASONING_EFFORT: ${AI_CLIPROXY_FALLBACK_REASONING_EFFORT:-}
       AI_CLIPROXY_MAX_OUTPUT_TOKENS: ${AI_CLIPROXY_MAX_OUTPUT_TOKENS:-65536}
       AI_CLIPROXY_MAX_INPUT_TOKENS: ${AI_CLIPROXY_MAX_INPUT_TOKENS:-1048576}
       AI_CLIPROXY_FALLBACK_CONTEXT_TOKENS: ${AI_CLIPROXY_FALLBACK_CONTEXT_TOKENS:-131072}
@@ -195,7 +197,7 @@ services:
         condition: service_healthy
 
   mailpit:
-    image: axllent/mailpit:v1.35.0
+    image: axllent/mailpit:v1.35.1
     container_name: danasea-mailpit
     restart: unless-stopped
     profiles: ["mailpit"]
@@ -207,7 +209,7 @@ services:
 
   cli-proxy-api:
     profiles: ["ai"]
-    image: eceasy/cli-proxy-api:v8.1.23@sha256:e62a131cd2921c90d8fee43d75a7100ae3256446fe1ab38b54e0591159fe0cff
+    image: eceasy/cli-proxy-api:v8.1.31@sha256:27cdb192e540f4886da2835cdb13c308f64e2f5b01e5b168a7c0cfbd4482c8aa
     container_name: cli-proxy-api
     user: "${CLIPROXY_UID:-1000}:${CLIPROXY_GID:-1000}"
     restart: unless-stopped

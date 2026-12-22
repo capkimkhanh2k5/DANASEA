@@ -231,4 +231,62 @@ class KnowledgeManifestAndSyncTest {
         assertFalse(savedCaptor.getValue().isIndexable());
         assertNotNull(savedCaptor.getValue().getRevokedAt());
     }
+
+    @Test
+    void precisionRefinementsAvoidCrossDomainNoiseOnFourSampleCopilotQueries() {
+        var corpus = loader.load("");
+        validator.validate(corpus);
+
+        record SampleQuery(String query, String locale, String expectedSectionId, List<String> disallowedSectionIds) { }
+        List<SampleQuery> samples = List.of(
+                new SampleQuery(
+                        "What does DANASEA recommend for \u201cRespond to reviews\u201d?",
+                        "en", "respond-reviews",
+                        List.of("respond-disputes", "settlements-payouts")),
+                new SampleQuery(
+                        "What does DANASEA recommend for \u201cReview settlements and request payouts\u201d?",
+                        "en", "settlements-payouts",
+                        List.of("data-requests", "reschedule-request", "stop-departure-emergency", "reviews-guidelines", "respond-reviews")),
+                new SampleQuery(
+                        "DANASEA h\u01b0\u1edbng d\u1eabn g\u00ec v\u1ec1 vi\u1ec7c \u201c\u0110\u00e1nh gi\u00e1 r\u1ee7i ro v\u00e0 ki\u1ec3m duy\u1ec7t\u201d?",
+                        "vi", "risk-moderation",
+                        List.of("respond-reviews", "reviews-guidelines")),
+                new SampleQuery(
+                        "What does DANASEA recommend for \u201cAssess risk and moderate content\u201d?",
+                        "en", "risk-moderation",
+                        List.of("respond-reviews", "reviews-guidelines", "dispute-assessment"))
+        );
+
+        for (SampleQuery sample : samples) {
+            record ScoredSection(String docId, String sectionId, double score) { }
+            List<ScoredSection> scored = new java.util.ArrayList<>();
+            for (var doc : corpus.documents()) {
+                if (!sample.locale().equals(doc.locale())) continue;
+                for (var sec : doc.sections()) {
+                    double s = KnowledgeTextNormalizer.relevanceScoreFromEnriched(
+                            sample.query(),
+                            KnowledgeTextNormalizer.enrichForIndex(sec.sectionTitle()),
+                            KnowledgeTextNormalizer.enrichForIndex(sec.content()));
+                    if (s > 0.0) {
+                        scored.add(new ScoredSection(doc.docId(), sec.sectionId(), s));
+                    }
+                }
+            }
+            scored.sort((a, b) -> Double.compare(b.score(), a.score()));
+            assertFalse(scored.isEmpty(), "Expected at least 1 hit for " + sample.query());
+            assertEquals(sample.expectedSectionId(), scored.getFirst().sectionId(),
+                    "Expected Top-1 section for " + sample.query() + " but got " + scored);
+
+            double topScore = scored.getFirst().score();
+            double cutoff = topScore >= 6.0 ? topScore * (topScore >= 10.0 ? 0.55 : 0.50) : 0.0;
+            List<String> keptSectionIds = scored.stream()
+                    .filter(item -> item.score() >= cutoff)
+                    .map(ScoredSection::sectionId)
+                    .toList();
+            for (String disallowed : sample.disallowedSectionIds()) {
+                assertFalse(keptSectionIds.contains(disallowed),
+                        "Noise section " + disallowed + " leaked into " + sample.query() + ": " + scored);
+            }
+        }
+    }
 }
