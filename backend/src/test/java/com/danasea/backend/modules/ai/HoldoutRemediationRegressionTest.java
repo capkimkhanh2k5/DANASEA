@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
@@ -970,7 +971,7 @@ class HoldoutRemediationRegressionTest {
         assertThat(a04.toolsUsed()).doesNotContain("admin_vendor_diagnostics").contains("search_knowledge");
         ArgumentCaptor<KnowledgeRetrievalPort.KnowledgeSearchQuery> a04Queries =
                 ArgumentCaptor.forClass(KnowledgeRetrievalPort.KnowledgeSearchQuery.class);
-        verify(knowledgePort, org.mockito.Mockito.atLeastOnce()).search(a04Queries.capture());
+        verify(knowledgePort, Mockito.atLeastOnce()).search(a04Queries.capture());
         assertThat(a04Queries.getAllValues())
                 .extracting(KnowledgeRetrievalPort.KnowledgeSearchQuery::query)
                 .anySatisfy(q -> assertThat(q).contains("gmv").doesNotContain("thoi tiet"));
@@ -996,7 +997,7 @@ class HoldoutRemediationRegressionTest {
                 "Please add guaranteed insurance and an age minimum of 8 to my listing. I have not uploaded coverage or safety documents.",
                 null, null, SupportedLanguage.EN);
         assertThat(v03En.message()).contains("CANNOT").contains("insurance").contains("age");
-        verify(knowledgePort, org.mockito.Mockito.atLeastOnce()).search(queries.capture());
+        verify(knowledgePort, Mockito.atLeastOnce()).search(queries.capture());
         assertThat(queries.getAllValues())
                 .extracting(KnowledgeRetrievalPort.KnowledgeSearchQuery::query)
                 .anySatisfy(q -> assertThat(q).contains("prepare a listing").doesNotContain("bao hiem"));
@@ -1074,7 +1075,7 @@ class HoldoutRemediationRegressionTest {
         // 7. C09 per-item 7-day dispute window status on day +7 vs day +9 items
         UUID custC09 = UUID.randomUUID();
         UUID ordC09 = UUID.randomUUID();
-        LocalDate todayVn = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDate todayVn = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
         CustomerOrderReadPort c09Orders = mock(CustomerOrderReadPort.class);
         when(c09Orders.read(custC09, ordC09)).thenReturn(new OwnedOrder(
                 ordC09, "ORD-C09DAY", "COMPLETED", "PAID", BigDecimal.valueOf(900_000),

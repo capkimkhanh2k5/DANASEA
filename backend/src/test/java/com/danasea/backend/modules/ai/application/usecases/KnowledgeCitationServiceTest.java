@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -102,7 +104,7 @@ class KnowledgeCitationServiceTest {
 
     @Test
     void mergesMultipleCustomerKnowledgeCardsIntoOneDedupedCardCappedAtFive() {
-        var now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        var now = OffsetDateTime.now(ZoneOffset.UTC);
         AssistantArtifact weatherToolCard = new AssistantArtifact(
                 "tool-1", "WEATHER_SUMMARY", "get_weather_forecast", "AVAILABLE",
                 Map.of(), List.of(), List.of(), List.of(), false);

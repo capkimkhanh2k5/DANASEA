@@ -18,6 +18,7 @@ import com.danasea.backend.configs.properties.HttpClientProperties;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.domain.exceptions.AiModerationUnavailableException;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
+import com.sun.net.httpserver.HttpHandler;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -128,7 +129,7 @@ class ProxyDeadlineRoutingTest {
                 "test-key", "gemini-3.5-flash-lite", "gpt-oss-120b-medium");
     }
 
-    private HttpServer server(com.sun.net.httpserver.HttpHandler handler) throws IOException {
+    private HttpServer server(HttpHandler handler) throws IOException {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/v1/chat/completions", exchange -> {

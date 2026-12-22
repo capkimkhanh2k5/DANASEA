@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.stereotype.Component;
 
@@ -131,7 +132,7 @@ public class SearchKnowledgeTool implements ToolExecutor {
                 .map(section -> new KnowledgeSearchHit(doc.docId(), section.sectionId(), section.sectionTitle(),
                         doc.title(), doc.locale(), doc.version(), doc.effectiveFrom(),
                         doc.canonicalUrl().split("#", 2)[0] + "#" + section.sectionId(), "", 0, false)));
-        long elapsed = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
         return serialize(new KnowledgeSearchResult(hit.isPresent() ? "OK" : "NO_MATCH",
                 locale, locale, document.map(KnowledgeRetrievalPort.KnowledgeDocumentView::corpusVersion).orElse(null),
                 hit.stream().toList(), elapsed));

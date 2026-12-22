@@ -5,9 +5,12 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -126,7 +129,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         sql.append(" ORDER BY CASE WHEN d.locale = 'vi' THEN 0 ELSE 1 END LIMIT 1");
 
         List<DocumentHeader> headers = jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> new DocumentHeader(
-                rs.getObject("id", java.util.UUID.class),
+                rs.getObject("id", UUID.class),
                 rs.getString("doc_id"),
                 rs.getString("locale"),
                 rs.getString("version"),
@@ -281,7 +284,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         if (translatedRows.isEmpty()) {
             return fallbackRows;
         }
-        java.util.Map<String, RowHit> byKey = new java.util.LinkedHashMap<>();
+        Map<String, RowHit> byKey = new LinkedHashMap<>();
         for (RowHit tr : translatedRows) {
             byKey.putIfAbsent(tr.hit().docId() + "#" + tr.hit().sectionId(), tr);
         }
@@ -445,7 +448,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
     }
 
     private record DocumentHeader(
-            java.util.UUID id,
+            UUID id,
             String docId,
             String locale,
             String version,

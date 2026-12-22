@@ -1,7 +1,10 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -140,7 +143,7 @@ final class KnowledgeCitationService {
             mergedFacts.put("resultCount", sorted.size());
 
             List<AssistantArtifact.Source> mergedSources = new ArrayList<>();
-            Set<String> seenRefs = new java.util.LinkedHashSet<>();
+            Set<String> seenRefs = new LinkedHashSet<>();
             for (Map<String, Object> item : sorted) {
                 String docId = String.valueOf(item.getOrDefault("docId", ""));
                 String sectionId = String.valueOf(item.getOrDefault("sectionId", ""));
@@ -161,7 +164,7 @@ final class KnowledgeCitationService {
                             sourceId.isBlank() ? base.id() : sourceId,
                             "KNOWLEDGE_DOCUMENT",
                             canonicalUrl,
-                            java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)));
+                            OffsetDateTime.now(ZoneOffset.UTC)));
                 }
             }
             consolidated = new AssistantArtifact(

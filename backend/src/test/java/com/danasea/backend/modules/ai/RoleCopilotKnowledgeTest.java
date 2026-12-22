@@ -642,7 +642,7 @@ class RoleCopilotKnowledgeTest {
                 }
                 """;
 
-        var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var jsonMapper = JsonMapper.builder().build();
         // Weather query = true keeps both vendor and customer hits from call 1 so re-sort after call 2 is verified
         ReflectionTestUtils.invokeMethod(copilot, "collectKnowledgeSources",
                 jsonMapper.readTree(firstCall), artifacts, false, true);

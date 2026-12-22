@@ -31,6 +31,7 @@ import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AIToolRegistry;
 import com.danasea.backend.modules.ai.infrastructure.knowledge.AiKnowledgeProperties;
+import com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer;
 import com.danasea.backend.modules.ai.presentation.controllers.KnowledgeController;
 import com.danasea.backend.security.authorization.domain.models.AuthorizationSubject;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -281,14 +282,14 @@ class SearchKnowledgeToolAndAccessControlTest {
 
     @Test
     void afternoonSlotEnglishQueryMeetsRelevanceThresholdOnEnglishRescheduleSection() {
-        String title = com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer.enrichForIndex(
+        String title = KnowledgeTextNormalizer.enrichForIndex(
                 "Request a different date or time");
-        String body = com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer.enrichForIndex(
+        String body = KnowledgeTextNormalizer.enrichForIndex(
                 "Reschedule requests can move a confirmed booking to another departure date or time slot before departure cutoff.");
         String query = "miss shared snorkeling boat move to afternoon slot";
-        assertTrue(com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer
+        assertTrue(KnowledgeTextNormalizer
                 .meetsRelevanceThreshold(query, title, body));
-        assertTrue(com.danasea.backend.modules.ai.infrastructure.knowledge.KnowledgeTextNormalizer
+        assertTrue(KnowledgeTextNormalizer
                 .relevanceScoreFromEnriched(query, title, body) >= 3.5);
     }
 

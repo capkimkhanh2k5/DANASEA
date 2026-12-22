@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +35,7 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiKnow
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiKnowledgeCorpusSyncRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiKnowledgeDocumentRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiKnowledgeSectionRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -156,7 +158,7 @@ class KnowledgeManifestAndSyncTest {
         JpaAiKnowledgeSectionRepository secRepo = mock(JpaAiKnowledgeSectionRepository.class);
         JpaAiKnowledgeCorpusSyncRepository syncRepo = mock(JpaAiKnowledgeCorpusSyncRepository.class);
         @SuppressWarnings("unchecked")
-        ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meterProvider = mock(ObjectProvider.class);
+        ObjectProvider<MeterRegistry> meterProvider = mock(ObjectProvider.class);
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         when(meterProvider.getIfAvailable()).thenReturn(meterRegistry);
 
@@ -259,7 +261,7 @@ class KnowledgeManifestAndSyncTest {
 
         for (SampleQuery sample : samples) {
             record ScoredSection(String docId, String sectionId, double score) { }
-            List<ScoredSection> scored = new java.util.ArrayList<>();
+            List<ScoredSection> scored = new ArrayList<>();
             for (var doc : corpus.documents()) {
                 if (!sample.locale().equals(doc.locale())) continue;
                 for (var sec : doc.sections()) {

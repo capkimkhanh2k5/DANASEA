@@ -44,6 +44,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.node.ObjectNode;
 
 @Component
 @RequiredArgsConstructor
@@ -346,7 +347,7 @@ public class ItineraryStoreAdapter implements ItineraryStorePort {
         try {
             var root = mapper.readTree(json);
             if (root != null && root.isObject() && root.path("context").isObject()) {
-                var ctx = (tools.jackson.databind.node.ObjectNode) root.get("context");
+                var ctx = (ObjectNode) root.get("context");
                 if (!ctx.hasNonNull("limit") || ctx.path("limit").asInt(0) < 1) {
                     ctx.put("limit", 15);
                 }

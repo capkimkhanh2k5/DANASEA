@@ -15,6 +15,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,7 +102,7 @@ class AssistantStructuredContractTest {
 
     @Test void knowledgeSnippetsStayInsideTheTurnThatRetrievedThem() {
         var chat = chat(SearchKnowledgeTool.NAME);
-        var stored = new java.util.ArrayList<AiMessageJpaEntity>();
+        var stored = new ArrayList<AiMessageJpaEntity>();
         when(history.getRecentMessages(eq(conversation), anyInt())).thenAnswer(inv -> stored.reversed());
         when(history.appendMessage(eq(conversation), any(), nullable(String.class), nullable(String.class))).thenAnswer(inv -> {
             var message = new AiMessageJpaEntity();
@@ -159,7 +161,7 @@ class AssistantStructuredContractTest {
         var chat = new ChatUseCase(llm, moderation, history, List.of(search), mapper);
         when(retrieval.findApprovedDocument(eq("customer-booking-check-in"), eq("en"), any()))
                 .thenReturn(Optional.of(new KnowledgeDocumentView("customer-booking-check-in", "en", "1.0",
-                        "Booking and check-in", java.time.OffsetDateTime.now(), "/policy/booking-guide",
+                        "Booking and check-in", OffsetDateTime.now(), "/policy/booking-guide",
                         "test-corpus", List.of(new KnowledgeSectionView("shared-and-private", "Check-in windows", "Current text")))));
 
         var result = chat.processMessage(conversation, "How do I scan my QR code?", SupportedLanguage.EN, actor);

@@ -17,11 +17,15 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+
+import jakarta.annotation.Resource;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
@@ -78,19 +82,19 @@ class CategoryFatalWeatherCodeFlowTest {
         }
     }
 
-    @jakarta.annotation.Resource
+    @Resource
     private JpaCategorySafetyRuleRepository repository;
 
-    @jakarta.annotation.Resource
+    @Resource
     private CategorySafetyRuleService categorySafetyRuleService;
 
-    @jakarta.annotation.Resource
+    @Resource
     private WeatherRuleEngine weatherRuleEngine;
 
-    @jakarta.annotation.Resource
+    @Resource
     private AdminCategorySafetyRuleController controller;
 
-    @jakarta.annotation.Resource
+    @Resource
     private CacheManager cacheManager;
 
     private MockMvc mockMvc;
@@ -103,7 +107,7 @@ class CategoryFatalWeatherCodeFlowTest {
         if (cache != null) {
             cache.clear();
         }
-        org.mockito.Mockito.reset(repository);
+        Mockito.reset(repository);
 
         categoryId = UUID.randomUUID();
         storedEntity = CategorySafetyRuleJpaEntity.builder()
@@ -150,7 +154,7 @@ class CategoryFatalWeatherCodeFlowTest {
         var forecast = weatherProviderPort.getTimeWindowForecast(16.08, 108.25, tomorrow,
                 LocalTime.of(8, 0), LocalTime.of(10, 0));
         assertEquals(82, forecast.getSevereWeatherCode());
-        assertEquals(java.util.Set.of(81, 82), forecast.weatherCodesForEvaluation());
+        assertEquals(Set.of(81, 82), forecast.weatherCodesForEvaluation());
 
         CheckAdvanceBookingSafetyUseCase safetyUseCase = new CheckAdvanceBookingSafetyUseCase(
                 categorySafetyRuleService,
