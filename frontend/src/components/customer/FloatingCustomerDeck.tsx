@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { MessageSquare, X, Smile } from 'lucide-react';
+import React, { useState } from 'react';
+import { MessageSquare, X } from 'lucide-react';
 import { useAiModalStore } from '../../store/useAiModalStore';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useLanguageStore } from '../../store/useLanguageStore';
 import { AiChatPopup } from './AiChatPopup';
 import { MessagesPopup } from './MessagesPopup';
 import { DanaseaAiMascot } from './DanaseaAiMascot';
@@ -14,16 +15,10 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
   unreadMessagesCount = 0,
 }) => {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isEn = useLanguageStore((s) => s.language === 'en');
   const { isOpen: isAiOpen, toggleAiModal, closeAiModal } = useAiModalStore();
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
-  const [isBubbleDismissed, setIsBubbleDismissed] = useState(true);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsBubbleDismissed(true);
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
+  const [isBubbleDismissed, setIsBubbleDismissed] = useState(false);
 
   const handleOpenAiAssistant = () => {
     if (isMessagesOpen) {
@@ -85,13 +80,13 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
         </div>
         )}
 
-        {/* Nút 2 (Phía dưới): Trợ lý AI DANASEA theo thiết kế mascot và hộp thoại chào mừng */}
+        {/* Nút 2 (Phía dưới): Trợ lý AI DANASEA theo thiết kế mascot và hộp thoại truyện tranh */}
         <div className="relative group/ai flex items-end">
-          {/* Hộp thoại chào mừng thân thiện (Ảnh 2) */}
+          {/* Lời thoại phong cách truyện tranh */}
           {!isAiOpen && !isBubbleDismissed && (
             <div
               onClick={handleOpenAiAssistant}
-              className="absolute right-full mr-3 bottom-1 bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-lg px-4 py-2.5 min-w-[240px] max-w-[280px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 animate-in fade-in slide-in-from-right-2"
+              className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 animate-in fade-in slide-in-from-right-2"
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -100,48 +95,73 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
                   handleOpenAiAssistant();
                 }
               }}
-              aria-label="Mở Trợ lý AI DANASEA"
+              aria-label={isEn ? 'Open DANASEA AI Assistant' : 'Mở Trợ lý AI DANASEA'}
             >
-              {/* Nút tắt lời chào nhỏ */}
+              {/* Nút tắt lời thoại */}
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsBubbleDismissed(true);
                 }}
-                aria-label="Đóng lời chào"
-                className="absolute top-2 right-2 w-4 h-4 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                aria-label={isEn ? 'Close message' : 'Đóng lời thoại'}
+                className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
 
-              <div className="pr-4">
-                <p className="font-bold text-[13px] text-slate-900 leading-tight">
-                  Trợ lý AI DANASEA
-                </p>
-                <p className="text-slate-600 text-xs leading-normal mt-0.5 flex items-center gap-1.5">
-                  <span>Em rất sẵn lòng hỗ trợ bạn</span>
-                  <Smile className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                </p>
-              </div>
+              <p className="pr-4 font-bold text-[13px] text-slate-900 leading-snug tracking-tight">
+                {isEn ? 'Book sea tours fast with AI!' : 'Đặt lịch tour biển nhanh cùng AI!'}
+              </p>
 
-              {/* Mũi tên hộp thoại chỉ về linh vật */}
-              <div
-                className="absolute -right-1.5 bottom-4 w-3 h-3 bg-white border-t border-r border-slate-200/90 rotate-45 pointer-events-none"
+              {/* Đuôi lời thoại vẽ nét mực kiểu truyện tranh */}
+              <svg
+                width="16"
+                height="18"
+                viewBox="0 0 16 18"
+                fill="none"
                 aria-hidden="true"
-              />
+                className="absolute -right-[14px] bottom-2.5 pointer-events-none"
+              >
+                <path
+                  d="M0 2 L14 9 L0 15 Z"
+                  fill="#ffffff"
+                />
+                <path
+                  d="M1 2 L14 9 L1 15"
+                  stroke="#0f172a"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
           )}
 
-          {/* Mascot AI Button */}
+          {/* Mascot AI Button với hiệu ứng tỏa sóng liên tục */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
-            aria-label="Trợ lý AI DANASEA"
+            aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
             className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
+            {!isAiOpen && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-sky-500/60 bg-sky-400/15 animate-[sonarPulse_2.4s_ease-out_infinite] motion-reduce:animate-none"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-cyan-500/50 bg-cyan-400/10 animate-[sonarPulse_2.4s_ease-out_1.2s_infinite] motion-reduce:animate-none"
+                />
+              </>
+            )}
             {/* Mascot Avatar SVG */}
-            <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+            <DanaseaAiMascot
+              size={58}
+              className="relative z-10 drop-shadow-lg animate-[floatSlow_3.2s_ease-in-out_infinite] motion-reduce:animate-none"
+            />
           </button>
         </div>
       </aside>
