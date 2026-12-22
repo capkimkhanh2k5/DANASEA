@@ -79,7 +79,7 @@ final class CopilotOperationalRuleHandler {
         this.adminAiData = adminAiData;
         this.vendorAiData = vendorAiData;
         this.knowledgeCitationService = knowledgeCitationService;
-        this.entityResolverSupplier = entityResolverSupplier;
+        this.entityResolverSupplier = entityResolverSupplier == null ? () -> null : entityResolverSupplier;
     }
 
     String resolve(

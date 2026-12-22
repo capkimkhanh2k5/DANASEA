@@ -85,9 +85,13 @@ final class CustomerOrderSupportHandler {
             Map<String, ToolExecutor> toolExecutors,
             ObjectMapper objectMapper
     ) {
-        this.entityResolverSupplier = entityResolverSupplier;
-        this.disputeClockSupplier = disputeClockSupplier;
-        this.messagesSupplier = messagesSupplier;
+        this.entityResolverSupplier = entityResolverSupplier == null ? () -> null : entityResolverSupplier;
+        this.disputeClockSupplier = disputeClockSupplier == null
+                ? () -> Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")) : disputeClockSupplier;
+        this.messagesSupplier = () -> {
+            LocalizedMessageService resolved = messagesSupplier == null ? null : messagesSupplier.get();
+            return resolved == null ? LocalizedMessageService.standalone() : resolved;
+        };
         this.knowledgeCitationService = knowledgeCitationService;
         this.toolExecutors = toolExecutors;
         this.objectMapper = objectMapper;

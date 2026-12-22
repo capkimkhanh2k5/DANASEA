@@ -53,7 +53,7 @@ final class CustomerConversationStateManager {
     ) {
         this.chatHistoryService = chatHistoryService;
         this.objectMapper = objectMapper;
-        this.entityResolverSupplier = entityResolverSupplier;
+        this.entityResolverSupplier = entityResolverSupplier == null ? () -> null : entityResolverSupplier;
     }
 
     static boolean needsBudgetClarification(String message) {

@@ -47,9 +47,9 @@ final class CopilotToolInvocationHelper {
         this.vendorToolMap = vendorToolMap;
         this.adminToolMap = adminToolMap;
         this.knowledgeCitationService = knowledgeCitationService;
-        this.searchKnowledgeToolSupplier = searchKnowledgeToolSupplier;
-        this.knowledgePropertiesSupplier = knowledgePropertiesSupplier;
-        this.evalFaultInjectorSupplier = evalFaultInjectorSupplier;
+        this.searchKnowledgeToolSupplier = searchKnowledgeToolSupplier == null ? () -> null : searchKnowledgeToolSupplier;
+        this.knowledgePropertiesSupplier = knowledgePropertiesSupplier == null ? () -> null : knowledgePropertiesSupplier;
+        this.evalFaultInjectorSupplier = evalFaultInjectorSupplier == null ? () -> null : evalFaultInjectorSupplier;
     }
 
     boolean isKnowledgeEnabled(boolean admin) {

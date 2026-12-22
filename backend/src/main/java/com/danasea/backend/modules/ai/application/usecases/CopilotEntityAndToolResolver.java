@@ -138,7 +138,7 @@ final class CopilotEntityAndToolResolver {
     ) {
         this.vendorAiData = vendorAiData;
         this.adminAiData = adminAiData;
-        this.entityResolverSupplier = entityResolverSupplier;
+        this.entityResolverSupplier = entityResolverSupplier == null ? () -> null : entityResolverSupplier;
     }
 
     String extractQuotedText(String message) {
