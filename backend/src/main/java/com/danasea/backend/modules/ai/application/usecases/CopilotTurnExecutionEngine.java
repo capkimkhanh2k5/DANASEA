@@ -417,6 +417,19 @@ final class CopilotTurnExecutionEngine {
                 }
             }
         }
+        if (toolInvocationHelper.isKnowledgeEnabled(admin)
+                && !toolsUsed.contains(SearchKnowledgeTool.NAME)
+                && CopilotEntityAndToolResolver.SOP_PROCEDURAL_QUERY.matcher(intentNormalized).find()) {
+            String sopFacts = toolInvocationHelper.attachRelevantSopIfNeeded(
+                    intentNormalized, admin, null, context, artifacts, toolsUsed);
+            if (sopFacts == null || sopFacts.isBlank()) {
+                sopFacts = toolInvocationHelper.lookupKnowledgeFacts(
+                        strippedMessage, context, artifacts, toolsUsed);
+            }
+            if (sopFacts != null && !sopFacts.isBlank()) {
+                factSummaries.add(sopFacts);
+            }
+        }
         if (factSummaries.isEmpty()) {
             return null;
         }
@@ -427,8 +440,17 @@ final class CopilotTurnExecutionEngine {
             return synthesized;
         }
         routeHolder[0] = "fast_path";
+        boolean hasKnowledgeArtifact = artifacts.stream().anyMatch(
+                a -> "KNOWLEDGE_SOURCES".equals(a.get("type")) || SearchKnowledgeTool.NAME.equals(a.get("tool")));
         if (!fallbackLines.isEmpty()) {
-            return String.join("\n\n", fallbackLines);
+            String combinedFallback = String.join("\n\n", fallbackLines);
+            if (hasKnowledgeArtifact) {
+                String knowledgeSummary = formatKnowledgeFallbackSummary(artifacts, english);
+                if (knowledgeSummary != null && !knowledgeSummary.isBlank()) {
+                    return combinedFallback + "\n\n" + knowledgeSummary;
+                }
+            }
+            return combinedFallback;
         }
         return formatKnowledgeFallbackSummary(artifacts, english);
     }
