@@ -36,6 +36,18 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
 
   return (
     <>
+      <style>{`
+        @keyframes dolphinPopIn {
+          0% { opacity: 0; transform: translateY(28px) scale(0.7); }
+          65% { opacity: 1; transform: translateY(-5px) scale(1.06); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes aiWaveRing {
+          0% { transform: scale(0.72); opacity: 0.85; }
+          70% { transform: scale(1.75); opacity: 0; }
+          100% { transform: scale(1.75); opacity: 0; }
+        }
+      `}</style>
       {/* Cửa sổ Pop-up Trợ lý Hải Trình */}
       <AiChatPopup />
 
@@ -86,7 +98,8 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           {!isAiOpen && !isBubbleDismissed && (
             <div
               onClick={handleOpenAiAssistant}
-              className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 animate-in fade-in slide-in-from-right-2"
+              style={{ animationDelay: '350ms', animationFillMode: 'both' }}
+              className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 animate-in fade-in slide-in-from-right-2 duration-300"
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -138,29 +151,29 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             </div>
           )}
 
-          {/* Mascot AI Button với hiệu ứng tỏa sóng liên tục */}
+          {/* Mascot AI Button với hiệu ứng trồi lên lúc vào web + xung nhịp tỏa sóng */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
+            className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden animate-[dolphinPopIn_500ms_cubic-bezier(0.22,1,0.36,1)_both] motion-reduce:animate-none"
           >
             {!isAiOpen && (
               <>
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-sky-500/60 bg-sky-400/15 animate-[sonarPulse_2.4s_ease-out_infinite] motion-reduce:animate-none"
+                  className="pointer-events-none absolute inset-1 rounded-full border-[1.5px] border-sky-500/80 animate-[aiWaveRing_2.2s_ease-out_500ms_infinite] motion-reduce:animate-none"
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-cyan-500/50 bg-cyan-400/10 animate-[sonarPulse_2.4s_ease-out_1.2s_infinite] motion-reduce:animate-none"
+                  className="pointer-events-none absolute inset-1 rounded-full border-[1.5px] border-cyan-500/70 animate-[aiWaveRing_2.2s_ease-out_1.6s_infinite] motion-reduce:animate-none"
                 />
               </>
             )}
             {/* Mascot Avatar SVG */}
             <DanaseaAiMascot
               size={58}
-              className="relative z-10 drop-shadow-lg animate-[floatSlow_3.2s_ease-in-out_infinite] motion-reduce:animate-none"
+              className="relative z-10 drop-shadow-lg animate-[floatSlow_3.2s_ease-in-out_550ms_infinite] motion-reduce:animate-none"
             />
           </button>
         </div>
