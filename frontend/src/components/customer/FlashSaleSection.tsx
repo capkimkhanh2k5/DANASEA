@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FlashSaleExperience } from '../../data/customerHomeData';
 import { useWishlistStore } from '../../store/useWishlistStore';
@@ -10,7 +10,9 @@ import {
   computeFlashSaleCountdown,
   getServerNowMs,
   isSameFlashSaleCountdownDisplay,
+  resolveEarliestFutureEndTimeMs,
   subscribeFlashSaleTick,
+  subscribeServerClockSync,
 } from '../../utils/flashSaleCountdown';
 import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
@@ -51,56 +53,73 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
     [experiences],
   );
 
-  // Real-time backend-synchronized countdown: derives from earliest active flash sale endTime
-  const calculateTimeLeft = useCallback(() => {
+  const [expiredCutoffMs, setExpiredCutoffMs] = useState<number>(0);
+  const [timeLeft, setTimeLeft] = useState(() => {
     const now = getServerNowMs();
-    const targetTime = parsedEndTimes.find((ts) => ts > now) ?? 0;
-    return computeFlashSaleCountdown(targetTime, now);
-  }, [parsedEndTimes]);
-
-  const [timeLeft, setTimeLeft] = useState(calculateTimeLeft);
-  const hadActiveRef = useRef(timeLeft.totalSeconds > 0);
-  const notifiedExpiredRef = useRef(false);
-
-  useEffect(() => {
-    hadActiveRef.current = calculateTimeLeft().totalSeconds > 0;
-    notifiedExpiredRef.current = false;
-  }, [calculateTimeLeft]);
+    const target = resolveEarliestFutureEndTimeMs(parsedEndTimes, now);
+    return computeFlashSaleCountdown(target, now);
+  });
+  const activeTargetMsRef = useRef<number>(0);
+  const lastNotifiedTargetMsRef = useRef<number>(0);
+  const lastExpiredCallAtRef = useRef<number>(0);
 
   useEffect(() => {
     let active = true;
-    let unsubscribe: (() => void) | null = null;
+    let unsubscribeTick: (() => void) | null = null;
+    activeTargetMsRef.current = 0;
+    setExpiredCutoffMs(0);
 
     const update = () => {
       if (!active) return;
-      const next = calculateTimeLeft();
-      setTimeLeft((prev) => (isSameFlashSaleCountdownDisplay(prev, next) ? prev : next));
-      if (next.totalSeconds > 0) {
-        hadActiveRef.current = true;
-      } else {
-        if (hadActiveRef.current && !notifiedExpiredRef.current) {
-          notifiedExpiredRef.current = true;
+      const now = getServerNowMs();
+      if (activeTargetMsRef.current > 0 && now >= activeTargetMsRef.current) {
+        setExpiredCutoffMs(now);
+        if (
+          lastNotifiedTargetMsRef.current !== activeTargetMsRef.current &&
+          Date.now() - lastExpiredCallAtRef.current >= 3000
+        ) {
+          lastNotifiedTargetMsRef.current = activeTargetMsRef.current;
+          lastExpiredCallAtRef.current = Date.now();
           onExpired?.();
         }
-        if (unsubscribe) {
-          unsubscribe();
-          unsubscribe = null;
+      } else {
+        setExpiredCutoffMs(parsedEndTimes.some((ts) => ts <= now) ? now : 0);
+      }
+
+      const nextTarget = resolveEarliestFutureEndTimeMs(parsedEndTimes, now);
+      activeTargetMsRef.current = nextTarget;
+
+      const next = computeFlashSaleCountdown(nextTarget, now);
+      setTimeLeft((prev) => (isSameFlashSaleCountdownDisplay(prev, next) ? prev : next));
+
+      if (nextTarget > 0) {
+        if (!unsubscribeTick) {
+          unsubscribeTick = subscribeFlashSaleTick(update);
         }
+      } else if (unsubscribeTick) {
+        unsubscribeTick();
+        unsubscribeTick = null;
       }
     };
 
-    const initial = calculateTimeLeft();
-    setTimeLeft((prev) => (isSameFlashSaleCountdownDisplay(prev, initial) ? prev : initial));
-    if (initial.totalSeconds > 0) {
-      hadActiveRef.current = true;
-      unsubscribe = subscribeFlashSaleTick(update);
-    }
+    const unsubscribeClockSync = subscribeServerClockSync(update);
+    update();
 
     return () => {
       active = false;
-      unsubscribe?.();
+      unsubscribeClockSync();
+      unsubscribeTick?.();
     };
-  }, [calculateTimeLeft, onExpired]);
+  }, [parsedEndTimes, onExpired]);
+
+  const visibleExperiences = useMemo(() => {
+    if (expiredCutoffMs <= 0) return experiences;
+    return experiences.filter((item) => {
+      if (!item.endTime) return true;
+      const ts = Date.parse(item.endTime);
+      return !Number.isFinite(ts) || ts > expiredCutoffMs;
+    });
+  }, [experiences, expiredCutoffMs]);
 
   const formatNumber = (num: number) => String(num).padStart(2, '0');
 
@@ -169,8 +188,9 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
       </div>
 
       {/* Flash Sale Cards Grid */}
+      {visibleExperiences.length > 0 && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-6">
-        {experiences.map((item, idx) => {
+        {visibleExperiences.map((item, idx) => {
           const isSaved = isInWishlist(item.id);
           const title = language === 'en' ? item.titleEn : item.title;
           const category = language === 'en' ? item.categoryEn : item.category;
@@ -302,6 +322,7 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
           );
         })}
       </div>
+      )}
     </div>
   );
 }

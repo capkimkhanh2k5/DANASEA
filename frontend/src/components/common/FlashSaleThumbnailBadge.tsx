@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Zap } from 'lucide-react';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import {
@@ -6,12 +6,15 @@ import {
   formatFlashSaleCompactLabel,
   isSameFlashSaleCountdownDisplay,
   subscribeFlashSaleTick,
+  subscribeServerClockSync,
 } from '../../utils/flashSaleCountdown';
 
 interface FlashSaleThumbnailBadgeProps {
   discountPercent: number;
   endTime?: string | null;
   className?: string;
+  onExpired?: () => void;
+  hideWhenExpired?: boolean;
 }
 
 /**
@@ -21,6 +24,8 @@ export function FlashSaleThumbnailBadge({
   discountPercent,
   endTime,
   className = '',
+  onExpired,
+  hideWhenExpired = true,
 }: FlashSaleThumbnailBadgeProps) {
   const { language, t } = useLanguageStore();
 
@@ -33,15 +38,21 @@ export function FlashSaleThumbnailBadge({
   const [countdown, setCountdown] = useState(() =>
     computeFlashSaleCountdown(targetTimeMs),
   );
+  const hadActiveRef = useRef(countdown.totalSeconds > 0);
+  const notifiedExpiredRef = useRef(false);
 
   useEffect(() => {
     if (targetTimeMs <= 0) {
+      hadActiveRef.current = false;
+      notifiedExpiredRef.current = false;
       setCountdown(computeFlashSaleCountdown(0));
       return;
     }
 
     let active = true;
-    let unsubscribe: (() => void) | null = null;
+    let unsubscribeTick: (() => void) | null = null;
+    hadActiveRef.current = false;
+    notifiedExpiredRef.current = false;
 
     const sync = () => {
       if (!active) return;
@@ -49,26 +60,36 @@ export function FlashSaleThumbnailBadge({
       setCountdown((prev) =>
         isSameFlashSaleCountdownDisplay(prev, next) ? prev : next,
       );
-      if (next.totalSeconds <= 0 && unsubscribe) {
-        unsubscribe();
-        unsubscribe = null;
+      if (next.totalSeconds > 0) {
+        hadActiveRef.current = true;
+        if (!unsubscribeTick) {
+          unsubscribeTick = subscribeFlashSaleTick(sync);
+        }
+      } else {
+        if (hadActiveRef.current && !notifiedExpiredRef.current) {
+          notifiedExpiredRef.current = true;
+          onExpired?.();
+        }
+        if (unsubscribeTick) {
+          unsubscribeTick();
+          unsubscribeTick = null;
+        }
       }
     };
 
-    const initial = computeFlashSaleCountdown(targetTimeMs);
-    setCountdown((prev) =>
-      isSameFlashSaleCountdownDisplay(prev, initial) ? prev : initial,
-    );
-
-    if (initial.totalSeconds > 0) {
-      unsubscribe = subscribeFlashSaleTick(sync);
-    }
+    const unsubscribeClockSync = subscribeServerClockSync(sync);
+    sync();
 
     return () => {
       active = false;
-      unsubscribe?.();
+      unsubscribeClockSync();
+      unsubscribeTick?.();
     };
-  }, [targetTimeMs]);
+  }, [targetTimeMs, onExpired]);
+
+  if (hideWhenExpired && targetTimeMs > 0 && countdown.totalSeconds <= 0) {
+    return null;
+  }
 
   const compactTime = formatFlashSaleCompactLabel(
     countdown,

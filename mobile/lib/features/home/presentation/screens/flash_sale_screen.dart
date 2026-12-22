@@ -1,7 +1,7 @@
-import 'dart:async';
 import '../widgets/flash_sale_rating.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/catalog_repository.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
@@ -25,48 +25,63 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
   List<FlashSaleModel> _items = [];
   bool _loading = false;
   String? _error;
-  Timer? _countdownTimer;
+  VoidCallback? _unsubscribeTick;
+  VoidCallback? _unsubscribeClockSync;
   FlashSaleCountdown _countdown = FlashSaleCountdown.fromDuration(Duration.zero);
-  bool _notifiedExpired = false;
+  DateTime? _activeTargetEnd;
+  DateTime? _lastNotifiedTargetEnd;
+  DateTime? _lastExpiredCallAt;
 
   @override
   void initState() {
     super.initState();
+    _unsubscribeClockSync = FlashSaleCountdown.subscribeClockSync(_onTick);
     if (widget.initialItems != null && widget.initialItems!.isNotEmpty) {
       _items = widget.initialItems!;
-      _countdown = _computeCountdown();
-      _syncTimer();
+      _syncFromItems(allowNotify: false);
     } else {
       _loadFlashSales();
     }
   }
 
-  FlashSaleCountdown _computeCountdown() {
-    if (_items.isEmpty) {
-      return FlashSaleCountdown.fromDuration(Duration.zero);
-    }
-    return FlashSaleCountdown.fromDuration(
-      FlashSaleCountdown.resolveEarliestRemaining(_items.map((e) => e.endsAt)),
-    );
-  }
-
-  void _syncTimer() {
-    if (_countdown.isExpired || _items.isEmpty) {
-      _countdownTimer?.cancel();
-      _countdownTimer = null;
+  void _syncTickSubscription() {
+    if (_activeTargetEnd == null || _items.isEmpty) {
+      _unsubscribeTick?.call();
+      _unsubscribeTick = null;
       return;
     }
-    if (_countdownTimer != null && _countdownTimer!.isActive) return;
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        _calculateRemaining();
-      }
-    });
+    _unsubscribeTick ??= FlashSaleCountdown.subscribeTick(_onTick);
   }
 
-  void _calculateRemaining() {
-    final wasActive = !_countdown.isExpired;
-    final next = _computeCountdown();
+  void _syncFromItems({required bool allowNotify}) {
+    final now = FlashSaleCountdown.serverNow();
+    if (allowNotify &&
+        !_loading &&
+        _activeTargetEnd != null &&
+        !now.isBefore(_activeTargetEnd!)) {
+      final expiredTarget = _activeTargetEnd!;
+      final cooldownPassed =
+          _lastExpiredCallAt == null ||
+          DateTime.now().difference(_lastExpiredCallAt!) >=
+              const Duration(seconds: 3);
+      if (_lastNotifiedTargetEnd != expiredTarget && cooldownPassed) {
+        _lastNotifiedTargetEnd = expiredTarget;
+        _lastExpiredCallAt = DateTime.now();
+        _loadFlashSales();
+      }
+    }
+
+    final nextTarget = _items.isEmpty
+        ? null
+        : FlashSaleCountdown.resolveEarliestFutureEndTime(
+            _items.map((e) => e.endsAt),
+            now: now,
+          );
+    _activeTargetEnd = nextTarget;
+    final next = nextTarget == null
+        ? FlashSaleCountdown.fromDuration(Duration.zero)
+        : FlashSaleCountdown.fromDuration(nextTarget.difference(now));
+
     if (mounted && !_countdown.sameDisplayAs(next)) {
       setState(() {
         _countdown = next;
@@ -74,11 +89,12 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
     } else {
       _countdown = next;
     }
-    if (wasActive && next.isExpired && !_notifiedExpired && !_loading) {
-      _notifiedExpired = true;
-      _loadFlashSales();
-    }
-    _syncTimer();
+    _syncTickSubscription();
+  }
+
+  void _onTick() {
+    if (!mounted) return;
+    _syncFromItems(allowNotify: true);
   }
 
   Future<void> _loadFlashSales() async {
@@ -89,11 +105,10 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
     try {
       final items = await _catalogRepository.flashSales();
       if (!mounted) return;
-      _notifiedExpired = false;
       setState(() {
         _items = items;
       });
-      _calculateRemaining();
+      _syncFromItems(allowNotify: false);
     } catch (e) {
       if (mounted) {
         setState(() => _error = 'Không thể tải danh sách ưu đãi. Vui lòng thử lại.');
@@ -107,7 +122,10 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
 
   @override
   void dispose() {
-    _countdownTimer?.cancel();
+    _unsubscribeClockSync?.call();
+    _unsubscribeClockSync = null;
+    _unsubscribeTick?.call();
+    _unsubscribeTick = null;
     super.dispose();
   }
 
@@ -170,6 +188,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
   }
 
   Widget _buildHeroCountdown() {
+    final isEn = AppLanguage.instance.code == 'en';
     switch (_countdown.mode) {
       case FlashSaleCountdownMode.daysOnly:
         return Container(
@@ -199,7 +218,9 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                'Còn ${_countdown.days} ngày',
+                isEn
+                    ? '${_countdown.days} days left'
+                    : 'Còn ${_countdown.days} ngày',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
@@ -213,7 +234,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _buildBigTimeBox('${_countdown.days}', 'NGÀY', padZero: false),
+            _buildBigTimeBox('${_countdown.days}', isEn ? 'DAYS' : 'NGÀY', padZero: false),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Text(
@@ -225,7 +246,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                 ),
               ),
             ),
-            _buildBigTimeBox('${_countdown.hours}', 'GIỜ'),
+            _buildBigTimeBox('${_countdown.hours}', isEn ? 'HRS' : 'GIỜ'),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Text(
@@ -237,14 +258,14 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                 ),
               ),
             ),
-            _buildBigTimeBox('${_countdown.minutes}', 'PHÚT'),
+            _buildBigTimeBox('${_countdown.minutes}', isEn ? 'MIN' : 'PHÚT'),
           ],
         );
       case FlashSaleCountdownMode.hoursMinutesSeconds:
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _buildBigTimeBox('${_countdown.hours}', 'GIỜ'),
+            _buildBigTimeBox('${_countdown.hours}', isEn ? 'HRS' : 'GIỜ'),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Text(
@@ -256,7 +277,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                 ),
               ),
             ),
-            _buildBigTimeBox('${_countdown.minutes}', 'PHÚT'),
+            _buildBigTimeBox('${_countdown.minutes}', isEn ? 'MIN' : 'PHÚT'),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Text(
@@ -268,7 +289,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                 ),
               ),
             ),
-            _buildBigTimeBox('${_countdown.seconds}', 'GIÂY'),
+            _buildBigTimeBox('${_countdown.seconds}', isEn ? 'SEC' : 'GIÂY'),
           ],
         );
     }

@@ -1560,9 +1560,19 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                         if (promo.hasFlashSale && promo.bestFlashSale != null) ...[
                           const SizedBox(width: 8),
-                          FlashSaleThumbnailBadge(
-                            endsAt: promo.bestFlashSale!.endsAt,
-                            discountPercent: promo.discountPercent!,
+                          Flexible(
+                            flex: 0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 175),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: FlashSaleThumbnailBadge(
+                                  endsAt: promo.bestFlashSale!.endsAt,
+                                  discountPercent: promo.discountPercent!,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ],

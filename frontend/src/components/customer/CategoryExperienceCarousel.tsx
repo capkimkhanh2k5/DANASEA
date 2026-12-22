@@ -17,6 +17,7 @@ interface CategoryExperienceCarouselProps {
   categorySlug?: string;
   items?: ActivityCardData[];
   experiences?: ActivityCardData[];
+  onFlashSaleExpired?: () => void;
 }
 
 export function CategoryExperienceCarousel({
@@ -25,6 +26,7 @@ export function CategoryExperienceCarousel({
   categorySlug,
   items,
   experiences,
+  onFlashSaleExpired,
 }: CategoryExperienceCarouselProps) {
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const { language, t } = useLanguageStore();
@@ -223,6 +225,7 @@ export function CategoryExperienceCarousel({
                         <FlashSaleThumbnailBadge
                           discountPercent={item.flashSalePercent}
                           endTime={item.flashSaleEndTime}
+                          onExpired={onFlashSaleExpired}
                           className="absolute top-2.5 left-2.5 z-10 max-w-[calc(100%-3.5rem)]"
                         />
                       )}

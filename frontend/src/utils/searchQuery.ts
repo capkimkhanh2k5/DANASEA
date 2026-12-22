@@ -2,10 +2,11 @@ export type CanonicalArea = 'Sơn Trà' | 'Mỹ Khê' | 'Bãi Rạng' | 'Non Nư
 
 export const SEARCH_TIME_OPTIONS = [
   { val: '05:30', label: '05:30' },
+  { val: '07:00', label: '07:00' },
   { val: '08:00', label: '08:00' },
   { val: '08:30', label: '08:30' },
+  { val: '09:00', label: '09:00' },
   { val: '14:00', label: '14:00' },
-  { val: '14:30', label: '14:30' },
   { val: '15:00', label: '15:00' },
   { val: '16:30', label: '16:30' },
 ] as const;
@@ -30,6 +31,18 @@ export function formatLocalDateIso(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns default search date: tomorrow when local time is >= 17:00 (after last departure slot),
+ * otherwise today.
+ */
+export function getDefaultSearchDateIso(now: Date = new Date()): string {
+  if (now.getHours() >= 17) {
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return formatLocalDateIso(tomorrow);
+  }
+  return formatLocalDateIso(now);
 }
 
 /**
@@ -92,20 +105,23 @@ export function normalizeTimeSlotParam(raw: string | null | undefined): string {
 }
 
 /**
- * Parses a comma-separated location param into deduplicated canonical area names.
+ * Parses a comma-separated location param into deduplicated area names,
+ * canonicalizing known bay aliases while preserving unrecognized custom locations.
  */
-export function parseAreaListParam(raw: string | null | undefined): CanonicalArea[] {
+export function parseAreaListParam(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  const seen = new Set<CanonicalArea>();
+  const seenKeys = new Set<string>();
+  const result: string[] = [];
   for (const part of raw.split(',')) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    const canonical = canonicalizeAreaName(trimmed);
-    if (canonical) {
-      seen.add(canonical);
-    }
+    const value = canonicalizeAreaName(trimmed) ?? trimmed;
+    const key = normalizeSearchText(value) || value.toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    result.push(value);
   }
-  return Array.from(seen);
+  return result;
 }
 
 /**
@@ -144,15 +160,19 @@ export function buildSearchUrl(params: SearchRouteParams = {}): string {
     const rawAreas = Array.isArray(params.location)
       ? params.location
       : [params.location];
-    const areaSet = new Set<CanonicalArea>();
+    const seenKeys = new Set<string>();
+    const areas: string[] = [];
     for (const entry of rawAreas) {
       if (!entry) continue;
       for (const area of parseAreaListParam(entry)) {
-        areaSet.add(area);
+        const key = normalizeSearchText(area) || area.toLowerCase();
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        areas.push(area);
       }
     }
-    if (areaSet.size > 0) {
-      searchParams.set('location', Array.from(areaSet).join(','));
+    if (areas.length > 0) {
+      searchParams.set('location', areas.join(','));
     }
   }
 

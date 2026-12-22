@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildSearchUrl,
   formatLocalDateIso,
+  getDefaultSearchDateIso,
   normalizeCategorySlug,
   normalizeTimeSlotParam,
   parseAreaListParam,
@@ -39,12 +40,16 @@ test('buildSearchUrl omits empty time, blank q, and null guests', () => {
   );
 });
 
-test('parseAreaListParam canonicalizes bilingual and coastal landmark aliases', () => {
+test('parseAreaListParam canonicalizes bilingual aliases and preserves custom locations cleanly', () => {
   assert.deepEqual(
     parseAreaListParam('My Khe, Bãi biển Sơn Trà, Non Nuoc, Bai Rang, Mỹ Khê'),
     ['Mỹ Khê', 'Sơn Trà', 'Non Nước', 'Bãi Rạng'],
   );
-  assert.deepEqual(parseAreaListParam('unknown-area'), []);
+  assert.deepEqual(
+    parseAreaListParam('Cù Lao Chàm, cu lao cham,  Bãi Nam '),
+    ['Cù Lao Chàm', 'Sơn Trà'],
+  );
+  assert.deepEqual(parseAreaListParam('  , '), []);
 });
 
 test('parseCategoryListParam and normalizeCategorySlug map legacy aliases to DB slugs', () => {
@@ -69,4 +74,19 @@ test('normalizeTimeSlotParam validates HH:mm and HH:mm:ss and rejects invalid in
 test('formatLocalDateIso formats local calendar date as YYYY-MM-DD', () => {
   const sample = new Date(2026, 11, 22, 0, 15, 0);
   assert.equal(formatLocalDateIso(sample), '2026-12-22');
+});
+
+test('getDefaultSearchDateIso picks today before 17:00 and tomorrow (with month/year rollover) at >= 17:00', () => {
+  assert.equal(
+    getDefaultSearchDateIso(new Date(2026, 11, 22, 16, 59, 0)),
+    '2026-12-22',
+  );
+  assert.equal(
+    getDefaultSearchDateIso(new Date(2026, 11, 22, 17, 0, 0)),
+    '2026-12-23',
+  );
+  assert.equal(
+    getDefaultSearchDateIso(new Date(2026, 11, 31, 19, 30, 0)),
+    '2027-01-01',
+  );
 });

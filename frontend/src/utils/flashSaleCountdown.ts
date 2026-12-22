@@ -12,23 +12,58 @@ export interface FlashSaleCountdownState {
   totalSeconds: number;
 }
 
+export interface ServerClockSyncOptions {
+  rttMs?: number;
+  ageSeconds?: number;
+  fromCache?: boolean;
+}
+
 const SECONDS_PER_DAY = 86400;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_MINUTE = 60;
+const MAX_CLOCK_SYNC_RTT_MS = 5000;
+const CLOCK_SYNC_SHIFT_THRESHOLD_MS = 1000;
 
 let serverClockOffsetMs = 0;
+let hasSyncedServerClock = false;
+const clockSyncListeners = new Set<() => void>();
+
+function notifyClockSyncListeners(): void {
+  for (const listener of Array.from(clockSyncListeners)) {
+    listener();
+  }
+}
 
 /**
  * Syncs client-server clock skew from an HTTP Date response header.
+ * Ignores cached responses and high-latency responses, compensates half RTT,
+ * and notifies active subscribers when the offset shifts meaningfully.
  */
 export function syncServerClockFromHttpDate(
   httpDateHeader: string | null | undefined,
   clientNowMs: number = Date.now(),
+  options: ServerClockSyncOptions = {},
 ): void {
-  if (!httpDateHeader) return;
+  if (!httpDateHeader || options.fromCache === true) return;
+  if (options.ageSeconds !== undefined && options.ageSeconds > 0) return;
+  if (options.rttMs !== undefined && options.rttMs > MAX_CLOCK_SYNC_RTT_MS) return;
   const parsed = Date.parse(httpDateHeader);
   if (!Number.isFinite(parsed)) return;
-  serverClockOffsetMs = parsed - clientNowMs;
+
+  const clampedRtt = Math.max(0, Math.min(options.rttMs ?? 0, MAX_CLOCK_SYNC_RTT_MS));
+  const halfRtt = clampedRtt / 2;
+  const nextOffset = parsed + halfRtt - clientNowMs;
+  const shifted =
+    !hasSyncedServerClock ||
+    Math.abs(nextOffset - serverClockOffsetMs) >= CLOCK_SYNC_SHIFT_THRESHOLD_MS;
+
+  serverClockOffsetMs = nextOffset;
+  hasSyncedServerClock = true;
+
+  if (shifted) {
+    notifyClockSyncListeners();
+    notifyTickListeners();
+  }
 }
 
 /**
@@ -43,6 +78,39 @@ export function getServerNowMs(clientNowMs: number = Date.now()): number {
  */
 export function resetServerClockOffset(): void {
   serverClockOffsetMs = 0;
+  hasSyncedServerClock = false;
+}
+
+/**
+ * Subscribes to server clock offset changes so mounted timers re-sync immediately.
+ */
+export function subscribeServerClockSync(listener: () => void): () => void {
+  clockSyncListeners.add(listener);
+  return () => {
+    clockSyncListeners.delete(listener);
+  };
+}
+
+/**
+ * Returns true if an ISO endTime parses to a valid timestamp strictly in the future.
+ */
+export function isFlashSaleActive(
+  endTime: string | null | undefined,
+  nowMs: number = getServerNowMs(),
+): boolean {
+  if (!endTime) return false;
+  const parsed = Date.parse(endTime);
+  return Number.isFinite(parsed) && parsed > nowMs;
+}
+
+/**
+ * Returns the earliest timestamp strictly greater than nowMs from a sorted array of ms timestamps.
+ */
+export function resolveEarliestFutureEndTimeMs(
+  sortedEndTimes: number[],
+  nowMs: number = getServerNowMs(),
+): number {
+  return sortedEndTimes.find((ts) => ts > nowMs) ?? 0;
 }
 
 /**

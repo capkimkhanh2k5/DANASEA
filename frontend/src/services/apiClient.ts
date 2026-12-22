@@ -267,18 +267,32 @@ function redactBinaryPayload(payload: unknown): unknown {
 // Response Interceptor: Record Telemetry & Structured Logging
 apiClient.interceptors.response.use(
   (response) => {
-    const headers = response.headers as Record<string, unknown> & { get?: (name: string) => unknown };
-    const dateHeader = typeof headers?.get === 'function' ? headers.get('date') : headers?.date;
-    if (typeof dateHeader === 'string') {
-      syncServerClockFromHttpDate(dateHeader);
-    }
-
     const config = response.config as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string };
     const method = (config.method || 'GET').toUpperCase();
     const url = config.url || '';
     const status = response.status;
     const durationMs = config._startTime ? Date.now() - config._startTime : 0;
     const correlationId = config._correlationId || 'unknown';
+
+    const headers = response.headers as Record<string, unknown> & { get?: (name: string) => unknown };
+    const readHeader = (name: string): string | null => {
+      if (!headers) return null;
+      const lower = name.toLowerCase();
+      const capitalized = lower.charAt(0).toUpperCase() + lower.slice(1);
+      const raw = typeof headers.get === 'function'
+        ? headers.get(lower)
+        : (headers[lower] ?? headers[capitalized] ?? headers[name]);
+      return typeof raw === 'string' ? raw : null;
+    };
+    const dateHeader = readHeader('date');
+    const ageHeader = readHeader('age');
+    const parsedAge = ageHeader ? Number.parseFloat(ageHeader) : 0;
+    if (dateHeader && status !== 304 && durationMs <= 5000) {
+      syncServerClockFromHttpDate(dateHeader, Date.now(), {
+        rttMs: durationMs,
+        ageSeconds: Number.isFinite(parsedAge) ? parsedAge : 0,
+      });
+    }
 
     // Record into global telemetry buffer
     telemetryLogs.unshift({

@@ -1,7 +1,17 @@
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+
 enum FlashSaleCountdownMode {
   daysOnly,
   daysHoursMinutes,
   hoursMinutesSeconds,
+}
+
+class _FlashSaleTickLifecycleObserver with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    FlashSaleCountdown._handleLifecycleState(state);
+  }
 }
 
 class FlashSaleCountdown {
@@ -50,28 +60,126 @@ class FlashSaleCountdown {
 
   bool get isExpired => totalSeconds <= 0;
 
+  static const Duration _maxClockSyncRtt = Duration(seconds: 5);
   static Duration _serverClockOffset = Duration.zero;
+  static bool _hasSyncedServerClock = false;
+
+  static final Set<VoidCallback> _tickListeners = <VoidCallback>{};
+  static final Set<VoidCallback> _clockSyncListeners = <VoidCallback>{};
+  static Timer? _sharedTimer;
+  static bool _appBackgrounded = false;
+  static bool _observerBound = false;
+  static final _lifecycleObserver = _FlashSaleTickLifecycleObserver();
 
   static DateTime serverNow([DateTime? clientNow]) =>
       (clientNow ?? DateTime.now()).add(_serverClockOffset);
 
-  static void syncServerClock(DateTime serverTime, {DateTime? clientNow}) {
-    _serverClockOffset = serverTime.difference(clientNow ?? DateTime.now());
+  static void syncServerClock(
+    DateTime serverTime, {
+    DateTime? clientNow,
+    Duration rtt = Duration.zero,
+    bool fromCache = false,
+  }) {
+    if (fromCache || rtt > _maxClockSyncRtt) return;
+    final clampedMs = rtt.inMilliseconds.clamp(
+      0,
+      _maxClockSyncRtt.inMilliseconds,
+    );
+    final halfRtt = Duration(milliseconds: clampedMs ~/ 2);
+    final nextOffset = serverTime
+        .add(halfRtt)
+        .difference(clientNow ?? DateTime.now());
+    final shifted =
+        !_hasSyncedServerClock ||
+        (nextOffset - _serverClockOffset).abs() >= const Duration(seconds: 1);
+
+    _serverClockOffset = nextOffset;
+    _hasSyncedServerClock = true;
+
+    if (shifted) {
+      _notifyClockSyncListeners();
+      _notifyTickListeners();
+    }
   }
 
   static void resetServerClock() {
     _serverClockOffset = Duration.zero;
+    _hasSyncedServerClock = false;
   }
 
-  String formatCompactLabel() {
+  static void _notifyTickListeners() {
+    for (final listener in List<VoidCallback>.from(_tickListeners)) {
+      listener();
+    }
+  }
+
+  static void _notifyClockSyncListeners() {
+    for (final listener in List<VoidCallback>.from(_clockSyncListeners)) {
+      listener();
+    }
+  }
+
+  static void _handleLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _appBackgrounded = false;
+      _notifyTickListeners();
+    } else {
+      _appBackgrounded = true;
+    }
+  }
+
+  static void _startSharedTicker() {
+    _sharedTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_appBackgrounded) return;
+      _notifyTickListeners();
+    });
+    if (!_observerBound) {
+      try {
+        WidgetsBinding.instance.addObserver(_lifecycleObserver);
+        _observerBound = true;
+      } catch (_) {}
+    }
+  }
+
+  static void _stopSharedTickerIfIdle() {
+    if (_tickListeners.isNotEmpty) return;
+    _sharedTimer?.cancel();
+    _sharedTimer = null;
+    if (_observerBound) {
+      try {
+        WidgetsBinding.instance.removeObserver(_lifecycleObserver);
+      } catch (_) {}
+      _observerBound = false;
+    }
+    _appBackgrounded = false;
+  }
+
+  static VoidCallback subscribeTick(VoidCallback listener) {
+    _tickListeners.add(listener);
+    _startSharedTicker();
+    return () {
+      _tickListeners.remove(listener);
+      _stopSharedTickerIfIdle();
+    };
+  }
+
+  static VoidCallback subscribeClockSync(VoidCallback listener) {
+    _clockSyncListeners.add(listener);
+    return () {
+      _clockSyncListeners.remove(listener);
+    };
+  }
+
+  String formatCompactLabel({String languageCode = 'vi'}) {
     if (isExpired) return '';
+    final isEn = languageCode == 'en';
     switch (mode) {
       case FlashSaleCountdownMode.daysOnly:
-        return 'Còn $days ngày';
+        return isEn ? '$days days left' : 'Còn $days ngày';
       case FlashSaleCountdownMode.daysHoursMinutes:
         final hh = hours.toString().padLeft(2, '0');
         final mm = minutes.toString().padLeft(2, '0');
-        return '$days ngày ${hh}h:${mm}m';
+        return isEn ? '${days}d ${hh}h:${mm}m' : '$days ngày ${hh}h:${mm}m';
       case FlashSaleCountdownMode.hoursMinutesSeconds:
         final hh = hours.toString().padLeft(2, '0');
         final mm = minutes.toString().padLeft(2, '0');
@@ -80,7 +188,7 @@ class FlashSaleCountdown {
     }
   }
 
-  static Duration resolveEarliestRemaining(
+  static DateTime? resolveEarliestFutureEndTime(
     Iterable<DateTime> endTimes, {
     DateTime? now,
   }) {
@@ -93,6 +201,15 @@ class FlashSaleCountdown {
         }
       }
     }
+    return minEnd;
+  }
+
+  static Duration resolveEarliestRemaining(
+    Iterable<DateTime> endTimes, {
+    DateTime? now,
+  }) {
+    final current = now ?? serverNow();
+    final minEnd = resolveEarliestFutureEndTime(endTimes, now: current);
     if (minEnd == null) return Duration.zero;
     final diff = minEnd.difference(current);
     return diff.isNegative ? Duration.zero : diff;

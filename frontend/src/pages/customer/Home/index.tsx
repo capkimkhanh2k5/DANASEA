@@ -21,7 +21,8 @@ import { resolveServicePromotion } from "../../../utils/servicePromotion";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { SEOHead } from "../../../components/common/SEOHead";
 import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
-import { buildSearchUrl, formatLocalDateIso, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
+import { isFlashSaleActive } from "../../../utils/flashSaleCountdown";
+import { buildSearchUrl, getDefaultSearchDateIso, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
 
 interface ChatMessage {
   chatPrompt: string;
@@ -135,7 +136,7 @@ export function Home() {
   // Search Capsule State
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [selectedRegions, setSelectedRegions] = useState<string[]>(['Mỹ Khê']);
-  const [selectedDate, setSelectedDate] = useState<string>(() => formatLocalDateIso());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getDefaultSearchDateIso());
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
   const [selectedTime, setSelectedTime] = useState<string>('');
   const [guests, setGuests] = useState<number>(2);
@@ -176,11 +177,40 @@ export function Home() {
 
   // Active Flash Sales loaded from real API GET /api/flash-sales/active
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
+  const isMountedRef = useRef(true);
+  const flashSaleRefreshInFlightRef = useRef(false);
 
-  const refreshActiveFlashSales = useCallback(() => {
-    flashSaleService.getActiveFlashSales()
-      .then((items) => setActiveFlashSales(items || []))
-      .catch(() => setActiveFlashSales([]));
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const refreshActiveFlashSales = useCallback(async () => {
+    if (flashSaleRefreshInFlightRef.current) return;
+    flashSaleRefreshInFlightRef.current = true;
+    try {
+      const [flashRes, servicesRes] = await Promise.allSettled([
+        flashSaleService.getActiveFlashSales(),
+        serviceCatalogService.getServices({ size: 30 }),
+      ]);
+      if (!isMountedRef.current) return;
+      if (flashRes.status === 'fulfilled') {
+        setActiveFlashSales(flashRes.value || []);
+      } else {
+        setActiveFlashSales([]);
+      }
+      if (
+        servicesRes.status === 'fulfilled' &&
+        servicesRes.value.content &&
+        servicesRes.value.content.length > 0
+      ) {
+        setLiveServices(servicesRes.value.content);
+      }
+    } finally {
+      flashSaleRefreshInFlightRef.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -194,25 +224,31 @@ export function Home() {
       const matchedFs = activeFlashSales.find(
         (fs) => String(fs.serviceId) === String(s.id)
       );
-      const flashSalesToResolve = (s.flashSales && s.flashSales.length > 0)
-        ? s.flashSales
-        : matchedFs
-        ? [{
-            flashSaleId: matchedFs.flashSaleId || matchedFs.id,
-            serviceId: String(s.id),
-            serviceOptionId: '',
-            serviceName: s.name,
-            originalPrice: matchedFs.originalPrice,
-            salePrice: matchedFs.salePrice,
-            actualDiscountAmount: matchedFs.originalPrice - matchedFs.salePrice,
-            actualDiscountPercent: matchedFs.discountPercentage,
-            startsAt: matchedFs.startTime,
-            endsAt: matchedFs.endTime,
-            remainingQuota: matchedFs.stockAllocated,
-            availability: 'AVAILABLE' as const,
-            currency: 'VND',
-          }]
-        : undefined;
+      const activeServiceFlashSales = (s.flashSales ?? []).filter((fs) =>
+        isFlashSaleActive(fs.endsAt),
+      );
+      const activeMatchedFs =
+        matchedFs && isFlashSaleActive(matchedFs.endTime) ? matchedFs : undefined;
+      const flashSalesToResolve =
+        activeServiceFlashSales.length > 0
+          ? activeServiceFlashSales
+          : activeMatchedFs
+          ? [{
+              flashSaleId: activeMatchedFs.flashSaleId || activeMatchedFs.id,
+              serviceId: String(s.id),
+              serviceOptionId: '',
+              serviceName: s.name,
+              originalPrice: activeMatchedFs.originalPrice,
+              salePrice: activeMatchedFs.salePrice,
+              actualDiscountAmount: activeMatchedFs.originalPrice - activeMatchedFs.salePrice,
+              actualDiscountPercent: activeMatchedFs.discountPercentage,
+              startsAt: activeMatchedFs.startTime,
+              endsAt: activeMatchedFs.endTime,
+              remainingQuota: activeMatchedFs.stockAllocated,
+              availability: 'AVAILABLE' as const,
+              currency: 'VND',
+            }]
+          : undefined;
 
       const promo = resolveServicePromotion({
         price: Number(s.price) || 0,
@@ -1158,7 +1194,7 @@ export function Home() {
                     type="button"
                     onClick={() => {
                       setSelectedRegions(['Mỹ Khê']);
-                      setSelectedDate(formatLocalDateIso());
+                      setSelectedDate(getDefaultSearchDateIso());
                       setSelectedTime('');
                       setGuests(2);
                     }}
@@ -1206,6 +1242,7 @@ export function Home() {
             categorySlug=""
             categoryLink="/search"
             experiences={featuredActivities}
+            onFlashSaleExpired={refreshActiveFlashSales}
           />
 
 

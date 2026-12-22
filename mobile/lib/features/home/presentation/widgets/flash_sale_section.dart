@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'flash_sale_rating.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
@@ -29,18 +30,24 @@ class FlashSaleSection extends StatefulWidget {
 
 class _FlashSaleSectionState extends State<FlashSaleSection> {
   late final _ratings = widget.ratings ?? SaleRatings();
-  Timer? _timer;
+  VoidCallback? _unsubscribeTick;
+  VoidCallback? _unsubscribeClockSync;
   Timer? _autoScrollTimer;
   final ScrollController _scrollController = ScrollController();
   FlashSaleCountdown _countdown = FlashSaleCountdown.fromDuration(Duration.zero);
   bool _isUserInteracting = false;
-  bool _notifiedExpired = false;
+  DateTime? _activeTargetEnd;
+  DateTime? _lastNotifiedTargetEnd;
+  DateTime? _lastExpiredCallAt;
+
+  String _itemsSignature(List<FlashSaleModel> items) =>
+      items.map((e) => '${e.flashSaleId}:${e.endsAt.millisecondsSinceEpoch}').join('|');
 
   @override
   void initState() {
     super.initState();
-    _countdown = _computeCountdown();
-    _syncTimer();
+    _syncFromItems(allowNotify: false);
+    _unsubscribeClockSync = FlashSaleCountdown.subscribeClockSync(_onTick);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _startAutoScroll();
     });
@@ -49,9 +56,8 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
   @override
   void didUpdateWidget(covariant FlashSaleSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.items != oldWidget.items) {
-      _notifiedExpired = false;
-      _calculateRemaining();
+    if (_itemsSignature(widget.items) != _itemsSignature(oldWidget.items)) {
+      _syncFromItems(allowNotify: false);
     }
   }
 
@@ -87,51 +93,64 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
     });
   }
 
-  FlashSaleCountdown _computeCountdown() {
-    if (widget.items.isEmpty) {
-      return FlashSaleCountdown.fromDuration(Duration.zero);
-    }
-    return FlashSaleCountdown.fromDuration(
-      FlashSaleCountdown.resolveEarliestRemaining(
-        widget.items.map((e) => e.endsAt),
-      ),
-    );
-  }
-
-  void _syncTimer() {
-    if (_countdown.isExpired || widget.items.isEmpty) {
-      _timer?.cancel();
-      _timer = null;
+  void _syncTickSubscription() {
+    if (_activeTargetEnd == null || widget.items.isEmpty) {
+      _unsubscribeTick?.call();
+      _unsubscribeTick = null;
       return;
     }
-    if (_timer != null && _timer!.isActive) return;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        _calculateRemaining();
-      }
-    });
+    _unsubscribeTick ??= FlashSaleCountdown.subscribeTick(_onTick);
   }
 
-  void _calculateRemaining() {
-    final wasActive = !_countdown.isExpired;
-    final next = _computeCountdown();
-    if (mounted && !_countdown.sameDisplayAs(next)) {
+  void _syncFromItems({required bool allowNotify}) {
+    final now = FlashSaleCountdown.serverNow();
+    if (allowNotify &&
+        _activeTargetEnd != null &&
+        !now.isBefore(_activeTargetEnd!)) {
+      final expiredTarget = _activeTargetEnd!;
+      final cooldownPassed =
+          _lastExpiredCallAt == null ||
+          DateTime.now().difference(_lastExpiredCallAt!) >=
+              const Duration(seconds: 3);
+      if (_lastNotifiedTargetEnd != expiredTarget && cooldownPassed) {
+        _lastNotifiedTargetEnd = expiredTarget;
+        _lastExpiredCallAt = DateTime.now();
+        widget.onExpired?.call();
+      }
+    }
+
+    final nextTarget = widget.items.isEmpty
+        ? null
+        : FlashSaleCountdown.resolveEarliestFutureEndTime(
+            widget.items.map((e) => e.endsAt),
+            now: now,
+          );
+    _activeTargetEnd = nextTarget;
+    final next = nextTarget == null
+        ? FlashSaleCountdown.fromDuration(Duration.zero)
+        : FlashSaleCountdown.fromDuration(nextTarget.difference(now));
+
+    if (allowNotify && mounted && !_countdown.sameDisplayAs(next)) {
       setState(() {
         _countdown = next;
       });
     } else {
       _countdown = next;
     }
-    if (wasActive && next.isExpired && !_notifiedExpired) {
-      _notifiedExpired = true;
-      widget.onExpired?.call();
-    }
-    _syncTimer();
+    _syncTickSubscription();
+  }
+
+  void _onTick() {
+    if (!mounted) return;
+    _syncFromItems(allowNotify: true);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _unsubscribeClockSync?.call();
+    _unsubscribeClockSync = null;
+    _unsubscribeTick?.call();
+    _unsubscribeTick = null;
     _autoScrollTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -178,6 +197,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
   }
 
   Widget _buildCountdownTimer() {
+    final isEn = AppLanguage.instance.code == 'en';
     switch (_countdown.mode) {
       case FlashSaleCountdownMode.daysOnly:
         return Container(
@@ -194,7 +214,9 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
             ],
           ),
           child: Text(
-            'Còn ${_countdown.days} ngày',
+            isEn
+                ? '${_countdown.days} days left'
+                : 'Còn ${_countdown.days} ngày',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 11.5,
@@ -205,9 +227,12 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
       case FlashSaleCountdownMode.daysHoursMinutes:
         final hoursText = '${_countdown.hours.toString().padLeft(2, '0')}h';
         final minutesText = '${_countdown.minutes.toString().padLeft(2, '0')}m';
+        final dayLabel = isEn
+            ? '${_countdown.days}d'
+            : '${_countdown.days} ngày';
         return Row(
           children: [
-            _buildTimeBox('${_countdown.days} ngày'),
+            _buildTimeBox(dayLabel),
             const SizedBox(width: 4),
             _buildTimeBox(hoursText),
             const Padding(

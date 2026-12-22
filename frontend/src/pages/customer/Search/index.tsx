@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search as SearchIcon,
@@ -39,12 +39,14 @@ import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { FlashSaleThumbnailBadge } from '../../../components/common/FlashSaleThumbnailBadge';
+import { isFlashSaleActive } from '../../../utils/flashSaleCountdown';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
 import {
   canonicalizeAreaName,
+  formatLocalDateIso,
   normalizeCategorySlug,
   normalizeSearchText,
   normalizeTimeSlotParam,
@@ -265,6 +267,13 @@ export function Search() {
   const selectedTime = timeParam;
   const guests = normalizedGuestsParam;
 
+  // Active Filter States (derived cleanly from URL search params)
+  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
+  const onlyOnSale = normalizedOnSaleParam;
+
+  const selectedAreas = useMemo(() => parseAreaListParam(locationParam), [locationParam]);
+  const selectedCategorySlugs = useMemo(() => parseCategoryListParam(categoryParam), [categoryParam]);
+
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
       const nextParams = new URLSearchParams(current);
@@ -326,13 +335,6 @@ export function Search() {
       return nextParams;
     });
   };
-
-  // Active Filter States (derived cleanly from URL search params)
-  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
-  const onlyOnSale = normalizedOnSaleParam;
-
-  const selectedAreas: string[] = parseAreaListParam(locationParam);
-  const selectedCategorySlugs: string[] = parseCategoryListParam(categoryParam);
 
   // Price Slider
   const [priceMax, setPriceMax] = useState<number>(2500000);
@@ -422,7 +424,7 @@ export function Search() {
 
   // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {
-    if (!isAuthenticated || (user?.role && user.role.toUpperCase() !== 'CUSTOMER')) {
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'CUSTOMER') {
       setPersonalVouchers([]);
       return;
     }
@@ -469,7 +471,7 @@ export function Search() {
   }
 
   // Active human-readable category name (avoids dumping raw slugs into UI/SEO)
-  const activeCategoryName = (() => {
+  const activeCategoryName = useMemo(() => {
     if (selectedCategorySlugs.length === 0) return null;
     const firstSlug = selectedCategorySlugs[0];
     const matched = categories.find((c) => c.slug === firstSlug || c.id === firstSlug);
@@ -483,7 +485,7 @@ export function Search() {
       'du-thuyen-ngam-hoang-hon': isEn ? 'Sunset Yacht Cruise' : 'Du thuyền ngắm hoàng hôn',
     };
     return fallbackMap[firstSlug] || firstSlug;
-  })();
+  }, [selectedCategorySlugs, categories, isEn]);
 
   // 3. Fetch services with fallback
   useEffect(() => {
@@ -524,9 +526,12 @@ export function Search() {
                 determinedArea = areaOptions[idx % 4];
               }
 
+              const activeServiceFlashSales = (item.flashSales ?? []).filter((fs) =>
+                isFlashSaleActive(fs.endsAt),
+              );
               const promo = resolveServicePromotion({
                 price: Number(item.price) || 0,
-                flashSales: item.flashSales,
+                flashSales: activeServiceFlashSales,
                 vendorPromotions: item.vendorPromotions,
               });
 
@@ -632,7 +637,7 @@ export function Search() {
   };
 
   // Comprehensive Client-side Filtering
-  const filteredServices = (() => {
+  const filteredServices = useMemo(() => {
     let result = [...services];
 
     // Keyword search (Bilingual & accent-insensitive)
@@ -717,13 +722,23 @@ export function Search() {
       result.sort((a, b) => b.rating - a.rating);
     }
     return result;
-  })();
+  }, [
+    services,
+    keyword,
+    selectedAreas,
+    selectedCategorySlugs,
+    categories,
+    priceMax,
+    minRating,
+    onlyOnSale,
+    sortBy,
+  ]);
 
   const totalPages = Math.ceil(filteredServices.length / pageSize);
-  const paginatedServices = filteredServices.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
-  );
+  const paginatedServices = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredServices.slice(start, start + pageSize);
+  }, [filteredServices, currentPage, pageSize]);
 
   const handleResetFilters = () => {
     setSortBy('popular');
@@ -1073,6 +1088,71 @@ export function Search() {
               {isEn ? 'Search' : 'Tìm'}
             </button>
           </div>
+
+          {/* MOBILE QUICK SCHEDULE / GUESTS PILLS (< md) */}
+          <div className="md:hidden mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {selectedDate || heroSearch.dateEmpty}
+              </button>
+              {selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => handleDateChange('')}
+                  aria-label={isEn ? 'Clear date filter' : 'Xóa lọc ngày'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {selectedTime || heroSearch.timeEmpty}
+              </button>
+              {selectedTime && (
+                <button
+                  type="button"
+                  onClick={() => handleTimeChange('')}
+                  aria-label={isEn ? 'Clear time filter' : 'Xóa lọc khung giờ'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {guests !== null
+                  ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}`
+                  : heroSearch.guestsEmpty}
+              </button>
+              {guests !== null && (
+                <button
+                  type="button"
+                  onClick={() => handleGuestsChange(null)}
+                  aria-label={isEn ? 'Clear guests filter' : 'Xóa lọc số khách'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1151,6 +1231,130 @@ export function Search() {
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
+              </div>
+
+              {/* MOBILE SCHEDULE & GUESTS FILTERS (< md) */}
+              <div className="md:hidden space-y-4 pb-4 border-b border-slate-100">
+                <div className="text-[13px] sm:text-sm font-bold text-slate-900">
+                  {isEn ? 'Schedule & Guests' : 'Lịch trình & Số khách'}
+                </div>
+
+                {/* Experience Date */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <label htmlFor="search-mobile-date" className="font-bold text-slate-800">
+                      {heroSearch.date}
+                    </label>
+                    {selectedDate && (
+                      <button
+                        type="button"
+                        onClick={() => handleDateChange('')}
+                        className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                      >
+                        {isEn ? 'Any date' : 'Bất kỳ ngày nào'}
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="search-mobile-date"
+                    type="date"
+                    min={formatLocalDateIso()}
+                    value={selectedDate}
+                    onChange={(e) => handleDateChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[13px] font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+
+                {/* Time Window */}
+                <div className="space-y-1.5">
+                  <span className="block text-[13px] font-bold text-slate-800">
+                    {heroSearch.time}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleTimeChange('')}
+                      className={`col-span-2 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                        selectedTime === ''
+                          ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                          : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80'
+                      }`}
+                    >
+                      {heroSearch.timeEmpty}
+                    </button>
+                    {SEARCH_TIME_OPTIONS.map((slot) => {
+                      const isSelected = selectedTime === slot.val;
+                      return (
+                        <button
+                          key={slot.val}
+                          type="button"
+                          onClick={() => handleTimeChange(slot.val)}
+                          className={`py-2 px-3 rounded-xl text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                              : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80'
+                          }`}
+                        >
+                          {slot.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Guests Stepper */}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div>
+                    <span className="block text-[13px] font-bold text-slate-800">
+                      {heroSearch.guests}
+                    </span>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {guests !== null
+                        ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}`
+                        : heroSearch.guestsEmpty}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {guests !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleGuestsChange(null)}
+                        className="text-xs font-semibold text-sky-700 hover:text-sky-900 px-1.5 py-1 cursor-pointer"
+                      >
+                        {heroSearch.guestsEmpty}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests !== null && guests > 1 ? guests - 1 : null)}
+                      disabled={guests === null}
+                      aria-label={isEn ? 'Decrease guests' : 'Giảm số khách'}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-sm transition-colors ${
+                        guests === null
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      -
+                    </button>
+                    <span className="w-6 text-center text-xs font-bold text-slate-900 tabular-nums">
+                      {guests ?? '—'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? 1 : Math.min(20, guests + 1))}
+                      disabled={guests !== null && guests >= 20}
+                      aria-label={isEn ? 'Increase guests' : 'Tăng số khách'}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-sm transition-colors ${
+                        guests !== null && guests >= 20
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}

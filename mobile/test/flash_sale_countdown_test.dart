@@ -168,25 +168,62 @@ void main() {
       expect(FlashSaleCountdown.serverNow(clientNow), clientNow);
     });
 
-    test('isExpired, totalSeconds, and formatCompactLabel work across all modes', () {
+    test('syncServerClock compensates half RTT and ignores cached or >5s RTT responses', () {
+      FlashSaleCountdown.resetServerClock();
+      final clientNow = DateTime.utc(2026, 12, 22, 10, 0, 0);
+      final serverNow = DateTime.utc(2026, 12, 22, 10, 5, 0);
+
+      FlashSaleCountdown.syncServerClock(
+        serverNow,
+        clientNow: clientNow,
+        rtt: const Duration(milliseconds: 600),
+      );
+      expect(
+        FlashSaleCountdown.serverNow(clientNow),
+        DateTime.utc(2026, 12, 22, 10, 5, 0, 300),
+      );
+
+      // Cached or >5s RTT responses must be ignored
+      FlashSaleCountdown.syncServerClock(
+        DateTime.utc(2026, 12, 22, 10, 20, 0),
+        clientNow: clientNow,
+        fromCache: true,
+      );
+      FlashSaleCountdown.syncServerClock(
+        DateTime.utc(2026, 12, 22, 10, 20, 0),
+        clientNow: clientNow,
+        rtt: const Duration(seconds: 6),
+      );
+      expect(
+        FlashSaleCountdown.serverNow(clientNow),
+        DateTime.utc(2026, 12, 22, 10, 5, 0, 300),
+      );
+
+      FlashSaleCountdown.resetServerClock();
+    });
+
+    test('isExpired, totalSeconds, and formatCompactLabel work in VI and EN across all modes', () {
       final daysOnly = FlashSaleCountdown.fromDuration(
         const Duration(days: 14, hours: 3),
       );
       expect(daysOnly.isExpired, isFalse);
       expect(daysOnly.totalSeconds, 14 * 86400 + 3 * 3600);
       expect(daysOnly.formatCompactLabel(), 'Còn 14 ngày');
+      expect(daysOnly.formatCompactLabel(languageCode: 'en'), '14 days left');
 
       final dhm = FlashSaleCountdown.fromDuration(
         const Duration(days: 2, hours: 5, minutes: 7),
       );
       expect(dhm.isExpired, isFalse);
       expect(dhm.formatCompactLabel(), '2 ngày 05h:07m');
+      expect(dhm.formatCompactLabel(languageCode: 'en'), '2d 05h:07m');
 
       final hms = FlashSaleCountdown.fromDuration(
         const Duration(hours: 5, minutes: 9, seconds: 4),
       );
       expect(hms.isExpired, isFalse);
       expect(hms.formatCompactLabel(), '05:09:04');
+      expect(hms.formatCompactLabel(languageCode: 'en'), '05:09:04');
 
       final expired = FlashSaleCountdown.fromDuration(Duration.zero);
       expect(expired.isExpired, isTrue);
@@ -320,6 +357,61 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'fires onExpired when first item expires in multi-item list and ignores same-item List rebuilds',
+      (tester) async {
+        addTearDown(FlashSaleCountdown.resetServerClock);
+        var expiredCalls = 0;
+        final itemA = _makeFlashSale(
+          id: 'multi-a',
+          endsAt: DateTime.now().add(const Duration(seconds: 2)),
+        );
+        final itemB = _makeFlashSale(
+          id: 'multi-b',
+          endsAt: DateTime.now().add(const Duration(hours: 4)),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FlashSaleSection(
+                items: [itemA, itemB],
+                ratings: _seededRatings(itemA.serviceId),
+                onExpired: () => expiredCalls += 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Rebuild with a new List instance holding the exact same items must NOT crash or trigger onExpired
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FlashSaleSection(
+                items: List<FlashSaleModel>.from([itemA, itemB]),
+                ratings: _seededRatings(itemA.serviceId),
+                onExpired: () => expiredCalls += 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(expiredCalls, 0);
+
+        // Advance server clock past itemA.endsAt while itemB remains active
+        FlashSaleCountdown.syncServerClock(
+          DateTime.now().add(const Duration(seconds: 3)),
+        );
+        await tester.pump();
+        expect(expiredCalls, 1);
+        expect(find.text('03'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 
   group('FlashSaleThumbnailBadge widget tests', () {
@@ -363,7 +455,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('renders discount + hoursMinutesSeconds countdown and hides timer when expired', (
+    testWidgets('renders discount + hoursMinutesSeconds countdown and hides badge by default when expired', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -389,6 +481,23 @@ void main() {
             body: FlashSaleThumbnailBadge(
               endsAt: DateTime.now().subtract(const Duration(minutes: 5)),
               discountPercent: 30,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('-30%'), findsNothing);
+      expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+
+      // With hideWhenExpired: false, discount pill remains visible while timer is hidden
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FlashSaleThumbnailBadge(
+              endsAt: DateTime.now().subtract(const Duration(minutes: 5)),
+              discountPercent: 30,
+              hideWhenExpired: false,
             ),
           ),
         ),

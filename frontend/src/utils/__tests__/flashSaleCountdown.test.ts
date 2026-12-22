@@ -4,10 +4,13 @@ import {
   computeFlashSaleCountdown,
   formatFlashSaleCompactLabel,
   getServerNowMs,
+  isFlashSaleActive,
   isSameFlashSaleCountdownDisplay,
   resetServerClockOffset,
   resolveEarliestFlashSaleEndTime,
+  resolveEarliestFutureEndTimeMs,
   subscribeFlashSaleTick,
+  subscribeServerClockSync,
   syncServerClockFromHttpDate,
 } from '../flashSaleCountdown.ts';
 
@@ -149,6 +152,60 @@ test('syncServerClockFromHttpDate adjusts getServerNowMs and ignores invalid dat
 
   resetServerClockOffset();
   assert.equal(getServerNowMs(clientNow), clientNow);
+});
+
+test('syncServerClockFromHttpDate compensates half RTT, ignores cache/high-RTT, and notifies subscribers on shift', () => {
+  resetServerClockOffset();
+  const clientNow = Date.parse('2026-12-22T10:00:00Z');
+  let syncCalls = 0;
+  const unsubSync = subscribeServerClockSync(() => {
+    syncCalls += 1;
+  });
+
+  // RTT 400ms -> +200ms compensation
+  syncServerClockFromHttpDate('Tue, 22 Dec 2026 10:05:00 GMT', clientNow, {
+    rttMs: 400,
+    ageSeconds: 0,
+  });
+  assert.equal(getServerNowMs(clientNow), Date.parse('2026-12-22T10:05:00.200Z'));
+  assert.equal(syncCalls, 1);
+
+  // Cached response (ageSeconds > 0 or fromCache: true) is ignored
+  syncServerClockFromHttpDate('Tue, 22 Dec 2026 10:20:00 GMT', clientNow, {
+    rttMs: 100,
+    ageSeconds: 12,
+  });
+  syncServerClockFromHttpDate('Tue, 22 Dec 2026 10:20:00 GMT', clientNow, {
+    fromCache: true,
+  });
+  assert.equal(getServerNowMs(clientNow), Date.parse('2026-12-22T10:05:00.200Z'));
+
+  // High RTT (> 5000ms) is ignored
+  syncServerClockFromHttpDate('Tue, 22 Dec 2026 10:30:00 GMT', clientNow, {
+    rttMs: 6500,
+  });
+  assert.equal(getServerNowMs(clientNow), Date.parse('2026-12-22T10:05:00.200Z'));
+
+  // Small drift (< 1000ms) does not fire shift listeners
+  syncServerClockFromHttpDate('Tue, 22 Dec 2026 10:05:00 GMT', clientNow, {
+    rttMs: 600,
+  });
+  assert.equal(syncCalls, 1);
+
+  unsubSync();
+  resetServerClockOffset();
+});
+
+test('isFlashSaleActive and resolveEarliestFutureEndTimeMs handle active and expired timestamps', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z');
+  assert.equal(isFlashSaleActive('2026-12-22T10:00:01Z', now), true);
+  assert.equal(isFlashSaleActive('2026-12-22T10:00:00Z', now), false);
+  assert.equal(isFlashSaleActive('invalid', now), false);
+  assert.equal(isFlashSaleActive(null, now), false);
+
+  const sorted = [now - 1000, now, now + 5000, now + 20000];
+  assert.equal(resolveEarliestFutureEndTimeMs(sorted, now), now + 5000);
+  assert.equal(resolveEarliestFutureEndTimeMs([now - 1000, now], now), 0);
 });
 
 test('formatFlashSaleCompactLabel formats VI and EN strings for all modes and expired state', () => {

@@ -106,11 +106,21 @@ class AuthSession {
         req.cookies.add(Cookie('refresh_token', _refresh!));
       }
       if (data != null) req.write(jsonEncode(data));
+      final rttStopwatch = Stopwatch()..start();
       final response = await req.close().timeout(const Duration(seconds: 60));
+      rttStopwatch.stop();
       final dateHeader = response.headers.value(HttpHeaders.dateHeader);
-      if (dateHeader != null && dateHeader.isNotEmpty) {
+      final ageSeconds = int.tryParse(response.headers.value('age') ?? '') ?? 0;
+      if (dateHeader != null &&
+          dateHeader.isNotEmpty &&
+          response.statusCode != HttpStatus.notModified &&
+          ageSeconds <= 0) {
         try {
-          FlashSaleCountdown.syncServerClock(HttpDate.parse(dateHeader));
+          FlashSaleCountdown.syncServerClock(
+            HttpDate.parse(dateHeader),
+            rtt: rttStopwatch.elapsed,
+            fromCache: false,
+          );
         } catch (_) {}
       }
       final text = await utf8.decoder
