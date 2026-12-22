@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -326,5 +327,185 @@ class OrderPaymentReconciliationTest {
         service.reconcilePayment(payment.getId());
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(payment.getLastError()).contains("AWAITING_VERIFICATION");
+    }
+
+    @Test
+    @DisplayName("VNPay: null providerTransactionDate falls back to createdAt in Asia/Ho_Chi_Minh and backfills on COMPLETED")
+    void reconcileVNPay_WhenTransactionDateNull_FallsBackToCreatedAtInVietnamZoneAndBackfillsOnSuccess() {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setMasterOrderId(orderId);
+        payment.setAmount(BigDecimal.valueOf(500000));
+        payment.setProviderAmount(BigDecimal.valueOf(500000));
+        payment.setProviderCurrency("VND");
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setProvider(PaymentProvider.VNPAY);
+        payment.setProviderOrderId("VNP-ORD-FALLBACK-OK");
+        payment.setProviderTransactionDate(null);
+        payment.setCreatedAt(OffsetDateTime.parse("2026-10-09T03:05:06Z"));
+
+        MasterOrderJpaEntity order = new MasterOrderJpaEntity();
+        order.setId(orderId);
+        order.setBookingId(bookingId);
+        order.setCustomerId(customerId);
+        order.setTotalAmount(BigDecimal.valueOf(500000));
+        order.setStatus(MasterOrderStatus.PENDING_PAYMENT);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentGatewayPort.queryPayment(PaymentProvider.VNPAY, "VNP-ORD-FALLBACK-OK", "20261009100506"))
+                .thenReturn(new PaymentCaptureResult(true, "VNP-TXN-FB-1", BigDecimal.valueOf(500000), "VND", "COMPLETED", "Success"));
+        when(masterOrderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(subOrderRepository.findByMasterOrderId(orderId)).thenReturn(List.of());
+
+        boolean reconciled = service.reconcilePayment(paymentId);
+
+        assertThat(reconciled).isTrue();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(payment.getProviderTransactionDate()).isEqualTo("20261009100506");
+        verify(paymentGatewayPort).queryPayment(PaymentProvider.VNPAY, "VNP-ORD-FALLBACK-OK", "20261009100506");
+    }
+
+    @Test
+    @DisplayName("VNPay: blank providerTransactionDate falls back across UTC midnight and does not backfill on FAILED")
+    void reconcileVNPay_WhenTransactionDateBlank_FallsBackAcrossUtcMidnightAndDoesNotBackfillOnFailure() {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setMasterOrderId(orderId);
+        payment.setAmount(BigDecimal.valueOf(500000));
+        payment.setProviderAmount(BigDecimal.valueOf(500000));
+        payment.setProviderCurrency("VND");
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setProvider(PaymentProvider.VNPAY);
+        payment.setProviderOrderId("VNP-ORD-FALLBACK-FAIL");
+        payment.setProviderTransactionDate("   ");
+        payment.setCreatedAt(OffsetDateTime.parse("2026-10-09T18:30:00Z"));
+
+        MasterOrderJpaEntity order = new MasterOrderJpaEntity();
+        order.setId(orderId);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentGatewayPort.queryPayment(PaymentProvider.VNPAY, "VNP-ORD-FALLBACK-FAIL", "20261010013000"))
+                .thenReturn(new PaymentCaptureResult(false, null, null, null, "FAILED", "Cancelled"));
+        when(masterOrderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+
+        boolean reconciled = service.reconcilePayment(paymentId);
+
+        assertThat(reconciled).isTrue();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(payment.getProviderTransactionDate()).isEqualTo("   ");
+        verify(paymentGatewayPort).queryPayment(PaymentProvider.VNPAY, "VNP-ORD-FALLBACK-FAIL", "20261010013000");
+    }
+
+    @Test
+    @DisplayName("VNPay: persisted providerTransactionDate takes precedence over createdAt and is trimmed")
+    void reconcileVNPay_WhenTransactionDatePersisted_UsesTrimmedPersistedDateOverCreatedAt() {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setMasterOrderId(orderId);
+        payment.setAmount(BigDecimal.valueOf(500000));
+        payment.setProviderAmount(BigDecimal.valueOf(500000));
+        payment.setProviderCurrency("VND");
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setProvider(PaymentProvider.VNPAY);
+        payment.setProviderOrderId("VNP-ORD-PERSISTED");
+        payment.setProviderTransactionDate(" 20261009100000 ");
+        payment.setCreatedAt(OffsetDateTime.parse("2026-10-08T00:00:00Z"));
+
+        MasterOrderJpaEntity order = new MasterOrderJpaEntity();
+        order.setId(orderId);
+        order.setBookingId(bookingId);
+        order.setCustomerId(customerId);
+        order.setTotalAmount(BigDecimal.valueOf(500000));
+        order.setStatus(MasterOrderStatus.PENDING_PAYMENT);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentGatewayPort.queryPayment(PaymentProvider.VNPAY, "VNP-ORD-PERSISTED", "20261009100000"))
+                .thenReturn(new PaymentCaptureResult(true, "VNP-TXN-PERSISTED", BigDecimal.valueOf(500000), "VND", "COMPLETED", "Success"));
+        when(masterOrderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(subOrderRepository.findByMasterOrderId(orderId)).thenReturn(List.of());
+
+        boolean reconciled = service.reconcilePayment(paymentId);
+
+        assertThat(reconciled).isTrue();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        verify(paymentGatewayPort).queryPayment(PaymentProvider.VNPAY, "VNP-ORD-PERSISTED", "20261009100000");
+    }
+
+    @Test
+    @DisplayName("VNPay: missing both providerTransactionDate and createdAt awaits verification without calling gateway")
+    void reconcileVNPay_WhenTransactionDateAndCreatedAtMissing_AwaitsVerificationWithoutCallingGateway() {
+        UUID paymentId = UUID.randomUUID();
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setProvider(PaymentProvider.VNPAY);
+        payment.setProviderOrderId("VNP-ORD-NODATE");
+        payment.setProviderTransactionDate(null);
+        payment.setCreatedAt(null);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+
+        boolean reconciled = service.reconcilePayment(paymentId);
+
+        assertThat(reconciled).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getLastError())
+                .contains("GATEWAY_QUERY_AWAITING_VERIFICATION")
+                .contains("Persisted gateway reference and transaction date are required.");
+        verifyNoInteractions(paymentGatewayPort);
+    }
+
+    @Test
+    @DisplayName("PayPal: null providerTransactionDate does not trigger VNPay createdAt fallback")
+    void reconcilePayPal_WhenTransactionDateNullAndCreatedAtPresent_PassesNullQueryDate() {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        PaymentJpaEntity payment = new PaymentJpaEntity();
+        payment.setId(paymentId);
+        payment.setMasterOrderId(orderId);
+        payment.setAmount(BigDecimal.valueOf(50));
+        payment.setProviderAmount(BigDecimal.valueOf(50));
+        payment.setProviderCurrency("USD");
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setProvider(PaymentProvider.PAYPAL);
+        payment.setProviderOrderId("PAYPAL-ORDER-NODATE");
+        payment.setProviderTransactionDate(null);
+        payment.setCreatedAt(OffsetDateTime.parse("2026-10-09T03:05:06Z"));
+
+        MasterOrderJpaEntity order = new MasterOrderJpaEntity();
+        order.setId(orderId);
+        order.setBookingId(bookingId);
+        order.setCustomerId(customerId);
+        order.setTotalAmount(BigDecimal.valueOf(50));
+        order.setStatus(MasterOrderStatus.PENDING_PAYMENT);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentGatewayPort.queryPayment(eq(PaymentProvider.PAYPAL), eq("PAYPAL-ORDER-NODATE"), isNull()))
+                .thenReturn(new PaymentCaptureResult(true, "PAYPAL-CAPTURE-NODATE", BigDecimal.valueOf(50), "USD", "COMPLETED", "Captured"));
+        when(masterOrderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(subOrderRepository.findByMasterOrderId(orderId)).thenReturn(List.of());
+
+        boolean reconciled = service.reconcilePayment(paymentId);
+
+        assertThat(reconciled).isTrue();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(payment.getProviderTransactionDate()).isNull();
+        verify(paymentGatewayPort).queryPayment(eq(PaymentProvider.PAYPAL), eq("PAYPAL-ORDER-NODATE"), isNull());
     }
 }
