@@ -10,11 +10,8 @@ import {
   Compass,
   ArrowRight,
   ArrowLeft,
-  ShoppingCart,
-  CheckCircle2,
 } from "lucide-react";
 import { useWishlistStore } from "../../../store/useWishlistStore";
-import { useCartStore } from "../../../store/useCartStore";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
@@ -79,8 +76,6 @@ export function Wishlist() {
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const { wishlistIds, serverItems, removeFromWishlist, fetchWishlistFromServer } = useWishlistStore();
-  const { addItem } = useCartStore();
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { isAuthenticated } = useAuthStore();
   const [catalogServices, setCatalogServices] = useState<ServiceSummaryDto[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -196,26 +191,6 @@ export function Wishlist() {
     return allAvailableServices.filter(item => wishlistIds.includes(item.id));
   }, [allAvailableServices, wishlistIds]);
 
-  const handleAddAllToCart = useCallback(() => {
-    let count = 0;
-    wishlist.forEach((item) => {
-      addItem({
-        serviceId: item.id,
-        slotId: '00000000-0000-0000-0000-000000000001',
-        quantity: 1,
-        unitPrice: item.price || 350000,
-        serviceName: item.name,
-        thumbnailUrl: item.imageUrl,
-        date: new Date().toISOString().split('T')[0],
-        timeSlot: '08:00 - 10:00',
-        locationName: item.locationName,
-      });
-      count++;
-    });
-    setToastMessage(isEn ? `Added ${count} experiences to cart!` : `Đã thêm ${count} trải nghiệm vào giỏ hàng thành công!`);
-    setTimeout(() => setToastMessage(null), 3000);
-  }, [wishlist, addItem, isEn]);
-
   const handleRemove = (e: React.MouseEvent, item: WishlistItem) => {
     e.stopPropagation();
     removeFromWishlist(item.id, item.name);
@@ -258,27 +233,13 @@ export function Wishlist() {
                   {isEn ? 'Your Wishlist' : 'Danh sách yêu thích'}
                 </h1>
               </div>
-
-              {wishlist.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleAddAllToCart}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-xs self-start sm:self-auto"
-                >
-                  <ShoppingCart className="w-4 h-4 text-white" />
-                  <span>{isEn ? 'Add all to cart' : 'Thêm tất cả vào giỏ hàng'}</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-white/20 text-white font-mono text-[11px] font-bold tabular-nums">
-                    {wishlist.length}
-                  </span>
-                </button>
-              )}
             </div>
 
             {/* Quick Category Strip - Airbnb clean line style */}
             <div className="relative w-full flex items-center group">
               {/* Left Scroll Button */}
               {canScrollLeft && (
-                <div className="absolute left-0 top-0 bottom-0 z-10 flex items-center pr-4 bg-gradient-to-r from-white via-white/90 to-transparent">
+                <div className="absolute left-0 top-0 bottom-0 z-10 flex items-center pr-2 bg-white/90">
                   <button
                     type="button"
                     onClick={() => handleScroll('left')}
@@ -317,7 +278,7 @@ export function Wishlist() {
 
               {/* Right Scroll Button */}
               {canScrollRight && (
-                <div className="absolute right-0 top-0 bottom-0 z-10 flex items-center pl-4 bg-gradient-to-l from-white via-white/90 to-transparent">
+                <div className="absolute right-0 top-0 bottom-0 z-10 flex items-center pl-2 bg-white/90">
                   <button
                     type="button"
                     onClick={() => handleScroll('right')}
@@ -460,13 +421,6 @@ export function Wishlist() {
           )}
         </section>
       </div>
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 text-sm border border-slate-700 animate-in fade-in duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
     </main>
   );
 }
