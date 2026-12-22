@@ -331,7 +331,7 @@ class AssistantRepository {
     );
 
     if (body is! List) return const [];
-    return _decodeMessages(body);
+    return _decodeMessages(body).reversed.toList();
   }
 
   static const _guestKey='ai.guest.thread.v1';
@@ -358,15 +358,21 @@ class AssistantRepository {
   @visibleForTesting
   List<AiMessageModel> decodeHistoryMessages(List body) => _decodeMessages(body);
 
+  bool _hasToolCalls(Object? raw) {
+    if (raw == null) return false;
+    if (raw is List) return raw.isNotEmpty;
+    final text = raw.toString().trim();
+    return text.isNotEmpty && text != '[]';
+  }
+
   List<AiMessageModel> _decodeMessages(List body) {
     final decoded = <AiMessageModel>[];
     for (final raw in body.whereType<Map>()) {
       final map = Map<String, dynamic>.from(raw);
-      final roleRaw = (_asString(map['role']) ?? 'assistant').toLowerCase();
-      if (roleRaw == 'tool') continue;
+      final roleRaw = (_asString(map['role']) ?? '').toLowerCase();
+      if (roleRaw != 'user' && roleRaw != 'assistant') continue;
       final role = roleRaw == 'user' ? AiRole.user : AiRole.assistant;
-      final toolCalls = _asString(map['toolCalls'])?.trim() ?? '';
-      if (role == AiRole.assistant && toolCalls.isNotEmpty) {
+      if (role == AiRole.assistant && _hasToolCalls(map['toolCalls'])) {
         continue;
       }
       final cardsRaw = historyCards(map);

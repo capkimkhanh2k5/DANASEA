@@ -4,11 +4,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -26,10 +28,12 @@ import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundExce
 import com.danasea.backend.modules.service.domain.ports.ServiceAvailabilityPort;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.ObjectMapper;
 
+@Slf4j
 @Component
 public class RequestBookingConfirmationTool implements ConversationAwareToolExecutor {
 
@@ -203,7 +207,31 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         if (option == null) return error("OPTION_UNAVAILABLE", "The selected option is not active for this service");
         var slot = option.slots().stream().filter(item -> item.id().equals(slotId)).findFirst().orElse(null);
         if (slot == null) return error("SLOT_UNAVAILABLE", "The selected slot is not currently bookable for the party");
-        String canonicalDate = LocalDateTime.of(slot.date(), slot.start()).toString();
+        LocalDate slotDate = slot.date() != null ? slot.date() : from;
+        if (slotDate.isBefore(today)) {
+            throw new IllegalArgumentException("date cannot be in the past");
+        }
+        if (slotDate.isAfter(today.plusDays(TravelContext.BOOKING_HORIZON_DAYS))) {
+            return error("DATE_OUT_OF_BOOKING_HORIZON",
+                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)");
+        }
+        String canonicalDate = LocalDateTime.of(slotDate, slot.start()).toString();
+        long daysAhead = ChronoUnit.DAYS.between(today, slotDate);
+        String forecastTier = TravelContext.resolveWeatherForecastTier(slotDate);
+        Map<String, Object> weatherAssessment = buildWeatherAssessment(service, slot, daysAhead, forecastTier);
+        if (isWeatherUnsafe(weatherAssessment)) {
+            Map<String, Object> unsafePayload = new LinkedHashMap<>();
+            unsafePayload.put("error", "SLOT_WEATHER_UNSAFE");
+            unsafePayload.put("message", messages.get("ai.booking.weather_unsafe", language));
+            unsafePayload.put("serviceId", serviceId);
+            unsafePayload.put("slotId", slotId);
+            unsafePayload.put("date", canonicalDate);
+            unsafePayload.put("weatherForecastTier", forecastTier);
+            unsafePayload.put("weatherAssessment", weatherAssessment);
+            unsafePayload.put("alternativeSlots", findSafeAlternativeSlots(service, option, slotId, today));
+            return objectMapper.writeValueAsString(unsafePayload);
+        }
+
         List<Integer> grouping = "PER_PACKAGE".equals(option.pricingUnit())
                 ? ParticipantGrouping.propose(participants, option.maxPaxPerPackage(), option.quantity()) : List.of();
         ConfirmationCard card = ConfirmationCard.builder().id(UUID.randomUUID().toString()).conversationId(conversationId).ownerId(ownerId)
@@ -211,10 +239,6 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
                 .price(option.unitPrice()).quantity(option.quantity()).participantsPerPackage(grouping).date(canonicalDate)
                 .status(ConfirmationCard.STATUS_PENDING).createdAt(LocalDateTime.now()).locale(language.code()).build();
         cardStorePort.save(card);
-        LocalDate slotDate = slot.date() != null ? slot.date() : from;
-        long daysAhead = ChronoUnit.DAYS.between(today, slotDate);
-        String forecastTier = resolveForecastTier(daysAhead);
-        Map<String, Object> weatherAssessment = buildWeatherAssessment(service, slot, daysAhead, forecastTier);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("status", STATUS_CONFIRMATION_PENDING);
@@ -237,14 +261,47 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         return objectMapper.writeValueAsString(payload);
     }
 
-    private static String resolveForecastTier(long daysAhead) {
-        if (daysAhead > TravelContext.WEATHER_FORECAST_HORIZON_DAYS) {
-            return "WAITING_FOR_FORECAST_BEYOND_16_DAYS";
+    private static boolean isWeatherUnsafe(Map<String, Object> weatherAssessment) {
+        if (weatherAssessment == null) {
+            return false;
         }
-        if (daysAhead >= TravelContext.PROVISIONAL_WEATHER_START_DAYS) {
-            return "PROVISIONAL_9_TO_16_DAYS";
+        Object status = weatherAssessment.get("status");
+        Object alertLevel = weatherAssessment.get("alertLevel");
+        return "UNSAFE".equalsIgnoreCase(status == null ? null : status.toString())
+                || "RED".equalsIgnoreCase(alertLevel == null ? null : alertLevel.toString());
+    }
+
+    private List<Map<String, Object>> findSafeAlternativeSlots(
+            PublishedService service, AiCatalogReadApi.Option option, UUID excludedSlotId, LocalDate today) {
+        if (travelWeatherPort == null || option == null || option.slots() == null) {
+            return List.of();
         }
-        return "FULL_FORECAST";
+        LocalDate horizonEnd = today.plusDays(TravelContext.BOOKING_HORIZON_DAYS);
+        List<Map<String, Object>> alternatives = new ArrayList<>();
+        int checked = 0;
+        for (Slot candidate : option.slots()) {
+            if (candidate == null || candidate.id() == null || candidate.id().equals(excludedSlotId)) continue;
+            if (candidate.date() == null || candidate.date().isBefore(today) || candidate.date().isAfter(horizonEnd)) continue;
+            if (checked++ >= 6 || alternatives.size() >= 3) break;
+            try {
+                TravelWeatherPort.Assessment alt = travelWeatherPort.assess(service, candidate);
+                if (alt != null && alt.acceptable()) {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("slotId", candidate.id());
+                    entry.put("slotCode", DisplayCodeFormatter.format(candidate.id(), DisplayCodeFormatter.PREFIX_SLOT));
+                    entry.put("date", candidate.date().toString());
+                    if (candidate.start() != null) entry.put("start", candidate.start().toString());
+                    if (candidate.end() != null) entry.put("end", candidate.end().toString());
+                    entry.put("availableQuantity", candidate.availableQuantity());
+                    if (alt.assessmentColour() != null) entry.put("alertLevel", alt.assessmentColour());
+                    alternatives.add(entry);
+                }
+            } catch (RuntimeException exception) {
+                log.warn("Failed to evaluate alternative slot {} for service {}: {}",
+                        candidate.id(), service.id(), exception.getMessage());
+            }
+        }
+        return List.copyOf(alternatives);
     }
 
     private Map<String, Object> buildWeatherAssessment(
@@ -252,8 +309,9 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("daysAhead", daysAhead);
         summary.put("forecastTier", forecastTier);
+        boolean beyondHorizon = daysAhead > TravelContext.WEATHER_FORECAST_HORIZON_DAYS;
         boolean provisionalWindow = daysAhead >= TravelContext.PROVISIONAL_WEATHER_START_DAYS
-                && daysAhead <= TravelContext.WEATHER_FORECAST_HORIZON_DAYS;
+                && !beyondHorizon;
         if (travelWeatherPort != null) {
             try {
                 TravelWeatherPort.Assessment assessment = travelWeatherPort.assess(service, slot);
@@ -267,14 +325,15 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
                     if (assessment.dataCoverage() != null) summary.put("dataCoverage", assessment.dataCoverage());
                     return summary;
                 }
-            } catch (RuntimeException ignored) {
-                // Weather assessment failure must not block confirmation card creation.
+            } catch (RuntimeException exception) {
+                log.warn("Weather assessment failed for booking confirmation service={} slot={}: {}",
+                        service.id(), slot.id(), exception.getMessage());
             }
-            summary.put("status", "UNKNOWN");
+            summary.put("status", beyondHorizon ? "WAITING_FOR_FORECAST" : "UNKNOWN");
             summary.put("provisional", provisionalWindow);
             return summary;
         }
-        String status = daysAhead > TravelContext.WEATHER_FORECAST_HORIZON_DAYS
+        String status = beyondHorizon
                 ? "WAITING_FOR_FORECAST"
                 : (provisionalWindow ? "PROVISIONAL" : "UNVERIFIED");
         summary.put("status", status);

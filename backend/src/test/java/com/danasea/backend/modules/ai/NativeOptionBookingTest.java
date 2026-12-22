@@ -161,4 +161,81 @@ class NativeOptionBookingTest {
                 """.formatted(serviceId, optionId, slot30, day91), conversation));
         assertThat(outDay91.path("error").asText()).isEqualTo("DATE_OUT_OF_BOOKING_HORIZON");
     }
+
+    @Test void confirmationToolRejectsRedUnsafeSlotWithAlternativesWithoutSavingCard() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+        LocalDate day1 = LocalDate.now(TravelContext.ZONE).plusDays(1);
+        LocalDate day2 = LocalDate.now(TravelContext.ZONE).plusDays(2);
+        UUID altSlotId = UUID.randomUUID();
+        var opt = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(
+                        new Slot(slotId, day1, LocalTime.of(9, 0), LocalTime.of(10, 0), 10),
+                        new Slot(altSlotId, day2, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)),
+                2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt)));
+        when(weatherPort.assess(any(), any())).thenAnswer(invocation -> {
+            Slot assessed = invocation.getArgument(1);
+            if (assessed != null && assessed.id().equals(slotId)) {
+                return new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Sóng lớn nguy hiểm", "FULL");
+            }
+            return new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL");
+        });
+
+        var out = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slotId, day1), conversation));
+
+        assertThat(out.path("error").asText()).isEqualTo("SLOT_WEATHER_UNSAFE");
+        assertThat(out.path("weatherForecastTier").asText()).isEqualTo("FULL_FORECAST");
+        assertThat(out.path("weatherAssessment").path("alertLevel").asText()).isEqualTo("RED");
+        assertThat(out.path("alternativeSlots").size()).isEqualTo(1);
+        assertThat(out.path("alternativeSlots").get(0).path("slotId").asText()).isEqualTo(altSlotId.toString());
+        verify(store, never()).save(any());
+    }
+
+    @Test void confirmBookingUseCaseBlocksRedUnsafeSlotBeforeCreatingHold() {
+        stored();
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var opt = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 2, new BigDecimal("1000000"), "Guide",
+                List.of(new Slot(slotId, date, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt)));
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Biển động mạnh", "FULL"));
+        confirm.setTravelWeatherPort(weatherPort);
+
+        var result = confirm.execute("card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("weather_unsafe");
+        assertThat(result.get("reason")).isEqualTo("SLOT_WEATHER_UNSAFE");
+        assertThat(card.getStatus()).isEqualTo(ConfirmationCard.STATUS_CANCELLED);
+        verifyNoInteractions(holds);
+    }
+
+    @Test void confirmationToolFallsBackToWaitingForForecastWhenWeatherThrowsBeyond16Days() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+        LocalDate day30 = LocalDate.now(TravelContext.ZONE).plusDays(30);
+        UUID slot30 = UUID.randomUUID();
+        var opt30 = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(new Slot(slot30, day30, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt30)));
+        when(weatherPort.assess(any(), any())).thenThrow(new RuntimeException("weather upstream timeout"));
+
+        var outDay30 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slot30, day30), conversation));
+
+        assertThat(outDay30.path("status").asText()).isEqualTo("CONFIRMATION_PENDING");
+        assertThat(outDay30.path("weatherForecastTier").asText()).isEqualTo("WAITING_FOR_FORECAST_BEYOND_16_DAYS");
+        assertThat(outDay30.path("weatherAssessment").path("status").asText()).isEqualTo("WAITING_FOR_FORECAST");
+    }
 }

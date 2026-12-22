@@ -22,7 +22,7 @@ public interface JpaAiMessageRepository extends JpaRepository<AiMessageJpaEntity
                 m.role = com.danasea.backend.modules.ai.domain.models.AiMessageRole.USER
                 OR (
                   m.role = com.danasea.backend.modules.ai.domain.models.AiMessageRole.ASSISTANT
-                  AND (m.toolCalls IS NULL OR TRIM(m.toolCalls) = '')
+                  AND (m.toolCalls IS NULL OR TRIM(m.toolCalls) = '' OR TRIM(m.toolCalls) = '[]')
                   AND (
                     (m.content IS NOT NULL AND TRIM(m.content) <> '')
                     OR (m.responsePayload IS NOT NULL AND TRIM(m.responsePayload) <> '')

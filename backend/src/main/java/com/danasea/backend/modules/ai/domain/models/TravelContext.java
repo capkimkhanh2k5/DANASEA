@@ -76,4 +76,34 @@ public record TravelContext(String query, UUID categoryId, BigDecimal totalBudge
                     "Itinerary planning and direct weather checks must be within 16 days from today; individual services can still be searched and booked up to 90 days ahead");
         }
     }
+
+    public static String resolveWeatherForecastTier(LocalDate targetDate) {
+        if (targetDate == null) {
+            return "FULL_FORECAST";
+        }
+        LocalDate today = LocalDate.now(ZONE);
+        if (targetDate.isAfter(today.plusDays(WEATHER_FORECAST_HORIZON_DAYS))) {
+            return "WAITING_FOR_FORECAST_BEYOND_16_DAYS";
+        }
+        if (!targetDate.isBefore(today.plusDays(PROVISIONAL_WEATHER_START_DAYS))) {
+            return "PROVISIONAL_9_TO_16_DAYS";
+        }
+        return "FULL_FORECAST";
+    }
+
+    public static String resolveWeatherForecastTier(LocalDate from, LocalDate to) {
+        LocalDate today = LocalDate.now(ZONE);
+        LocalDate effectiveFrom = from != null ? from : today;
+        LocalDate effectiveTo = to != null ? to : effectiveFrom;
+        if (effectiveFrom.isAfter(today.plusDays(WEATHER_FORECAST_HORIZON_DAYS))) {
+            return "WAITING_FOR_FORECAST_BEYOND_16_DAYS";
+        }
+        if (effectiveTo.isAfter(today.plusDays(WEATHER_FORECAST_HORIZON_DAYS))) {
+            return "MIXED_WITH_BEYOND_16_DAYS";
+        }
+        if (!effectiveTo.isBefore(today.plusDays(PROVISIONAL_WEATHER_START_DAYS))) {
+            return "PROVISIONAL_9_TO_16_DAYS";
+        }
+        return "FULL_FORECAST";
+    }
 }

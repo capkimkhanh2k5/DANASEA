@@ -182,6 +182,9 @@ public class DiscoverServicesUseCase {
         LocalDate today = LocalDate.now(TravelContext.ZONE);
         if (context.to().isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
             limitations.add("WEATHER_FORECAST_UNAVAILABLE_BEYOND_16_DAYS");
+            if (context.weatherSafeOnly()) {
+                limitations.add("WEATHER_SAFE_FILTER_UNVERIFIED_BEYOND_16_DAYS");
+            }
         }
         if (!context.to().isBefore(today.plusDays(TravelContext.PROVISIONAL_WEATHER_START_DAYS))
                 && !context.from().isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {

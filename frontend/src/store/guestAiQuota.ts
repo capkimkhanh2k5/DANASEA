@@ -45,9 +45,18 @@ export interface BackendAiMessageRecord {
   id: string;
   role: string;
   content?: string | null;
-  toolCalls?: string | null;
+  toolCalls?: string | unknown[] | null;
   createdAt?: string;
   responsePayload?: string | null;
+}
+
+function hasToolCalls(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 && trimmed !== '[]';
+  }
+  return false;
 }
 
 const defaultStorage = (): StorageLike | null => {
@@ -150,7 +159,7 @@ export function mapHistoryMessagesToChatMessages(
     const entry = chronological[idx];
     if (!entry || (entry.role !== 'USER' && entry.role !== 'ASSISTANT')) continue;
     // Skip intermediate LLM tool-call rows stored as ASSISTANT with toolCalls and empty content.
-    if (entry.role === 'ASSISTANT' && typeof entry.toolCalls === 'string' && entry.toolCalls.trim().length > 0) {
+    if (entry.role === 'ASSISTANT' && hasToolCalls(entry.toolCalls)) {
       continue;
     }
     let cards: PersistedChatMessage['cards'];

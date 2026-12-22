@@ -222,4 +222,35 @@ describe('guestAiQuota — 5 free turns before sign-in', () => {
       ['m-user', 'm-card-only', 'm-final']
     );
   });
+
+  it('keeps ASSISTANT messages when toolCalls is empty array string or array, and filters empty-card payloads with blank content', () => {
+    const mapped = mapHistoryMessagesToChatMessages([
+      {
+        id: 'm-ok-arr-str',
+        role: 'ASSISTANT',
+        content: 'Chào bạn!',
+        toolCalls: '[]',
+        createdAt: '2026-12-22T10:21:02Z',
+      },
+      {
+        id: 'm-ok-arr-raw',
+        role: 'ASSISTANT',
+        content: 'Tôi có thể giúp gì?',
+        toolCalls: [],
+        createdAt: '2026-12-22T10:21:01Z',
+      },
+      {
+        id: 'm-empty-cards',
+        role: 'ASSISTANT',
+        content: '   ',
+        responsePayload: JSON.stringify({ responseStatus: 'ANSWERED', cards: [] }),
+        createdAt: '2026-12-22T10:21:00Z',
+      },
+    ]);
+
+    assert.deepEqual(
+      mapped.map((m) => m.id),
+      ['m-ok-arr-raw', 'm-ok-arr-str']
+    );
+  });
 });

@@ -115,7 +115,7 @@ export interface AssistantHistoryMessageRecord {
   conversationId?: string;
   role: 'USER' | 'ASSISTANT' | 'TOOL' | string;
   content: string | null;
-  toolCalls?: string | null;
+  toolCalls?: string | unknown[] | null;
   responsePayload?: string | null;
   createdAt?: string;
 }

@@ -18,10 +18,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 @RequiredArgsConstructor
 public class ChatHistoryService {
+
+    private static final ObjectMapper PAYLOAD_MAPPER = JsonMapper.builder().build();
 
     private final JpaAiConversationRepository conversationRepository;
     private final JpaAiMessageRepository messageRepository;
@@ -182,12 +187,33 @@ public class ChatHistoryService {
         if (message.getRole() != AiMessageRole.ASSISTANT) {
             return false;
         }
-        if (message.getToolCalls() != null && !message.getToolCalls().isBlank()) {
-            return false;
+        String rawToolCalls = message.getToolCalls();
+        if (rawToolCalls != null) {
+            String trimmedToolCalls = rawToolCalls.trim();
+            if (!trimmedToolCalls.isEmpty() && !"[]".equals(trimmedToolCalls)) {
+                return false;
+            }
         }
         boolean hasText = message.getContent() != null && !message.getContent().isBlank();
-        boolean hasPayload = message.getResponsePayload() != null && !message.getResponsePayload().isBlank();
-        return hasText || hasPayload;
+        return hasText || hasDisplayablePayload(message.getResponsePayload());
+    }
+
+    private static boolean hasDisplayablePayload(String payload) {
+        if (payload == null || payload.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode root = PAYLOAD_MAPPER.readTree(payload);
+            if (root != null && root.isObject()) {
+                JsonNode cards = root.get("cards");
+                if (cards != null && cards.isArray()) {
+                    return !cards.isEmpty();
+                }
+            }
+            return true;
+        } catch (Exception ignored) {
+            return true;
+        }
     }
 
     @Transactional(readOnly = true)

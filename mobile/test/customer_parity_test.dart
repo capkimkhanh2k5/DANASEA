@@ -230,7 +230,11 @@ void main() {
         'responsePayload': '{"cards":[{"id":"c1","type":"SERVICE_LIST"}]}',
       },
       {'id': 'a-ok', 'role': 'ASSISTANT', 'content': 'Đây là danh sách dịch vụ.'},
+      {'id': 'a-arr-str', 'role': 'ASSISTANT', 'content': 'Tin nhắn hợp lệ 1', 'toolCalls': '[]'},
+      {'id': 'a-arr-raw', 'role': 'ASSISTANT', 'content': 'Tin nhắn hợp lệ 2', 'toolCalls': []},
+      {'id': 'a-empty-cards', 'role': 'ASSISTANT', 'content': ' ', 'responsePayload': '{"cards":[]}'},
+      {'id': 'sys-row', 'role': 'SYSTEM', 'content': 'internal'},
     ]);
-    expect(decoded.map((m) => m.id).toList(), ['u1', 'a-card', 'a-ok']);
+    expect(decoded.map((m) => m.id).toList(), ['u1', 'a-card', 'a-ok', 'a-arr-str', 'a-arr-raw']);
   });
 }

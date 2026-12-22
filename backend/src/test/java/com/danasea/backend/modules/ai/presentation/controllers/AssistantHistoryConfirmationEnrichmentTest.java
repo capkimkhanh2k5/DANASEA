@@ -251,6 +251,22 @@ class AssistantHistoryConfirmationEnrichmentTest {
         toolMsg.setContent("{\"status\":\"AVAILABLE\"}");
         toolMsg.setCreatedAt(OffsetDateTime.now());
 
+        AiMessageJpaEntity blankPayloadAssistant = new AiMessageJpaEntity();
+        blankPayloadAssistant.setId(UUID.randomUUID());
+        blankPayloadAssistant.setConversationId(conversationId);
+        blankPayloadAssistant.setRole(AiMessageRole.ASSISTANT);
+        blankPayloadAssistant.setContent("   ");
+        blankPayloadAssistant.setResponsePayload("{\"responseStatus\":\"ANSWERED\",\"cards\":[]}");
+        blankPayloadAssistant.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity emptyArrayToolCallsMsg = new AiMessageJpaEntity();
+        emptyArrayToolCallsMsg.setId(UUID.randomUUID());
+        emptyArrayToolCallsMsg.setConversationId(conversationId);
+        emptyArrayToolCallsMsg.setRole(AiMessageRole.ASSISTANT);
+        emptyArrayToolCallsMsg.setContent("Xin chào! Tôi có thể hỗ trợ gì cho bạn?");
+        emptyArrayToolCallsMsg.setToolCalls("[]");
+        emptyArrayToolCallsMsg.setCreatedAt(OffsetDateTime.now());
+
         AiMessageJpaEntity cardOnlyAssistant = new AiMessageJpaEntity();
         cardOnlyAssistant.setId(UUID.randomUUID());
         cardOnlyAssistant.setConversationId(conversationId);
@@ -262,12 +278,12 @@ class AssistantHistoryConfirmationEnrichmentTest {
         AiMessageJpaEntity realAssistant = assistantMessage("{\"cards\":[]}");
 
         when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
-                .thenReturn(List.of(realAssistant, cardOnlyAssistant, toolMsg, blankAssistantMsg, intermediateToolCallMsg, userMsg));
+                .thenReturn(List.of(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, blankPayloadAssistant, toolMsg, blankAssistantMsg, intermediateToolCallMsg, userMsg));
 
         ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
 
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
-        assertThat(response.getBody()).containsExactly(realAssistant, cardOnlyAssistant, userMsg);
+        assertThat(response.getBody()).containsExactly(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, userMsg);
     }
 
     private AiMessageJpaEntity assistantMessage(String payload) {

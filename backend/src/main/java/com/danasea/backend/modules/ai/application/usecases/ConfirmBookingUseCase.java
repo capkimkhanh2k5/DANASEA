@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
 import com.danasea.backend.modules.ai.application.ports.ConfirmationOutcomePort;
+import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
 import com.danasea.backend.modules.ai.domain.models.ParticipantGrouping;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemDto;
@@ -45,7 +46,13 @@ public class ConfirmBookingUseCase {
     private final ServiceAvailabilityPort serviceAvailabilityPort;
     private final AiCatalogReadApi catalog;
     private ConfirmationOutcomePort durableOutcomes;
+    private TravelWeatherPort travelWeatherPort;
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    public void setTravelWeatherPort(TravelWeatherPort travelWeatherPort) {
+        this.travelWeatherPort = travelWeatherPort;
+    }
 
     @Autowired
     void setLocalizedMessageService(LocalizedMessageService messages) {
@@ -164,13 +171,14 @@ public class ConfirmBookingUseCase {
             card.markCancelled(); cardStorePort.save(card);
             return Map.of("status", "refresh_required", "message", "Select an active option and request a new confirmation card.");
         }
+        AiCatalogReadApi.PublishedService snapshot = null;
         AiCatalogReadApi.Option currentOption = null;
         ServiceDetailResult serviceDetail = null;
         List<String> availableDates;
         BigDecimal currentPrice;
         if (catalog != null) {
             LocalDate from = LocalDate.parse(card.getDate().substring(0, 10));
-            var snapshot = catalog.find(card.getServiceId(), new AiCatalogReadApi.Query(null, null, from, from.plusDays(7),
+            snapshot = catalog.find(card.getServiceId(), new AiCatalogReadApi.Query(null, null, from, from.plusDays(7),
                     card.getParticipantsCount(), null, null, null, 1, language == null ? SupportedLanguage.VI : language));
             currentOption = snapshot.options().stream().filter(option -> option.id().equals(card.getOptionId())).findFirst().orElse(null);
             currentPrice = currentOption == null ? null : currentOption.unitPrice();
@@ -290,6 +298,35 @@ public class ConfirmBookingUseCase {
             response.put("priceChanged", priceChanged);
             response.put("slotChanged", !slotAvailable);
             return response;
+        }
+
+        if (catalog != null && snapshot != null && currentOption != null && travelWeatherPort != null) {
+            var matchedSlot = currentOption.slots().stream()
+                    .filter(slot -> slot.id().equals(card.getSlotId()))
+                    .findFirst()
+                    .orElse(null);
+            if (matchedSlot != null) {
+                try {
+                    var assessment = travelWeatherPort.assess(snapshot, matchedSlot);
+                    if (assessment != null && ("UNSAFE".equalsIgnoreCase(assessment.status())
+                            || "RED".equalsIgnoreCase(assessment.assessmentColour()))) {
+                        card.markCancelled();
+                        cardStorePort.save(card);
+                        Map<String, Object> unsafeResponse = new HashMap<>();
+                        unsafeResponse.put("status", "weather_unsafe");
+                        unsafeResponse.put("reason", "SLOT_WEATHER_UNSAFE");
+                        unsafeResponse.put("cardId", cardId);
+                        unsafeResponse.put("message", localizedOrLegacy(
+                                "ai.booking.weather_unsafe",
+                                "The selected slot currently has a RED marine weather alert and cannot be held. Please choose another departure.",
+                                language));
+                        return unsafeResponse;
+                    }
+                } catch (RuntimeException exception) {
+                    log.warn("Weather check failed during booking confirmation card={} slot={}: {}",
+                            cardId, card.getSlotId(), exception.getMessage());
+                }
+            }
         }
 
         BookingHoldResult hold = null;
