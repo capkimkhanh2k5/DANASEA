@@ -170,20 +170,18 @@ class VendorServiceVideoControllerTest {
 
         String confirmedUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/" + serviceId + "/videos/clip.mp4";
         when(uploadServiceVideoUseCase.confirmDirectUpload(
-                serviceId, vendorId, confirmedUrl, "services/" + serviceId + "/videos/clip", "1", "sig-ok", 4096L))
+                serviceId, vendorId, "services/" + serviceId + "/videos/clip", "1", "sig-ok"))
                 .thenReturn(confirmedUrl);
 
         mockMvc.perform(put("/api/vendor/services/" + serviceId + "/video")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "secureUrl": "%s",
                                   "publicId": "services/%s/videos/clip",
                                   "version": "1",
-                                  "signature": "sig-ok",
-                                  "bytes": 4096
+                                  "signature": "sig-ok"
                                 }
-                                """.formatted(confirmedUrl, serviceId))
+                                """.formatted(serviceId))
                         .with(user(userId.toString()).roles("VENDOR")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.serviceId").value(serviceId.toString()))
@@ -199,7 +197,7 @@ class VendorServiceVideoControllerTest {
 
         mockMvc.perform(put("/api/vendor/services/" + serviceId + "/video")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"secureUrl\":\"x\",\"publicId\":\"y\",\"version\":\"1\",\"signature\":\"z\",\"bytes\":100}")
+                        .content("{\"publicId\":\"y\",\"version\":\"1\",\"signature\":\"z\"}")
                         .with(user(UUID.randomUUID().toString()).roles("CUSTOMER")))
                 .andExpect(status().isForbidden());
     }

@@ -514,6 +514,7 @@ export function Explore() {
                     posterUrl={getHeroImageUrl(spot.bgImageUrl || spot.imageUrl)}
                     fallbackPosterUrl={FALLBACK_HERO_IMAGE}
                     posterSizes="100vw"
+                    posterCropOptions={{ aspectRatio: '16:9', crop: 'fill', gravity: 'auto' }}
                     alt={spot.name}
                     mode="viewport"
                     isActive={isCurrent}

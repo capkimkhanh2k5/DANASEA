@@ -137,6 +137,7 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                     videoUrl={item.videoUrl}
                     posterUrl={item.imageUrl}
                     fallbackPosterUrl={FALLBACK_CARD_IMAGE}
+                    posterCropOptions={{ aspectRatio: '3:2', crop: 'fill', gravity: 'auto' }}
                     alt={title}
                     mode="hover-or-tap"
                     showPreviewBadge

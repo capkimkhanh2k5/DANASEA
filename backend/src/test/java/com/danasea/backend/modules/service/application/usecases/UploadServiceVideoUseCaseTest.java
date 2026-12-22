@@ -201,40 +201,37 @@ class UploadServiceVideoUseCaseTest {
     }
 
     @Test
-    void confirmsVerifiedDirectUploadSavesDbAndDeletesOldVideo() {
+    void confirmsVerifiedDirectUploadSavesCanonicalUrlAndDeletesOldVideo() {
         String previousUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/old.mp4";
-        String secureUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v99/services/" + serviceId + "/videos/clip.mp4";
+        String canonicalUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v99/services/" + serviceId + "/videos/clip.mp4";
         String publicId = "services/" + serviceId + "/videos/clip";
         serviceEntity.setVideoUrl(previousUrl);
 
         when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
         when(serviceRepository.findByIdForUpdate(serviceId)).thenReturn(Optional.of(serviceEntity));
-        when(fileStoragePort.verifyUploadedVideo(
-                publicId, "99", "valid-sig", secureUrl, "services/" + serviceId + "/videos"))
-                .thenReturn(true);
+        when(fileStoragePort.verifyAndResolveUploadedVideo(
+                publicId, "99", "valid-sig", "services/" + serviceId + "/videos", 30L * 1024 * 1024))
+                .thenReturn(Optional.of(canonicalUrl));
 
         String result = useCase.confirmDirectUpload(
-                serviceId, vendorId, secureUrl, publicId, "99", "valid-sig", 5_000_000L);
+                serviceId, vendorId, publicId, "99", "valid-sig");
 
-        assertEquals(secureUrl, result);
-        assertEquals(secureUrl, serviceEntity.getVideoUrl());
+        assertEquals(canonicalUrl, result);
+        assertEquals(canonicalUrl, serviceEntity.getVideoUrl());
         verify(serviceRepository).save(serviceEntity);
         verify(fileStoragePort).deleteFile(previousUrl);
     }
 
     @Test
-    void rejectsDirectUploadWithInvalidSignatureOrOversizedBytes() {
-        String secureUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v99/services/" + serviceId + "/videos/clip.mp4";
+    void rejectsDirectUploadWhenAuthoritativeVerificationFails() {
         String publicId = "services/" + serviceId + "/videos/clip";
 
-        assertThrows(InvalidFileTypeException.class, () -> useCase.confirmDirectUpload(
-                serviceId, vendorId, secureUrl, publicId, "99", "sig", 31L * 1024 * 1024));
-
         when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
-        when(fileStoragePort.verifyUploadedVideo(any(), any(), any(), any(), any())).thenReturn(false);
+        when(fileStoragePort.verifyAndResolveUploadedVideo(any(), any(), any(), any(), anyLong()))
+                .thenReturn(Optional.empty());
 
         assertThrows(InvalidFileTypeException.class, () -> useCase.confirmDirectUpload(
-                serviceId, vendorId, secureUrl, publicId, "99", "tampered", 2_000_000L));
+                serviceId, vendorId, publicId, "99", "tampered"));
         verify(serviceRepository, never()).save(any());
     }
 

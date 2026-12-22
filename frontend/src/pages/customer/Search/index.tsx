@@ -1431,6 +1431,7 @@ export function Search() {
                             videoUrl={service.videoUrl}
                             posterUrl={service.imageUrl}
                             fallbackPosterUrl={FALLBACK_CARD_IMAGE}
+                            posterCropOptions={{ aspectRatio: '3:2', crop: 'fill', gravity: 'auto' }}
                             alt={(language === 'en' && service.nameEn) ? service.nameEn : service.name}
                             mode="hover-or-tap"
                             showPreviewBadge

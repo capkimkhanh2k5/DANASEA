@@ -45,15 +45,16 @@ public interface FileStoragePort {
     }
 
     /**
-     * Verifies Cloudinary's upload response signature, cloud origin, and expected asset folder.
+     * Verifies Cloudinary's upload response signature and authoritative remote resource metadata
+     * (resource type, format, size within limit, version), returning the canonical CDN URL.
      */
-    default boolean verifyUploadedVideo(
+    default java.util.Optional<String> verifyAndResolveUploadedVideo(
             String publicId,
             String version,
             String signature,
-            String secureUrl,
-            String expectedFolder) {
-        return false;
+            String expectedFolder,
+            long maxBytes) {
+        return java.util.Optional.empty();
     }
 
     /**

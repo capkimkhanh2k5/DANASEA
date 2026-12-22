@@ -67,11 +67,9 @@ public class VendorServiceVideoController {
         String videoUrl = uploadServiceVideoUseCase.confirmDirectUpload(
                 serviceId,
                 vendorId,
-                request.secureUrl(),
                 request.publicId(),
                 request.version(),
-                request.signature(),
-                request.bytes()
+                request.signature()
         );
         return ResponseEntity.ok(new ServiceVideoResponse(serviceId, videoUrl));
     }

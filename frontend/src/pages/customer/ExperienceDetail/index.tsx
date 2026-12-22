@@ -750,7 +750,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={idx === 0 ? getDetailMainImageUrl(img) : getDetailTileImageUrl(img)}
-                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      srcSet={
+                        idx === 0
+                          ? getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })
+                          : getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })
+                      }
                       sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 1}`}
                       loading={idx === 0 ? 'eager' : 'lazy'}
@@ -787,7 +791,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={getDetailTileImageUrl(img)}
-                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      srcSet={getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })}
                       sizes="(max-width: 768px) 100vw, 50vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
                       loading="lazy"
@@ -824,7 +828,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   >
                     <img
                       src={getDetailTileImageUrl(img)}
-                      srcSet={getCloudinarySrcSet(img, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                      srcSet={getCloudinarySrcSet(img, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })}
                       sizes="(max-width: 768px) 100vw, 25vw"
                       alt={`${service.name} - Ảnh ${idx + 2}`}
                       loading="lazy"
@@ -855,7 +859,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div key={sIdx} className="w-full h-full shrink-0 relative overflow-hidden flex items-center justify-center bg-slate-900">
                       <img
                         src={sIdx === 1 ? getDetailMainImageUrl(imgUrl) : getDetailTileImageUrl(imgUrl)}
-                        srcSet={getCloudinarySrcSet(imgUrl, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })}
+                        srcSet={
+                          sIdx === 1
+                            ? getCloudinarySrcSet(imgUrl, [480, 768, 1200], { crop: 'limit', quality: 'auto:good' })
+                            : getCloudinarySrcSet(imgUrl, [320, 480, 600, 900], { aspectRatio: '4:3', crop: 'fill', gravity: 'auto', quality: 'auto:good' })
+                        }
                         sizes="100vw"
                         alt={`${service.name} - slide ${sIdx + 1}`}
                         className="w-full h-full object-cover select-none"

@@ -141,11 +141,9 @@ export const vendorService = {
     const confirmRes = await apiClient.put<ServiceVideoDto>(
       `/vendor/services/${serviceId}/video`,
       {
-        secureUrl: uploaded.secure_url,
         publicId: uploaded.public_id,
         version: String(uploaded.version),
         signature: uploaded.signature,
-        bytes: uploaded.bytes ?? file.size,
       }
     );
     onProgress?.(100);
@@ -186,6 +184,7 @@ export const vendorService = {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      timeout: 60_000,
     });
     return res.data;
   },

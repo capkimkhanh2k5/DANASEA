@@ -4,14 +4,19 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.cloudinary.Api;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.Uploader;
 import com.cloudinary.Url;
+import com.cloudinary.api.ApiResponse;
+import com.cloudinary.api.RateLimit;
 import com.danasea.backend.modules.service.domain.exceptions.FileStorageException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,10 +28,31 @@ import static org.mockito.Mockito.*;
 
 class CloudinaryStorageAdapterTest {
 
+    private static final String TEST_CLOUD_NAME = "test-cloud";
+    private static final String TEST_API_KEY = "test-api-key";
+    private static final String TEST_API_SECRET = "test-api-secret";
+
     private Cloudinary cloudinary;
     private Uploader uploader;
     private Url mockUrl;
     private CloudinaryStorageAdapter adapter;
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static final class MapApiResponse extends HashMap implements ApiResponse {
+        private MapApiResponse(Map<?, ?> entries) {
+            super(entries);
+        }
+
+        @Override
+        public Map<String, RateLimit> rateLimits() {
+            return Map.of();
+        }
+
+        @Override
+        public RateLimit apiRateLimit() {
+            return null;
+        }
+    }
 
     @BeforeEach
     void setUp() {
@@ -286,15 +312,22 @@ class CloudinaryStorageAdapterTest {
     @Test
     void shouldGenerateExactCloudinarySignedCdnUrlWithRealSdk() {
         Cloudinary realCloudinary = new Cloudinary(Map.of(
-                "cloud_name", "xmxguqpi",
-                "api_key", "734928193669124",
-                "api_secret", "zXCLYLKCtXr95OQ9GnkkQTPLd_Q",
+                "cloud_name", TEST_CLOUD_NAME,
+                "api_key", TEST_API_KEY,
+                "api_secret", TEST_API_SECRET,
                 "secure", "true"
         ));
         CloudinaryStorageAdapter realAdapter = new CloudinaryStorageAdapter(realCloudinary);
 
-        String unsignedUrl = "https://res.cloudinary.com/xmxguqpi/image/authenticated/v1793625652/danasea_demo_data_package/service_safety_documents/7ebfcb235a6e16b05d2711c6411d95acd8ddd8a993d8734229bad91f3e31baf6.png";
-        String expectedSignedUrl = "https://res.cloudinary.com/xmxguqpi/image/authenticated/s--nos1VThy--/v1793625652/danasea_demo_data_package/service_safety_documents/7ebfcb235a6e16b05d2711c6411d95acd8ddd8a993d8734229bad91f3e31baf6.png";
+        String unsignedUrl = "https://res.cloudinary.com/test-cloud/image/authenticated/v1793625652/danasea_demo_data_package/service_safety_documents/doc-1.png";
+        String expectedSignedUrl = realCloudinary.url()
+                .resourceType("image")
+                .type("authenticated")
+                .secure(true)
+                .signed(true)
+                .version("1793625652")
+                .format("png")
+                .generate("danasea_demo_data_package/service_safety_documents/doc-1");
 
         String result = realAdapter.generateDeliveryUrl(unsignedUrl);
 
@@ -303,7 +336,7 @@ class CloudinaryStorageAdapterTest {
     }
 
     @Test
-    void shouldStreamUploadVideoWithEagerAsyncAndChunkSize() throws IOException {
+    void shouldStreamUploadVideoWithEagerAsyncMp4AndWebmAndChunkSize() throws IOException {
         Path tempVideo = Files.createTempFile("danasea-adapter-test-", ".mp4");
         try {
             Files.write(tempVideo, new byte[] {0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'});
@@ -313,6 +346,8 @@ class CloudinaryStorageAdapterTest {
             String result = adapter.uploadVideo(tempVideo, "promo.mp4", "services/svc-1/videos");
 
             assertEquals(secureUrl, result);
+            assertTrue(CloudinaryStorageAdapter.VIDEO_EAGER_TRANSFORMS.contains("/mp4"));
+            assertTrue(CloudinaryStorageAdapter.VIDEO_EAGER_TRANSFORMS.contains("/webm"));
             verify(uploader).uploadLarge(
                     eq(tempVideo.toFile()),
                     argThat(params ->
@@ -329,35 +364,73 @@ class CloudinaryStorageAdapterTest {
     }
 
     @Test
-    void shouldCreateAndVerifyDirectSignedVideoUploadWithRealSdk() {
-        Cloudinary realCloudinary = new Cloudinary(Map.of(
-                "cloud_name", "xmxguqpi",
-                "api_key", "734928193669124",
-                "api_secret", "zXCLYLKCtXr95OQ9GnkkQTPLd_Q",
+    void shouldCreateAndAuthoritativelyVerifyDirectSignedVideoUpload() throws Exception {
+        Cloudinary realCloudinary = spy(new Cloudinary(Map.of(
+                "cloud_name", TEST_CLOUD_NAME,
+                "api_key", TEST_API_KEY,
+                "api_secret", TEST_API_SECRET,
                 "secure", "true"
-        ));
+        )));
+        Api mockApi = mock(Api.class);
+        Uploader mockUploader = mock(Uploader.class);
+        doReturn(mockApi).when(realCloudinary).api();
+        doReturn(mockUploader).when(realCloudinary).uploader();
+
         CloudinaryStorageAdapter realAdapter = new CloudinaryStorageAdapter(realCloudinary);
         String folder = "services/123/videos";
 
         var sig = realAdapter.createSignedVideoUpload(folder);
-        assertEquals("xmxguqpi", sig.cloudName());
+        assertEquals(TEST_CLOUD_NAME, sig.cloudName());
         assertEquals(folder, sig.folder());
         assertTrue(sig.eagerAsync());
+        assertTrue(sig.eager().contains("/mp4") && sig.eager().contains("/webm"));
         assertNotNull(sig.signature());
-        assertEquals("https://api.cloudinary.com/v1_1/xmxguqpi/video/upload", sig.uploadUrl());
+        assertEquals("https://api.cloudinary.com/v1_1/test-cloud/video/upload", sig.uploadUrl());
 
         String publicId = folder + "/promo_clip";
         String version = "1797920812";
         String validResponseSig = realCloudinary.apiSignRequest(
                 Map.of("public_id", publicId, "version", version),
-                "zXCLYLKCtXr95OQ9GnkkQTPLd_Q"
+                TEST_API_SECRET
         );
-        String secureUrl = "https://res.cloudinary.com/xmxguqpi/video/upload/v" + version + "/" + publicId + ".mp4";
 
-        assertTrue(realAdapter.verifyUploadedVideo(publicId, version, validResponseSig, secureUrl, folder));
-        assertFalse(realAdapter.verifyUploadedVideo(publicId, version, "tampered", secureUrl, folder));
-        assertFalse(realAdapter.verifyUploadedVideo("services/other/videos/clip", version, validResponseSig, secureUrl, folder));
-        assertFalse(realAdapter.verifyUploadedVideo(publicId, version, validResponseSig,
-                "https://res.cloudinary.com/evil/video/upload/v" + version + "/" + publicId + ".mp4", folder));
+        when(mockApi.resource(eq(publicId), argThat(opts -> "video".equals(opts.get("resource_type")))))
+                .thenReturn(new MapApiResponse(Map.of(
+                        "resource_type", "video",
+                        "format", "mp4",
+                        "bytes", 12_000_000L,
+                        "version", 1797920812L
+                )));
+
+        Optional<String> canonicalUrl = realAdapter.verifyAndResolveUploadedVideo(
+                publicId, version, validResponseSig, folder, 30L * 1024 * 1024);
+        assertEquals(
+                Optional.of("https://res.cloudinary.com/test-cloud/video/upload/v1797920812/services/123/videos/promo_clip.mp4"),
+                canonicalUrl
+        );
+        verify(mockUploader, never()).destroy(anyString(), anyMap());
+
+        // Invalid signature / wrong folder / non-numeric version fail fast before Admin API lookup
+        assertEquals(Optional.empty(), realAdapter.verifyAndResolveUploadedVideo(
+                publicId, version, "tampered", folder, 30L * 1024 * 1024));
+        assertEquals(Optional.empty(), realAdapter.verifyAndResolveUploadedVideo(
+                "services/other/videos/clip", version, validResponseSig, folder, 30L * 1024 * 1024));
+        assertEquals(Optional.empty(), realAdapter.verifyAndResolveUploadedVideo(
+                publicId, "v1797920812", validResponseSig, folder, 30L * 1024 * 1024));
+        verify(mockApi, times(1)).resource(anyString(), anyMap());
+
+        // Oversized video reported by Cloudinary Admin API gets destroyed immediately
+        when(mockApi.resource(eq(publicId), anyMap()))
+                .thenReturn(new MapApiResponse(Map.of(
+                        "resource_type", "video",
+                        "format", "mp4",
+                        "bytes", 500L * 1024 * 1024,
+                        "version", 1797920812L
+                )));
+        assertEquals(Optional.empty(), realAdapter.verifyAndResolveUploadedVideo(
+                publicId, version, validResponseSig, folder, 30L * 1024 * 1024));
+        verify(mockUploader).destroy(eq(publicId), argThat(params ->
+                "video".equals(params.get("resource_type")) && Boolean.TRUE.equals(params.get("invalidate"))
+        ));
     }
 }

@@ -6,7 +6,10 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,9 +26,15 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
     private static final Logger log = LoggerFactory.getLogger(CloudinaryStorageAdapter.class);
     private static final Pattern SIGNED_PATTERN = Pattern.compile("/s--[^/]+--/");
     private static final Pattern VERSION_PATTERN = Pattern.compile("(?:^|/)v(\\d+)/");
+    private static final Pattern NUMERIC_VERSION_PATTERN = Pattern.compile("^\\d+$");
+    private static final Set<String> ALLOWED_VIDEO_FORMATS = Set.of("mp4", "webm", "mov");
     private static final int VIDEO_UPLOAD_CHUNK_SIZE_BYTES = 6_000_000;
-    public static final String VIDEO_EAGER_TRANSFORMS =
-            "ac_none,c_limit,fps_30,q_auto:good,vc_auto,w_720/mp4|ac_none,c_limit,fps_24,q_auto:eco,vc_auto,w_480/mp4";
+    public static final String VIDEO_EAGER_TRANSFORMS = String.join("|",
+            "ac_none,c_limit,fps_30,q_auto:good,vc_auto,w_720/mp4",
+            "ac_none,c_limit,fps_24,q_auto:eco,vc_auto,w_480/mp4",
+            "ac_none,c_limit,fps_30,q_auto:good,vc_auto,w_720/webm",
+            "ac_none,c_limit,fps_24,q_auto:eco,vc_auto,w_480/webm"
+    );
     public static final String VIDEO_ALLOWED_FORMATS = "mp4,webm,mov";
 
     private final Cloudinary cloudinary;
@@ -143,52 +152,92 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
     }
 
     @Override
-    public boolean verifyUploadedVideo(
+    public Optional<String> verifyAndResolveUploadedVideo(
             String publicId,
             String version,
             String signature,
-            String secureUrl,
-            String expectedFolder) {
-        if (isBlank(publicId) || isBlank(version) || isBlank(signature) || isBlank(secureUrl) || isBlank(expectedFolder)) {
-            return false;
+            String expectedFolder,
+            long maxBytes) {
+        if (isBlank(publicId) || isBlank(version) || isBlank(signature) || isBlank(expectedFolder) || maxBytes <= 0) {
+            return Optional.empty();
         }
         String cloudName = cloudinary.config != null ? cloudinary.config.cloudName : null;
         String apiSecret = cloudinary.config != null ? cloudinary.config.apiSecret : null;
         if (isBlank(cloudName) || isBlank(apiSecret)) {
-            return false;
+            return Optional.empty();
         }
 
-        String folderPrefix = expectedFolder.endsWith("/") ? expectedFolder : expectedFolder + "/";
-        if (!publicId.startsWith(folderPrefix) || publicId.contains("..")) {
-            return false;
+        String trimmedPublicId = publicId.trim();
+        String trimmedVersion = version.trim();
+        if (!NUMERIC_VERSION_PATTERN.matcher(trimmedVersion).matches()) {
+            return Optional.empty();
         }
 
-        String expectedUrlPrefix = "https://res.cloudinary.com/" + cloudName + "/video/upload/";
-        if (!secureUrl.startsWith(expectedUrlPrefix)) {
-            return false;
-        }
-
-        if (!publicId.equals(extractPublicId(secureUrl))) {
-            return false;
-        }
-
-        String urlVersion = extractVersion(secureUrl);
-        if (urlVersion != null && !version.trim().equals(urlVersion)) {
-            return false;
+        String normalizedFolder = expectedFolder.trim();
+        String folderPrefix = normalizedFolder.endsWith("/") ? normalizedFolder : normalizedFolder + "/";
+        if (!trimmedPublicId.startsWith(folderPrefix)
+                || trimmedPublicId.contains("..")
+                || trimmedPublicId.contains("?")
+                || trimmedPublicId.contains("#")
+                || trimmedPublicId.chars().anyMatch(Character::isWhitespace)) {
+            return Optional.empty();
         }
 
         String expectedSignature = cloudinary.apiSignRequest(
-                Map.of("public_id", publicId, "version", version.trim()),
+                Map.of("public_id", trimmedPublicId, "version", trimmedVersion),
                 apiSecret
         );
-        if (expectedSignature == null) {
-            return false;
+        if (expectedSignature == null || !MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                signature.trim().getBytes(StandardCharsets.UTF_8))) {
+            return Optional.empty();
         }
 
-        return MessageDigest.isEqual(
-                expectedSignature.getBytes(StandardCharsets.UTF_8),
-                signature.trim().getBytes(StandardCharsets.UTF_8)
-        );
+        Map<?, ?> resource;
+        try {
+            resource = cloudinary.api().resource(trimmedPublicId, Map.of("resource_type", "video"));
+        } catch (Exception ex) {
+            log.warn("Failed to verify uploaded video resource {} with Cloudinary Admin API: {}",
+                    trimmedPublicId, ex.getMessage());
+            return Optional.empty();
+        }
+
+        String resourceType = resource != null && resource.get("resource_type") instanceof String rt ? rt : null;
+        String format = resource != null && resource.get("format") instanceof String fmt
+                ? fmt.toLowerCase(Locale.ROOT)
+                : null;
+        long resourceBytes = resource != null && resource.get("bytes") instanceof Number num ? num.longValue() : -1L;
+        Object versionObj = resource != null ? resource.get("version") : null;
+        String resourceVersion = versionObj != null ? String.valueOf(versionObj) : null;
+
+        if (!"video".equals(resourceType)
+                || format == null
+                || !ALLOWED_VIDEO_FORMATS.contains(format)
+                || resourceBytes <= 0
+                || resourceBytes > maxBytes
+                || !trimmedVersion.equals(resourceVersion)) {
+            log.warn("Rejected unverified or oversized direct video upload publicId={} type={} format={} bytes={} version={}",
+                    trimmedPublicId, resourceType, format, resourceBytes, resourceVersion);
+            destroyUnverifiedVideoQuietly(trimmedPublicId);
+            return Optional.empty();
+        }
+
+        return Optional.of("https://res.cloudinary.com/"
+                + cloudName
+                + "/video/upload/v"
+                + trimmedVersion
+                + "/"
+                + trimmedPublicId
+                + "."
+                + format);
+    }
+
+    private void destroyUnverifiedVideoQuietly(String publicId) {
+        try {
+            cloudinary.uploader().destroy(publicId, Map.of("resource_type", "video", "invalidate", true));
+        } catch (Exception ex) {
+            log.warn("Failed to destroy rejected direct video asset {}: {}", publicId, ex.getMessage());
+        }
     }
 
     private String extractUploadedUrl(Map<?, ?> uploadResult) {

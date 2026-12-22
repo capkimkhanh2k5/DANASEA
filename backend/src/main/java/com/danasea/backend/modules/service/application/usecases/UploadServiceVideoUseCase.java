@@ -68,22 +68,16 @@ public class UploadServiceVideoUseCase {
     public String confirmDirectUpload(
             UUID serviceId,
             UUID vendorId,
-            String secureUrl,
             String publicId,
             String version,
-            String signature,
-            long bytes) {
-        if (bytes <= 0 || bytes > MAX_VIDEO_BYTES) {
-            throw new InvalidFileTypeException("Uploaded video size is outside allowed bounds");
-        }
+            String signature) {
         verifyServiceOwnership(serviceId, vendorId);
 
-        if (!fileStoragePort.verifyUploadedVideo(
-                publicId, version, signature, secureUrl, videoFolder(serviceId))) {
-            throw new InvalidFileTypeException("Invalid or unverified video upload metadata");
-        }
+        String canonicalVideoUrl = fileStoragePort
+                .verifyAndResolveUploadedVideo(publicId, version, signature, videoFolder(serviceId), MAX_VIDEO_BYTES)
+                .orElseThrow(() -> new InvalidFileTypeException("Invalid, oversized, or unverified video upload"));
 
-        return persistUploadedVideo(serviceId, vendorId, secureUrl);
+        return persistUploadedVideo(serviceId, vendorId, canonicalVideoUrl);
     }
 
     private void verifyServiceOwnership(UUID serviceId, UUID vendorId) {

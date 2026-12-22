@@ -6,7 +6,11 @@ import {
   shouldAllowAutoplayVideo,
 } from '../../utils/videoOptimizer';
 import { activeVideoManager } from '../../utils/activeVideoManager';
-import { FALLBACK_CARD_IMAGE, getCloudinarySrcSet } from '../../utils/imageOptimizer';
+import {
+  FALLBACK_CARD_IMAGE,
+  getCloudinarySrcSet,
+  type CloudinaryTransformOptions,
+} from '../../utils/imageOptimizer';
 
 export interface SmartPreviewVideoProps {
   videoUrl?: string | null;
@@ -14,6 +18,7 @@ export interface SmartPreviewVideoProps {
   posterUrl?: string | null;
   fallbackPosterUrl?: string | null;
   posterSizes?: string;
+  posterCropOptions?: Omit<CloudinaryTransformOptions, 'width' | 'height'>;
   alt: string;
   mode?: 'viewport' | 'hover-or-tap';
   isActive?: boolean;
@@ -33,6 +38,7 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
   posterUrl,
   fallbackPosterUrl,
   posterSizes = '(max-width: 768px) 100vw, 50vw',
+  posterCropOptions,
   alt,
   mode = 'viewport',
   isActive = true,
@@ -125,8 +131,9 @@ export const SmartPreviewVideo: React.FC<SmartPreviewVideoProps> = ({
     return getCloudinarySrcSet(resolvedPoster, [480, 768, 1200], {
       crop: 'limit',
       quality: 'auto:good',
+      ...posterCropOptions,
     });
-  }, [resolvedPoster]);
+  }, [resolvedPoster, posterCropOptions]);
 
   useEffect(() => {
     setUseFallbackVideo(false);
