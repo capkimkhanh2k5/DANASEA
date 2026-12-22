@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../auth/auth_session.dart';
 import '../models/danasea_models.dart';
 
@@ -354,16 +355,20 @@ class AssistantRepository {
     return _decodeMessages(data['messages']);
   }
 
+  @visibleForTesting
+  List<AiMessageModel> decodeHistoryMessages(List body) => _decodeMessages(body);
+
   List<AiMessageModel> _decodeMessages(List body) {
-    return body.whereType<Map>().map((raw) {
+    final decoded = <AiMessageModel>[];
+    for (final raw in body.whereType<Map>()) {
       final map = Map<String, dynamic>.from(raw);
       final roleRaw = (_asString(map['role']) ?? 'assistant').toLowerCase();
-      final role =
-          roleRaw == 'user'
-              ? AiRole.user
-              : roleRaw == 'tool'
-              ? AiRole.tool
-              : AiRole.assistant;
+      if (roleRaw == 'tool') continue;
+      final role = roleRaw == 'user' ? AiRole.user : AiRole.assistant;
+      final toolCalls = _asString(map['toolCalls'])?.trim() ?? '';
+      if (role == AiRole.assistant && toolCalls.isNotEmpty) {
+        continue;
+      }
       final cardsRaw = historyCards(map);
       final cards = <AssistantCardModel>[];
       ServiceModel? firstRecommended;
@@ -376,17 +381,24 @@ class AssistantRepository {
           }
         }
       }
-      return AiMessageModel(
-        id:
-            _asString(map['id']) ??
-            'ai-${DateTime.now().microsecondsSinceEpoch}',
-        role: role,
-        content: _asString(map['content']) ?? '',
-        cards: cards,
-        recommendedService: firstRecommended,
-        createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
+      final content = _asString(map['content']) ?? '';
+      if (role == AiRole.assistant && content.trim().isEmpty && cards.isEmpty) {
+        continue;
+      }
+      decoded.add(
+        AiMessageModel(
+          id:
+              _asString(map['id']) ??
+              'ai-${DateTime.now().microsecondsSinceEpoch}',
+          role: role,
+          content: content,
+          cards: cards,
+          recommendedService: firstRecommended,
+          createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
+        ),
       );
-    }).toList();
+    }
+    return decoded;
   }
 
   /// POST /api/ai/search | /api/ai/recommendations | /api/ai/nearby

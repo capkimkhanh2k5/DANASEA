@@ -159,4 +159,67 @@ describe('guestAiQuota — 5 free turns before sign-in', () => {
     assert.equal(card?.confirmationOutcome?.bookingStatus, 'HOLD');
     assert.equal(card?.confirmationOutcome?.bookingId, '7a2f1c4d-1234-4abc-9def-0123456789ab');
   });
+
+  it('filters out intermediate tool-call ASSISTANT rows, blank ASSISTANT rows, and TOOL rows while keeping card-only ASSISTANT rows', () => {
+    const mapped = mapHistoryMessagesToChatMessages([
+      {
+        id: 'm-final',
+        role: 'ASSISTANT',
+        content: 'Tôi tìm thấy các dịch vụ phù hợp.',
+        createdAt: '2026-12-22T10:20:06Z',
+        responsePayload: JSON.stringify({
+          responseStatus: 'ANSWERED',
+          cards: [{ id: 'c1', type: 'SERVICE_LIST', status: 'AVAILABLE', facts: {} }],
+        }),
+      },
+      {
+        id: 'm-card-only',
+        role: 'ASSISTANT',
+        content: '',
+        createdAt: '2026-12-22T10:20:05Z',
+        responsePayload: JSON.stringify({
+          responseStatus: 'ANSWERED',
+          cards: [{ id: 'c0', type: 'SERVICE_LIST', status: 'AVAILABLE', facts: {} }],
+        }),
+      },
+      {
+        id: 'm-blank',
+        role: 'ASSISTANT',
+        content: '   ',
+        createdAt: '2026-12-22T10:20:04Z',
+      },
+      {
+        id: 'm-tool',
+        role: 'TOOL',
+        content: '{"status":"AVAILABLE"}',
+        createdAt: '2026-12-22T10:20:03Z',
+      },
+      {
+        id: 'm-call-2',
+        role: 'ASSISTANT',
+        content: null,
+        toolCalls: '[{"id":"call_2","name":"ai_smart_search"}]',
+        createdAt: '2026-12-22T10:20:02Z',
+      },
+      {
+        id: 'm-call-1',
+        role: 'ASSISTANT',
+        content: null,
+        toolCalls: '[{"id":"call_1","name":"ai_smart_search"}]',
+        createdAt: '2026-12-22T10:20:01Z',
+      },
+      {
+        id: 'm-user',
+        role: 'USER',
+        content: 'Đề xuất cho tôi hoạt động ngày 2/1/2027',
+        createdAt: '2026-12-22T10:20:00Z',
+      },
+    ]);
+
+    assert.equal(mapped.length, 3);
+    assert.deepEqual(
+      mapped.map((m) => m.id),
+      ['m-user', 'm-card-only', 'm-final']
+    );
+  });
 });

@@ -233,27 +233,50 @@ class CustomerAiFeaturesTest {
                 .contains("EXTERNAL_CONTACT_DETECTED");
     }
 
-    @Test void futureHorizonBeyond14DaysIsRejectedWhileDay14IsAllowed() {
+    @Test void searchAllowsUpTo90DaysWhilePlanningAllowsUpTo16Days() {
         LocalDate today = LocalDate.now(TravelContext.ZONE);
-        var day14 = new TravelContext("", null, null, 1, today.plusDays(14), today.plusDays(14),
+        var day16 = new TravelContext("", null, null, 1, today.plusDays(16), today.plusDays(16),
                 null, null, null, null, null, List.of(), 10, 3, false);
-        day14.validateCurrentDates();
+        day16.validateCurrentDates();
+        day16.validatePlanningDates();
 
-        var day15 = new TravelContext("", null, null, 1, today.plusDays(15), today.plusDays(15),
+        var day17 = new TravelContext("", null, null, 1, today.plusDays(17), today.plusDays(17),
                 null, null, null, null, null, List.of(), 10, 3, false);
-        assertThatThrownBy(day15::validateCurrentDates).isInstanceOf(IllegalArgumentException.class);
+        day17.validateCurrentDates();
+        assertThatThrownBy(day17::validatePlanningDates).isInstanceOf(IllegalArgumentException.class);
 
         var day30 = new TravelContext("", null, null, 1, today.plusDays(30), today.plusDays(30),
                 null, null, null, null, null, List.of(), 10, 3, false);
-        assertThatThrownBy(day30::validateCurrentDates).isInstanceOf(IllegalArgumentException.class);
+        day30.validateCurrentDates();
+        assertThatThrownBy(day30::validatePlanningDates).isInstanceOf(IllegalArgumentException.class);
 
-        var spanCrossing14 = new TravelContext("", null, null, 1, today.plusDays(10), today.plusDays(15),
+        var day90 = new TravelContext("", null, null, 1, today.plusDays(90), today.plusDays(90),
                 null, null, null, null, null, List.of(), 10, 3, false);
-        assertThatThrownBy(spanCrossing14::validateCurrentDates).isInstanceOf(IllegalArgumentException.class);
+        day90.validateCurrentDates();
+
+        var day91 = new TravelContext("", null, null, 1, today.plusDays(91), today.plusDays(91),
+                null, null, null, null, null, List.of(), 10, 3, false);
+        assertThatThrownBy(day91::validateCurrentDates).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> new TravelContext("", null, null, 1, today.plusDays(10), today.plusDays(25),
+                null, null, null, null, null, List.of(), 10, 3, false)).isInstanceOf(IllegalArgumentException.class);
 
         var requestDay30 = new TravelRequest("SUP", null, null, 1, today.plusDays(30), null,
                 null, null, null, null, null, null, null, null, null);
-        assertThatThrownBy(requestDay30::context).isInstanceOf(IllegalArgumentException.class);
+        assertThat(requestDay30.context().from()).isEqualTo(today.plusDays(30));
+
+        var requestDay91 = new TravelRequest("SUP", null, null, 1, today.plusDays(91), null,
+                null, null, null, null, null, null, null, null, null);
+        assertThatThrownBy(requestDay91::context).isInstanceOf(IllegalArgumentException.class);
+
+        when(data.search(any())).thenReturn(List.of());
+        assertThat(discovery.execute(new TravelContext("", null, null, 1, today.plusDays(12), today.plusDays(12),
+                null, null, null, null, null, List.of(), 10, 3, false), "SEARCH", SupportedLanguage.VI).limitations())
+                .contains("WEATHER_FORECAST_PROVISIONAL_DAYS_9_TO_16")
+                .doesNotContain("WEATHER_FORECAST_UNAVAILABLE_BEYOND_16_DAYS");
+        assertThat(discovery.execute(day30, "SEARCH", SupportedLanguage.VI).limitations())
+                .contains("WEATHER_FORECAST_UNAVAILABLE_BEYOND_16_DAYS")
+                .doesNotContain("WEATHER_FORECAST_PROVISIONAL_DAYS_9_TO_16");
     }
 
     @Test void parserExtractsMaxActivitiesAndTravelRequestAppliesDefaultAndOverride() {

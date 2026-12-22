@@ -12,6 +12,10 @@ public record TravelContext(String query, UUID categoryId, BigDecimal totalBudge
                             Double latitude, Double longitude, Double radiusKm,
                             List<String> interests, int limit, int maxActivities, boolean weatherSafeOnly, TravelCriteria criteria) {
     public static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    public static final int BOOKING_HORIZON_DAYS = 90;
+    public static final int WEATHER_FORECAST_HORIZON_DAYS = 16;
+    public static final int PROVISIONAL_WEATHER_START_DAYS = 9;
+    public static final int MAX_SEARCH_SPAN_DAYS = 14;
 
     public TravelContext(String query, UUID categoryId, BigDecimal totalBudget, int partySize,
                          LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
@@ -41,7 +45,7 @@ public record TravelContext(String query, UUID categoryId, BigDecimal totalBudge
         if (totalBudget != null && (totalBudget.signum() < 0 || totalBudget.compareTo(new BigDecimal("1000000000")) > 0)) {
             throw new IllegalArgumentException("Total budget must be between zero and one billion VND");
         }
-        if (to.isBefore(from) || to.isAfter(from.plusDays(14)) || !dayStart.isBefore(dayEnd)) {
+        if (to.isBefore(from) || to.isAfter(from.plusDays(MAX_SEARCH_SPAN_DAYS)) || !dayStart.isBefore(dayEnd)) {
             throw new IllegalArgumentException("Invalid date range or daily time window");
         }
         if ((latitude == null) != (longitude == null)
@@ -57,8 +61,19 @@ public record TravelContext(String query, UUID categoryId, BigDecimal totalBudge
         if (from.isBefore(today)) {
             throw new IllegalArgumentException("Update the travel date before searching or replanning");
         }
-        if (from.isAfter(today.plusDays(14)) || to.isAfter(today.plusDays(14))) {
-            throw new IllegalArgumentException("Travel dates must be within 14 days from today");
+        if (from.isAfter(today.plusDays(BOOKING_HORIZON_DAYS)) || to.isAfter(today.plusDays(BOOKING_HORIZON_DAYS))) {
+            throw new IllegalArgumentException("Travel dates must be within 90 days from today");
+        }
+    }
+
+    public void validatePlanningDates() {
+        LocalDate today = LocalDate.now(ZONE);
+        if (from.isBefore(today)) {
+            throw new IllegalArgumentException("Update the travel date before searching or replanning");
+        }
+        if (from.isAfter(today.plusDays(WEATHER_FORECAST_HORIZON_DAYS)) || to.isAfter(today.plusDays(WEATHER_FORECAST_HORIZON_DAYS))) {
+            throw new IllegalArgumentException(
+                    "Itinerary planning and direct weather checks must be within 16 days from today; individual services can still be searched and booked up to 90 days ahead");
         }
     }
 }

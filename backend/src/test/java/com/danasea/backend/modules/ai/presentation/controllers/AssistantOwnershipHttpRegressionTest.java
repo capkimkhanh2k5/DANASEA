@@ -188,7 +188,7 @@ class AssistantOwnershipHttpRegressionTest {
         msg.setRole(AiMessageRole.USER);
         msg.setContent("Tôi muốn đặt tour Sơn Trà");
 
-        when(messageRepository.findByConversationIdOrderByCreatedAtDesc(eq(convAId), any(PageRequest.class)))
+        when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(convAId), any(PageRequest.class)))
                 .thenReturn(List.of(msg));
 
         mockMvc.perform(get("/api/assistant/conversations/{id}/history", convAId).param("limit", "10"))
@@ -208,7 +208,7 @@ class AssistantOwnershipHttpRegressionTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
 
-        verify(messageRepository, never()).findByConversationIdOrderByCreatedAtDesc(any(), any());
+        verify(messageRepository, never()).findVisibleByConversationIdOrderByCreatedAtDesc(any(), any());
     }
 
     @Test

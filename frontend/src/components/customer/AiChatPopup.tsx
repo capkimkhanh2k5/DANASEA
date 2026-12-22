@@ -139,6 +139,11 @@ export const AiChatPopup: React.FC = () => {
             ? { attachment: msg.pinnedContext, text: msg.content }
             : parseMessageAttachment(msg.content);
 
+          const aiText = msg.role === 'user' ? '' : renderMessageContent(msg);
+          if (msg.role !== 'user' && !aiText.trim() && (!msg.cards || msg.cards.length === 0) && !(isGuest && msg.requiresLogin)) {
+            return null;
+          }
+
           return (
             <div
               key={msg.id}
@@ -157,7 +162,7 @@ export const AiChatPopup: React.FC = () => {
                 </div>
               ) : (
                 <div className="bg-white border border-slate-200/90 text-slate-800 rounded-2xl rounded-tl-xs px-3.5 py-2.5 max-w-[92%] text-xs leading-relaxed shadow-xs">
-                  <MarkdownText content={renderMessageContent(msg)} />
+                  <MarkdownText content={aiText} />
                   {msg.responseStatus === 'PARTIAL' && msg.cards?.length ? (
                     <p className="mt-2 text-slate-600">{isEn ? 'Partial result' : 'Kết quả một phần'}</p>
                   ) : null}

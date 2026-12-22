@@ -55,7 +55,7 @@ public class WeatherAwareUseCase {
         if (serviceId == null || optionId == null || context == null) {
             return executeBySlotId(slotId, serviceId, optionId, context, language);
         }
-        context.validateCurrentDates();
+        context.validatePlanningDates();
         var service = discovery.detail(serviceId, context, language);
         var option = service.options().stream().filter(candidate -> candidate.id().equals(optionId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("The active option does not belong to the service"));
@@ -116,7 +116,7 @@ public class WeatherAwareUseCase {
                     List.of("OUT_OF_FORECAST_HORIZON_16D", "REVALIDATE_WEATHER_AND_INVENTORY_BEFORE_BOOKING"));
         }
 
-        if (!slotDate.isAfter(today.plusDays(14)) && resolvedServiceId != null) {
+        if (!slotDate.isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS)) && resolvedServiceId != null) {
             try {
                 int party = optionalContext != null ? optionalContext.partySize() : 1;
                 TravelContext slotContext = new TravelContext(

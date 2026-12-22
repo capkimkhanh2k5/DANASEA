@@ -211,4 +211,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('4.6 (12)'), findsOneWidget);
   });
+  test('history decoder filters out TOOL and intermediate tool-call ASSISTANT rows', () {
+    final repo = AssistantRepository.instance;
+    final decoded = repo.decodeHistoryMessages([
+      {'id': 'u1', 'role': 'USER', 'content': 'Gợi ý hoạt động'},
+      {
+        'id': 'a-call',
+        'role': 'ASSISTANT',
+        'content': null,
+        'toolCalls': '[{"id":"call_1","name":"ai_smart_search"}]',
+      },
+      {'id': 't1', 'role': 'TOOL', 'content': '{"status":"AVAILABLE"}'},
+      {'id': 'a-empty', 'role': 'ASSISTANT', 'content': '   '},
+      {
+        'id': 'a-card',
+        'role': 'ASSISTANT',
+        'content': '',
+        'responsePayload': '{"cards":[{"id":"c1","type":"SERVICE_LIST"}]}',
+      },
+      {'id': 'a-ok', 'role': 'ASSISTANT', 'content': 'Đây là danh sách dịch vụ.'},
+    ]);
+    expect(decoded.map((m) => m.id).toList(), ['u1', 'a-card', 'a-ok']);
+  });
 }

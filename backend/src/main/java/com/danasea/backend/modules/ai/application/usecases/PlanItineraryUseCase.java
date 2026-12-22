@@ -254,7 +254,7 @@ public class PlanItineraryUseCase {
                 .findFirst()
                 .orElseThrow(() -> new AiResourceNotFoundException("Itinerary revision not found"));
         TravelContext restoredContext = remainingContext(target.plan().context());
-        restoredContext.validateCurrentDates();
+        restoredContext.validatePlanningDates();
         LocalDateTime now = LocalDateTime.now(TravelContext.ZONE);
         List<Item> started = current.plan().items().stream().filter(item -> !item.start().isAfter(now)).toList();
         List<Item> targetFuture = target.plan().items().stream().filter(item -> item.start().isAfter(now)).toList();
@@ -337,7 +337,7 @@ public class PlanItineraryUseCase {
                                                           List<Item> preserved, SupportedLanguage language,
                                                           Set<UUID> preferredServices, Set<UUID> preferredSlots, Set<UUID> restrictToServices) {
         long startNanos = System.nanoTime();
-        context.validateCurrentDates();
+        context.validatePlanningDates();
         validateExclusions(excludedServices, excludedSlots);
         var found = discovery.execute(context, "RECOMMENDATION", language);
         Set<String> unresolved = new LinkedHashSet<>();

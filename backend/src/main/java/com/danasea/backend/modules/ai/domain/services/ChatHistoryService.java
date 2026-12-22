@@ -160,7 +160,34 @@ public class ChatHistoryService {
             int limit) {
         int boundedLimit = Math.max(1, Math.min(limit, 100));
         return getConversationForUser(conversationId, userId)
-                .map(conversation -> getRecentMessages(conversation.getId(), boundedLimit));
+                .map(conversation -> messageRepository
+                        .findVisibleByConversationIdOrderByCreatedAtDesc(
+                                conversation.getId(),
+                                PageRequest.of(0, boundedLimit))
+                        .stream()
+                        .filter(ChatHistoryService::isVisibleHistoryMessage)
+                        .toList());
+    }
+
+    /**
+     * Filters out internal TOOL records and intermediate ASSISTANT tool-call steps with no user-facing content.
+     */
+    public static boolean isVisibleHistoryMessage(AiMessageJpaEntity message) {
+        if (message == null || message.getRole() == null) {
+            return false;
+        }
+        if (message.getRole() == AiMessageRole.USER) {
+            return true;
+        }
+        if (message.getRole() != AiMessageRole.ASSISTANT) {
+            return false;
+        }
+        if (message.getToolCalls() != null && !message.getToolCalls().isBlank()) {
+            return false;
+        }
+        boolean hasText = message.getContent() != null && !message.getContent().isBlank();
+        boolean hasPayload = message.getResponsePayload() != null && !message.getResponsePayload().isBlank();
+        return hasText || hasPayload;
     }
 
     @Transactional(readOnly = true)

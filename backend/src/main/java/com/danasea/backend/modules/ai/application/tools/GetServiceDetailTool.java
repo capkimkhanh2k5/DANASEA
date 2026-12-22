@@ -2,6 +2,7 @@ package com.danasea.backend.modules.ai.application.tools;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
+import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.services.SanitizationService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
@@ -71,6 +73,7 @@ public class GetServiceDetailTool implements ToolExecutor {
                 result.put("averageRating", service.averageRating()); result.put("reviewCount", service.reviewCount());
                 result.put("options", service.options()); result.put("priceBasis", "ACTIVE_OPTION_PARTY_TOTAL");
                 result.put("partySize", context.partySize()); result.put("from", context.from()); result.put("to", context.to());
+                result.put("weatherForecastTier", resolveWeatherForecastTier(context.from(), context.to()));
                 result.put("defaultedFields", context.criteria().defaultedFields());
                 result.put("price", service.options().stream().map(AiCatalogReadApi.Option::partyTotal).min(BigDecimal::compareTo).orElse(null));
                 result.put("availableSlots", service.options().stream().flatMap(option -> option.slots().stream()).toList());
@@ -149,6 +152,17 @@ public class GetServiceDetailTool implements ToolExecutor {
             }
         }
         return null;
+    }
+
+    private static String resolveWeatherForecastTier(LocalDate from, LocalDate to) {
+        LocalDate today = LocalDate.now(TravelContext.ZONE);
+        if (to.isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
+            return "WAITING_FOR_FORECAST_BEYOND_16_DAYS";
+        }
+        if (!to.isBefore(today.plusDays(TravelContext.PROVISIONAL_WEATHER_START_DAYS))) {
+            return "PROVISIONAL_9_TO_16_DAYS";
+        }
+        return "FULL_FORECAST";
     }
 
     private String sanitize(String value) {
