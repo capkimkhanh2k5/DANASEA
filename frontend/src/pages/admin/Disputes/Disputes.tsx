@@ -706,7 +706,7 @@ export function Disputes() {
               <div className="admin-disputes__review-card">
                 <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>Đối soát nhật trình vận hành (Dữ liệu mẫu):</strong> Ghi nhận dữ liệu thời gian xuất bến và nhật trình mặt nước theo hồ sơ mẫu. Đối tác có nghĩa vụ bồi hoàn thỏa đáng nếu điều kiện an toàn và trang bị mặt nước không đảm bảo cam kết.
+                  <strong>Lưu ý khi thẩm định:</strong> Đối chiếu nội dung khiếu nại, bằng chứng của khách hàng và giải trình của đối tác với các cam kết dịch vụ trước khi đưa ra quyết định xử lý.
                 </div>
               </div>
 

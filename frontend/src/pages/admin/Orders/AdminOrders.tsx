@@ -66,8 +66,17 @@ function OrderPaymentBadge({ order, payment }: { order: AdminDisplayOrder; payme
   return <AdminBadge tone={tone}>{tone === 'teal' && provider ? `${label} · ${provider}` : label}</AdminBadge>;
 }
 
+function customerContact(order: MasterOrder, user: Pick<AdminUserSummaryDto, 'fullName' | 'phone'> | undefined, demo: boolean) {
+  const demoName = demo ? (order as DemoMasterOrderExtended).customerName : undefined;
+  return {
+    name: demoName || user?.fullName?.trim() || 'Chưa có thông tin',
+    phone: user?.phone?.trim() || 'Chưa có thông tin',
+  };
+}
+
 export function OrderDetailContent({
   master,
+  customer,
   subs,
   demo,
   simulatedReasons,
@@ -76,6 +85,7 @@ export function OrderDetailContent({
   refund,
 }: {
   master: MasterOrder;
+  customer: ReturnType<typeof customerContact>;
   subs: AdminDisplaySubOrder[];
   demo: boolean;
   simulatedReasons: Record<string, string>;
@@ -83,9 +93,6 @@ export function OrderDetailContent({
   payment?: AdminPayment;
   refund?: Refund;
 }) {
-  const ext = master as DemoMasterOrderExtended;
-  const customerUser = MOCK_ADMIN_USERS.find(u => u.id === master.customerId);
-  const customerDisplayName = ext.customerName || customerUser?.fullName || master.customerId;
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -153,8 +160,8 @@ export function OrderDetailContent({
           <div>
             <dt>Khách hàng đặt</dt>
             <dd>
-              <strong>{customerDisplayName}</strong>
-              {customerUser?.phone && <span style={{ display: 'block', color: 'var(--admin-secondary, #525252)', fontSize: '12px' }}>{customerUser.phone}</span>}
+              <strong>{customer.name}</strong>
+              <span style={{ display: 'block', color: 'var(--admin-secondary, #525252)', fontSize: '12px' }}>{customer.phone}</span>
             </dd>
           </div>
           <div>
@@ -638,6 +645,32 @@ export function AdminOrders() {
     return filteredOrders.slice(start, start + PAGE_SIZE);
   }, [filteredOrders, activePage]);
   const selectedMaster = masterOrders.find(order => order.id === selectedOrderId);
+  const customerId = selectedMaster?.customerId;
+  const selectedCustomer = customerId ? customerMap.get(customerId) : undefined;
+  const needsDetail = !selectedCustomer?.fullName?.trim() || !selectedCustomer.phone?.trim();
+
+  useEffect(() => {
+    if (demo || !drawerOpen || !customerId || !needsDetail) return;
+    const controller = new AbortController();
+    adminUserService.getUserDetail(customerId, controller.signal)
+      .then(detail => {
+        if (controller.signal.aborted || detail.id !== customerId) return;
+        setLiveUsers(users => {
+          const existing = users.find(user => user.id === customerId);
+          if (!existing) return [...users, detail];
+          return users.map(user => user.id === customerId ? {
+            ...user,
+            fullName: user.fullName?.trim() || detail.fullName,
+            phone: user.phone?.trim() || detail.phone,
+          } : user);
+        });
+      })
+      .catch(() => {
+        // Keep the available summary fields if the profile cannot be loaded.
+      });
+    return () => controller.abort();
+  }, [customerId, demo, drawerOpen, needsDetail]);
+
   const selectedSubs = useMemo(() => {
     if (demo) {
       return selectedMaster ? relatedSubOrders(visibleSubs, selectedMaster.id) : [];
@@ -795,11 +828,7 @@ export function AdminOrders() {
               <tbody>
                 {paginatedOrders.map(order => {
                   const ext = order as DemoMasterOrderExtended & AdminDisplayOrder;
-                  const customer = customerMap.get(order.customerId);
-                  const customerName = ext.customerName || customer?.fullName || order.customerId;
-                  const customerSub = customer?.phone
-                    ? customer.phone
-                    : `Mã: #${formatDisplayCode(order.customerId, 'USR')}`;
+                  const customer = customerContact(order, customerMap.get(order.customerId), demo);
                   const orderPayment = paymentMap.get(order.id);
 
                   const orderCode = resolveEntityDisplayCode(ext.orderCode, order.id, 'ORD');
@@ -829,10 +858,10 @@ export function AdminOrders() {
                       </td>
                       <td>
                         <strong style={{ display: 'block', color: 'var(--admin-ink, #171717)', fontSize: '13.5px' }}>
-                          {customerName || `Khách #${formatDisplayCode(order.customerId, 'USR')}`}
+                          {customer.name}
                         </strong>
                         <small style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                          {customerSub}
+                          {customer.phone}
                           <button
                             type="button"
                             className="admin-copy-mini-btn"
@@ -940,6 +969,7 @@ export function AdminOrders() {
           <OrderDetailContent
             key={selectedMaster.id}
             master={selectedMaster}
+            customer={customerContact(selectedMaster, selectedCustomer, demo)}
             subs={selectedSubs}
             demo={demo}
             simulatedReasons={demo ? simulatedReasons : {}}

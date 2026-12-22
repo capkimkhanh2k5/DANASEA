@@ -79,11 +79,13 @@ function App() {
           }
         >
           <Routes>
+          {/* AUTH (Standalone Full-Screen) */}
+          <Route path="/auth" element={<Auth />} />
+          <Route path="/auth/forgot-password" element={<ForgotPassword />} />
+
           {/* KHÁCH HÀNG */}
           <Route path="/" element={<CustomerLayout />}>
             <Route index element={<Home />} />
-            <Route path="auth" element={<Auth />} />
-            <Route path="auth/forgot-password" element={<ForgotPassword />} />
             <Route path="explore" element={<Explore />} />
             <Route path="search" element={<Search />} />
             <Route path="tour/:id" element={<ExperienceDetail />} />
