@@ -248,6 +248,28 @@ class VNPayPaymentAdapterHttpContractTest {
     }
 
     @Test
+    void unsignedQueryErrorPreservesOnlyTheGatewayCode() {
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "{\"vnp_ResponseCode\":\"99\",\"vnp_Message\":\"sensitive detail\"}"));
+
+        assertThatThrownBy(() -> adapter.queryPayment(PaymentProvider.VNPAY, "ORDER1", "20261222095137"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay QueryDR gateway error 99: missing signature");
+    }
+
+    @Test
+    void unsignedRefundSuccessIsRejected() {
+        HANDLERS.put("POST /merchant_webapi/api/transaction", (exchange, body) ->
+                respond(exchange, 200, "{\"vnp_ResponseCode\":\"00\"}"));
+        GatewayRefundRequest request = new GatewayRefundRequest(PaymentProvider.VNPAY, "987654321", "ORDER1",
+                "20261222095137", new BigDecimal("650000"), "VND", true, "REFUND1");
+
+        assertThatThrownBy(() -> adapter.requestRefund(request))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessage("VNPay Refund: missing signature");
+    }
+
+    @Test
     void tamperedResponseFieldsAreRejected() throws Exception {
         String querydrJson = loadFixture("vnpay-query-completed.json");
         ObjectNode rootNode = (ObjectNode) MAPPER.readTree(querydrJson);
@@ -263,7 +285,7 @@ class VNPayPaymentAdapterHttpContractTest {
 
         assertThatThrownBy(() -> adapter.queryRefund(request, "REFUND-ACCEPT-1"))
                 .isInstanceOf(PaymentGatewayException.class)
-                .hasMessageContaining("Invalid VNPay refund response checksum");
+                .hasMessageContaining("VNPay QueryDR: invalid signature");
 
         // B. Tampered TmnCode -> throws PaymentGatewayException
         ObjectNode tamperedTmn = rootNode.deepCopy();
@@ -275,7 +297,7 @@ class VNPayPaymentAdapterHttpContractTest {
 
         assertThatThrownBy(() -> adapter.queryRefund(request, "REFUND-ACCEPT-1"))
                 .isInstanceOf(PaymentGatewayException.class)
-                .hasMessageContaining("Invalid VNPay refund response checksum or merchant");
+                .hasMessageContaining("VNPay QueryDR: merchant mismatch");
 
         // C. Tampered Amount -> returns UNKNOWN
         ObjectNode tamperedAmount = rootNode.deepCopy();
