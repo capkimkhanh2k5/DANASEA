@@ -6,6 +6,7 @@ export { formatDisplayCode };
 
 export type PayoutExtended = (typeof MOCK_ADMIN_PAYOUTS)[0] & {
   payoutCode?: string | null;
+  settlementCode?: string | null;
   bankReference?: string | null;
   rejectionReason?: string | null;
   adminNote?: string | null;

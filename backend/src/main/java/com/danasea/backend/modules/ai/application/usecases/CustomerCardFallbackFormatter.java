@@ -3,8 +3,10 @@ package com.danasea.backend.modules.ai.application.usecases;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
@@ -25,6 +27,18 @@ final class CustomerCardFallbackFormatter {
             CustomerResponseGuardrail responseGuardrail,
             CustomerOrderSupportHandler orderSupportHandler
     ) {
+        return resolveFallbackText(
+                language, cards, messages, responseGuardrail, orderSupportHandler, true);
+    }
+
+    FallbackReply resolveFallbackText(
+            SupportedLanguage language,
+            List<AssistantArtifact> cards,
+            LocalizedMessageService messages,
+            CustomerResponseGuardrail responseGuardrail,
+            CustomerOrderSupportHandler orderSupportHandler,
+            boolean timedOut
+    ) {
         boolean hasNeedsInput = cards.stream().anyMatch(c -> "NEEDS_INPUT".equals(c.status()) || !c.requiredInputs().isEmpty());
         boolean hasBookingCard = cards.stream().anyMatch(c -> "BOOKING_CONFIRMATION".equals(c.type()) && !"UNAVAILABLE".equals(c.status()));
         boolean hasServiceResults = cards.stream().anyMatch(responseGuardrail::hasServiceResults);
@@ -38,6 +52,10 @@ final class CustomerCardFallbackFormatter {
         AssistantArtifact paymentCard = firstAvailableCard(cards, "PAYMENT_PROVIDERS");
         AssistantArtifact comparisonCard = firstAvailableCard(cards, "COMPARISON");
         AssistantArtifact serviceDetailCard = firstAvailableCard(cards, "SERVICE_DETAIL");
+        AssistantArtifact knowledgeCard = firstAvailableCard(cards, "KNOWLEDGE_SOURCES");
+        if (knowledgeCard == null) {
+            knowledgeCard = firstCard(cards, "KNOWLEDGE_SOURCES");
+        }
         boolean noMatches = cards.stream().anyMatch(c -> "NO_MATCHES".equals(c.status()));
 
         if (hasNeedsInput) {
@@ -98,7 +116,55 @@ final class CustomerCardFallbackFormatter {
         if (noMatches) {
             return new FallbackReply(messages.get("ai.search.no_matches", language), "ANSWERED");
         }
-        return new FallbackReply(messages.get("ai.timeout", language), "PARTIAL");
+        if (knowledgeCard != null && !"UNAVAILABLE".equals(knowledgeCard.status())) {
+            return formatKnowledgeFallbackReply(knowledgeCard, language, messages);
+        }
+        return new FallbackReply(messages.get(timedOut ? "ai.timeout" : "ai.incomplete", language), "PARTIAL");
+    }
+
+    private FallbackReply formatKnowledgeFallbackReply(
+            AssistantArtifact knowledgeCard,
+            SupportedLanguage language,
+            LocalizedMessageService messages
+    ) {
+        if ("NO_MATCH".equals(knowledgeCard.status())) {
+            return new FallbackReply(messages.get("ai.knowledge.no_match", language), "ANSWERED");
+        }
+        Set<String> titles = new LinkedHashSet<>();
+        Object rawResults = knowledgeCard.facts() == null ? null : knowledgeCard.facts().get("results");
+        if (rawResults instanceof List<?> items) {
+            for (Object obj : items) {
+                if (!(obj instanceof Map<?, ?> item)) {
+                    continue;
+                }
+                String sectionTitle = stringValue(item.get("sectionTitle"));
+                String docTitle = stringValue(item.get("title"));
+                String chosen = !sectionTitle.isBlank() ? sectionTitle : docTitle;
+                if (!chosen.isBlank()) {
+                    titles.add(chosen);
+                }
+                if (titles.size() >= 3) {
+                    break;
+                }
+            }
+        }
+        boolean english = language == SupportedLanguage.EN;
+        String content;
+        if (!titles.isEmpty()) {
+            String joined = String.join("; ", titles);
+            content = english
+                    ? "I found relevant DANASEA guidance (" + joined + "). Check the attached sources below, or share your preferred date, time slot, and guest count if you would like to continue booking."
+                    : "Tôi đã tìm thấy hướng dẫn liên quan của DANASEA (" + joined + "). Bạn có thể xem chi tiết ở phần nguồn bên dưới, hoặc cho biết thêm ngày, khung giờ và số khách nếu muốn tiếp tục đặt chỗ.";
+        } else {
+            content = english
+                    ? "I attached the relevant DANASEA guidance sources below. Please share your preferred date, time slot, or order code if you would like me to continue."
+                    : "Tôi đã đính kèm các nguồn hướng dẫn liên quan của DANASEA bên dưới. Bạn có thể gửi thêm ngày, khung giờ hoặc mã đơn hàng nếu cần hỗ trợ tiếp.";
+        }
+        return new FallbackReply(content, "ANSWERED");
+    }
+
+    private static String stringValue(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
     }
 
     String formatComparisonFallbackSummary(

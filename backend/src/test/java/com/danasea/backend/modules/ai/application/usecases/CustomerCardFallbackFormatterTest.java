@@ -70,5 +70,38 @@ class CustomerCardFallbackFormatterTest {
         var needsReply = formatter.resolveFallbackText(
                 SupportedLanguage.VI, List.of(needsCoords), messages, guardrail, orderHandler);
         assertThat(needsReply.responseStatus()).isEqualTo("NEEDS_INPUT");
+
+        var knowledgeOk = new AssistantArtifact(
+                "k1", "KNOWLEDGE_SOURCES", "search_knowledge", "OK",
+                Map.of("status", "OK", "results", List.of(
+                        Map.of("docId", "customer-booking-check-in", "sectionId", "select-and-hold",
+                                "sectionTitle", "Chọn dịch vụ và giữ chỗ", "title", "Đặt trải nghiệm"))),
+                List.of(), List.of(), List.of(), false);
+        var knowledgeReply = formatter.resolveFallbackText(
+                SupportedLanguage.VI, List.of(knowledgeOk), messages, guardrail, orderHandler, false);
+        assertThat(knowledgeReply.responseStatus()).isEqualTo("ANSWERED");
+        assertThat(knowledgeReply.content())
+                .contains("Chọn dịch vụ và giữ chỗ")
+                .doesNotContain("quá nhiều thời gian")
+                .doesNotContain("\"docId\"");
+
+        var knowledgeNoMatch = new AssistantArtifact(
+                "k2", "KNOWLEDGE_SOURCES", "search_knowledge", "NO_MATCH",
+                Map.of("status", "NO_MATCH", "results", List.of()),
+                List.of(), List.of(), List.of(), false);
+        var noMatchReply = formatter.resolveFallbackText(
+                SupportedLanguage.EN, List.of(knowledgeNoMatch), messages, guardrail, orderHandler, false);
+        assertThat(noMatchReply.responseStatus()).isEqualTo("ANSWERED");
+        assertThat(noMatchReply.content()).isEqualTo(messages.get("ai.knowledge.no_match", SupportedLanguage.EN));
+
+        var earlyIncomplete = formatter.resolveFallbackText(
+                SupportedLanguage.VI, List.of(), messages, guardrail, orderHandler, false);
+        assertThat(earlyIncomplete.responseStatus()).isEqualTo("PARTIAL");
+        assertThat(earlyIncomplete.content()).isEqualTo(messages.get("ai.incomplete", SupportedLanguage.VI));
+
+        var realTimeout = formatter.resolveFallbackText(
+                SupportedLanguage.VI, List.of(), messages, guardrail, orderHandler, true);
+        assertThat(realTimeout.responseStatus()).isEqualTo("PARTIAL");
+        assertThat(realTimeout.content()).isEqualTo(messages.get("ai.timeout", SupportedLanguage.VI));
     }
 }

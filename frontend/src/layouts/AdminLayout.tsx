@@ -325,7 +325,7 @@ export function AdminLayout() {
                 >
                   <Menu size={20} />
                 </button>
-                <div>
+                <div className={isCopilot ? 'sr-only' : undefined}>
                   <h1 className="admin-main-page-title">
                     {location.pathname === '/admin' || location.pathname === '/admin/'
                       ? 'Dashboard'

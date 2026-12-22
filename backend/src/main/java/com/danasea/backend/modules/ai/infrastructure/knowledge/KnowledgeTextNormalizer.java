@@ -19,6 +19,8 @@ public final class KnowledgeTextNormalizer {
     private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
     private static final Pattern ACCENTED_TEMPLATE_THAT = Pattern.compile(
             "(?i)(?<![\\p{L}])mẫu\\s+(?:đó|này|kia)(?![\\p{L}])");
+    private static final Pattern ACCENTED_LATE = Pattern.compile(
+            "(?i)(?<![\\p{L}])trễ(?![\\p{L}])");
 
     private static final Set<String> STOP_WORDS = Set.of(
             "la", "gi", "the", "nao", "cho", "cua", "voi", "khi", "neu", "nhieu",
@@ -51,7 +53,8 @@ public final class KnowledgeTextNormalizer {
             "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
             "approved", "section", "sections", "available", "english", "vietnamese", "explain",
             "version", "only", "exists", "mau", "gui", "lai", "cu", "bang",
-            "policy", "sop", "document", "template", "wording");
+            "policy", "sop", "document", "template", "wording",
+            "xu", "ly", "cau", "ket", "bo", "thay", "nhan", "tinh", "tren", "ko", "dc");
 
     private static final Map<String, List<String>> DOMAIN_SYNONYMS = Map.ofEntries(
             Map.entry("checkin", List.of("check_in", "qr", "arrival", "ghep_doan", "den_muon")),
@@ -127,6 +130,9 @@ public final class KnowledgeTextNormalizer {
             Map.entry("capkhanh246", List.of("privacy", "rieng_tu", "data_requests")),
             Map.entry("tre_gio", List.of("den_muon", "shared_private", "goi_rieng", "thue_rieng")),
             Map.entry("den_muon", List.of("tre_gio", "shared_private", "ghep_doan", "thue_rieng")),
+            Map.entry("den_tre", List.of("den_muon", "tre_gio", "shared_private")),
+            Map.entry("toi_tre", List.of("den_muon", "tre_gio", "shared_private")),
+            Map.entry("bi_tre", List.of("den_muon", "tre_gio", "shared_private")),
             Map.entry("khung_gio", List.of("shared_private", "thue_rieng", "ghep_doan", "den_muon")),
             Map.entry("dong_cua", List.of("bulletins", "official_bulletins", "dong_vung", "lenh_dung")),
             Map.entry("cua_ben", List.of("bulletins", "official_bulletins", "dong_vung", "lenh_dung")),
@@ -198,6 +204,9 @@ public final class KnowledgeTextNormalizer {
         }
         boolean excludeMauDo = query != null && ACCENTED_TEMPLATE_THAT.matcher(query).find();
         Set<String> candidates = new LinkedHashSet<>();
+        if (query != null && ACCENTED_LATE.matcher(query).find()) {
+            candidates.add("den_muon");
+        }
         for (String bg : buildBigrams(normalized)) {
             if (excludeMauDo && "mau_do".equals(bg)) {
                 continue;
@@ -299,6 +308,8 @@ public final class KnowledgeTextNormalizer {
         double totalWeight = 0.0;
         boolean suppressDanhGiaReviewSynonym = hasNonReviewEvaluationContext(concepts);
         Set<String> consumedBigramParts = new LinkedHashSet<>();
+        Set<String> scoredBodyConcepts = new LinkedHashSet<>();
+        Set<String> bodySynonymAliases = new LinkedHashSet<>();
 
         for (String concept : concepts) {
             if (!concept.contains("_") && consumedBigramParts.contains(concept)) {
@@ -331,12 +342,23 @@ public final class KnowledgeTextNormalizer {
                     }
                 }
             }
+            boolean overlappingBodySyn = inBody && isKnownDomainConcept
+                    && (bodySynonymAliases.contains(concept)
+                            || (syns != null && syns.stream().anyMatch(scoredBodyConcepts::contains)));
+            if (inBody && isKnownDomainConcept) {
+                scoredBodyConcepts.add(concept);
+                if (syns != null) {
+                    bodySynonymAliases.addAll(syns);
+                }
+            }
             highSignalHits++;
             if (isKnownDomainConcept) {
                 hasKnownSynonymHit = true;
             }
             if (inTitle) {
                 totalWeight += isKnownDomainConcept ? 4.0 : 2.5;
+            } else if (overlappingBodySyn) {
+                totalWeight += 1.0;
             } else {
                 totalWeight += isKnownDomainConcept ? 2.5 : 1.0;
             }
