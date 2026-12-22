@@ -664,7 +664,12 @@ public class RoleCopilotUseCase {
             if (facts == null && unresolvedCodeNote != null) {
                 facts = unresolvedCodeNote;
             } else if (facts == null && sopLookupQuery) {
-                facts = lookupKnowledgeFacts(strippedMessage, context, artifacts, toolsUsed);
+                if (!admin && CopilotEntityAndToolResolver.isReviewResponseHowToCue(intentNormalized)) {
+                    facts = attachRelevantSopIfNeeded(intentNormalized, false, null, context, artifacts, toolsUsed);
+                }
+                if (facts == null || facts.isBlank()) {
+                    facts = lookupKnowledgeFacts(strippedMessage, context, artifacts, toolsUsed);
+                }
                 boolean needsCanonicalSop = facts == null
                         || (!admin && CopilotEntityAndToolResolver.isLateCheckinDisputeProcedureCue(intentNormalized));
                 if (needsCanonicalSop) {

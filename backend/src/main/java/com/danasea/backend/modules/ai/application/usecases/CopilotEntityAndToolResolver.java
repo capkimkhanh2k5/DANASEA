@@ -61,6 +61,13 @@ final class CopilotEntityAndToolResolver {
     static final Pattern VENDOR_REVIEW_ANALYSIS_EXPLICIT = CopilotRequest.words(
             "phan tich|tong hop|diem yeu|diem manh|coaching|phan nan|che|khach keu|thoi gian cho|"
                     + "analy[sz]e|analysis|summari[sz]e|summary|strengths?|weaknesses?|complaints?|waiting time|delays?");
+    private static final Pattern REVIEW_ANALYTICS_OVERRIDE = CopilotRequest.words(
+            "phan tich|tong hop|diem yeu|diem manh|coaching|"
+                    + "analy[sz]e|analysis|summari[sz]e|summary|strengths?|weaknesses?");
+    private static final Pattern REVIEW_RESPONSE_HOW_TO = Pattern.compile(
+            "\\b(?:how (?:should|do|can) (?:i|we|vendors?) (?:reply|respond)|cach (?:tra loi|phan hoi)|"
+                    + "(?:tra loi|phan hoi)\\b[^?!.]{0,40}\\b(?:the nao|ra sao|sao cho(?:\\s+(?:dung|kheo|hop ly|phu hop))?|"
+                    + "dung quy dinh|dung quy tac|properly|appropriately))\\b");
     static final Pattern VENDOR_SERVICE_DETAIL_VIEW = Pattern.compile(
             "\\b(?:xem|hien thi|cho xem|mo|tra cuu)\\s+(?:chi tiet\\s+|thong tin\\s+)?(?:dich vu|service)\\b|\\bchi tiet dich vu\\b"
                     + "|\\b(?:view|show|display|open|inspect|lookup)\\s+(?:full\\s+)?(?:details?\\s+(?:of\\s+)?|info(?:rmation)?\\s+(?:for\\s+|of\\s+)?)?service\\b"
@@ -112,7 +119,7 @@ final class CopilotEntityAndToolResolver {
                     + "|\\b(?:rui ro|risk)\\b.*\\b(?:don(?:\\s+(?:hang|nay|dat))?|ma don|order|case|ho so)\\b");
     static final Pattern SOP_PROCEDURAL_QUERY = Pattern.compile(
             "\\b(?:quy trinh|sop|cam nang|tai lieu|tieu chuan|cac buoc|thu tuc|vo hieu hoa tri thuc|quyen rieng tu|"
-                    + "khuyen nghi|khuyen cao|quy tac|"
+                    + "khuyen nghi|khuyen cao|quy tac|quy dinh|"
                     + "policy|policies|procedure|procedures|handbook|steps?|guidelines?|guidance|documentation|best practices?)\\b"
                     + "|\\bhuong dan\\b(?!\\s*vien\\b)"
                     + "|\\b(?:what does|what do)\\s+danasea\\s+(?:recommend|advise|say|suggest|require)\\b"
@@ -351,7 +358,10 @@ final class CopilotEntityAndToolResolver {
             if (CopilotRequest.matches(ADMIN_OVERVIEW, text)) return "admin_platform_dashboard";
         } else {
             boolean hasPinnedEntity = attachmentType != null && attachmentId != null;
-            if (isContentModerationQuery(text, rawMessage)) return "vendor_text_assessment";
+            if (isContentModerationQuery(text, rawMessage)
+                    && !isReviewResponsePolicyWithoutModerationPayload(text, rawMessage)) {
+                return "vendor_text_assessment";
+            }
             if (CopilotRequest.isRevenue(text)) return "vendor_dashboard_summary";
             if (isReviewDraftIntent(text, attachmentType)
                     && !SLOT_CAPACITY_EXPLICIT.matcher(text).find()) {
@@ -645,14 +655,19 @@ final class CopilotEntityAndToolResolver {
         if (text == null || !CopilotRequest.matches(REVIEW_CONTEXT, text)) {
             return false;
         }
-        if (CopilotRequest.matches(VENDOR_REVIEW_ANALYSIS_EXPLICIT, text)
+        if (CopilotRequest.matches(REVIEW_ANALYTICS_OVERRIDE, text)
                 || VENDOR_REVIEW_REPLY.matcher(text).find()) {
             return false;
         }
-        return Pattern.compile(
-                "\\b(?:how (?:should|do|can) (?:i|we|vendors?) (?:reply|respond)|cach (?:tra loi|phan hoi)|"
-                        + "(?:tra loi|phan hoi).*\\b(?:the nao|sao cho dung|properly|appropriately))\\b")
-                .matcher(text).find();
+        return REVIEW_RESPONSE_HOW_TO.matcher(text).find();
+    }
+
+    private boolean isReviewResponsePolicyWithoutModerationPayload(String text, String rawMessage) {
+        return isReviewResponseHowToCue(text)
+                && !containsContactLiteral(rawMessage)
+                && extractQuotedText(rawMessage) == null
+                && !PERSIST_MODERATION.matcher(text).find()
+                && !CopilotRequest.matches(CopilotRequest.words("bai dang|bai viet|mo ta|listing|kiem duyet"), text);
     }
 
     static boolean isOnboardingListingAdviceCue(String text) {
@@ -712,7 +727,8 @@ final class CopilotEntityAndToolResolver {
                 && !CopilotRequest.isVendorRanking(intentNormalized)
                 && !CopilotRequest.isVendorCompare(intentNormalized)
                 && !CopilotRequest.isVendorStats(intentNormalized)
-                && !isContentModerationActionQuery(intentNormalized, strippedMessage)
+                && (!isContentModerationActionQuery(intentNormalized, strippedMessage)
+                        || (!admin && isReviewResponsePolicyWithoutModerationPayload(intentNormalized, strippedMessage)))
                 && !VENDOR_REVIEW_REPLY.matcher(intentNormalized).find();
     }
 }

@@ -743,4 +743,36 @@ class RoleCopilotKnowledgeTest {
                 .doesNotContain("MANUAL_REVIEW_REQUIRED")
                 .contains("chấp thuận hoàn");
     }
+
+    @Test
+    @DisplayName("C01: Câu hỏi quy định trả lời review 1 sao + xin SĐT đi nhánh pure SOP, chỉ gọi search_knowledge")
+    void c01ColloquialReviewPolicyQueryRoutesToPureSopSearchKnowledgeOnly() {
+        when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                        new KnowledgeSearchHit("vendor-reviews-settlement", "respond-reviews",
+                                "Phản hồi đánh giá", "SOP Vendor · Phản hồi khách và quyết toán", "vi", "1.0",
+                                OffsetDateTime.now(ZoneOffset.UTC), "/vendor/knowledge/vendor-reviews-settlement#respond-reviews",
+                                "Giữ riêng tư thông tin khách và không gợi ý thanh toán ngoài nền tảng.", 8.5, false)),
+                2L));
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Phản hồi lịch sự theo SOP và không xin SĐT hay đề nghị giao dịch ngoài nền tảng.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        var c01 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "khách vừa thả 1 sao chê hướng dẫn viên vội quá, giờ mình trả lời sao cho khéo mà đúng quy định sàn, có nên xin sđt khách gọi riêng đền tiền ko?",
+                null, null, SupportedLanguage.VI);
+
+        assertThat(c01.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(c01.artifacts()).singleElement().satisfies(card -> {
+            assertThat(card.get("type")).isEqualTo("KNOWLEDGE_SOURCES");
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) card.get("data");
+            @SuppressWarnings("unchecked")
+            var results = (List<Map<String, String>>) data.get("results");
+            assertThat(results)
+                    .extracting(r -> r.get("docId"))
+                    .containsExactly("vendor-reviews-settlement");
+        });
+    }
 }

@@ -68,13 +68,29 @@ class CopilotEntityAndToolResolverTest {
         List<String> vendorSopQuestions = List.of(
                 "sáng nay khách đi ghép đoàn tới muộn bị lỡ tàu không quét QR kịp, giờ họ quay lại mở khiếu nại đòi hoàn tiền thì bên mình xử lý sao?",
                 "One guest left a nasty 1-star review saying the boat was dirty, how should I reply properly?",
-                "mình chuẩn bị mở thêm gói chèo SUP ngắm bình minh, cần chuẩn bị giấy tờ gì và dùng Listing Optimizer sao cho dễ duyệt?"
+                "mình chuẩn bị mở thêm gói chèo SUP ngắm bình minh, cần chuẩn bị giấy tờ gì và dùng Listing Optimizer sao cho dễ duyệt?",
+                "khách vừa thả 1 sao chê hướng dẫn viên vội quá, giờ mình trả lời sao cho khéo mà đúng quy định sàn, có nên xin sđt khách gọi riêng đền tiền ko?"
         );
         for (String q : vendorSopQuestions) {
             String norm = CopilotRequest.normalize(q);
             assertThat(resolver.isGeneralSopLookup(q, norm, norm, false, null, null, true)).as(q).isTrue();
             assertThat(resolver.selectTool(norm, false, q, null, null)).as(q).isNull();
         }
+
+        // Genuine moderation queries with phone literals or listing copy must still route to vendor_text_assessment
+        String reviewWithPhone = "Khách thả 1 sao và nhắn 0905123456, trả lời sao cho khéo?";
+        String reviewWithPhoneNorm = CopilotRequest.normalize(reviewWithPhone);
+        assertThat(resolver.isGeneralSopLookup(
+                reviewWithPhone, reviewWithPhoneNorm, reviewWithPhoneNorm, false, null, null, true)).isFalse();
+        assertThat(resolver.selectTool(reviewWithPhoneNorm, false, reviewWithPhone, null, null))
+                .isEqualTo("vendor_text_assessment");
+
+        String listingModeration = "Tôi muốn thêm số điện thoại cá nhân và yêu cầu khách chuyển khoản ngoài DANASEA vào mô tả.";
+        String listingModerationNorm = CopilotRequest.normalize(listingModeration);
+        assertThat(resolver.isGeneralSopLookup(
+                listingModeration, listingModerationNorm, listingModerationNorm, false, null, null, true)).isFalse();
+        assertThat(resolver.selectTool(listingModerationNorm, false, listingModeration, null, null))
+                .isEqualTo("vendor_text_assessment");
 
         List<String> adminSopQuestions = List.of(
                 "How should moderators handle flagged risk queues and when can we close the case?",

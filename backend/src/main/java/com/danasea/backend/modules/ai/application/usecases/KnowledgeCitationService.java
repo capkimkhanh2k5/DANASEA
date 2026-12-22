@@ -490,7 +490,7 @@ final class KnowledgeCitationService {
                 return english ? "review settlements and request payouts" : "xem quyet toan va yeu cau chi tra";
             }
             if (CopilotRequest.matches(CopilotRequest.words("respond to (?:a )?reviews?|phan hoi danh gia"), text)
-                    || (CopilotRequest.matches(CopilotRequest.words("reviews?|danh gia"), text)
+                    || (CopilotRequest.matches(CopilotRequest.words("reviews?|danh gia|[1-5]\\s*sao|[1-5]\\s*stars?"), text)
                         && CopilotRequest.matches(CopilotRequest.words("reply|respond|tra loi|phan hoi"), text))) {
                 return english ? "respond to reviews" : "phan hoi danh gia";
             }
