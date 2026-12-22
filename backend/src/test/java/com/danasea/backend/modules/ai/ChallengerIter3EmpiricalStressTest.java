@@ -2,6 +2,7 @@ package com.danasea.backend.modules.ai;
 
 import com.danasea.backend.modules.ai.domain.TrustTier;
 import com.danasea.backend.modules.ai.infrastructure.redis.RedisRateLimiter;
+import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.distributed.BucketProxy;
 import io.github.bucket4j.distributed.proxy.RemoteBucketBuilder;
 import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
@@ -59,7 +60,7 @@ public class ChallengerIter3EmpiricalStressTest {
         @BeforeEach
         void setUp() {
             lenient().when(proxyManager.builder()).thenReturn(builder);
-            lenient().when(builder.build(any(byte[].class), any(io.github.bucket4j.BucketConfiguration.class))).thenReturn(bucketProxy);
+            lenient().when(builder.build(any(byte[].class), any(BucketConfiguration.class))).thenReturn(bucketProxy);
             rateLimiter = new RedisRateLimiter(proxyManager);
         }
 

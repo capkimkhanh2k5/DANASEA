@@ -12,6 +12,7 @@ import com.danasea.backend.modules.order.domain.ports.MasterOrderRepositoryPort;
 import com.danasea.backend.modules.order.domain.ports.ServiceSlotDepartureLookupPort;
 import com.danasea.backend.modules.order.domain.ports.SubOrderRepositoryPort;
 import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
@@ -141,7 +142,7 @@ public class GetCancellationPreviewUseCase {
 
             String subOrderCode = (subOrder.getSubOrderCode() != null && !subOrder.getSubOrderCode().isBlank())
                     ? subOrder.getSubOrderCode()
-                    : com.danasea.backend.shared.util.DisplayCodeFormatter.format(subOrder.getId(), "SUB");
+                    : DisplayCodeFormatter.format(subOrder.getId(), "SUB");
             items.add(
                     new CancellationPreviewResult.SubOrderCancellationPreviewResult(
                             subOrder.getId(),

@@ -14,6 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.configs.AbstractExternalInfrastructureIntegrationTest;
 
 @SpringBootTest
@@ -21,7 +23,7 @@ import com.danasea.backend.configs.AbstractExternalInfrastructureIntegrationTest
 class BackendApplicationTests extends AbstractExternalInfrastructureIntegrationTest {
 
 	@MockitoBean
-	private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager<byte[]> proxyManager;
+	private LettuceBasedProxyManager<byte[]> proxyManager;
 
 	@Autowired
 	private RequestMappingHandlerMapping requestMappingHandlerMapping;

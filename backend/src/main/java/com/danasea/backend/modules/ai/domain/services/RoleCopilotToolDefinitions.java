@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.domain.services;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -171,7 +172,7 @@ public final class RoleCopilotToolDefinitions {
         if (!includeKnowledge) {
             return baseDefs;
         }
-        var combined = new java.util.ArrayList<>(baseDefs);
+        var combined = new ArrayList<>(baseDefs);
         combined.add(searchKnowledgeDefinition());
         return List.copyOf(combined);
     }

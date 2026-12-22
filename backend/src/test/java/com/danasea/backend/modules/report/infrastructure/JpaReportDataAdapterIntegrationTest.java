@@ -2,6 +2,8 @@ package com.danasea.backend.modules.report.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
@@ -61,7 +63,7 @@ import com.danasea.backend.configs.AbstractExternalInfrastructureIntegrationTest
 class JpaReportDataAdapterIntegrationTest extends AbstractExternalInfrastructureIntegrationTest {
 
     @MockitoBean
-    private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager<byte[]> proxyManager;
+    private LettuceBasedProxyManager<byte[]> proxyManager;
 
     @Autowired private JpaReportDataAdapter adapter;
 

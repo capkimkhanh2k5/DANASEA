@@ -222,6 +222,12 @@ ai:
     source-dir: ${AI_KNOWLEDGE_SOURCE_DIR:}
     max-results: ${AI_KNOWLEDGE_MAX_RESULTS:5}
     retrieval-timeout-ms: ${AI_KNOWLEDGE_RETRIEVAL_TIMEOUT_MS:250}
+  budget:
+    assistant-timeout: ${AI_BUDGET_ASSISTANT_TIMEOUT:120s}
+    copilot-timeout: ${AI_BUDGET_COPILOT_TIMEOUT:30s}
+    feature-timeout: ${AI_BUDGET_FEATURE_TIMEOUT:12s}
+    max-concurrent-requests: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:16}
+    max-model-calls: ${AI_BUDGET_MAX_MODEL_CALLS:6}
 
 danasea:
   payment:

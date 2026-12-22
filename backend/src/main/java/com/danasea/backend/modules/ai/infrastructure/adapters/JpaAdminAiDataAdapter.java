@@ -406,7 +406,7 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 """,
                 (rs, i) -> rs.getObject("resolved_slot_id", UUID.class),
                 slotOrOrderId, slotOrOrderId, slotOrOrderId
-        ).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null));
+        ).stream().filter(Objects::nonNull).findFirst().orElse(null));
 
         if (slotId == null) {
             return Optional.empty();

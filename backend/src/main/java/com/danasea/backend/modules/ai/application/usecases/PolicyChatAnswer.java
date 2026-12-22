@@ -21,6 +21,7 @@ import com.danasea.backend.modules.order.application.usecases.GetCancellationPre
 import com.danasea.backend.modules.order.domain.exceptions.OrderNotFoundException;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 import lombok.RequiredArgsConstructor;
 
@@ -231,7 +232,7 @@ public class PolicyChatAnswer {
                             : item.policyApplied();
                     String itemCode = (item.subOrderCode() != null && !item.subOrderCode().isBlank())
                             ? item.subOrderCode()
-                            : com.danasea.backend.shared.util.DisplayCodeFormatter.format(item.subOrderId(), "SUB");
+                            : DisplayCodeFormatter.format(item.subOrderId(), "SUB");
                     String displayCode = itemCode.startsWith("#") ? itemCode : "#" + itemCode;
                     message.append("\n- ").append(displayCode)
                             .append(": ").append(itemPct).append(" (").append(itemAmt)

@@ -23,6 +23,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.ConversationJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.MessageJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaConversationRepository;
@@ -42,7 +44,7 @@ import com.danasea.backend.configs.AbstractExternalInfrastructureIntegrationTest
 public class Milestone1EmpiricalPersistenceChallengerTest extends AbstractExternalInfrastructureIntegrationTest {
 
     @MockitoBean
-    private io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager<byte[]> proxyManager;
+    private LettuceBasedProxyManager<byte[]> proxyManager;
 
     @Autowired
     private JpaConversationRepository conversationRepository;

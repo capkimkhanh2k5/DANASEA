@@ -5,6 +5,7 @@ import com.danasea.backend.modules.service.application.dtos.ServiceSummaryResult
 import com.danasea.backend.modules.service.application.usecases.GetPublicServiceDetailUseCase;
 import com.danasea.backend.modules.service.application.usecases.SearchServicesUseCase;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -140,8 +141,8 @@ class CatalogControllerTest {
         mockMvc.perform(get("/api/v1/catalog/sitemap.xml"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("<urlset")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("https://danasea.tailfc3563.ts.net/")));
+                .andExpect(content().string(Matchers.containsString("<urlset")))
+                .andExpect(content().string(Matchers.containsString("https://danasea.tailfc3563.ts.net/")));
     }
 
     @Test
@@ -159,10 +160,10 @@ class CatalogControllerTest {
         mockMvc.perform(get("/api/v1/catalog/og/" + slug))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("<html lang=\"vi\">")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("og:title")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Đang chuyển hướng đến ")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("https://danasea.tailfc3563.ts.net/tour/" + slug)));
+                .andExpect(content().string(Matchers.containsString("<html lang=\"vi\">")))
+                .andExpect(content().string(Matchers.containsString("og:title")))
+                .andExpect(content().string(Matchers.containsString("Đang chuyển hướng đến ")))
+                .andExpect(content().string(Matchers.containsString("https://danasea.tailfc3563.ts.net/tour/" + slug)));
     }
 
     @Test
@@ -180,9 +181,9 @@ class CatalogControllerTest {
                 .header("Accept-Language", "en-US,en;q=0.9"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("<html lang=\"en\">")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("DANASEA - Da Nang Marine Experiences")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Redirecting to ")));
+                .andExpect(content().string(Matchers.containsString("<html lang=\"en\">")))
+                .andExpect(content().string(Matchers.containsString("DANASEA - Da Nang Marine Experiences")))
+                .andExpect(content().string(Matchers.containsString("Redirecting to ")));
     }
 
     @Test
@@ -200,7 +201,7 @@ class CatalogControllerTest {
                 .header("X-Forwarded-Host", "evil-attacker.example.com")
                 .header("X-Forwarded-Proto", "https"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("https://danasea.tailfc3563.ts.net/tour/" + slug)))
-                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("evil-attacker.example.com"))));
+                .andExpect(content().string(Matchers.containsString("https://danasea.tailfc3563.ts.net/tour/" + slug)))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("evil-attacker.example.com"))));
     }
 }

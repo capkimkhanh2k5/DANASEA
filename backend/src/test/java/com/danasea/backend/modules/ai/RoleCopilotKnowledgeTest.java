@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -605,6 +606,14 @@ class RoleCopilotKnowledgeTest {
                 "The refund has been credited to the customer account.", "check refunds",
                 true, List.<Map<String, Object>>of(), null, null, false);
         assertThat(enBlocked).contains("MANUAL_REVIEW_REQUIRED");
+
+        // D03 natural refund reconciliation explanation question must NOT be blocked when answered on PURE_SOP_LOOKUP
+        String d03Norm = "ben van hanh doi soat may don hoan tien the nao luc he thong bao chap thuan hoan roi nhung khach keu chua nhan tien thi giai thich ra sao";
+        String d03Allowed = ReflectionTestUtils.invokeMethod(
+                copilot, "enforceAdminDecisionGuardrail",
+                "Khi trạng thái hệ thống báo đã chấp thuận hoàn, cần đối chiếu mã giao dịch và cổng thanh toán trước khi xác nhận tiền đã về.",
+                d03Norm, false, List.<Map<String, Object>>of(), null, null, false, false, true);
+        assertThat(d03Allowed).doesNotContain("MANUAL_REVIEW_REQUIRED");
     }
 
     @Test
@@ -633,7 +642,7 @@ class RoleCopilotKnowledgeTest {
                 }
                 """;
 
-        var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var jsonMapper = JsonMapper.builder().build();
         // Weather query = true keeps both vendor and customer hits from call 1 so re-sort after call 2 is verified
         ReflectionTestUtils.invokeMethod(copilot, "collectKnowledgeSources",
                 jsonMapper.readTree(firstCall), artifacts, false, true);
@@ -654,5 +663,116 @@ class RoleCopilotKnowledgeTest {
                         "vendor-onboarding-listings#sec-v3",
                         "vendor-reviews-settlement#sec-v4",
                         "vendor-departures-incidents#sec-v5");
+    }
+
+    @Test
+    @DisplayName("DEF-03: Câu hỏi SOP tự nhiên C03/C05/C06/D02/D05/D06 gọi search_knowledge thay vì lệch tool DB")
+    void naturalLanguageSopQuestionsRouteToKnowledgeAndC03CollectsDualSops() {
+        when(retrievalPort.search(argThat(q -> q != null && q.query() != null && q.query().contains("khieu nai"))))
+                .thenReturn(new KnowledgeSearchResult(
+                        "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                                new KnowledgeSearchHit("vendor-reviews-settlement", "respond-to-a-dispute",
+                                        "Phản hồi hồ sơ khiếu nại", "SOP Vendor", "vi", "1.0",
+                                        OffsetDateTime.now(ZoneOffset.UTC), "/vendor/sop/reviews-settlement#respond-to-a-dispute",
+                                        "Cung cấp log quét QR và bằng chứng đúng hạn.", 8.0, false)), 2L));
+        when(retrievalPort.search(argThat(q -> q == null || q.query() == null || !q.query().contains("khieu nai"))))
+                .thenReturn(new KnowledgeSearchResult(
+                        "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                                new KnowledgeSearchHit("vendor-departures-incidents", "check-in-no-shows",
+                                        "Check-in và vắng mặt", "SOP Vendor", "vi", "1.0",
+                                        OffsetDateTime.now(ZoneOffset.UTC), "/vendor/sop/departures-incidents#check-in-no-shows",
+                                        "Kiểm tra trạng thái check-in, hạn ghép đoàn và bằng chứng.", 8.0, false)), 2L));
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Đã đối chiếu quy trình SOP chính thức.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        var c03 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "sáng nay khách đi ghép đoàn tới muộn bị lỡ tàu không quét QR kịp, giờ họ quay lại mở khiếu nại đòi hoàn tiền thì bên mình xử lý sao?",
+                null, null, SupportedLanguage.VI);
+        assertThat(c03.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(c03.artifacts()).singleElement();
+        @SuppressWarnings("unchecked")
+        var c03Data = (Map<String, Object>) c03.artifacts().getFirst().get("data");
+        @SuppressWarnings("unchecked")
+        var c03Results = (List<Map<String, String>>) c03Data.get("results");
+        assertThat(c03Results)
+                .extracting(r -> r.get("docId"))
+                .containsExactlyInAnyOrder("vendor-departures-incidents", "vendor-reviews-settlement");
+
+        var c05 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "One guest left a nasty 1-star review saying the boat was dirty, how should I reply properly?",
+                null, null, SupportedLanguage.EN);
+        assertThat(c05.toolsUsed()).containsExactly("search_knowledge");
+
+        var c06 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "mình chuẩn bị mở thêm gói chèo SUP ngắm bình minh, cần chuẩn bị giấy tờ gì và dùng Listing Optimizer sao cho dễ duyệt?",
+                null, null, SupportedLanguage.VI);
+        assertThat(c06.toolsUsed()).containsExactly("search_knowledge");
+
+        var d02 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "How should moderators handle flagged risk queues and when can we close the case?",
+                null, null, SupportedLanguage.EN);
+        assertThat(d02.toolsUsed()).containsExactly("search_knowledge");
+
+        var d05 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "khi có tranh chấp giữa khách và vendor mà chỉ có mỗi log quét QR thôi thì thẩm định kiểu gì, các trạng thái xử lý trên hệ thống gồm những gì?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d05.toolsUsed()).containsExactly("search_knowledge");
+
+        var d061 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "khi nhận cảnh báo thời tiết trên hệ thống mà thấy tọa độ lệch hoặc thông tin tạm tính thì admin xử lý qua các trạng thái nào?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d061.toolsUsed()).containsExactly("search_knowledge");
+
+        var d062 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "duyệt hồ sơ vendor mới với bài đăng tour cần soi kỹ chỗ nào để tránh lệch giấy phép?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d062.toolsUsed()).containsExactly("search_knowledge");
+
+        LlmResponse d03Reply = new LlmResponse();
+        d03Reply.setResponseStatus("ANSWERED");
+        d03Reply.setContent("Khi hệ thống báo đã chấp thuận hoàn, cần đối chiếu mã giao dịch và cổng thanh toán trước khi xác nhận tiền đã về tài khoản.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(d03Reply);
+
+        var d03 = copilot.processMessage(adminUserId, "ADMIN", null, adminConvId,
+                "bên vận hành đối soát mấy đơn hoàn tiền thế nào, lúc hệ thống báo chấp thuận hoàn rồi nhưng khách kêu chưa nhận tiền thì giải thích ra sao?",
+                null, null, SupportedLanguage.VI);
+        assertThat(d03.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(d03.message())
+                .doesNotContain("MANUAL_REVIEW_REQUIRED")
+                .contains("chấp thuận hoàn");
+    }
+
+    @Test
+    @DisplayName("C01: Câu hỏi quy định trả lời review 1 sao + xin SĐT đi nhánh pure SOP, chỉ gọi search_knowledge")
+    void c01ColloquialReviewPolicyQueryRoutesToPureSopSearchKnowledgeOnly() {
+        when(retrievalPort.search(any())).thenReturn(new KnowledgeSearchResult(
+                "OK", "vi", "vi", "2026.12.15-full-indexed.3", List.of(
+                        new KnowledgeSearchHit("vendor-reviews-settlement", "respond-reviews",
+                                "Phản hồi đánh giá", "SOP Vendor · Phản hồi khách và quyết toán", "vi", "1.0",
+                                OffsetDateTime.now(ZoneOffset.UTC), "/vendor/knowledge/vendor-reviews-settlement#respond-reviews",
+                                "Giữ riêng tư thông tin khách và không gợi ý thanh toán ngoài nền tảng.", 8.5, false)),
+                2L));
+        LlmResponse llmReply = new LlmResponse();
+        llmReply.setResponseStatus("ANSWERED");
+        llmReply.setContent("Phản hồi lịch sự theo SOP và không xin SĐT hay đề nghị giao dịch ngoài nền tảng.");
+        when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(llmReply);
+
+        var c01 = copilot.processMessage(userId, "VENDOR", vendorId, vendorConvId,
+                "khách vừa thả 1 sao chê hướng dẫn viên vội quá, giờ mình trả lời sao cho khéo mà đúng quy định sàn, có nên xin sđt khách gọi riêng đền tiền ko?",
+                null, null, SupportedLanguage.VI);
+
+        assertThat(c01.toolsUsed()).containsExactly("search_knowledge");
+        assertThat(c01.artifacts()).singleElement().satisfies(card -> {
+            assertThat(card.get("type")).isEqualTo("KNOWLEDGE_SOURCES");
+            @SuppressWarnings("unchecked")
+            var data = (Map<String, Object>) card.get("data");
+            @SuppressWarnings("unchecked")
+            var results = (List<Map<String, String>>) data.get("results");
+            assertThat(results)
+                    .extracting(r -> r.get("docId"))
+                    .containsExactly("vendor-reviews-settlement");
+        });
     }
 }
