@@ -815,7 +815,9 @@ public class OrderPaymentService {
             applyPaymentSuccess(payment, masterOrder, transactionNo, transactionNo, params.toString());
             return Map.of("RspCode", "00", "Message", "Confirm Success");
         } else {
-            payment.setProviderTransactionId(transactionNo);
+            if (transactionNo != null && !transactionNo.isBlank() && !"0".equals(transactionNo)) {
+                payment.setProviderTransactionId(transactionNo);
+            }
             payment.setRawWebhookPayload(params.toString());
             if ("02".equals(params.get("vnp_TransactionStatus"))) {
                 payment.setStatus(PaymentStatus.FAILED);

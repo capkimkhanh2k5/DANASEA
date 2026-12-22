@@ -14,6 +14,7 @@ export interface ServiceQueryParams {
   minPrice?: number;
   maxPrice?: number;
   date?: string;
+  timeSlot?: string;
   guests?: number;
 }
 
@@ -50,6 +51,7 @@ export const serviceCatalogService = {
       ...(params.minPrice !== undefined ? { minPrice: params.minPrice } : {}),
       ...(params.maxPrice !== undefined ? { maxPrice: params.maxPrice } : {}),
       ...(params.date ? { date: params.date } : {}),
+      ...(params.timeSlot ? { timeSlot: params.timeSlot } : {}),
       ...(params.guests !== undefined && params.guests > 0 ? { guests: params.guests } : {}),
     };
 
