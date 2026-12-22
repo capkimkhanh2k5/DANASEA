@@ -872,7 +872,7 @@ export function Auth() {
   }
 
   return (
-    <main className="w-full min-h-screen bg-white grid grid-cols-1 lg:grid-cols-2">
+    <main className="w-full min-h-screen bg-white grid grid-cols-1 lg:grid-cols-[3fr_2fr]">
       {/* Solid Green Success Toast */}
       {showSuccessToast && (
         <aside
@@ -920,31 +920,31 @@ export function Auth() {
         </div>
       </section>
 
-      {/* Right Full-Height Form Panel */}
-      <div className="flex flex-col justify-center bg-white px-6 py-10 sm:px-12 lg:px-16">
-        <div className="w-full max-w-[460px] mx-auto space-y-6">
+      {/* Right Full-Height Form Panel (40%) */}
+      <div className="flex flex-col justify-center bg-white px-6 py-10 sm:px-10 lg:px-12">
+        <div className="w-full max-w-[400px] mx-auto space-y-5">
           {/* Top Centered Brand Header */}
           <Link
             to="/"
-            className="flex items-center justify-center gap-2.5 hover:opacity-85 transition-opacity"
+            className="flex items-center justify-center gap-2 hover:opacity-85 transition-opacity"
           >
             <img
               alt="DANASEA"
-              width={32}
-              height={32}
+              width={28}
+              height={28}
               fetchPriority="high"
               decoding="async"
-              className="h-8 w-8 object-contain shrink-0"
+              className="h-7 w-7 object-contain shrink-0"
               src="/images/danasea-logo-sm.png"
             />
-            <span className="text-lg font-bold tracking-tight text-slate-900">
+            <span className="text-base font-bold tracking-tight text-slate-900">
               DANASEA
             </span>
           </Link>
 
           {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
           <div className="text-center">
-            <h1 className="text-[28px] sm:text-[30px] font-bold text-slate-900 tracking-tight leading-tight">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">
               {activeTab === "login"
                 ? "Đăng nhập tài khoản"
                 : activeTab === "register"
@@ -1043,10 +1043,10 @@ export function Auth() {
 
           {/* TAB 1: LOGIN */}
           {activeTab === "login" && (
-            <div className="space-y-5 block">
-              <form className="space-y-4" onSubmit={handleLoginSubmit}>
+            <div className="space-y-4 block">
+              <form className="space-y-3.5" onSubmit={handleLoginSubmit}>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-semibold text-slate-700">
+                  <label className="text-[13px] font-semibold text-slate-700">
                     Địa chỉ Email
                   </label>
                   <div className="relative flex items-center">
@@ -1055,7 +1055,7 @@ export function Auth() {
                       value={email} 
                       onChange={e => setEmail(e.target.value)} 
                       disabled={isLoading}
-                      className="w-full h-12 pl-10 pr-4 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                      className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                       placeholder="ban@email.com" 
                       required 
                       type="email" 
@@ -1065,7 +1065,7 @@ export function Auth() {
                 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-sm font-semibold text-slate-700">Mật khẩu</label>
+                    <label className="text-[13px] font-semibold text-slate-700">Mật khẩu</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -1075,7 +1075,7 @@ export function Auth() {
                         setBanner(null);
                         setErrorMessage(null);
                       }}
-                      className="text-sm text-slate-600 hover:text-slate-900 hover:underline cursor-pointer bg-transparent border-0 p-0 font-medium"
+                      className="text-[13px] text-slate-600 hover:text-slate-900 hover:underline cursor-pointer bg-transparent border-0 p-0 font-medium"
                     >
                       Quên mật khẩu?
                     </button>
@@ -1086,7 +1086,7 @@ export function Auth() {
                       value={password} 
                       onChange={e => setPassword(e.target.value)} 
                       disabled={isLoading}
-                      className="w-full h-12 pl-10 pr-11 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                      className="w-full h-11 pl-10 pr-11 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                       placeholder="Nhập mật khẩu" 
                       required 
                       type={showPassword ? "text" : "password"} 
@@ -1104,7 +1104,7 @@ export function Auth() {
                 </div>
                 
                 <button 
-                  className="w-full h-12 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-2" 
+                  className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-1" 
                   type="submit"
                   disabled={isLoading}
                 >
@@ -1162,13 +1162,13 @@ export function Auth() {
 
           {/* TAB 2: REGISTER */}
           {activeTab === "register" && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {/* SUB-STEP 1: Registration Form */}
               {regStep === "form" && (
                 <>
-                  <form className="space-y-3.5" onSubmit={handleRegisterSubmit}>
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-semibold text-slate-700">
+                  <form className="space-y-2.5" onSubmit={handleRegisterSubmit}>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-slate-700">
                         Họ và tên
                       </label>
                       <input 
@@ -1176,30 +1176,30 @@ export function Auth() {
                         onChange={e => setRegFullName(e.target.value)}
                         disabled={isLoading}
                         required
-                        className="w-full h-12 px-4 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                        className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                         placeholder="Ví dụ: Nguyễn Hải Đăng" 
                         type="text" 
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-semibold text-slate-700">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-slate-700">
                         Địa chỉ Email
                       </label>
                       <input 
                         value={regEmail}
                         onChange={e => setRegEmail(e.target.value)}
                         disabled={isLoading}
-                        className="w-full h-12 px-4 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                        className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                         placeholder="ban@email.com" 
                         required 
                         type="email" 
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <label className="text-sm font-semibold text-slate-700">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold text-slate-700">
                           Mật khẩu
                         </label>
                         <div className="relative flex items-center">
@@ -1207,7 +1207,7 @@ export function Auth() {
                             value={regPassword}
                             onChange={e => setRegPassword(e.target.value)}
                             disabled={isLoading}
-                            className="w-full h-12 pl-4 pr-9 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                            className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                             placeholder="Tối thiểu 8 ký tự" 
                             required 
                             type={showRegPassword ? "text" : "password"} 
@@ -1224,8 +1224,8 @@ export function Auth() {
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <label className="text-sm font-semibold text-slate-700">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold text-slate-700">
                           Nhập lại mật khẩu
                         </label>
                         <div className="relative flex items-center">
@@ -1233,7 +1233,7 @@ export function Auth() {
                             value={regConfirmPassword}
                             onChange={e => setRegConfirmPassword(e.target.value)}
                             disabled={isLoading}
-                            className="w-full h-12 pl-4 pr-9 rounded-xl bg-slate-50 text-slate-900 text-[15px] outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
+                            className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
                             placeholder="Xác nhận lại" 
                             required 
                             type={showRegConfirmPassword ? "text" : "password"} 
@@ -1258,7 +1258,7 @@ export function Auth() {
                     </p>
 
                     <button 
-                      className="w-full h-12 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer mt-1 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed" 
+                      className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer mt-0.5 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed" 
                       type="submit"
                       disabled={isLoading}
                     >
