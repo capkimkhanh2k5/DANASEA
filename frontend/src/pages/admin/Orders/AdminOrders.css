@@ -5,7 +5,7 @@
 .admin-orders .admin-orders-search > svg { color: var(--admin-muted, #595959); flex-shrink: 0; }
 .admin-orders .admin-orders-search > input { min-width: 0; width: 100%; color: var(--admin-ink, #171717); }
 .admin-orders .admin-orders-table-scroll { overflow-x: auto; }
-.admin-orders .admin-workspace-table { min-width: 1080px; }
+.admin-orders .admin-workspace-table { min-width: 960px; }
 .admin-orders .admin-workspace-table th:first-child { width: 18%; }
 .admin-orders .admin-workspace-table th:nth-child(2) { width: 20%; }
 .admin-orders .admin-workspace-table th:nth-child(3) { width: 14%; }

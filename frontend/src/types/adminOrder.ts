@@ -1,5 +1,5 @@
 export type MasterOrderStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
-export type PaymentOrderStatus = 'PENDING' | 'PAID' | 'REFUNDED' | 'FAILED';
+export type PaymentOrderStatus = 'UNPAID' | 'PAID' | 'REFUNDED' | 'NO_REFUND';
 export type SubOrderStatus =
   | 'PENDING'
   | 'PAID'
@@ -19,6 +19,7 @@ export type RefundReason =
   | string;
 
 export interface AdminOrderSummaryResponse {
+  orderCode?: string | null;
   id: string;
   bookingId: string;
   customerId: string;
@@ -65,7 +66,9 @@ export interface PaymentResponse {
   provider: PaymentProvider;
   providerTransactionId?: string | null;
   amount: number;
-  status: PaymentOrderStatus;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+  paymentCode?: string | null;
+  paidAt?: string | null;
   paymentUrl?: string | null;
   qrCodeUrl?: string | null;
   createdAt: string;

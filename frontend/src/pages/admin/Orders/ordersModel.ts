@@ -11,6 +11,35 @@ export interface AdminDisplayOrder extends MasterOrder {
   totalItems?: number;
 }
 
+export function getOrderPaymentMeta(status?: string) {
+  switch (status) {
+    case 'PAID':
+    case 'SUCCESS':
+    case 'COMPLETED': return { label: 'Đã thanh toán', tone: 'teal' } as const;
+    case 'NO_REFUND': return { label: 'Đã thanh toán, không hoàn tiền', tone: 'amber' } as const;
+    case 'REFUNDED': return { label: 'Đã hoàn tiền', tone: 'rose' } as const;
+    case 'UNPAID': return { label: 'Chưa thanh toán', tone: 'amber' } as const;
+    case 'PENDING': return { label: 'Chờ thanh toán', tone: 'amber' } as const;
+    case 'FAILED': return { label: 'Thanh toán thất bại', tone: 'rose' } as const;
+    default: return { label: 'Chưa có dữ liệu thanh toán', tone: 'neutral' } as const;
+  }
+}
+
+// The API returns newest attempts first. A failed retry does not reverse a successful charge.
+export function selectOrderPayment<T extends { masterOrderId: string; status: string }>(
+  payments: T[], order?: AdminDisplayOrder
+): T | undefined {
+  if (!order) return undefined;
+  const attempts = payments.filter(p => p.masterOrderId === order.id);
+  if (order.paymentStatus === 'REFUNDED') {
+    return attempts.find(p => p.status === 'REFUNDED') ?? attempts[0];
+  }
+  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'NO_REFUND') {
+    return attempts.find(p => p.status === 'SUCCESS' || p.status === 'COMPLETED') ?? attempts[0];
+  }
+  return attempts[0];
+}
+
 export type AdminOrderTabFilter =
   | 'all'
   | 'PENDING_PAYMENT'

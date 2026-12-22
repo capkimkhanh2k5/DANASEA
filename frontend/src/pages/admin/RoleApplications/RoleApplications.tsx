@@ -122,7 +122,7 @@ export function RoleApplications() {
           reviewedAt: new Date().toISOString(),
         } : null);
       }
-      setNotice(`Đã phê duyệt thành công đơn đối tác (Bản demo). Người dùng đã chuyển sang VENDOR.`);
+      setNotice(`Đã phê duyệt thành công đơn đối tác (Bản demo). Tài khoản khách hàng đã được cấp quyền đối tác.`);
       return;
     }
     try {
@@ -132,7 +132,7 @@ export function RoleApplications() {
       if (selectedApp?.id === id) {
         setSelectedApp(updated);
       }
-      setNotice(`Đã phê duyệt thành công đơn đối tác "${updated.businessName}". Người dùng đã chuyển sang VENDOR.`);
+      setNotice(`Đã phê duyệt thành công đơn đối tác "${updated.businessName}". Tài khoản khách hàng đã được cấp quyền đối tác.`);
     } catch (err) {
       setNotice(`Lỗi: ${getAdminPartnerApplicationError(err)}`);
     } finally {
@@ -180,7 +180,7 @@ export function RoleApplications() {
     <div className="admin-workspace-page admin-role-applications">
       <AdminNotice message={notice} onDismiss={() => setNotice(null)} />
 
-      <section className="admin-workspace-card" aria-label="Danh sách đăng kí hợp tác">
+      <section className="admin-workspace-card" aria-label="Danh sách đăng ký hợp tác">
         {/* Filter Tabs */}
         <AdminFilterTabs
           label="Lọc theo trạng thái xét duyệt"
@@ -258,7 +258,7 @@ export function RoleApplications() {
             ) : (
               <div className="admin-table-scroll" role="region" aria-label="Bảng danh sách đơn đối tác" tabIndex={0}>
                 <table className="admin-workspace-table">
-                  <caption className="sr-only">Danh sách đơn xin chuyển đổi vai trò sang VENDOR</caption>
+                  <caption className="sr-only">Danh sách đơn đăng ký trở thành đối tác</caption>
                   <thead>
                     <tr>
                       <th scope="col">Doanh nghiệp / Hộ KD</th>

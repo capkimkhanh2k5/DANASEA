@@ -380,7 +380,7 @@ export function Categories() {
             <thead>
               <tr>
                 <th scope="col">Tên danh mục</th>
-                <th scope="col">Đường dẫn (Slug URL)</th>
+                <th scope="col">Đường dẫn</th>
                 <th scope="col">Chứng chỉ an toàn</th>
                 <th scope="col">Hiển thị</th>
                 <th scope="col">
