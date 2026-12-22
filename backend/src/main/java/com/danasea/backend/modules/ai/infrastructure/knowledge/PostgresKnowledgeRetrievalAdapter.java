@@ -214,6 +214,15 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 .thenComparingInt(s -> s.row().sectionOrder())
                 .thenComparing(s -> s.row().hit().docId())
                 .thenComparing(s -> s.row().hit().sectionId()));
+        if (filtered.size() > 1) {
+            double topScore = filtered.getFirst().relevanceScore();
+            if (topScore >= 6.0) {
+                double minAllowed = topScore * (topScore >= 10.0 ? 0.55 : 0.50);
+                filtered = filtered.stream()
+                        .filter(s -> s.relevanceScore() >= minAllowed)
+                        .toList();
+            }
+        }
         return filtered.stream()
                 .limit(boundedLimit)
                 .map(s -> new RowHit(

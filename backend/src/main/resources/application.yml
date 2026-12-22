@@ -203,7 +203,9 @@ ai:
     base-url: ${AI_CLIPROXY_BASE_URL:http://localhost:8318/v1}
     api-key: ${AI_CLIPROXY_API_KEY:sk-cliproxy-pbl6-local-key}
     model: ${AI_CLIPROXY_MODEL:gemini-3.5-flash-lite}
-    fallback-model: ${AI_CLIPROXY_FALLBACK_MODEL:gpt-oss-120b-medium}
+    fallback-model: ${AI_CLIPROXY_FALLBACK_MODEL:gemini-4-hydrogen-medium}
+    reasoning-effort: ${AI_CLIPROXY_REASONING_EFFORT:high}
+    fallback-reasoning-effort: ${AI_CLIPROXY_FALLBACK_REASONING_EFFORT:}
     max-output-tokens: ${AI_CLIPROXY_MAX_OUTPUT_TOKENS:65536}
     max-input-tokens: ${AI_CLIPROXY_MAX_INPUT_TOKENS:1048576}
     fallback-context-tokens: ${AI_CLIPROXY_FALLBACK_CONTEXT_TOKENS:131072}

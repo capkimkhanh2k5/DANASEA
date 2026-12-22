@@ -203,7 +203,7 @@ const BEACH_OPTIONS = [
   },
 ];
 
-function calculateCenterDistance(lat?: number | null, lng?: number | null): string {
+function calculateCenterDistance(lat?: number | null, lng?: number | null): string | null {
   if (typeof lat === 'number' && typeof lng === 'number' && lat > 0 && lng > 0) {
     const centerLat = 16.0610; // Da Nang Dragon Bridge Center
     const centerLng = 108.2208;
@@ -218,7 +218,7 @@ function calculateCenterDistance(lat?: number | null, lng?: number | null): stri
     const km = Math.round(R * c * 10) / 10;
     return `${km.toFixed(1)} km`;
   }
-  return '3.5 km';
+  return null;
 }
 
 const SORT_OPTIONS: {
@@ -590,7 +590,13 @@ export function Search() {
                 lifeVestLabel: amenities.lifeVestLabel,
                 secondaryAmenity: amenities.secondaryAmenity,
                 policyLabel: amenities.policyLabel,
-                distanceFromCenter: `${calculateCenterDistance('latitude' in item && typeof item.latitude === 'number' ? item.latitude : null, 'longitude' in item && typeof item.longitude === 'number' ? item.longitude : null)} ${language === 'en' ? 'from center' : 'từ trung tâm'}`,
+                distanceFromCenter: (() => {
+                  const dist = calculateCenterDistance(
+                    'latitude' in item && typeof item.latitude === 'number' ? item.latitude : null,
+                    'longitude' in item && typeof item.longitude === 'number' ? item.longitude : null
+                  );
+                  return dist ? `${dist} ${language === 'en' ? 'from center' : 'từ trung tâm'}` : undefined;
+                })(),
               };
             });
             setServices(mapped);
@@ -1496,10 +1502,14 @@ export function Search() {
                               <MapPin className="w-3.5 h-3.5 text-sky-700" />
                               <span>{service.location}</span>
                             </span>
-                            <span>•</span>
-                            <span className="text-slate-500">
-                              {isEn ? service.distanceFromCenter?.replace('từ trung tâm', 'from center') : service.distanceFromCenter}
-                            </span>
+                            {service.distanceFromCenter && (
+                              <>
+                                <span>•</span>
+                                <span className="text-slate-500">
+                                  {isEn ? service.distanceFromCenter.replace('từ trung tâm', 'from center') : service.distanceFromCenter}
+                                </span>
+                              </>
+                            )}
                             <span>•</span>
                             <span className="flex items-center gap-1 text-slate-500">
                               <Clock className="w-3.5 h-3.5 text-slate-500" />
