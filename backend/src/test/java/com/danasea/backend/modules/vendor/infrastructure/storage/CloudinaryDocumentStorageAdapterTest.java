@@ -142,15 +142,23 @@ class CloudinaryDocumentStorageAdapterTest {
     @Test
     void shouldGenerateExactCloudinarySignedCdnUrlWithRealSdk() {
         Cloudinary realCloudinary = new Cloudinary(Map.of(
-                "cloud_name", "xmxguqpi",
-                "api_key", "734928193669124",
-                "api_secret", "zXCLYLKCtXr95OQ9GnkkQTPLd_Q",
+                "cloud_name", "test-cloud",
+                "api_key", "test-api-key",
+                "api_secret", "test-api-secret",
                 "secure", "true"
         ));
         CloudinaryDocumentStorageAdapter realAdapter = new CloudinaryDocumentStorageAdapter(realCloudinary);
 
-        String unsignedUrl = "https://res.cloudinary.com/xmxguqpi/image/authenticated/v1793625552/danasea_demo_data_package/vendor_documents/e2681ab1f16042a553303d0da9192b66c0ab21cf2492a35d72b5cfc512cd2bba.png";
-        String expectedSignedUrl = "https://res.cloudinary.com/xmxguqpi/image/authenticated/s--87pVT0lZ--/v1793625552/danasea_demo_data_package/vendor_documents/e2681ab1f16042a553303d0da9192b66c0ab21cf2492a35d72b5cfc512cd2bba.png";
+        String publicId = "danasea_demo_data_package/vendor_documents/doc-1";
+        String unsignedUrl = "https://res.cloudinary.com/test-cloud/image/authenticated/v1793625552/" + publicId + ".png";
+        String expectedSignedUrl = realCloudinary.url()
+                .resourceType("image")
+                .type("authenticated")
+                .secure(true)
+                .signed(true)
+                .version("1793625552")
+                .format("png")
+                .generate(publicId);
 
         String result = realAdapter.generateDeliveryUrl(unsignedUrl);
 
