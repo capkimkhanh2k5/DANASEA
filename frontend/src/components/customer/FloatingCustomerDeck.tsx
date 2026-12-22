@@ -38,9 +38,15 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
     <>
       <style>{`
         @keyframes dolphinPopIn {
-          0% { opacity: 0; transform: translateY(28px) scale(0.7); }
-          65% { opacity: 1; transform: translateY(-5px) scale(1.06); }
-          100% { opacity: 1; transform: translateY(0) scale(1); }
+          0% { opacity: 0; transform: translateY(64px) scale(0.45) rotate(-14deg); }
+          60% { opacity: 1; transform: translateY(-10px) scale(1.12) rotate(5deg); }
+          82% { opacity: 1; transform: translateY(3px) scale(0.97) rotate(-2deg); }
+          100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+        }
+        @keyframes comicBubblePop {
+          0% { opacity: 0; transform: translateX(18px) scale(0.82); }
+          70% { opacity: 1; transform: translateX(-2px) scale(1.03); }
+          100% { opacity: 1; transform: translateX(0) scale(1); }
         }
         @keyframes dolphinHeartbeat {
           0%, 58%, 100% { transform: scale(1); }
@@ -104,8 +110,8 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           {!isAiOpen && !isBubbleDismissed && (
             <div
               onClick={handleOpenAiAssistant}
-              style={{ animationDelay: '350ms', animationFillMode: 'both' }}
-              className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 animate-in fade-in slide-in-from-right-2 duration-300"
+              style={{ animation: 'comicBubblePop 450ms cubic-bezier(0.22, 1, 0.36, 1) 950ms both' }}
+              className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5"
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -162,19 +168,19 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            style={{ animation: 'dolphinPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1) both' }}
+            style={{ animation: 'dolphinPopIn 800ms cubic-bezier(0.22, 1, 0.36, 1) 350ms both' }}
             className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
             {!isAiOpen && (
               <span
                 aria-hidden="true"
-                style={{ animation: 'heartbeatRing 1.6s ease-out 550ms infinite' }}
+                style={{ animation: 'heartbeatRing 1.6s ease-out 1200ms infinite' }}
                 className="pointer-events-none absolute inset-1 rounded-full border-2 border-sky-500/85"
               />
             )}
             {/* Mascot Avatar SVG */}
             <div
-              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.6s ease-in-out 550ms infinite' } : undefined}
+              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.6s ease-in-out 1200ms infinite' } : undefined}
               className="relative z-10"
             >
               <DanaseaAiMascot size={58} className="drop-shadow-lg" />
