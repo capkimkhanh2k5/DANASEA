@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../l10n/app_localizations.dart';
+import '../utils/flash_sale_countdown.dart';
 
 class AuthFailure implements Exception {
   final String message;
@@ -105,7 +106,23 @@ class AuthSession {
         req.cookies.add(Cookie('refresh_token', _refresh!));
       }
       if (data != null) req.write(jsonEncode(data));
+      final rttStopwatch = Stopwatch()..start();
       final response = await req.close().timeout(const Duration(seconds: 60));
+      rttStopwatch.stop();
+      final dateHeader = response.headers.value(HttpHeaders.dateHeader);
+      final ageSeconds = int.tryParse(response.headers.value('age') ?? '') ?? 0;
+      if (dateHeader != null &&
+          dateHeader.isNotEmpty &&
+          response.statusCode != HttpStatus.notModified &&
+          ageSeconds <= 0) {
+        try {
+          FlashSaleCountdown.syncServerClock(
+            HttpDate.parse(dateHeader),
+            rtt: rttStopwatch.elapsed,
+            fromCache: false,
+          );
+        } catch (_) {}
+      }
       final text = await utf8.decoder
           .bind(response)
           .join()

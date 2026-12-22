@@ -107,7 +107,7 @@ public class SecurityConfig {
 				"Accept-Language",
 				"Idempotency-Key", "X-Payment-Signature"));
 		configuration.setExposedHeaders(Arrays.asList(
-				"Authorization", "X-Session-Id", "X-Request-ID", "Content-Language", "Vary"));
+				"Authorization", "X-Session-Id", "X-Request-ID", "Content-Language", "Vary", "Date"));
 		configuration.setAllowCredentials(true);
 
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

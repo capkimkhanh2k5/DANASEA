@@ -2,6 +2,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getAuthEpoch, useAuthStore } from '../store/useAuthStore';
 import { useLanguageStore } from '../store/useLanguageStore';
 import { expireSession, getTokenExpiryMs } from './sessionEvents';
+import { syncServerClockFromHttpDate } from '../utils/flashSaleCountdown';
 
 /**
  * Production-ready API interaction telemetry record.
@@ -290,6 +291,26 @@ apiClient.interceptors.response.use(
     const status = response.status;
     const durationMs = config._startTime ? Date.now() - config._startTime : 0;
     const correlationId = config._correlationId || 'unknown';
+
+    const headers = response.headers as Record<string, unknown> & { get?: (name: string) => unknown };
+    const readHeader = (name: string): string | null => {
+      if (!headers) return null;
+      const lower = name.toLowerCase();
+      const capitalized = lower.charAt(0).toUpperCase() + lower.slice(1);
+      const raw = typeof headers.get === 'function'
+        ? headers.get(lower)
+        : (headers[lower] ?? headers[capitalized] ?? headers[name]);
+      return typeof raw === 'string' ? raw : null;
+    };
+    const dateHeader = readHeader('date');
+    const ageHeader = readHeader('age');
+    const parsedAge = ageHeader ? Number.parseFloat(ageHeader) : 0;
+    if (dateHeader && status !== 304 && durationMs <= 5000) {
+      syncServerClockFromHttpDate(dateHeader, Date.now(), {
+        rttMs: durationMs,
+        ageSeconds: Number.isFinite(parsedAge) ? parsedAge : 0,
+      });
+    }
 
     // Record into global telemetry buffer
     telemetryLogs.unshift({
