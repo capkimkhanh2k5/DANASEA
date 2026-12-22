@@ -434,6 +434,9 @@ public class ChatUseCase {
         Map<ToolRequest, String> resultsByRequest = new HashMap<>();
         Map<String, String> turnKnowledgeContext = new HashMap<>();
         int toolCount = 0;
+        int completedIterations = 0;
+        boolean nudgedEmptyOrRepeat = false;
+        String inMemoryNudge = null;
         boolean tripSafety = language != null && TRIP_SAFETY.matcher(CopilotRequest.normalize(message)).find();
         boolean nearbyIntent = language != null && NEARBY_INTENT.matcher(CopilotRequest.normalize(message)).find()
                 && toolExecutors.containsKey("ai_nearby_services");
@@ -442,6 +445,7 @@ public class ChatUseCase {
         boolean permitsBooking = language == null || BookingIntent.permitsConfirmation(message);
 
         for (int i = 0; i < MAX_CHAT_ITERATIONS && System.nanoTime() < deadline; i++) {
+            completedIterations = i + 1;
             List<AiMessage> history = mapToDomain(chatHistoryService.getRecentMessages(conversationId, DEFAULT_HISTORY_LIMIT), turnKnowledgeContext);
             String contextHint = buildRememberedHint(state, message);
             if (contextHint != null) {
@@ -450,13 +454,25 @@ public class ChatUseCase {
                 remembered.setContent(contextHint);
                 history.add(remembered);
             }
+            if (inMemoryNudge != null) {
+                AiMessage nudgeMsg = new AiMessage();
+                nudgeMsg.setConversationId(conversationId);
+                nudgeMsg.setRole(AiMessageRole.USER);
+                nudgeMsg.setContent(inMemoryNudge);
+                history.add(nudgeMsg);
+                inMemoryNudge = null;
+            }
             LlmResponse response = language == null ? llmClientPort.generateResponse(history)
                     : llmClientPort.generateResponse(history, language);
             if (response == null) break;
             lastResponse = response;
+            boolean canNudge = !nudgedEmptyOrRepeat && language != null
+                    && (i + 1) < MAX_CHAT_ITERATIONS
+                    && (deadline - System.nanoTime()) > TimeUnit.SECONDS.toNanos(5);
             if (response.getToolCalls() != null && !response.getToolCalls().isEmpty()) {
                 if (clarificationRequired && language != null && !cards.isEmpty()) {
-                    return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm");
+                    return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm",
+                            System.nanoTime() >= deadline);
                 }
                 try {
                     chatHistoryService.appendMessage(conversationId, AiMessageRole.ASSISTANT, response.getContent(),
@@ -501,12 +517,33 @@ public class ChatUseCase {
                     rememberSuccessfulCriteria(state, arguments, card);
                 }
                 if (!executedNewTool) {
+                    if (canNudge) {
+                        nudgedEmptyOrRepeat = true;
+                        inMemoryNudge = buildRepeatOrEmptyNudge(permitsBooking);
+                        continue;
+                    }
                     if (language != null && !cards.isEmpty()) {
-                        return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm");
+                        return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm",
+                                System.nanoTime() >= deadline);
                     }
                     break;
                 }
             } else {
+                String replyText = response.getContent();
+                if (replyText == null || replyText.isBlank()) {
+                    if (canNudge) {
+                        nudgedEmptyOrRepeat = true;
+                        inMemoryNudge = buildRepeatOrEmptyNudge(permitsBooking);
+                        continue;
+                    }
+                    if (language != null && !cards.isEmpty()) {
+                        return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, "llm",
+                                System.nanoTime() >= deadline);
+                    }
+                    if (language != null) {
+                        break;
+                    }
+                }
                 if (tripSafety && hasAreaWeather && cards.stream().noneMatch(card ->
                         "ai_weather_slot".equals(card.tool()) && !"UNAVAILABLE".equals(card.status()))) {
                     String areaSummary = citationEnricher.weatherSummaryLine(cards, language);
@@ -531,16 +568,27 @@ public class ChatUseCase {
             }
             if (toolCount >= 12) break;
         }
+        boolean timedOut = System.nanoTime() >= deadline || completedIterations >= MAX_CHAT_ITERATIONS || toolCount >= 12;
         if (language != null && !cards.isEmpty()) {
-            return finalizeFromCards(conversationId, language, cards, state, lastResponse, message, toolCount > 0 ? "llm" : "fallback");
+            return finalizeFromCards(conversationId, language, cards, state, lastResponse, message,
+                    toolCount > 0 ? "llm" : "fallback", timedOut);
         }
         LlmResponse timeout = new LlmResponse();
         boolean hasServiceResults = cards.stream().anyMatch(responseGuardrail::hasServiceResults);
-        timeout.setContent(messages.get(hasServiceResults ? "ai.search.results_available" : "ai.timeout",
+        String fallbackKey = hasServiceResults
+                ? "ai.search.results_available"
+                : ((language == null || timedOut) ? "ai.timeout" : "ai.incomplete");
+        timeout.setContent(messages.get(fallbackKey,
                 language == null ? SupportedLanguage.EN : language));
         timeout.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         timeout.setResponseStatus("PARTIAL");
         return finish(conversationId, timeout, cards, state, "fallback");
+    }
+
+    private static String buildRepeatOrEmptyNudge(boolean permitsBooking) {
+        return permitsBooking
+                ? "Do not repeat previous tool calls. Using the conversation history and retrieved context, either call request_booking_confirmation with the resolved serviceId, slotId, and quantity, or reply concisely asking only for the missing booking detail."
+                : "Do not repeat previous tool calls. Answer the user's question directly and concisely using the tool results already retrieved in this turn.";
     }
 
     private String executeTool(ToolExecutor executor, String arguments, SupportedLanguage language,
@@ -665,11 +713,11 @@ public class ChatUseCase {
 
     private LlmResponse finalizeFromCards(UUID conversationId, SupportedLanguage language,
                                           List<AssistantArtifact> cards, ObjectNode state, LlmResponse lastResponse,
-                                          String userMessage, String route) {
+                                          String userMessage, String route, boolean timedOut) {
         LlmResponse out = new LlmResponse();
         out.setKeyMasked(lastResponse == null ? null : lastResponse.getKeyMasked());
         var fallback = cardFallbackFormatter.resolveFallbackText(
-                language, cards, messages, responseGuardrail, orderSupportHandler);
+                language, cards, messages, responseGuardrail, orderSupportHandler, timedOut);
         out.setContent(fallback.content());
         out.setResponseStatus(fallback.responseStatus());
         citationEnricher.enrichGroundedCitations(out, cards, language, userMessage, messages);

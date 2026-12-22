@@ -19,6 +19,7 @@ import com.danasea.backend.modules.ai.domain.models.AssistantArtifact;
 import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 class KnowledgeCitationServiceTest {
@@ -143,5 +144,30 @@ class KnowledgeCitationServiceTest {
         assertThat(mergedKs.sources().getFirst().reference()).isEqualTo("/policy/refund#dispute-and-refund-status");
         assertThat(mergedKs.sources().stream().map(AssistantArtifact.Source::reference))
                 .doesNotContain("/policy/safety#assessment-colours");
+    }
+
+    @Test
+    void normalizeKnowledgeHitsFiltersCrossRoleNoiseForAdminWeatherAndScopesVendorWeather() throws Exception {
+        JsonNode hits = mapper.readTree("""
+                [
+                  {"docId":"admin-weather-vendor-reporting","sectionId":"weather-alerts","sectionTitle":"Xử lý cảnh báo thời tiết","snippet":"..."},
+                  {"docId":"customer-privacy-account","sectionId":"data-categories","sectionTitle":"Dữ liệu","snippet":"..."},
+                  {"docId":"customer-refund-support","sectionId":"weather-and-operator-changes","sectionTitle":"Thời tiết","snippet":"..."},
+                  {"docId":"customer-weather","sectionId":"forecast-confidence","sectionTitle":"Độ tin cậy","snippet":"..."},
+                  {"docId":"vendor-departures-incidents","sectionId":"before-opening-slot","sectionTitle":"Trước khi mở ca","snippet":"..."}
+                ]
+                """);
+
+        List<JsonNode> adminWeatherHits = service.normalizeKnowledgeHits(hits, true, true);
+        assertThat(adminWeatherHits)
+                .extracting(n -> n.path("docId").asText())
+                .containsExactly("admin-weather-vendor-reporting");
+
+        List<JsonNode> vendorWeatherHits = service.normalizeKnowledgeHits(hits, false, true);
+        assertThat(vendorWeatherHits)
+                .extracting(n -> n.path("docId").asText())
+                .containsExactlyInAnyOrder(
+                        "vendor-departures-incidents", "customer-weather", "customer-refund-support")
+                .doesNotContain("customer-privacy-account", "admin-weather-vendor-reporting");
     }
 }

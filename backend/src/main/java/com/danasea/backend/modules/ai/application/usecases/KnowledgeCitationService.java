@@ -225,8 +225,29 @@ final class KnowledgeCitationService {
             if (!nonWeatherHits.isEmpty()) {
                 hitList = new ArrayList<>(nonWeatherHits);
             }
+        }
+        if (adminRole) {
             List<JsonNode> sameRoleHits = hitList.stream()
-                    .filter(h -> sopHitPriority(h, adminRole) == 0)
+                    .filter(h -> sopHitPriority(h, true) == 0)
+                    .toList();
+            if (!sameRoleHits.isEmpty()) {
+                hitList = new ArrayList<>(sameRoleHits);
+            }
+        } else if (weatherQuery) {
+            List<JsonNode> allowedWeatherHits = hitList.stream()
+                    .filter(h -> {
+                        String docId = h.path("docId").asText("");
+                        return sopHitPriority(h, false) == 0
+                                || "customer-weather".equals(docId)
+                                || "customer-refund-support".equals(docId);
+                    })
+                    .toList();
+            if (!allowedWeatherHits.isEmpty()) {
+                hitList = new ArrayList<>(allowedWeatherHits);
+            }
+        } else {
+            List<JsonNode> sameRoleHits = hitList.stream()
+                    .filter(h -> sopHitPriority(h, false) == 0)
                     .toList();
             if (!sameRoleHits.isEmpty()) {
                 hitList = new ArrayList<>(sameRoleHits);
