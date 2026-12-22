@@ -177,15 +177,15 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
                 <span
                   aria-hidden="true"
                   style={{
-                    animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1400ms infinite',
+                    animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1400ms infinite both',
                     boxShadow: '0 0 12px rgba(56, 189, 248, 0.22)',
                   }}
-                  className="pointer-events-none absolute inset-1.5 rounded-full border-[1.25px] border-sky-400/65"
+                  className="pointer-events-none absolute inset-1.5 rounded-full border-[1.25px] border-sky-400/65 opacity-0"
                 />
                 <span
                   aria-hidden="true"
-                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1680ms infinite' }}
-                  className="pointer-events-none absolute inset-2 rounded-full border border-cyan-400/45"
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1680ms infinite both' }}
+                  className="pointer-events-none absolute inset-2 rounded-full border border-cyan-400/45 opacity-0"
                 />
               </>
             )}
