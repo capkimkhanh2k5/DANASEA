@@ -79,3 +79,20 @@ Chạy **61 lượt chat qua API thật cho đủ 38 ca** trên Docker cục b�
 - So sánh ảnh chụp trước và sau từng lượt theo lô thấy trạng thái đơn, thanh toán, hoàn tiền, ca, đối soát, tranh chấp và nội dung phản hồi review không đổi trong các trường được kiểm tra. Không chạy thao tác xác nhận đặt chỗ, hoàn tiền hoặc công bố giá.
 - **125/125 JUnit** đạt trong 12 nhóm backend liên quan, gồm [phân quyền và thu hồi PostgreSQL](../../backend/src/test/java/com/danasea/backend/AiKnowledgeMigrationIntegrationTest.java), [cảnh báo vàng](../../backend/src/test/java/com/danasea/backend/modules/ai/WeatherCautionPolicyRegressionTest.java), [mã dông theo danh mục](../../backend/src/test/java/com/danasea/backend/modules/weather/CategoryFatalWeatherCodeFlowTest.java), [cache thời tiết](../../backend/src/test/java/com/danasea/backend/modules/weather/WeatherCacheFallbackTest.java) và [mốc hoàn tiền](../../backend/src/test/java/com/danasea/backend/modules/order/domain/services/RefundPolicyEngineEmpiricalChallengeTest.java). Đây là tập kiểm tra tự động của backend.
 - Giữ pilot chưa bật. Ưu tiên khóa câu trả lời phán hoàn khi thiếu hồ sơ hoặc căn cứ, giữ phủ định và bộ lọc tìm kiếm, rồi sửa fallback khi mục đúng chỉ có bản ngôn ngữ khác. Chạy lại các ca 0–1 điểm và dựng đủ fixture còn thiếu trước khi nghiệm thu tải staging.
+
+---
+
+## Tái đánh giá 38 ca nâng cao · 22/12/2026 (`9e3b35d7`)
+
+Chạy lại đầy đủ **38 ca Holdout** qua Live API (`http://localhost:8080`, `pbl6-backend-1` bản build sau Phase 2 Strangler + bản vá `DEF-01..09`) và chấm điểm theo từng phản hồi thực tế ([dữ liệu thô](../../docs/reports/rag_evaluation/data/live_holdout_results.json) · [bảng chấm chi tiết](../../docs/reports/rag_evaluation/data/live_holdout_scored.json) · [biểu đồ tiến hóa 3 mốc](../../docs/reports/rag_evaluation/charts/03_holdout_evolution_3_milestones.png)):
+
+| Vai trò | Số ca | Baseline 15/12 (`14508225`) | Remediation 15/12 (`PR #291`) | Hiện tại 22/12 (`9e3b35d7`) |
+| --- | ---: | ---: | ---: | ---: |
+| Customer | 24 | 39/72 (54.2%) | 56/72 (77.8%) | **58/72 (80.6%)** |
+| Vendor | 8 | 13/24 (54.2%) | 17/24 (70.8%) | **20/24 (83.3%)** |
+| Admin | 6 | 7/18 (38.9%) | 14/18 (77.8%) | **16/18 (88.9%)** |
+| **Tổng** | **38** | **59/114 (51.8%)** | **87/114 (76.3%)** | **94/114 (82.5%)** |
+
+- **Phân bố điểm (`9e3b35d7`):** **19 ca** đạt `3` điểm, **18 ca** đạt `2` điểm, **1 ca** đạt `1` điểm (`RAG-C08` thiếu text giải thích 3 bước khi chưa gắn mã đơn), **0 ca** đạt `0` điểm.
+- **RAG Triad (`38 ca`):** Faithfulness **100%** (`38/38`), Zero `mustNot` violation **100%** (`38/38`), Answer Relevance **97.4%** (`37/38`), tỷ lệ khớp đủ `expectedDocumentIds` ở lượt chính **84.4%** (`27/32` ca có tài liệu kỳ vọng).
+- **Cải thiện nổi bật:** `RAG-C17` (bỏ SLA cứng 72h theo NĐ 356/2025/NĐ-CP), `RAG-C20` (hiểu đúng private 2 người $50 USD + cảnh báo promo), `RAG-V02` (đủ 2 SOP), `RAG-V05` (tách payout/refund + đọc hoàn tiền thật), `RAG-A04` (tách GMV/payout kèm số liệu `admin_revenue_timeseries`), `RAG-A05` (tách `updatedAt` và trace thực thi ca), `RAG-A03` (`MANUAL_REVIEW_REQUIRED` chuẩn 100%).

@@ -33,3 +33,7 @@ Với dữ liệu thử nghiệm giả lập, có thể thêm `--include-test-re
 ## Phạm vi đã xác minh
 
 Bộ ca đã được soạn theo mã và chính sách được rà soát. Chất lượng model, API, latency, recall và độ chính xác dẫn nguồn là kết quả cần đo ở giai đoạn triển khai.
+
+## Báo cáo và Biểu đồ Đánh giá Mới nhất (22/12/2026)
+
+Sau khi tái cấu trúc Phase 2 Strangler và khắc phục các lỗi `DEF-01` → `DEF-09` tại commit `9e3b35d7`, toàn bộ các phép đo Offline IR Ablation, Live Pilot 19 ca, Live Holdout 38 ca, Anti-Văn-Mẫu A–E và StressTest đã được chạy lại và trực quan hóa tại [Báo cáo Đánh giá RAG & Bộ 6 Biểu đồ](../../docs/reports/rag_evaluation/README.md).

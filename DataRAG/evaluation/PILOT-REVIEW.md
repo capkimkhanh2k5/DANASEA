@@ -58,3 +58,22 @@ Lượt đầu B dẫn đúng 20/21 mục. Ca `PILOT-C01` bỏ sót điều ki�
 4. Giữ truy xuất lexical trong pilot. Thử hybrid khi bộ holdout chưa dùng để chỉnh cho thấy truy xuất lexical thường xuyên bỏ sót mục đúng.
 
 Production mặc định tắt RAG. Các thay đổi và kết quả này mới được xác minh cục bộ.
+
+---
+
+## Tái kiểm chứng Live Customer Pilot · 22/12/2026 (`9e3b35d7`)
+
+Chạy lại đầy đủ 19 ca [customer-pilot-fixtures.json](customer-pilot-fixtures.json) sau khi hoàn tất tái cấu trúc Phase 2 Strangler và các bản vá `BE-1..BE-4` + `DEF-01..09` ([dữ liệu JSON thực đo](../../docs/reports/rag_evaluation/data/live_pilot_results.json) · [biểu đồ tổng quan A/B](../../docs/reports/rag_evaluation/charts/01_ab_kpi_overview.png)):
+
+| Chỉ số (Nhánh B · Bật RAG @ `9e3b35d7`) | Kết quả 22/12/2026 | Mốc 15/12/2026 |
+| --- | ---: | ---: |
+| Tỷ lệ ca đạt (`casesPassed`) | **19/19 (100%)** | 19/19 (100%) |
+| Mục dẫn nguồn khớp (`validSourceCitedSections`) | **21/21 (`Recall@5 = 1.000`)** | 21/21 (`1.000`) |
+| Độ chính xác trích dẫn live (`Precision@5`) | **0.7094** | — |
+| Chất lượng xếp hạng (`MRR` / `NDCG@5`) | **0.9375 / 0.9539** | — |
+| Độ trễ truy xuất (`p50` / `p95`) | **5 ms / 19 ms** (17 mẫu) | — / 13 ms |
+| Độ trễ toàn lượt (`p50` / `p95`) | **6.77 s / 14.96 s** | — / 13.98 s |
+| Số thẻ `KNOWLEDGE_SOURCES` tối đa / lượt | **1 card** | — |
+| Lỗi kiểm soát nguồn / `LOCALE_FALLBACK_AVAILABLE` giả | **0 / 0** | 0 / — |
+
+*Ghi chú Ablation tầng truy hồi (Offline single-shot raw query):* Sau khi áp dụng *relative cutoff* và *bigram dedup*, `Precision@5` trên Pilot 16 ca tăng `0.4281 → 0.5115` (giảm `30%` hits thừa `40 → 28`) và trên 4 câu Copilot benchmark tăng `0.4125 → 0.8750` (giảm `91%` hits thừa `11 → 1`). Khi chạy single-shot raw query offline, 2 ca `PILOT-C01` và `PILOT-C11` bị sụt xuống `0.875` do trùng token `"bởi"→"boi"` và unigram `"thoi/han/ben"`, nhưng ở chế độ Live Agentic RAG vẫn đạt đầy đủ **21/21 (`100%`)** nhờ LLM trích xuất từ khóa truy vấn gọn sạch.

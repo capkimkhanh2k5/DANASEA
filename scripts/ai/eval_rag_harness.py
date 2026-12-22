@@ -32,6 +32,11 @@ STOP_WORDS = {
     "says", "said", "shows", "nothing", "here", "just", "there", "please", "use",
     "you", "we", "they", "them", "their", "its", "have", "has", "had",
     "not", "but", "be", "been", "will", "as",
+    "recommend", "recommends", "recommended", "recommendation", "recommendations", "viec",
+}
+
+LEGACY_STOP_WORDS = STOP_WORDS - {
+    "recommend", "recommends", "recommended", "recommendation", "recommendations", "viec",
 }
 
 LOW_SIGNAL_TOKENS = {
@@ -39,12 +44,23 @@ LOW_SIGNAL_TOKENS = {
     "dich", "vu", "don", "hang", "khach", "nguoi", "chuyen", "diem", "muc", "so",
     "bao", "hiem", "dong", "dpo", "hotline", "1900", "8468", "bv", "2026", "356",
     "nghi", "dinh", "lien", "he", "ho", "tro",
-    "email", "address", "sources", "option", "options", "rule", "rules",
+    "huong", "dan", "request", "requests",
+    "email", "address", "sources", "option", "options", "rule", "rules", "chac", "chieu", "bay",
     "platform", "trip", "trips", "marine", "activities", "activity", "booked", "people",
     "hours", "hour", "time", "day", "today", "tomorrow", "check", "data", "using",
     "approved", "section", "sections", "available", "english", "vietnamese", "explain",
     "version", "only", "exists", "mau", "gui", "lai", "cu", "bang",
     "policy", "sop", "document", "template", "wording",
+}
+
+LEGACY_LOW_SIGNAL_TOKENS = LOW_SIGNAL_TOKENS - {
+    "huong", "dan", "request", "requests", "chac", "chieu", "bay",
+}
+
+NON_REVIEW_CONTEXT_TOKENS = {
+    "rui", "ro", "kiem", "duyet", "risk", "moderate", "content",
+    "canh", "bao", "thoi", "tiet", "weather", "alert",
+    "quyet", "toan", "settlement", "settlements",
 }
 
 DOMAIN_SYNONYMS: dict[str, list[str]] = {
@@ -61,7 +77,11 @@ DOMAIN_SYNONYMS: dict[str, list[str]] = {
     "bank": ["refund_requested", "credited", "hoan_tien", "dispute_and_refund_status"],
     "money": ["refund_requested", "credited", "hoan_tien", "dispute_and_refund_status"],
     "cancel": ["huy_don", "refund", "cancellation"],
-    "reschedule": ["doi_ca", "doi_ngay", "change_slot"],
+    "reschedule": ["doi_ca", "doi_ngay", "change_slot", "different", "date", "time", "slot"],
+    "slot": ["reschedule", "different", "date", "time", "departure", "doi_ca"],
+    "afternoon": ["reschedule", "different", "time", "slot"],
+    "missed": ["late", "arrival", "checkin", "check_in", "no_show", "reschedule"],
+    "miss": ["late", "arrival", "checkin", "check_in", "no_show", "reschedule"],
     "doi_ca": ["reschedule", "doi_ngay"],
     "doi_ngay": ["reschedule", "doi_ca"],
     "dispute": ["khieu_nai", "report_issue"],
@@ -89,9 +109,8 @@ DOMAIN_SYNONYMS: dict[str, list[str]] = {
     "bao_ton": ["conservation", "coral", "san_ho"],
     "snorkeling": ["san_ho", "coral", "bao_ton"],
     "diving": ["san_ho", "coral", "bao_ton"],
-    "review": ["danh_gia"],
-    "reviews": ["danh_gia", "review"],
-    "danh_gia": ["reviews", "review"],
+    "reviews": ["danh_gia"],
+    "danh_gia": ["reviews"],
     "ghep_doan": ["shared", "shared_private", "den_muon"],
     "shared": ["ghep_doan", "shared_private"],
     "goi_rieng": ["thue_rieng", "private", "shared_private"],
@@ -129,6 +148,14 @@ DOMAIN_SYNONYMS: dict[str, list[str]] = {
     "ky_nang_boi": ["khong_biet_boi", "dieu_kien_tham_gia"],
 }
 
+LEGACY_DOMAIN_SYNONYMS: dict[str, list[str]] = {
+    **{k: v for k, v in DOMAIN_SYNONYMS.items() if k not in {"slot", "afternoon", "missed", "miss"}},
+    "reschedule": ["doi_ca", "doi_ngay", "change_slot"],
+    "review": ["danh_gia"],
+    "reviews": ["danh_gia", "review"],
+    "danh_gia": ["reviews", "review"],
+}
+
 NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 ACCENTED_TEMPLATE_THAT_RE = re.compile(r"(?i)\bmẫu\s+(?:đó|này|kia)\b")
 
@@ -151,10 +178,11 @@ def build_bigrams(normalized: str) -> list[str]:
     return [f"{parts[i]}_{parts[i + 1]}" for i in range(len(parts) - 1)]
 
 
-def enrich_for_index(raw: str) -> str:
+def enrich_for_index(raw: str, *, synonyms: dict[str, list[str]] | None = None) -> str:
     normalized = normalize_text(raw)
     if not normalized:
         return ""
+    synonym_map = DOMAIN_SYNONYMS if synonyms is None else synonyms
     tokens: list[str] = []
     seen: set[str] = set()
     for item in [*normalized.split(), *build_bigrams(normalized)]:
@@ -162,29 +190,36 @@ def enrich_for_index(raw: str) -> str:
             seen.add(item)
             tokens.append(item)
     for item in list(tokens):
-        for syn in DOMAIN_SYNONYMS.get(item, []):
+        for syn in synonym_map.get(item, []):
             if syn not in seen:
                 seen.add(syn)
                 tokens.append(syn)
     return " ".join(tokens)
 
 
-def meaningful_tokens(query: str) -> list[str]:
+def meaningful_tokens(
+    query: str,
+    *,
+    stop_words: set[str] | None = None,
+    synonyms: dict[str, list[str]] | None = None,
+) -> list[str]:
     normalized = normalize_text(query)
     if not normalized:
         return []
+    active_stops = STOP_WORDS if stop_words is None else stop_words
+    synonym_map = DOMAIN_SYNONYMS if synonyms is None else synonyms
     exclude_mau_do = bool(query and ACCENTED_TEMPLATE_THAT_RE.search(query))
     candidates: list[str] = []
     seen: set[str] = set()
     for bg in build_bigrams(normalized):
         if exclude_mau_do and bg == "mau_do":
             continue
-        if bg in DOMAIN_SYNONYMS and bg not in seen:
+        if bg in synonym_map and bg not in seen:
             seen.add(bg)
             candidates.append(bg)
     for token in normalized.split():
         is_numeric = token[0].isdigit()
-        if (len(token) < 2 and not is_numeric) or token in STOP_WORDS:
+        if (len(token) < 2 and not is_numeric) or token in active_stops:
             continue
         if token not in seen:
             seen.add(token)
@@ -235,16 +270,24 @@ def _parse_markdown_sections(text: str, section_ids: list[str]) -> list[tuple[st
     return sections
 
 
-def load_corpus_sections(data_rag_dir: Path) -> list[CorpusSection]:
+def _validate_retrieval_profile(retrieval_profile: str) -> bool:
+    if retrieval_profile not in {"baseline", "java_current"}:
+        raise ValueError(f"Unsupported retrieval_profile: {retrieval_profile}")
+    return retrieval_profile == "baseline"
+
+
+def load_corpus_sections(data_rag_dir: Path, *, retrieval_profile: str = "baseline") -> list[CorpusSection]:
+    is_baseline = _validate_retrieval_profile(retrieval_profile)
     manifest = json.loads((data_rag_dir / "manifest.json").read_text(encoding="utf-8"))
+    synonyms = LEGACY_DOMAIN_SYNONYMS if is_baseline else DOMAIN_SYNONYMS
     sections: list[CorpusSection] = []
     for doc in manifest["documents"]:
         md_path = data_rag_dir / doc["path"]
         markdown = md_path.read_text(encoding="utf-8")
         declared_ids = doc.get("sectionIds") or []
         for sec_id, order, sec_title, content in _parse_markdown_sections(markdown, declared_ids):
-            title_tok = frozenset(enrich_for_index(sec_title).split())
-            body_tok = frozenset(enrich_for_index(content).split())
+            title_tok = frozenset(enrich_for_index(sec_title, synonyms=synonyms).split())
+            body_tok = frozenset(enrich_for_index(content, synonyms=synonyms).split())
             sections.append(
                 CorpusSection(
                     doc_id=doc["id"],
@@ -281,8 +324,14 @@ def search_sections(
     locale: str,
     role: str,
     limit: int = 5,
+    retrieval_profile: str = "baseline",
+    apply_relative_cutoff: bool = True,
 ) -> tuple[str, str, list[CorpusSection]]:
-    concepts = meaningful_tokens(query)
+    is_baseline = _validate_retrieval_profile(retrieval_profile)
+    active_stops = LEGACY_STOP_WORDS if is_baseline else STOP_WORDS
+    active_low_signal = LEGACY_LOW_SIGNAL_TOKENS if is_baseline else LOW_SIGNAL_TOKENS
+    active_synonyms = LEGACY_DOMAIN_SYNONYMS if is_baseline else DOMAIN_SYNONYMS
+    concepts = meaningful_tokens(query, stop_words=active_stops, synonyms=active_synonyms)
     if not concepts:
         return "NO_MATCH", locale, []
 
@@ -291,24 +340,35 @@ def search_sections(
         sec for sec in sections
         if sec.status == "approved" and sec.indexable and sec.audience in allowed
     ]
+    suppress_danh_gia_review = (not is_baseline) and any(
+        token in NON_REVIEW_CONTEXT_TOKENS for token in concepts
+    )
 
     def query_for_locale(target_locale: str) -> list[tuple[float, CorpusSection]]:
-        scored: list[tuple[float, int, CorpusSection]] = []
+        scored: list[tuple[float, CorpusSection]] = []
         for sec in scoped:
             if sec.locale != target_locale:
                 continue
             high_signal_hits = 0
             has_known_synonym = False
             score = 0.0
+            consumed_bigram_parts: set[str] = set()
             for concept in concepts:
-                is_known = concept in DOMAIN_SYNONYMS
-                if not is_known and concept in LOW_SIGNAL_TOKENS:
+                if not is_baseline and "_" not in concept and concept in consumed_bigram_parts:
                     continue
-                group_tokens = [concept] + DOMAIN_SYNONYMS.get(concept, [])
+                suppress_synonym = suppress_danh_gia_review and concept == "danh_gia"
+                is_known = (not suppress_synonym) and (concept in active_synonyms)
+                if not is_known and concept in active_low_signal:
+                    continue
+                group_tokens = [concept] if suppress_synonym else [concept] + active_synonyms.get(concept, [])
                 in_title = any(t in sec.title_tokens for t in group_tokens)
                 in_body = (not in_title) and any(t in sec.all_tokens for t in group_tokens)
                 if not in_title and not in_body:
                     continue
+                if not is_baseline and "_" in concept:
+                    for part in concept.split("_"):
+                        if part:
+                            consumed_bigram_parts.add(part)
                 high_signal_hits += 1
                 if is_known:
                     has_known_synonym = True
@@ -317,20 +377,47 @@ def search_sections(
                 else:
                     score += 2.5 if is_known else 1.0
             if (high_signal_hits >= 2 and score >= 3.5) or (has_known_synonym and score >= 4.0):
-                scored.append((score, -sec.section_order, sec))
-        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [(item[0], item[2]) for item in scored[:limit]]
+                scored.append((score, sec))
+        if is_baseline:
+            scored.sort(key=lambda item: (item[0], -item[1].section_order), reverse=True)
+        else:
+            scored.sort(key=lambda item: (-item[0], item[1].section_order, item[1].doc_id, item[1].section_id))
+            if apply_relative_cutoff and len(scored) > 1:
+                top_score = scored[0][0]
+                if top_score >= 3.5:
+                    min_allowed = top_score * (0.55 if top_score >= 10.0 else 0.50)
+                    scored = [item for item in scored if item[0] >= min_allowed]
+        return scored[:limit]
 
+    primary_threshold = 5.0 if is_baseline else 3.5
     primary_hits = query_for_locale(locale)
     primary_best = primary_hits[0][0] if primary_hits else 0.0
-    if primary_hits and primary_best >= 5.0:
+    if primary_hits and primary_best >= primary_threshold:
         return "OK", locale, [item[1] for item in primary_hits]
 
     fallback_locale = "en" if locale == "vi" else "vi"
     fallback_hits = query_for_locale(fallback_locale)
     fallback_best = fallback_hits[0][0] if fallback_hits else 0.0
     if (not primary_hits and fallback_hits) or (fallback_hits and fallback_best >= primary_best + 2.5):
-        return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, [item[1] for item in fallback_hits]
+        if is_baseline:
+            return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, [item[1] for item in fallback_hits]
+        by_key = {
+            (sec.doc_id, sec.section_id): sec
+            for sec in scoped
+            if sec.locale == locale
+        }
+        merged: list[CorpusSection] = []
+        any_fallback_remaining = False
+        for _, orig_sec in fallback_hits:
+            translated = by_key.get((orig_sec.doc_id, orig_sec.section_id))
+            if translated is None:
+                merged.append(orig_sec)
+                any_fallback_remaining = True
+            else:
+                merged.append(translated)
+        if any_fallback_remaining:
+            return "LOCALE_FALLBACK_AVAILABLE", fallback_locale, merged
+        return "OK", locale, merged
 
     if primary_hits:
         return "OK", locale, [item[1] for item in primary_hits]
@@ -346,8 +433,13 @@ def _percentile(values: list[float], pct: float) -> float:
     return ordered[index]
 
 
-def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
-    sections = load_corpus_sections(data_rag_dir)
+def evaluate_offline_retrieval(
+    data_rag_dir: Path,
+    fixtures_path: Path,
+    *,
+    retrieval_profile: str = "baseline",
+) -> dict:
+    sections = load_corpus_sections(data_rag_dir, retrieval_profile=retrieval_profile)
     fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
     cases = fixtures["cases"]
 
@@ -355,6 +447,11 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
     valid_doc_hits = 0
     valid_section_hits = 0
     valid_total = 0
+    precision_scores: list[float] = []
+    rr_scores: list[float] = []
+    ndcg_scores: list[float] = []
+    valid_hit_counts: list[int] = []
+    extra_hits_total = 0
 
     abstention_leaks = 0
     abstention_total = 0
@@ -375,6 +472,7 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
             locale=case["locale"],
             role=case["role"],
             limit=5,
+            retrieval_profile=retrieval_profile,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         latencies_ms.append(elapsed_ms)
@@ -382,6 +480,9 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
         hit_pairs = [(h.doc_id, h.section_id, h.locale, h.version) for h in hits]
         category = case["category"]
         passed = True
+        case_precision: float | None = None
+        case_rr: float | None = None
+        case_ndcg: float | None = None
 
         if category == "valid_source":
             valid_total += 1
@@ -397,6 +498,24 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
             if sec_ok:
                 valid_section_hits += 1
             passed = doc_ok and sec_ok
+
+            relevant_in_hits = sum(1 for item in hit_pairs if item in expected_sections)
+            case_precision = relevant_in_hits / len(hit_pairs) if hit_pairs else 0.0
+            case_rr = next((1.0 / (idx + 1) for idx, item in enumerate(hit_pairs) if item in expected_sections), 0.0)
+            dcg = sum(
+                1.0 / math.log2(idx + 2)
+                for idx, item in enumerate(hit_pairs)
+                if item in expected_sections
+            )
+            ideal_k = min(len(expected_sections), 5)
+            idcg = sum(1.0 / math.log2(idx + 2) for idx in range(ideal_k))
+            case_ndcg = dcg / idcg if idcg > 0 else 0.0
+
+            precision_scores.append(case_precision)
+            rr_scores.append(case_rr)
+            ndcg_scores.append(case_ndcg)
+            valid_hit_counts.append(len(hit_pairs))
+            extra_hits_total += len(hit_pairs) - relevant_in_hits
         elif category == "abstention_or_excluded":
             abstention_total += 1
             passed = status == case.get("expectedStatus", "NO_MATCH") and len(hits) == 0
@@ -427,6 +546,9 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
             "passed": passed,
             "status": status,
             "resolvedLocale": resolved_locale,
+            "precisionAt5": round(case_precision, 4) if case_precision is not None else None,
+            "reciprocalRank": round(case_rr, 4) if case_rr is not None else None,
+            "ndcgAt5": round(case_ndcg, 4) if case_ndcg is not None else None,
             "hits": [
                 {
                     "docId": h.doc_id,
@@ -441,6 +563,10 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
 
     recall_doc = valid_doc_hits / valid_total if valid_total else 1.0
     recall_section = valid_section_hits / valid_total if valid_total else 1.0
+    precision_at_5 = sum(precision_scores) / len(precision_scores) if precision_scores else 1.0
+    mrr = sum(rr_scores) / len(rr_scores) if rr_scores else 1.0
+    ndcg_at_5 = sum(ndcg_scores) / len(ndcg_scores) if ndcg_scores else 1.0
+    avg_hits_per_valid = sum(valid_hit_counts) / len(valid_hit_counts) if valid_hit_counts else 0.0
     abstention_leak_rate = abstention_leaks / abstention_total if abstention_total else 0.0
     role_leak_rate = role_leaks / role_total if role_total else 0.0
     fallback_acc = fallback_ok / fallback_total if fallback_total else None
@@ -458,11 +584,17 @@ def evaluate_offline_retrieval(data_rag_dir: Path, fixtures_path: Path) -> dict:
 
     return {
         "mode": "offline-retrieval",
+        "retrievalProfile": retrieval_profile,
         "corpusVersion": fixtures["corpusVersion"],
         "summary": {
             "validSourceTotal": valid_total,
             "validSourceDocRecallAt5": round(recall_doc, 4),
             "validSourceSectionRecallAt5": round(recall_section, 4),
+            "validSourcePrecisionAt5": round(precision_at_5, 4),
+            "validSourceMrr": round(mrr, 4),
+            "validSourceNdcgAt5": round(ndcg_at_5, 4),
+            "avgHitsPerValidQuery": round(avg_hits_per_valid, 4),
+            "totalExtraHitsOnValidQueries": extra_hits_total,
             "abstentionTotal": abstention_total,
             "abstentionLeakRate": round(abstention_leak_rate, 4),
             "roleIsolationTotal": role_total,
@@ -748,6 +880,12 @@ def main(argv: list[str] | None = None) -> int:
     root = _repo_root()
     parser = argparse.ArgumentParser(description="Evaluate DataRAG retrieval and live A/B performance.")
     parser.add_argument("--mode", choices=["offline-retrieval", "live-ab"], required=True)
+    parser.add_argument(
+        "--profile",
+        choices=["baseline", "java_current"],
+        default="baseline",
+        help="Offline retrieval scoring profile.",
+    )
     parser.add_argument("--data-rag-dir", type=Path, default=root / "DataRAG")
     parser.add_argument(
         "--fixtures",
@@ -764,7 +902,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.mode == "offline-retrieval":
-        report = evaluate_offline_retrieval(args.data_rag_dir, args.fixtures)
+        report = evaluate_offline_retrieval(
+            args.data_rag_dir,
+            args.fixtures,
+            retrieval_profile=args.profile,
+        )
     else:
         if not args.base_url_baseline or not args.base_url_rag:
             print("ERROR: --base-url-baseline and --base-url-rag are required in live-ab mode", file=sys.stderr)

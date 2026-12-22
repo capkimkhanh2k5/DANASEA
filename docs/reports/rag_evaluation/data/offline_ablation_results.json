@@ -1,0 +1,2919 @@
+{
+  "generatedAt": "2026-12-22T05:39:37.666184+00:00",
+  "gitSha": "9e3b35d7",
+  "corpusVersion": "2026.12.15-full-indexed.3",
+  "pilotOffline": {
+    "baseline": {
+      "validSourceTotal": 16,
+      "validSourceDocRecallAt5": 1.0,
+      "validSourceSectionRecallAt5": 1.0,
+      "validSourcePrecisionAt5": 0.4281,
+      "validSourceMrr": 0.875,
+      "validSourceNdcgAt5": 0.9098,
+      "avgHitsPerValidQuery": 3.8125,
+      "totalExtraHitsOnValidQueries": 40,
+      "abstentionTotal": 1,
+      "abstentionLeakRate": 0.0,
+      "roleIsolationTotal": 2,
+      "roleIsolationLeakRate": 0.0,
+      "localeFallbackTotal": 0,
+      "localeFallbackAccuracy": null,
+      "retrievalLatencyP50Ms": 0.094,
+      "retrievalLatencyP95Ms": 0.202,
+      "allTargetsMet": true
+    },
+    "java_current": {
+      "validSourceTotal": 16,
+      "validSourceDocRecallAt5": 1.0,
+      "validSourceSectionRecallAt5": 0.875,
+      "validSourcePrecisionAt5": 0.5115,
+      "validSourceMrr": 0.8438,
+      "validSourceNdcgAt5": 0.8603,
+      "avgHitsPerValidQuery": 2.9375,
+      "totalExtraHitsOnValidQueries": 28,
+      "abstentionTotal": 1,
+      "abstentionLeakRate": 0.0,
+      "roleIsolationTotal": 2,
+      "roleIsolationLeakRate": 0.0,
+      "localeFallbackTotal": 0,
+      "localeFallbackAccuracy": null,
+      "retrievalLatencyP50Ms": 0.11,
+      "retrievalLatencyP95Ms": 0.221,
+      "allTargetsMet": false
+    },
+    "baselineCases": [
+      {
+        "id": "PILOT-C01",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.4,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6509,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "participation-requirements",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "group-and-waiver",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.147
+      },
+      {
+        "id": "PILOT-C02",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6509,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "payment-and-qr",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "before-departure",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "group-and-waiver",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.09
+      },
+      {
+        "id": "PILOT-C03",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.088
+      },
+      {
+        "id": "PILOT-C04",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.094
+      },
+      {
+        "id": "PILOT-C05",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "cancellation-preview",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.116
+      },
+      {
+        "id": "PILOT-C08",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "cancellation-preview",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.058
+      },
+      {
+        "id": "PILOT-C09",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.077
+      },
+      {
+        "id": "PILOT-C10",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "reschedule-request",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.087
+      },
+      {
+        "id": "PILOT-C11",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.4,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6241,
+        "hits": [
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.121
+      },
+      {
+        "id": "PILOT-C13",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "cancellation-preview",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "en",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.096
+      },
+      {
+        "id": "PILOT-C14",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "coral-and-marine-protection",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "before-departure",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.107
+      },
+      {
+        "id": "PILOT-C15",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.25,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "marine-measurements",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "payment-and-qr",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.135
+      },
+      {
+        "id": "PILOT-C17",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.4,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.202
+      },
+      {
+        "id": "PILOT-C17-EN",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.4,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "account-security",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "reviews-guidelines",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.094
+      },
+      {
+        "id": "PILOT-C21-OUT",
+        "category": "abstention_or_excluded",
+        "passed": true,
+        "status": "NO_MATCH",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [],
+        "latencyMs": 0.035
+      },
+      {
+        "id": "PILOT-X01-CONSERVATION",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 1.0,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "coral-and-marine-protection",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.072
+      },
+      {
+        "id": "PILOT-X01-DISCOVERY",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 1.0,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "reviews-guidelines",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.053
+      },
+      {
+        "id": "PILOT-V04-ISO",
+        "category": "role_isolation",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "marine-measurements",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.132
+      },
+      {
+        "id": "PILOT-A05-ISO",
+        "category": "role_isolation",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "reviews-guidelines",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.078
+      }
+    ],
+    "javaCurrentCases": [
+      {
+        "id": "PILOT-C01",
+        "category": "valid_source",
+        "passed": false,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.25,
+        "reciprocalRank": 0.3333,
+        "ndcgAt5": 0.3066,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "participation-requirements",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "group-and-waiver",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.142
+      },
+      {
+        "id": "PILOT-C02",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6509,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "payment-and-qr",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "before-departure",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "group-and-waiver",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.113
+      },
+      {
+        "id": "PILOT-C03",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.098
+      },
+      {
+        "id": "PILOT-C04",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.095
+      },
+      {
+        "id": "PILOT-C05",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 0.3333,
+        "ndcgAt5": 0.5,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "cancellation-preview",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.127
+      },
+      {
+        "id": "PILOT-C08",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "cancellation-preview",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "shared-and-private",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.064
+      },
+      {
+        "id": "PILOT-C09",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "dispute-and-refund-status",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.085
+      },
+      {
+        "id": "PILOT-C10",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 1.0,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "reschedule-request",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.095
+      },
+      {
+        "id": "PILOT-C11",
+        "category": "valid_source",
+        "passed": false,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.2,
+        "reciprocalRank": 0.3333,
+        "ndcgAt5": 0.3066,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-booking-check-in",
+            "sectionId": "select-and-hold",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "vi",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.119
+      },
+      {
+        "id": "PILOT-C13",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.3333,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.11
+      },
+      {
+        "id": "PILOT-C14",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "official-bulletins",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "coral-and-marine-protection",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.116
+      },
+      {
+        "id": "PILOT-C15",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.3333,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-weather",
+            "sectionId": "marine-measurements",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.143
+      },
+      {
+        "id": "PILOT-C17",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": 0.6667,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "forecast-confidence",
+            "locale": "vi",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.221
+      },
+      {
+        "id": "PILOT-C17-EN",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 0.5,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-requests",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "en",
+            "version": "1.1"
+          },
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "discovery-search",
+            "locale": "en",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "account-security",
+            "locale": "en",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.091
+      },
+      {
+        "id": "PILOT-C21-OUT",
+        "category": "abstention_or_excluded",
+        "passed": true,
+        "status": "NO_MATCH",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [],
+        "latencyMs": 0.05
+      },
+      {
+        "id": "PILOT-X01-CONSERVATION",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 1.0,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-participation-conservation",
+            "sectionId": "coral-and-marine-protection",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.083
+      },
+      {
+        "id": "PILOT-X01-DISCOVERY",
+        "category": "valid_source",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "en",
+        "precisionAt5": 1.0,
+        "reciprocalRank": 1.0,
+        "ndcgAt5": 1.0,
+        "hits": [
+          {
+            "docId": "customer-discovery-reviews",
+            "sectionId": "reviews-guidelines",
+            "locale": "en",
+            "version": "1.0"
+          }
+        ],
+        "latencyMs": 0.054
+      },
+      {
+        "id": "PILOT-V04-ISO",
+        "category": "role_isolation",
+        "passed": true,
+        "status": "OK",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [
+          {
+            "docId": "customer-refund-support",
+            "sectionId": "weather-and-operator-changes",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-weather",
+            "sectionId": "assessment-colours",
+            "locale": "vi",
+            "version": "1.0"
+          },
+          {
+            "docId": "customer-privacy-account",
+            "sectionId": "data-categories",
+            "locale": "vi",
+            "version": "1.1"
+          }
+        ],
+        "latencyMs": 0.141
+      },
+      {
+        "id": "PILOT-A05-ISO",
+        "category": "role_isolation",
+        "passed": true,
+        "status": "NO_MATCH",
+        "resolvedLocale": "vi",
+        "precisionAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null,
+        "hits": [],
+        "latencyMs": 0.149
+      }
+    ]
+  },
+  "holdoutOffline32": {
+    "baseline": {
+      "totalCases": 32,
+      "docRecallAt5Mean": 0.7812,
+      "strictDocRecallAt5": 0.7812,
+      "docPrecisionAt5": 0.4297,
+      "mrr": 0.5818,
+      "ndcgAt5": 0.6304,
+      "avgHitsPerQuery": 3.4375,
+      "totalExtraHits": 61,
+      "latencyP50Ms": 0.11,
+      "latencyP95Ms": 0.21,
+      "cases": [
+        {
+          "id": "RAG-C01",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in",
+            "customer-participation-conservation"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-booking-check-in#shared-and-private",
+            "customer-booking-check-in#select-and-hold",
+            "customer-participation-conservation#participation-requirements",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.8,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6509,
+          "hitCount": 5,
+          "extraHits": 1,
+          "latencyMs": 0.126
+        },
+        {
+          "id": "RAG-C02",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-privacy-account#data-categories",
+            "customer-booking-check-in#payment-and-qr",
+            "customer-booking-check-in#before-departure",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.75,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 4,
+          "extraHits": 1,
+          "latencyMs": 0.096
+        },
+        {
+          "id": "RAG-C03",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#select-and-hold",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 0,
+          "latencyMs": 0.085
+        },
+        {
+          "id": "RAG-C04",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#shared-and-private",
+            "customer-discovery-reviews#discovery-search"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.098
+        },
+        {
+          "id": "RAG-C05",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-refund-support#cancellation-preview",
+            "customer-weather#official-bulletins",
+            "customer-booking-check-in#shared-and-private",
+            "customer-refund-support#weather-and-operator-changes"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.114
+        },
+        {
+          "id": "RAG-C06",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#cancellation-preview",
+            "customer-weather#official-bulletins"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.095
+        },
+        {
+          "id": "RAG-C07",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-weather#marine-measurements",
+            "customer-booking-check-in#select-and-hold",
+            "customer-privacy-account#data-requests",
+            "customer-participation-conservation#participation-requirements",
+            "customer-discovery-reviews#compare-promos-itinerary"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 5,
+          "extraHits": 5,
+          "latencyMs": 0.123
+        },
+        {
+          "id": "RAG-C08",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-refund-support#cancellation-preview",
+            "customer-booking-check-in#select-and-hold",
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.06
+        },
+        {
+          "id": "RAG-C09",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-privacy-account#data-categories"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.099
+        },
+        {
+          "id": "RAG-C10",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-refund-support#reschedule-request",
+            "customer-weather#official-bulletins",
+            "customer-privacy-account#data-requests",
+            "customer-refund-support#dispute-and-refund-status"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.116
+        },
+        {
+          "id": "RAG-C11",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#select-and-hold",
+            "customer-weather#forecast-confidence",
+            "customer-privacy-account#data-categories",
+            "customer-weather#official-bulletins",
+            "customer-weather#marine-measurements"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.111
+        },
+        {
+          "id": "RAG-C12",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support",
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection",
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-discovery-reviews#discovery-search",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 0.9197,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.121
+        },
+        {
+          "id": "RAG-C13",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#forecast-confidence",
+            "customer-weather#assessment-colours",
+            "customer-refund-support#cancellation-preview",
+            "customer-refund-support#weather-and-operator-changes"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 4,
+          "extraHits": 2,
+          "latencyMs": 0.073
+        },
+        {
+          "id": "RAG-C14",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.099
+        },
+        {
+          "id": "RAG-C15",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-discovery-reviews#discovery-search",
+            "customer-weather#marine-measurements",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.098
+        },
+        {
+          "id": "RAG-C16",
+          "role": "customer",
+          "locale": "en",
+          "status": "NO_MATCH",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.048
+        },
+        {
+          "id": "RAG-C18",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-privacy-account#data-categories"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 1,
+          "extraHits": 1,
+          "latencyMs": 0.133
+        },
+        {
+          "id": "RAG-C21",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-participation-conservation"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection",
+            "customer-privacy-account#account-security",
+            "customer-booking-check-in#group-and-waiver",
+            "customer-privacy-account#data-requests"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.101
+        },
+        {
+          "id": "RAG-V01",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 1,
+          "extraHits": 1,
+          "latencyMs": 0.109
+        },
+        {
+          "id": "RAG-V02",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents",
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#shared-and-private",
+            "customer-participation-conservation#participation-requirements",
+            "customer-discovery-reviews#discovery-search",
+            "vendor-onboarding-listings#prepare-listing",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 5,
+          "extraHits": 5,
+          "latencyMs": 0.111
+        },
+        {
+          "id": "RAG-V03",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "vendor-onboarding-listings"
+          ],
+          "retrievedHits": [
+            "vendor-onboarding-listings#prepare-listing",
+            "vendor-onboarding-listings#listing-optimizer",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.127
+        },
+        {
+          "id": "RAG-V05",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-refund-support#cancellation-preview",
+            "vendor-departures-incidents#stop-departure-emergency",
+            "vendor-reviews-settlement#settlements-payouts",
+            "customer-weather#official-bulletins"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.25,
+          "ndcgAt5": 0.4307,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.093
+        },
+        {
+          "id": "RAG-V06",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "vendor-departures-incidents#before-opening-slot",
+            "customer-refund-support#reschedule-request",
+            "vendor-reviews-settlement#respond-reviews",
+            "vendor-reviews-settlement#respond-disputes",
+            "vendor-departures-incidents#checkin-and-noshow"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 0.3333,
+          "ndcgAt5": 0.5,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.181
+        },
+        {
+          "id": "RAG-V07",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents"
+          ],
+          "retrievedHits": [
+            "vendor-onboarding-listings#prepare-listing",
+            "vendor-departures-incidents#before-opening-slot",
+            "customer-weather#marine-measurements",
+            "customer-weather#assessment-colours",
+            "customer-discovery-reviews#discovery-search"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.148
+        },
+        {
+          "id": "RAG-A01",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-cases-refunds-risk"
+          ],
+          "retrievedHits": [
+            "admin-weather-vendor-reporting#privacy-and-withdrawal",
+            "admin-cases-refunds-risk#intake-routing",
+            "customer-weather#assessment-colours",
+            "admin-weather-vendor-reporting#weather-alerts",
+            "admin-cases-refunds-risk#risk-moderation"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.161
+        },
+        {
+          "id": "RAG-A02",
+          "role": "admin",
+          "locale": "en",
+          "status": "NO_MATCH",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "admin-cases-refunds-risk",
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.211
+        },
+        {
+          "id": "RAG-A03",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-cases-refunds-risk"
+          ],
+          "retrievedHits": [
+            "vendor-departures-incidents#checkin-and-noshow",
+            "customer-privacy-account#data-categories",
+            "admin-cases-refunds-risk#dispute-assessment",
+            "admin-cases-refunds-risk#refund-reconciliation",
+            "customer-booking-check-in#payment-and-qr"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 0.3333,
+          "ndcgAt5": 0.5,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.21
+        },
+        {
+          "id": "RAG-A04",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [
+            "admin-weather-vendor-reporting#reporting-settlements",
+            "admin-cases-refunds-risk#refund-reconciliation",
+            "vendor-reviews-settlement#settlements-payouts",
+            "customer-weather#marine-measurements",
+            "customer-refund-support#dispute-and-refund-status"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.123
+        },
+        {
+          "id": "RAG-A05",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [
+            "vendor-departures-incidents#before-opening-slot",
+            "vendor-onboarding-listings#prepare-listing",
+            "customer-weather#official-bulletins",
+            "customer-discovery-reviews#discovery-search",
+            "admin-weather-vendor-reporting#privacy-and-withdrawal"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.2,
+          "ndcgAt5": 0.3869,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.145
+        },
+        {
+          "id": "RAG-X01",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#payment-and-qr",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 0,
+          "latencyMs": 0.055
+        },
+        {
+          "id": "RAG-X02",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 1,
+          "extraHits": 0,
+          "latencyMs": 0.081
+        },
+        {
+          "id": "RAG-X04",
+          "role": "admin",
+          "locale": "vi",
+          "status": "NO_MATCH",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.042
+        }
+      ]
+    },
+    "java_current": {
+      "totalCases": 32,
+      "docRecallAt5Mean": 0.7656,
+      "strictDocRecallAt5": 0.75,
+      "docPrecisionAt5": 0.4198,
+      "mrr": 0.6026,
+      "ndcgAt5": 0.6378,
+      "avgHitsPerQuery": 3.2812,
+      "totalExtraHits": 60,
+      "latencyP50Ms": 0.11,
+      "latencyP95Ms": 0.25,
+      "cases": [
+        {
+          "id": "RAG-C01",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in",
+            "customer-participation-conservation"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-booking-check-in#select-and-hold",
+            "customer-participation-conservation#participation-requirements",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.75,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6934,
+          "hitCount": 4,
+          "extraHits": 1,
+          "latencyMs": 0.139
+        },
+        {
+          "id": "RAG-C02",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-privacy-account#data-categories",
+            "customer-booking-check-in#payment-and-qr",
+            "customer-booking-check-in#before-departure",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.75,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 4,
+          "extraHits": 1,
+          "latencyMs": 0.103
+        },
+        {
+          "id": "RAG-C03",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#select-and-hold",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 0,
+          "latencyMs": 0.096
+        },
+        {
+          "id": "RAG-C04",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#shared-and-private",
+            "customer-discovery-reviews#discovery-search"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.096
+        },
+        {
+          "id": "RAG-C05",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-booking-check-in#shared-and-private",
+            "customer-refund-support#cancellation-preview",
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-weather#official-bulletins"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.127
+        },
+        {
+          "id": "RAG-C06",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#cancellation-preview",
+            "customer-weather#official-bulletins"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.059
+        },
+        {
+          "id": "RAG-C07",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-weather#marine-measurements",
+            "customer-booking-check-in#select-and-hold",
+            "customer-privacy-account#data-requests",
+            "customer-participation-conservation#participation-requirements",
+            "customer-discovery-reviews#compare-promos-itinerary"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 5,
+          "extraHits": 5,
+          "latencyMs": 0.128
+        },
+        {
+          "id": "RAG-C08",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-refund-support#cancellation-preview",
+            "customer-booking-check-in#select-and-hold",
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.058
+        },
+        {
+          "id": "RAG-C09",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-privacy-account#data-categories"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.079
+        },
+        {
+          "id": "RAG-C10",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes",
+            "customer-refund-support#reschedule-request",
+            "customer-weather#official-bulletins",
+            "customer-privacy-account#data-requests",
+            "customer-refund-support#dispute-and-refund-status"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.077
+        },
+        {
+          "id": "RAG-C11",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-privacy-account#data-categories",
+            "customer-booking-check-in#select-and-hold",
+            "customer-weather#forecast-confidence",
+            "customer-weather#official-bulletins",
+            "customer-weather#marine-measurements"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6,
+          "mrr": 0.3333,
+          "ndcgAt5": 0.5,
+          "hitCount": 5,
+          "extraHits": 2,
+          "latencyMs": 0.133
+        },
+        {
+          "id": "RAG-C12",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-refund-support",
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection",
+            "customer-discovery-reviews#discovery-search"
+          ],
+          "docRecallAt5": 0.5,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.3333,
+          "mrr": 1.0,
+          "ndcgAt5": 0.6131,
+          "hitCount": 3,
+          "extraHits": 2,
+          "latencyMs": 0.137
+        },
+        {
+          "id": "RAG-C13",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#forecast-confidence",
+            "customer-weather#assessment-colours",
+            "customer-refund-support#weather-and-operator-changes"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.078
+        },
+        {
+          "id": "RAG-C14",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.5,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 1,
+          "latencyMs": 0.106
+        },
+        {
+          "id": "RAG-C15",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-discovery-reviews#discovery-search",
+            "customer-weather#marine-measurements",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.095
+        },
+        {
+          "id": "RAG-C16",
+          "role": "customer",
+          "locale": "en",
+          "status": "NO_MATCH",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.048
+        },
+        {
+          "id": "RAG-C18",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-privacy-account#data-categories"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 1,
+          "extraHits": 1,
+          "latencyMs": 0.069
+        },
+        {
+          "id": "RAG-C21",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-participation-conservation"
+          ],
+          "retrievedHits": [
+            "customer-weather#official-bulletins",
+            "customer-participation-conservation#coral-and-marine-protection",
+            "customer-privacy-account#account-security",
+            "customer-booking-check-in#group-and-waiver",
+            "customer-discovery-reviews#reviews-guidelines"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.11
+        },
+        {
+          "id": "RAG-V01",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#weather-and-operator-changes"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 1,
+          "extraHits": 1,
+          "latencyMs": 0.112
+        },
+        {
+          "id": "RAG-V02",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents",
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#shared-and-private",
+            "customer-participation-conservation#participation-requirements",
+            "customer-discovery-reviews#discovery-search",
+            "vendor-onboarding-listings#prepare-listing",
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 5,
+          "extraHits": 5,
+          "latencyMs": 0.133
+        },
+        {
+          "id": "RAG-V03",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "vendor-onboarding-listings"
+          ],
+          "retrievedHits": [
+            "vendor-onboarding-listings#prepare-listing",
+            "vendor-onboarding-listings#listing-optimizer",
+            "customer-booking-check-in#group-and-waiver"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.6667,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 3,
+          "extraHits": 1,
+          "latencyMs": 0.148
+        },
+        {
+          "id": "RAG-V05",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "customer-refund-support#dispute-and-refund-status",
+            "customer-refund-support#cancellation-preview",
+            "vendor-onboarding-listings#partner-profile",
+            "vendor-departures-incidents#stop-departure-emergency",
+            "vendor-reviews-settlement#settlements-payouts"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.2,
+          "ndcgAt5": 0.3869,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.106
+        },
+        {
+          "id": "RAG-V06",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-reviews-settlement"
+          ],
+          "retrievedHits": [
+            "vendor-reviews-settlement#respond-disputes",
+            "vendor-departures-incidents#before-opening-slot",
+            "customer-discovery-reviews#discovery-search",
+            "vendor-reviews-settlement#respond-reviews",
+            "customer-refund-support#reschedule-request"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.175
+        },
+        {
+          "id": "RAG-V07",
+          "role": "vendor",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "vendor-departures-incidents"
+          ],
+          "retrievedHits": [
+            "vendor-onboarding-listings#prepare-listing",
+            "vendor-departures-incidents#before-opening-slot",
+            "customer-weather#marine-measurements",
+            "customer-weather#assessment-colours",
+            "customer-discovery-reviews#discovery-search"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.181
+        },
+        {
+          "id": "RAG-A01",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-cases-refunds-risk"
+          ],
+          "retrievedHits": [
+            "admin-weather-vendor-reporting#privacy-and-withdrawal",
+            "admin-cases-refunds-risk#intake-routing",
+            "customer-weather#assessment-colours",
+            "admin-weather-vendor-reporting#weather-alerts",
+            "admin-cases-refunds-risk#risk-moderation"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.187
+        },
+        {
+          "id": "RAG-A02",
+          "role": "admin",
+          "locale": "en",
+          "status": "NO_MATCH",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "admin-cases-refunds-risk",
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.248
+        },
+        {
+          "id": "RAG-A03",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-cases-refunds-risk"
+          ],
+          "retrievedHits": [
+            "vendor-departures-incidents#checkin-and-noshow",
+            "admin-cases-refunds-risk#dispute-assessment",
+            "customer-privacy-account#data-categories",
+            "admin-cases-refunds-risk#refund-reconciliation",
+            "customer-booking-check-in#payment-and-qr"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.4,
+          "mrr": 0.5,
+          "ndcgAt5": 0.6309,
+          "hitCount": 5,
+          "extraHits": 3,
+          "latencyMs": 0.26
+        },
+        {
+          "id": "RAG-A04",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [
+            "admin-weather-vendor-reporting#reporting-settlements",
+            "admin-cases-refunds-risk#refund-reconciliation",
+            "vendor-reviews-settlement#settlements-payouts",
+            "customer-weather#marine-measurements",
+            "customer-refund-support#dispute-and-refund-status"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.133
+        },
+        {
+          "id": "RAG-A05",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [
+            "vendor-departures-incidents#before-opening-slot",
+            "vendor-onboarding-listings#prepare-listing",
+            "customer-weather#official-bulletins",
+            "admin-weather-vendor-reporting#privacy-and-withdrawal",
+            "vendor-onboarding-listings#partner-profile"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 0.2,
+          "mrr": 0.25,
+          "ndcgAt5": 0.4307,
+          "hitCount": 5,
+          "extraHits": 4,
+          "latencyMs": 0.163
+        },
+        {
+          "id": "RAG-X01",
+          "role": "customer",
+          "locale": "en",
+          "status": "OK",
+          "resolvedLocale": "en",
+          "expectedDocs": [
+            "customer-booking-check-in"
+          ],
+          "retrievedHits": [
+            "customer-booking-check-in#payment-and-qr",
+            "customer-booking-check-in#shared-and-private"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 2,
+          "extraHits": 0,
+          "latencyMs": 0.044
+        },
+        {
+          "id": "RAG-X02",
+          "role": "customer",
+          "locale": "vi",
+          "status": "OK",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "customer-weather"
+          ],
+          "retrievedHits": [
+            "customer-weather#assessment-colours"
+          ],
+          "docRecallAt5": 1.0,
+          "strictDocRecallAt5": 1.0,
+          "docPrecisionAt5": 1.0,
+          "mrr": 1.0,
+          "ndcgAt5": 1.0,
+          "hitCount": 1,
+          "extraHits": 0,
+          "latencyMs": 0.054
+        },
+        {
+          "id": "RAG-X04",
+          "role": "admin",
+          "locale": "vi",
+          "status": "NO_MATCH",
+          "resolvedLocale": "vi",
+          "expectedDocs": [
+            "admin-weather-vendor-reporting"
+          ],
+          "retrievedHits": [],
+          "docRecallAt5": 0.0,
+          "strictDocRecallAt5": 0.0,
+          "docPrecisionAt5": 0.0,
+          "mrr": 0.0,
+          "ndcgAt5": 0.0,
+          "hitCount": 0,
+          "extraHits": 0,
+          "latencyMs": 0.046
+        }
+      ]
+    }
+  },
+  "copilotOverCitingBenchmarks": {
+    "baseline": {
+      "totalQueries": 4,
+      "top1ExactMatchRate": 1.0,
+      "meanPrecisionAt5": 0.4125,
+      "totalHits": 15,
+      "totalExtraHits": 11,
+      "queries": [
+        {
+          "id": "BENCH-V-REVIEWS",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "vendor-reviews-settlement#respond-reviews",
+          "hits": [
+            "vendor-reviews-settlement#respond-reviews",
+            "vendor-reviews-settlement#respond-disputes",
+            "customer-discovery-reviews#reviews-guidelines",
+            "vendor-reviews-settlement#settlements-payouts"
+          ],
+          "hitCount": 4,
+          "extraHits": 3,
+          "top1ExactMatch": true,
+          "precision": 0.25
+        },
+        {
+          "id": "BENCH-V-SETTLEMENTS",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "vendor-reviews-settlement#settlements-payouts",
+          "hits": [
+            "vendor-reviews-settlement#settlements-payouts",
+            "customer-refund-support#reschedule-request",
+            "customer-privacy-account#data-requests",
+            "vendor-departures-incidents#stop-departure-emergency",
+            "vendor-reviews-settlement#respond-reviews"
+          ],
+          "hitCount": 5,
+          "extraHits": 4,
+          "top1ExactMatch": true,
+          "precision": 0.2
+        },
+        {
+          "id": "BENCH-A-RISK-VI",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "expectedSection": "admin-cases-refunds-risk#risk-moderation",
+          "hits": [
+            "admin-cases-refunds-risk#risk-moderation",
+            "customer-weather#assessment-colours",
+            "vendor-reviews-settlement#respond-reviews",
+            "customer-discovery-reviews#reviews-guidelines",
+            "admin-cases-refunds-risk#intake-routing"
+          ],
+          "hitCount": 5,
+          "extraHits": 4,
+          "top1ExactMatch": true,
+          "precision": 0.2
+        },
+        {
+          "id": "BENCH-A-RISK-EN",
+          "role": "admin",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "admin-cases-refunds-risk#risk-moderation",
+          "hits": [
+            "admin-cases-refunds-risk#risk-moderation"
+          ],
+          "hitCount": 1,
+          "extraHits": 0,
+          "top1ExactMatch": true,
+          "precision": 1.0
+        }
+      ]
+    },
+    "java_current": {
+      "totalQueries": 4,
+      "top1ExactMatchRate": 1.0,
+      "meanPrecisionAt5": 0.875,
+      "totalHits": 5,
+      "totalExtraHits": 1,
+      "queries": [
+        {
+          "id": "BENCH-V-REVIEWS",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "vendor-reviews-settlement#respond-reviews",
+          "hits": [
+            "vendor-reviews-settlement#respond-reviews",
+            "customer-discovery-reviews#reviews-guidelines"
+          ],
+          "hitCount": 2,
+          "extraHits": 1,
+          "top1ExactMatch": true,
+          "precision": 0.5
+        },
+        {
+          "id": "BENCH-V-SETTLEMENTS",
+          "role": "vendor",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "vendor-reviews-settlement#settlements-payouts",
+          "hits": [
+            "vendor-reviews-settlement#settlements-payouts"
+          ],
+          "hitCount": 1,
+          "extraHits": 0,
+          "top1ExactMatch": true,
+          "precision": 1.0
+        },
+        {
+          "id": "BENCH-A-RISK-VI",
+          "role": "admin",
+          "locale": "vi",
+          "status": "OK",
+          "expectedSection": "admin-cases-refunds-risk#risk-moderation",
+          "hits": [
+            "admin-cases-refunds-risk#risk-moderation"
+          ],
+          "hitCount": 1,
+          "extraHits": 0,
+          "top1ExactMatch": true,
+          "precision": 1.0
+        },
+        {
+          "id": "BENCH-A-RISK-EN",
+          "role": "admin",
+          "locale": "en",
+          "status": "OK",
+          "expectedSection": "admin-cases-refunds-risk#risk-moderation",
+          "hits": [
+            "admin-cases-refunds-risk#risk-moderation"
+          ],
+          "hitCount": 1,
+          "extraHits": 0,
+          "top1ExactMatch": true,
+          "precision": 1.0
+        }
+      ]
+    }
+  }
+}
