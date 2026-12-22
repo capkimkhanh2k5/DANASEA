@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { vendorPromotionService } from "../../../services/vendorPromotionService";
+import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
 import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2 } from "lucide-react";
 import { 
   AtlasPageHeader, 
@@ -11,19 +11,45 @@ import {
   AtlasPagination
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
 
-interface PromoCode {
+const optionalLimits = [
+  { name: "minOrderAmount", label: "Đơn tối thiểu (đ)", min: 0, step: 0.01 },
+  { name: "maxDiscountAmount", label: "Giảm tối đa (đ)", min: 0.01, step: 0.01 },
+  { name: "maxUsesPerUser", label: "Lượt mỗi khách", min: 1, step: 1 },
+] as const;
+
+interface PromoCode extends Pick<PromotionResponse, "minOrderAmount" | "maxDiscountAmount" | "maxUsesPerUser"> {
   id: string;
   code: string;
   description: string;
   type: "PERCENTAGE" | "FIXED";
   scope: "VENDOR";
   value: number;
-  maxUses: number;
+  maxUses?: number;
   usedCount: number;
   validFrom: string;
   validTo: string;
   isActive: boolean;
   tag: string;
+}
+
+function toPromoCode(p: PromotionResponse): PromoCode {
+  return {
+    id: p.id,
+    code: p.code,
+    description: p.scope === "VENDOR" ? "Toàn bộ dịch vụ của gian hàng" : "Dịch vụ chỉ định",
+    type: p.discountType,
+    scope: "VENDOR",
+    value: Number(p.discountValue),
+    maxUses: p.maxUses ?? undefined,
+    minOrderAmount: p.minOrderAmount,
+    maxDiscountAmount: p.maxDiscountAmount,
+    maxUsesPerUser: p.maxUsesPerUser,
+    usedCount: p.usedCount ?? 0,
+    validFrom: p.validFrom ?? "",
+    validTo: p.validTo ?? "",
+    isActive: p.isActive,
+    tag: p.scope === "VENDOR" ? "Toàn bộ gian hàng" : "Chỉ định",
+  };
 }
 
 export function Promotions() {
@@ -50,25 +76,7 @@ export function Promotions() {
     try {
       setIsLoading(true);
       const res = await vendorPromotionService.getPromotions(0, 50);
-      if (res && res.content && res.content.length > 0) {
-        const mapped: PromoCode[] = res.content.map((p) => ({
-          id: p.id,
-          code: p.code,
-          description: p.scope === "VENDOR" ? "Toàn bộ dịch vụ của gian hàng" : "Dịch vụ chỉ định",
-          type: p.discountType,
-          scope: "VENDOR",
-          value: Number(p.discountValue) || 0,
-          maxUses: p.maxUses || 100,
-          usedCount: p.usedCount || 0,
-          validFrom: p.validFrom ? p.validFrom.split("T")[0] : "2024-01-01",
-          validTo: p.validTo ? p.validTo.split("T")[0] : "2026-12-31",
-          isActive: p.isActive !== false,
-          tag: p.scope === "VENDOR" ? "Toàn bộ gian hàng" : "Chỉ định",
-        }));
-        setPromotions(mapped);
-      } else {
-        setPromotions([]);
-      }
+      setPromotions(res.content.map(toPromoCode));
     } catch (err) {
       console.error("[Promotions] Lỗi tải mã khuyến mãi:", err);
       setPromotions([]);
@@ -83,14 +91,15 @@ export function Promotions() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<PromoCode | null>(null);
+  const [saveError, setSaveError] = useState("");
 
   // Form Fields
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
   const [type, setType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
   const [value, setValue] = useState(10);
-  const [maxUses, setMaxUses] = useState(100);
+  const [maxUses, setMaxUses] = useState<number | "">(100);
   const [validFrom, setValidFrom] = useState(new Date().toISOString().split("T")[0]);
   const [validTo, setValidTo] = useState("2026-12-31");
   const [isActive, setIsActive] = useState(true);
@@ -101,11 +110,11 @@ export function Promotions() {
     if (!target) return;
     const next = !target.isActive;
     try {
-      await vendorPromotionService.updatePromotionStatus(id, next);
+      const updated = await vendorPromotionService.updatePromotionStatus(id, next);
       setPromotions((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, isActive: next } : p))
+        prev.map((p) => (p.id === id ? { ...p, isActive: updated.isActive } : p))
       );
-      showToast(`Đã ${next ? "kích hoạt" : "tạm dừng"} mã ${target.code}!`);
+      showToast(`Đã ${updated.isActive ? "kích hoạt" : "tạm dừng"} mã ${target.code}!`);
     } catch (err: unknown) {
       console.error("[Promotions] Lỗi cập nhật trạng thái mã:", err);
       showToast("Lỗi: Không thể cập nhật trạng thái mã khuyến mãi từ máy chủ!");
@@ -114,7 +123,8 @@ export function Promotions() {
 
   // Open Create
   const handleOpenCreate = () => {
-    setEditingId(null);
+    setEditing(null);
+    setSaveError("");
     setCode("");
     setDescription("");
     setType("PERCENTAGE");
@@ -128,76 +138,83 @@ export function Promotions() {
 
   // Open Edit
   const handleOpenEdit = (p: PromoCode) => {
-    setEditingId(p.id);
+    setEditing(p);
+    setSaveError("");
     setCode(p.code);
     setDescription(p.description);
     setType(p.type);
     setValue(p.value);
-    setMaxUses(p.maxUses);
-    setValidFrom(p.validFrom);
-    setValidTo(p.validTo);
+    setMaxUses(p.maxUses ?? "");
+    setValidFrom(p.validFrom.split("T")[0]);
+    setValidTo(p.validTo.split("T")[0]);
     setIsActive(p.isActive);
     setIsModalOpen(true);
   };
 
   // Save Voucher
-  const handleSaveVoucher = async (e: React.FormEvent) => {
+  const handleSaveVoucher = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setSaveError("");
     if (!code.trim()) {
-      showToast("Vui lòng nhập mã khuyến mãi!");
+      setSaveError("Vui lòng nhập mã khuyến mãi!");
       return;
     }
     if (value <= 0) {
-      showToast("Giá trị giảm giá phải lớn hơn 0!");
+      setSaveError("Giá trị giảm giá phải lớn hơn 0!");
       return;
     }
 
     try {
       setIsSaving(true);
-      if (editingId) {
-        await vendorPromotionService.updatePromotionStatus(editingId, isActive);
-        setPromotions((prev) =>
-          prev.map((p) =>
-            p.id === editingId
-              ? {
-                  ...p,
-                  code: code.trim().toUpperCase(),
-                  description,
-                  type,
-                  value,
-                  maxUses,
-                  validFrom,
-                  validTo,
-                  isActive,
-                }
-              : p
-          )
-        );
-        showToast(`Đã cập nhật mã khuyến mãi ${code}!`);
+      if (editing) {
+        const fields = new FormData(e.currentTarget);
+        const limit = (name: typeof optionalLimits[number]["name"]) => {
+          const input = fields.get(name);
+          return input ? Number(input) : undefined;
+        };
+        // Keep the original timestamps when only the discount or usage limit changes.
+        const updated = await vendorPromotionService.updatePromotion(editing.id, {
+          discountValue: value,
+          minOrderAmount: limit("minOrderAmount"),
+          maxDiscountAmount: limit("maxDiscountAmount"),
+          maxUsesPerUser: limit("maxUsesPerUser"),
+          maxUses: maxUses || undefined,
+          validFrom: validFrom === editing.validFrom.split("T")[0]
+            ? editing.validFrom || undefined : `${validFrom}T00:00:00Z`,
+          validTo: validTo === editing.validTo.split("T")[0]
+            ? editing.validTo || undefined : `${validTo}T23:59:59Z`,
+          isActive,
+        });
+        let saved = updated;
+        let refreshFailed = false;
+        try {
+          saved = await vendorPromotionService.getPromotion(editing.id);
+        } catch {
+          refreshFailed = true;
+        }
+        setPromotions(prev => prev.map(p => p.id === editing.id ? toPromoCode(saved) : p));
         setIsModalOpen(false);
+        if (refreshFailed) {
+          showToast("Máy chủ đã nhận cập nhật nhưng chưa tải lại được mã. Vui lòng làm mới danh sách.");
+        } else if (Number(saved.discountValue) !== value) {
+          showToast("Giá trị giảm trên máy chủ khác giá trị vừa nhập. Vui lòng kiểm tra lại.");
+        } else {
+          showToast(`Đã cập nhật mã khuyến mãi ${saved.code}!`);
+        }
       } else {
         const created = await vendorPromotionService.createPromotion({
           code: code.trim().toUpperCase(),
           scope: 'VENDOR',
           discountType: type,
           discountValue: value,
-          maxUses: maxUses,
+          maxUses: maxUses || undefined,
           validFrom: validFrom ? `${validFrom}T00:00:00Z` : undefined,
           validTo: validTo ? `${validTo}T23:59:59Z` : undefined,
           isActive: isActive,
         });
         const newPromo: PromoCode = {
-          id: created.id,
-          code: created.code,
+          ...toPromoCode(created),
           description: description || "Toàn bộ gian hàng",
-          type: created.discountType,
-          value: Number(created.discountValue) || value,
-          maxUses: created.maxUses || maxUses,
-          usedCount: 0,
-          validFrom: created.validFrom ? created.validFrom.split("T")[0] : validFrom,
-          validTo: created.validTo ? created.validTo.split("T")[0] : validTo,
-          isActive: created.isActive !== false,
-          scope: "VENDOR",
           tag: "Mới tạo",
         };
         setPromotions((prev) => [newPromo, ...prev]);
@@ -211,7 +228,7 @@ export function Promotions() {
         const resp = (err as { response?: { data?: { message?: string } } }).response;
         if (resp?.data?.message) msg = resp.data.message;
       }
-      showToast(`Lỗi: ${msg}`);
+      setSaveError(msg);
     } finally {
       setIsSaving(false);
     }
@@ -233,8 +250,9 @@ export function Promotions() {
 
   const activeCount = promotions.filter((p) => p.isActive).length;
   const totalUsed = promotions.reduce((acc, p) => acc + p.usedCount, 0);
-  const totalMaxUses = promotions.reduce((acc, p) => acc + p.maxUses, 0);
-  const redemptionRate = totalMaxUses > 0 ? Math.round((totalUsed / totalMaxUses) * 100) : 0;
+  const totalMaxUses = promotions.some(p => p.maxUses == null)
+    ? null : promotions.reduce((acc, p) => acc + (p.maxUses ?? 0), 0);
+  const redemptionRate = totalMaxUses && totalMaxUses > 0 ? Math.round((totalUsed / totalMaxUses) * 100) : 0;
 
   return (
     <div className="w-full max-w-[1400px] mx-auto px-6 py-5 space-y-5">
@@ -263,12 +281,12 @@ export function Promotions() {
 
         <AtlasMetricCard
           label="Lượt khách đã áp dụng"
-          value={`${totalUsed} / ${totalMaxUses}`}
+          value={totalMaxUses == null ? String(totalUsed) : `${totalUsed} / ${totalMaxUses}`}
         />
 
         <AtlasMetricCard
           label="Tỷ lệ sử dụng"
-          value={`${redemptionRate}%`}
+          value={totalMaxUses == null ? "—" : `${redemptionRate}%`}
           accent="sky"
         />
       </div>
@@ -394,17 +412,17 @@ export function Promotions() {
                     </td>
                     <td className="py-3.5 px-3">
                       <div className="flex flex-col gap-1 w-28">
-                        <span className="text-xs font-mono font-bold text-slate-800 tabular-nums">{p.usedCount} / {p.maxUses}</span>
+                        <span className="text-xs font-mono font-bold text-slate-800 tabular-nums">{p.usedCount} / {p.maxUses ?? "Không giới hạn"}</span>
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div
                             className="h-full bg-slate-900 rounded-full"
-                            style={{ width: `${Math.min(100, (p.usedCount / p.maxUses) * 100)}%` }}
+                            style={{ width: `${p.maxUses ? Math.min(100, (p.usedCount / p.maxUses) * 100) : 0}%` }}
                           />
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-3 text-xs text-slate-600 font-mono">
-                      <div>{p.validFrom} – {p.validTo}</div>
+                      <div>{p.validFrom.split("T")[0] || "—"} – {p.validTo.split("T")[0] || "—"}</div>
                     </td>
                     <td className="py-3.5 px-3 text-center">
                       <button
@@ -472,7 +490,7 @@ export function Promotions() {
             </div>
 
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
-              <span className="text-slate-600">Tổng số lượt đã dùng: <strong className="text-slate-900 font-mono tabular-nums">{selectedVoucherHistory.usedCount}</strong> / {selectedVoucherHistory.maxUses}</span>
+              <span className="text-slate-600">Tổng số lượt đã dùng: <strong className="text-slate-900 font-mono tabular-nums">{selectedVoucherHistory.usedCount}</strong> / {selectedVoucherHistory.maxUses ?? "Không giới hạn"}</span>
               <AtlasBadge label="VENDOR" variant="neutral" />
             </div>
 
@@ -506,12 +524,13 @@ export function Promotions() {
       {/* CREATE / EDIT PROMOTION MODAL */}
       {isModalOpen && createPortal(
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200/90 space-y-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-full overflow-y-auto p-6 shadow-xl border border-slate-200/90 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 font-display">
-                {editingId ? "Chỉnh sửa mã khuyến mãi" : "Tạo mã khuyến mãi mới"}
+                {editing ? "Chỉnh sửa mã khuyến mãi" : "Tạo mã khuyến mãi mới"}
               </h3>
               <button
+                disabled={isSaving}
                 onClick={() => setIsModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
@@ -527,6 +546,7 @@ export function Promotions() {
                 <input
                   type="text"
                   required
+                  disabled={!!editing}
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
                   placeholder="VÍ DỤ: HELLOSUMMER"
@@ -540,6 +560,7 @@ export function Promotions() {
                 </label>
                 <input
                   type="text"
+                  disabled={!!editing}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Giảm giá tour ca sáng cho nhóm bạn"
@@ -553,6 +574,7 @@ export function Promotions() {
                     Loại giảm giá
                   </label>
                   <select
+                    disabled={!!editing}
                     value={type}
                     onChange={(e) => setType(e.target.value as typeof type)}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
@@ -568,7 +590,9 @@ export function Promotions() {
                   <input
                     type="number"
                     required
-                    min={1}
+                    min={0.01}
+                    step="0.01"
+                    max={type === "PERCENTAGE" ? 100 : undefined}
                     value={value}
                     onChange={(e) => setValue(Number(e.target.value))}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -578,17 +602,38 @@ export function Promotions() {
 
               <div>
                 <label className="text-xs text-slate-700 font-semibold block mb-1">
-                  Số lượng mã tối đa (lượt) *
+                  Số lượng mã tối đa (lượt) {(!editing || editing.maxUses != null) && "*"}
                 </label>
                 <input
                   type="number"
-                  required
-                  min={1}
+                  required={!editing || editing.maxUses != null}
+                  placeholder="Không giới hạn"
+                  min={Math.max(1, editing?.usedCount ?? 0)}
                   value={maxUses}
-                  onChange={(e) => setMaxUses(Number(e.target.value))}
+                  onChange={(e) => setMaxUses(e.target.value === "" ? "" : Number(e.target.value))}
                   className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
+
+              {editing && (
+                <div className="grid grid-cols-3 gap-3">
+                  {optionalLimits.map(({ name, label, min, step }) => (
+                    <label key={name} className="text-xs text-slate-700 font-semibold">
+                      {label}
+                      <input
+                        type="number"
+                        name={name}
+                        min={min}
+                        step={step}
+                        required={editing[name] != null}
+                        defaultValue={editing[name] ?? ""}
+                        placeholder="Không đặt"
+                        className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -597,7 +642,7 @@ export function Promotions() {
                   </label>
                   <input
                     type="date"
-                    required
+                    required={!editing || !!editing.validFrom}
                     value={validFrom}
                     onChange={(e) => setValidFrom(e.target.value)}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -609,7 +654,8 @@ export function Promotions() {
                   </label>
                   <input
                     type="date"
-                    required
+                    required={!editing || !!editing.validTo}
+                    min={validFrom || undefined}
                     value={validTo}
                     onChange={(e) => setValidTo(e.target.value)}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -617,6 +663,7 @@ export function Promotions() {
                 </div>
               </div>
 
+              {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <AtlasButton
                   variant="outline"
@@ -633,7 +680,7 @@ export function Promotions() {
                   disabled={isSaving}
                   icon={isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : undefined}
                 >
-                  {editingId ? "Cập nhật mã" : "Lưu mã mới"}
+                  {editing ? "Cập nhật mã" : "Lưu mã mới"}
                 </AtlasButton>
               </div>
             </form>
