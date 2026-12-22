@@ -37,12 +37,16 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
   return (
     <>
       <style>{`
-        @keyframes dolphinSwimUp {
-          0% { opacity: 0; transform: translate(16px, 72px) scale(0.5) rotate(-18deg); }
-          32% { opacity: 1; transform: translate(-10px, 34px) scale(0.82) rotate(12deg); }
-          64% { opacity: 1; transform: translate(5px, 8px) scale(1.03) rotate(-7deg); }
-          84% { opacity: 1; transform: translate(0px, -4px) scale(1.02) rotate(2deg); }
-          100% { opacity: 1; transform: translate(0px, 0px) scale(1) rotate(0deg); }
+        @keyframes swimRise {
+          0% { opacity: 0; transform: translateY(56px) scale(0.72); }
+          25% { opacity: 1; }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes swimSway {
+          0% { transform: translateX(6px) rotate(-8deg); }
+          35% { transform: translateX(-4px) rotate(5deg); }
+          70% { transform: translateX(2px) rotate(-3deg); }
+          100% { transform: translateX(0) rotate(0deg); }
         }
         @keyframes comicBubblePop {
           0% { opacity: 0; transform: translateX(18px) scale(0.86); }
@@ -111,7 +115,7 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           {!isAiOpen && !isBubbleDismissed && (
             <div
               onClick={handleOpenAiAssistant}
-              style={{ animation: 'comicBubblePop 450ms cubic-bezier(0.22, 1, 0.36, 1) 1250ms both' }}
+              style={{ animation: 'comicBubblePop 420ms cubic-bezier(0.16, 1, 0.3, 1) 1050ms both' }}
               className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5"
               role="button"
               tabIndex={0}
@@ -164,37 +168,33 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             </div>
           )}
 
-          {/* Mascot AI Button: bơi lượn S-curve lên -> lặp nhịp tim 2 vòng gợn sóng mảnh */}
+          {/* Mascot AI Button: tách quỹ đạo bơi lên (swimRise) + uốn lượn (swimSway) mượt -> nhịp tim */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            style={{ animation: 'dolphinSwimUp 1100ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both' }}
+            style={{ animation: 'swimRise 950ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both' }}
             className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
             {!isAiOpen && (
               <>
                 <span
                   aria-hidden="true"
-                  style={{
-                    animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1400ms infinite both',
-                    boxShadow: '0 0 14px rgba(14, 165, 233, 0.35)',
-                  }}
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1250ms infinite both' }}
                   className="pointer-events-none absolute inset-1.5 rounded-full border-[1.5px] border-sky-500/85 opacity-0"
                 />
                 <span
                   aria-hidden="true"
-                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1680ms infinite both' }}
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1530ms infinite both' }}
                   className="pointer-events-none absolute inset-2 rounded-full border-[1.25px] border-cyan-500/65 opacity-0"
                 />
               </>
             )}
             {/* Mascot Avatar SVG */}
-            <div
-              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 1400ms infinite' } : undefined}
-              className="relative z-10"
-            >
-              <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+            <div style={{ animation: 'swimSway 950ms ease-in-out 250ms both' }} className="relative z-10">
+              <div style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 1250ms infinite' } : undefined}>
+                <DanaseaAiMascot size={58} className="drop-shadow-lg" />
+              </div>
             </div>
           </button>
         </div>
