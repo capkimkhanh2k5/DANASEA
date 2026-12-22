@@ -37,27 +37,28 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
   return (
     <>
       <style>{`
-        @keyframes dolphinPopIn {
-          0% { opacity: 0; transform: translateY(64px) scale(0.45) rotate(-14deg); }
-          60% { opacity: 1; transform: translateY(-10px) scale(1.12) rotate(5deg); }
-          82% { opacity: 1; transform: translateY(3px) scale(0.97) rotate(-2deg); }
-          100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+        @keyframes dolphinSwimUp {
+          0% { opacity: 0; transform: translate(16px, 72px) scale(0.5) rotate(-18deg); }
+          32% { opacity: 1; transform: translate(-10px, 34px) scale(0.82) rotate(12deg); }
+          64% { opacity: 1; transform: translate(5px, 8px) scale(1.03) rotate(-7deg); }
+          84% { opacity: 1; transform: translate(0px, -4px) scale(1.02) rotate(2deg); }
+          100% { opacity: 1; transform: translate(0px, 0px) scale(1) rotate(0deg); }
         }
         @keyframes comicBubblePop {
-          0% { opacity: 0; transform: translateX(18px) scale(0.82); }
-          70% { opacity: 1; transform: translateX(-2px) scale(1.03); }
+          0% { opacity: 0; transform: translateX(18px) scale(0.86); }
+          70% { opacity: 1; transform: translateX(-2px) scale(1.02); }
           100% { opacity: 1; transform: translateX(0) scale(1); }
         }
         @keyframes dolphinHeartbeat {
           0%, 58%, 100% { transform: scale(1); }
-          15% { transform: scale(1.22); }
-          30% { transform: scale(0.95); }
-          44% { transform: scale(1.13); }
+          14% { transform: scale(1.13); }
+          28% { transform: scale(0.98); }
+          42% { transform: scale(1.08); }
         }
         @keyframes heartbeatRing {
-          0% { transform: scale(0.85); opacity: 0; }
-          15% { transform: scale(1.05); opacity: 0.9; }
-          65%, 100% { transform: scale(2.15); opacity: 0; }
+          0% { transform: scale(0.88); opacity: 0; }
+          15% { transform: scale(1.02); opacity: 0.72; }
+          70%, 100% { transform: scale(1.95); opacity: 0; }
         }
       `}</style>
       {/* Cửa sổ Pop-up Trợ lý Hải Trình */}
@@ -110,7 +111,7 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
           {!isAiOpen && !isBubbleDismissed && (
             <div
               onClick={handleOpenAiAssistant}
-              style={{ animation: 'comicBubblePop 450ms cubic-bezier(0.22, 1, 0.36, 1) 950ms both' }}
+              style={{ animation: 'comicBubblePop 450ms cubic-bezier(0.22, 1, 0.36, 1) 1250ms both' }}
               className="absolute right-full mr-4 bottom-2 bg-white text-slate-900 border-2 border-slate-900 rounded-2xl shadow-md px-3.5 py-2.5 w-max max-w-[215px] sm:max-w-[250px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5"
               role="button"
               tabIndex={0}
@@ -163,24 +164,34 @@ export const FloatingCustomerDeck: React.FC<FloatingCustomerDeckProps> = ({
             </div>
           )}
 
-          {/* Mascot AI Button: xuất hiện trồi lên -> lặp nhịp tim (heart-beat) liên tục */}
+          {/* Mascot AI Button: bơi lượn S-curve lên -> lặp nhịp tim 2 vòng gợn sóng mảnh */}
           <button
             type="button"
             onClick={handleOpenAiAssistant}
             aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-            style={{ animation: 'dolphinPopIn 800ms cubic-bezier(0.22, 1, 0.36, 1) 350ms both' }}
+            style={{ animation: 'dolphinSwimUp 1100ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both' }}
             className="relative flex items-center justify-center transition-transform duration-150 cursor-pointer active:scale-95 group-hover/ai:scale-105 focus:outline-hidden"
           >
             {!isAiOpen && (
-              <span
-                aria-hidden="true"
-                style={{ animation: 'heartbeatRing 1.6s ease-out 1200ms infinite' }}
-                className="pointer-events-none absolute inset-1 rounded-full border-2 border-sky-500/85"
-              />
+              <>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1400ms infinite',
+                    boxShadow: '0 0 12px rgba(56, 189, 248, 0.22)',
+                  }}
+                  className="pointer-events-none absolute inset-1.5 rounded-full border-[1.25px] border-sky-400/65"
+                />
+                <span
+                  aria-hidden="true"
+                  style={{ animation: 'heartbeatRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) 1680ms infinite' }}
+                  className="pointer-events-none absolute inset-2 rounded-full border border-cyan-400/45"
+                />
+              </>
             )}
             {/* Mascot Avatar SVG */}
             <div
-              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.6s ease-in-out 1200ms infinite' } : undefined}
+              style={!isAiOpen ? { animation: 'dolphinHeartbeat 1.8s ease-in-out 1400ms infinite' } : undefined}
               className="relative z-10"
             >
               <DanaseaAiMascot size={58} className="drop-shadow-lg" />
