@@ -4,10 +4,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { ActivityCardData } from '../../data/customerHomeData';
 import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
-import { ArrowRight, Star, Tag, Zap } from 'lucide-react';
+import { ArrowRight, Star, Tag } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
 import { FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
 import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
+import { FlashSaleThumbnailBadge } from '../common/FlashSaleThumbnailBadge';
 
 interface CategoryExperienceCarouselProps {
   title: string;
@@ -16,6 +17,7 @@ interface CategoryExperienceCarouselProps {
   categorySlug?: string;
   items?: ActivityCardData[];
   experiences?: ActivityCardData[];
+  onFlashSaleExpired?: () => void;
 }
 
 export function CategoryExperienceCarousel({
@@ -24,6 +26,7 @@ export function CategoryExperienceCarousel({
   categorySlug,
   items,
   experiences,
+  onFlashSaleExpired,
 }: CategoryExperienceCarouselProps) {
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const { language, t } = useLanguageStore();
@@ -217,12 +220,14 @@ export function CategoryExperienceCarousel({
                         />
                       )}
 
-                      {/* Single clean Flash Sale badge on image */}
+                      {/* Flash Sale discount + countdown badge */}
                       {item.flashSalePercent && item.flashSalePercent > 0 && (
-                        <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-600/95 text-white text-[11px] font-extrabold tracking-tight shadow-sm backdrop-blur-xs">
-                          <Zap className="w-3 h-3 fill-amber-300 text-amber-300 shrink-0" />
-                          <span>Flash Sale -{item.flashSalePercent}%</span>
-                        </div>
+                        <FlashSaleThumbnailBadge
+                          discountPercent={item.flashSalePercent}
+                          endTime={item.flashSaleEndTime}
+                          onExpired={onFlashSaleExpired}
+                          className="absolute top-2.5 left-2.5 z-10 max-w-[calc(100%-3.5rem)]"
+                        />
                       )}
 
                       {/* Top-right Wishlist Button */}

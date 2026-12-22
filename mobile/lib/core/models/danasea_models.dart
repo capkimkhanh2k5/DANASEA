@@ -752,7 +752,7 @@ class FlashSaleModel {
           DateTime.tryParse(
             (json['endAt'] ?? json['endsAt'])?.toString() ?? '',
           ) ??
-          DateTime.now().add(const Duration(hours: 4)),
+          DateTime.fromMillisecondsSinceEpoch(0),
       remainingQuota: (json['remainingQuota'] as num?)?.toInt() ?? 0,
       availability: json['availability']?.toString() ?? 'AVAILABLE',
       currency: json['currency']?.toString() ?? 'VND',
