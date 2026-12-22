@@ -176,4 +176,31 @@ describe('apiClient silent refresh & 401 handling', () => {
     assert.equal(useAuthStore.getState().isAuthenticated, false);
     assert.equal(useAuthStore.getState().accessToken, null);
   });
+
+  it('redacts URLSearchParams and redactRequest payloads from telemetry logs', async () => {
+    const validToken = makeJwt(3600);
+    useAuthStore.getState().setAuth(TEST_USER, validToken);
+
+    const logs = (globalThis as unknown as { window?: { __DANASEA_API_LOGS__?: Array<{ url: string; requestPayload?: unknown }> } }).window?.__DANASEA_API_LOGS__;
+
+    apiClient.defaults.adapter = (async (config) => ({
+      status: 204,
+      statusText: 'No Content',
+      headers: {},
+      config,
+      data: null,
+    })) as AxiosAdapter;
+
+    await apiClient.post(
+      '/payments/sandbox/vnpay/return',
+      new URLSearchParams({ vnp_TxnRef: '123', vnp_SecureHash: 'super-secret-hmac' }),
+      { silent: true, redactRequest: true }
+    );
+
+    if (logs) {
+      const latest = logs.find((entry) => entry.url === '/payments/sandbox/vnpay/return');
+      assert.ok(latest);
+      assert.equal(latest.requestPayload, '[Redacted payload]');
+    }
+  });
 });

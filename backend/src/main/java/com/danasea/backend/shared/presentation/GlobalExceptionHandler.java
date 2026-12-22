@@ -129,9 +129,23 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ErrorResponse> handleResponseStatus(ResponseStatusException exception) {
-        String code = exception.getStatusCode().value() == 409 ? "RESCHEDULE_CONFLICT" : "INVALID_INPUT";
-        return ResponseEntity.status(exception.getStatusCode()).body(new ErrorResponse(code, messages.get(
-                exception.getStatusCode().value() == 409 ? "error.reschedule_conflict" : "error.invalid_input")));
+        int status = exception.getStatusCode().value();
+        String code;
+        String messageKey;
+        if (status == 409) {
+            code = "RESCHEDULE_CONFLICT";
+            messageKey = "error.reschedule_conflict";
+        } else if (status == 404) {
+            code = "ENDPOINT_NOT_FOUND";
+            messageKey = "error.endpoint_not_found";
+        } else if (status == 403) {
+            code = "ACCESS_DENIED";
+            messageKey = "error.access_denied";
+        } else {
+            code = "INVALID_INPUT";
+            messageKey = "error.invalid_input";
+        }
+        return ResponseEntity.status(exception.getStatusCode()).body(new ErrorResponse(code, messages.get(messageKey)));
     }
 
     @ExceptionHandler(Exception.class)

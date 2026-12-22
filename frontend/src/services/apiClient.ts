@@ -203,10 +203,15 @@ apiClient.interceptors.request.use(
       (typeof FormData !== 'undefined' && config.data instanceof FormData) ||
       (typeof Blob !== 'undefined' && config.data instanceof Blob) ||
       (typeof ArrayBuffer !== 'undefined' && config.data instanceof ArrayBuffer);
+    const isRedactedPayload =
+      Boolean(config.redactRequest) ||
+      (typeof URLSearchParams !== 'undefined' && config.data instanceof URLSearchParams);
 
     let sanitizedData: unknown = undefined;
     if (config.data) {
-      if (isBinaryPayload) {
+      if (isRedactedPayload) {
+        sanitizedData = '[Redacted payload]';
+      } else if (isBinaryPayload) {
         sanitizedData = '[Binary/FormData]';
       } else if (typeof config.data === 'object' && config.data !== null) {
         const copy = { ...(config.data as Record<string, unknown>) };
@@ -220,19 +225,25 @@ apiClient.interceptors.request.use(
       }
     }
 
-    // Structured Console Logging with Correlation ID
-    console.groupCollapsed(
-      `%c[API REQ] ${method} ${url} %c#${correlationId.slice(-6)}`,
-      'color: #0284c7; font-weight: bold;',
-      'color: #64748b; font-weight: normal;'
-    );
-    console.log('Correlation ID:', correlationId);
-    console.log('Timestamp:', new Date().toISOString());
-    console.log('Headers:', config.headers);
-    if (sanitizedData !== undefined) {
-      console.log('Body Payload:', sanitizedData);
+    if (!config.silent) {
+      // Structured Console Logging with Correlation ID
+      console.groupCollapsed(
+        `%c[API REQ] ${method} ${url} %c#${correlationId.slice(-6)}`,
+        'color: #0284c7; font-weight: bold;',
+        'color: #64748b; font-weight: normal;'
+      );
+      console.log('Correlation ID:', correlationId);
+      console.log('Timestamp:', new Date().toISOString());
+      if (config.redactRequest) {
+        console.log('Headers:', '[Redacted]');
+      } else {
+        console.log('Headers:', config.headers);
+      }
+      if (sanitizedData !== undefined) {
+        console.log('Body Payload:', sanitizedData);
+      }
+      console.groupEnd();
     }
-    console.groupEnd();
 
     return config;
   },
@@ -246,6 +257,7 @@ apiClient.interceptors.request.use(
 declare module 'axios' {
   export interface AxiosRequestConfig {
     silent?: boolean;
+    redactRequest?: boolean;
     _retry?: boolean;
     _sentToken?: string;
     _startTime?: number;
@@ -253,7 +265,13 @@ declare module 'axios' {
   }
 }
 
-function redactBinaryPayload(payload: unknown): unknown {
+function redactBinaryPayload(payload: unknown, redactRequest?: boolean): unknown {
+  if (
+    redactRequest ||
+    (typeof URLSearchParams !== 'undefined' && payload instanceof URLSearchParams)
+  ) {
+    return '[Redacted payload]';
+  }
   if (
     (typeof FormData !== 'undefined' && payload instanceof FormData) ||
     (typeof Blob !== 'undefined' && payload instanceof Blob) ||
@@ -267,7 +285,7 @@ function redactBinaryPayload(payload: unknown): unknown {
 // Response Interceptor: Record Telemetry & Structured Logging
 apiClient.interceptors.response.use(
   (response) => {
-    const config = response.config as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string };
+    const config = response.config as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string; redactRequest?: boolean; silent?: boolean };
     const method = (config.method || 'GET').toUpperCase();
     const url = config.url || '';
     const status = response.status;
@@ -303,29 +321,31 @@ apiClient.interceptors.response.use(
       url,
       status,
       statusText: response.statusText,
-      requestPayload: redactBinaryPayload(config.data),
+      requestPayload: redactBinaryPayload(config.data, config.redactRequest),
       responsePayload: response.data,
     });
     if (telemetryLogs.length > MAX_TELEMETRY_LOGS) {
       telemetryLogs.pop();
     }
 
-    // Professional Colored Console Output with Latency
-    console.groupCollapsed(
-      `%c[API RES ${status}] ${method} ${url} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
-      'color: #16a34a; font-weight: bold;',
-      'color: #64748b; font-weight: normal;'
-    );
-    console.log('Correlation ID:', correlationId);
-    console.log('Status Text:', response.statusText);
-    console.log('Duration:', `${durationMs}ms`);
-    console.log('Response Body:', response.data);
-    console.groupEnd();
+    if (!config.silent) {
+      // Professional Colored Console Output with Latency
+      console.groupCollapsed(
+        `%c[API RES ${status}] ${method} ${url} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
+        'color: #16a34a; font-weight: bold;',
+        'color: #64748b; font-weight: normal;'
+      );
+      console.log('Correlation ID:', correlationId);
+      console.log('Status Text:', response.statusText);
+      console.log('Duration:', `${durationMs}ms`);
+      console.log('Response Body:', response.data);
+      console.groupEnd();
+    }
 
     return response;
   },
   async (error: AxiosError) => {
-    const config = (error.config || {}) as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string; silent?: boolean; _retry?: boolean };
+    const config = (error.config || {}) as InternalAxiosRequestConfig & { _startTime?: number; _correlationId?: string; silent?: boolean; redactRequest?: boolean; _retry?: boolean };
     const method = (config.method || 'GET').toUpperCase();
     const url = config.url || '';
     const status = error.response?.status;
@@ -379,7 +399,7 @@ apiClient.interceptors.response.use(
       url,
       status,
       statusText: error.response?.statusText,
-      requestPayload: redactBinaryPayload(config.data),
+      requestPayload: redactBinaryPayload(config.data, config.redactRequest),
       responsePayload: responseData,
       error: error.message,
     });
