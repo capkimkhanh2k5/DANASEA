@@ -1601,16 +1601,24 @@ public class OrderPaymentService {
         String queryRef = snapshot.getProvider() == PaymentProvider.PAYOS
                 ? (snapshot.getPayosOrderCode() != null ? String.valueOf(snapshot.getPayosOrderCode()) : snapshot.getProviderOrderId())
                 : snapshot.getProviderOrderId();
+        String queryDate = snapshot.getProviderTransactionDate();
+        if (snapshot.getProvider() == PaymentProvider.VNPAY
+                && (queryDate == null || queryDate.isBlank())
+                && snapshot.getCreatedAt() != null) {
+            queryDate = snapshot.getCreatedAt()
+                    .atZoneSameInstant(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        }
 
         PaymentCaptureResult result;
         try {
             if (queryRef == null || queryRef.isBlank()
-                    || (snapshot.getProvider() == PaymentProvider.VNPAY && snapshot.getProviderTransactionDate() == null)) {
+                    || (snapshot.getProvider() == PaymentProvider.VNPAY && (queryDate == null || queryDate.isBlank()))) {
                 throw new PaymentGatewayException("Persisted gateway reference and transaction date are required.");
             }
             result = snapshot.getProvider() == PaymentProvider.PAYPAL && snapshot.getCaptureRequestedAt() != null
                     ? adapter.queryCapture(PaymentProvider.PAYPAL, queryRef)
-                    : adapter.queryPayment(snapshot.getProvider(), queryRef, snapshot.getProviderTransactionDate());
+                    : adapter.queryPayment(snapshot.getProvider(), queryRef, queryDate);
         } catch (Exception ex) {
             return recordReconciliationFailure(snapshot, "GATEWAY_QUERY_AWAITING_VERIFICATION: " + ex.getMessage());
         }

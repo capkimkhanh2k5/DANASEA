@@ -19,6 +19,7 @@ import com.danasea.backend.modules.order.application.usecases.GetVendorOrdersUse
 import com.danasea.backend.modules.order.domain.models.OrderPagedResult;
 import com.danasea.backend.modules.order.presentation.dtos.OrderPageResponse;
 import com.danasea.backend.modules.order.presentation.dtos.SubOrderResponse;
+import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 
 @RestController
@@ -27,17 +28,26 @@ public class VendorOrderController {
 
     private final OrderPaymentService orderPaymentService;
     private final GetVendorOrdersUseCase getVendorOrdersUseCase;
+    private final VendorInternalApi vendorInternalApi;
 
     @Autowired
     public VendorOrderController(
             OrderPaymentService orderPaymentService,
-            GetVendorOrdersUseCase getVendorOrdersUseCase) {
+            GetVendorOrdersUseCase getVendorOrdersUseCase,
+            VendorInternalApi vendorInternalApi) {
         this.orderPaymentService = orderPaymentService;
         this.getVendorOrdersUseCase = getVendorOrdersUseCase;
+        this.vendorInternalApi = vendorInternalApi;
+    }
+
+    public VendorOrderController(
+            OrderPaymentService orderPaymentService,
+            GetVendorOrdersUseCase getVendorOrdersUseCase) {
+        this(orderPaymentService, getVendorOrdersUseCase, null);
     }
 
     public VendorOrderController(OrderPaymentService orderPaymentService) {
-        this(orderPaymentService, null);
+        this(orderPaymentService, null, null);
     }
 
     @GetMapping
@@ -49,8 +59,13 @@ public class VendorOrderController {
                 .orElseThrow(() -> new AccessDeniedException("User is not authenticated"));
 
         if (getVendorOrdersUseCase != null) {
+            UUID vendorId = vendorInternalApi != null
+                    ? vendorInternalApi.findByUserId(userId)
+                            .orElseThrow(() -> new AccessDeniedException("Vendor profile not found."))
+                            .getId()
+                    : userId;
             OrderPagedResult<SubOrderDetailResult> paged = getVendorOrdersUseCase.execute(
-                    new GetVendorOrdersQuery(userId, page, size));
+                    new GetVendorOrdersQuery(vendorId, page, size));
             List<SubOrderResponse> items = paged.content().stream()
                     .map(sub -> new SubOrderResponse(
                             sub.id(),
