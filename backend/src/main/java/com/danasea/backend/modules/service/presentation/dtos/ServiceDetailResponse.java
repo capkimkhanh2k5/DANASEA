@@ -33,6 +33,7 @@ public class ServiceDetailResponse {
     private UUID categoryId;
     private String categoryName;
     private List<String> imageUrls;
+    private String videoUrl;
     private List<String> availableSlots;
     private List<ServiceOptionResponse> options;
 

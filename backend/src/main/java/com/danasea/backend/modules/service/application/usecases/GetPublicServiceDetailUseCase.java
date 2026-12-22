@@ -217,6 +217,7 @@ public class GetPublicServiceDetailUseCase {
                 .imageUrls(serviceImageRepositoryPort.findByServiceId(id).stream()
                         .map(image -> image.getUrl())
                         .toList())
+                .videoUrl(service.getVideoUrl())
                 .availableSlots(availableSlots)
                 .options(options)
                 .vendorId(vendorId)

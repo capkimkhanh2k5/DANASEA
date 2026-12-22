@@ -179,6 +179,19 @@ class CloudinaryStorageAdapterTest {
     }
 
     @Test
+    void shouldDeleteVideoFileWithVideoResourceType() throws IOException {
+        String fileUrl = "https://res.cloudinary.com/demo/video/upload/v1234567890/services/videos/promo.mp4";
+
+        when(uploader.destroy(eq("services/videos/promo"), anyMap())).thenReturn(Map.of("result", "ok"));
+
+        adapter.deleteFile(fileUrl);
+
+        verify(uploader).destroy(eq("services/videos/promo"), argThat(params ->
+                "video".equals(params.get("resource_type")) && Boolean.TRUE.equals(params.get("invalidate"))
+        ));
+    }
+
+    @Test
     void shouldDoNothingWhenDeleteFileWithNullOrBlankUrl() throws IOException {
         adapter.deleteFile(null);
         adapter.deleteFile("");

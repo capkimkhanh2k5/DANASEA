@@ -9,33 +9,49 @@ interface ImageScene {
 const IMAGE_SCENES: ImageScene[] = [
   {
     id: 'hero',
-    url: '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.jpg',
+    url: '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.webp',
     label: 'Bãi biển Mỹ Khê & Biển Sớm',
-      },
+  },
   {
     id: 'bays',
     url: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.jpg',
     label: 'Vịnh Bán Đảo Sơn Trà',
-      },
+  },
   {
     id: 'sports',
     url: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.jpg',
     label: 'Đại Dương & Thể Thao Biển',
-      },
+  },
   {
     id: 'sunset',
     url: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.jpg',
     label: 'Hoàng Hôn Non Nước Lãng Mạn',
-      },
+  },
 ];
 
 export const CinematicSceneBackdrop: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [activeSceneId, setActiveSceneId] = useState<string>('hero');
   const [loadSecondaryScenes, setLoadSecondaryScenes] = useState<boolean>(false);
+  const [mountedSceneIds, setMountedSceneIds] = useState<string[]>(['hero']);
 
-  // Defer secondary full-screen scene images (~2.5MB) until after initial paint or first scroll
+  // Only preload/render scenes that actually exist in the current page DOM
   useEffect(() => {
+    const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-scene]'));
+    const ids = Array.from(
+      new Set(
+        sections
+          .map((section) => section.getAttribute('data-scene'))
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    if (ids.length > 0) {
+      setMountedSceneIds(ids);
+    }
+    if (ids.length <= 1) {
+      return;
+    }
+
     const enableSecondary = () => setLoadSecondaryScenes(true);
     const timer = window.setTimeout(enableSecondary, 1200);
     window.addEventListener('scroll', enableSecondary, { once: true, passive: true });
@@ -182,7 +198,7 @@ export const CinematicSceneBackdrop: React.FC = () => {
           className="absolute inset-0 w-full h-full"
           style={{ transformOrigin: '50% 50%' }}
         >
-          {IMAGE_SCENES.map((scene, idx) => {
+          {IMAGE_SCENES.filter((scene) => mountedSceneIds.includes(scene.id)).map((scene, idx) => {
             const isActive = scene.id === activeSceneId;
             const shouldRenderSrc = idx === 0 || loadSecondaryScenes || isActive;
 

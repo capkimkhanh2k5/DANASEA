@@ -56,6 +56,7 @@ class ServiceMapperTest {
         entity.setAvgRating(BigDecimal.valueOf(4.8));
         entity.setRatingCount(25);
         entity.setViewCount(100);
+        entity.setVideoUrl("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/promo.mp4");
 
         Service domain = mapper.toDomain(entity);
 
@@ -85,6 +86,7 @@ class ServiceMapperTest {
         assertEquals(BigDecimal.valueOf(4.8), domain.getAvgRating());
         assertEquals(25, domain.getRatingCount());
         assertEquals(100, domain.getViewCount());
+        assertEquals("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/promo.mp4", domain.getVideoUrl());
     }
 
     @Test
@@ -100,6 +102,7 @@ class ServiceMapperTest {
         domain.setName("Surfing");
         domain.setPrice(BigDecimal.valueOf(80));
         domain.setStatus(ServiceStatus.PUBLISHED);
+        domain.setVideoUrl("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/surfing.mp4");
 
         ServiceJpaEntity entity = mapper.toEntity(domain);
 
@@ -108,6 +111,7 @@ class ServiceMapperTest {
         assertEquals("Surfing", entity.getName());
         assertEquals(BigDecimal.valueOf(80), entity.getPrice());
         assertEquals(ServiceStatus.PUBLISHED, entity.getStatus());
+        assertEquals("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/surfing.mp4", entity.getVideoUrl());
     }
 
     @Test

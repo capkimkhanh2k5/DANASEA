@@ -21,6 +21,11 @@ export interface ServiceImageDto {
   createdAt: string;
 }
 
+export interface ServiceVideoDto {
+  serviceId: string;
+  videoUrl: string;
+}
+
 export interface VendorServiceDto {
   id: string;
   vendorId: string;
@@ -50,6 +55,7 @@ export interface VendorServiceDto {
   ratingCount: number;
   viewCount: number;
   images: ServiceImageDto[];
+  videoUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }

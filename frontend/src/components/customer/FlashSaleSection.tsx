@@ -5,6 +5,7 @@ import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { Clock, Star, MapPin } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
+import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
 interface FlashSaleSectionProps {
   experiences?: FlashSaleExperience[];
@@ -128,14 +129,27 @@ export function FlashSaleSection({ experiences = [] }: FlashSaleSectionProps = {
                   : 'border-slate-200/80 hover:border-slate-300 hover:shadow-md'
               }`}
             >
-              {/* Image Container with Badges */}
+              {/* Image / Video Container with Badges */}
               <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
-                <img
-                  src={item.imageUrl}
-                  alt={title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
-                />
+                {item.videoUrl ? (
+                  <SmartPreviewVideo
+                    videoUrl={item.videoUrl}
+                    posterUrl={item.imageUrl}
+                    fallbackPosterUrl={item.imageUrl}
+                    alt={title}
+                    mode="hover-or-tap"
+                    showPreviewBadge
+                    manualPlayLabel={language === 'en' ? `Preview ${title}` : `Xem trước ${title}`}
+                    className="w-full h-full"
+                  />
+                ) : (
+                  <img
+                    src={item.imageUrl}
+                    alt={title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
+                  />
+                )}
 
                 {/* Discount Badge moved to Top-Left */}
                 <div className="absolute top-2.5 left-2.5 z-10">

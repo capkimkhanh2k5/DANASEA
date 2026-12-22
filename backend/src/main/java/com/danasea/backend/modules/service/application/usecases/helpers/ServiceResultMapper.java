@@ -45,6 +45,7 @@ public final class ServiceResultMapper {
                 service.getRatingCount(),
                 service.getViewCount(),
                 imageResults,
+                service.getVideoUrl(),
                 service.getCreatedAt(),
                 service.getUpdatedAt()
         );

@@ -236,6 +236,7 @@ export function Home() {
         rating: Number(s.averageRating) || 5.0,
         reviewCount: s.reviewCount || 0,
         imageUrl: getCardThumbnailUrl(s.primaryImageUrl || FALLBACK_CARD_IMAGE),
+        videoUrl: s.videoUrl || undefined,
       };
     });
   }, [liveServices, activeFlashSales]);
@@ -266,6 +267,7 @@ export function Home() {
         slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
         totalSlots: fs.stockAllocated || 10,
         imageUrl: getCardThumbnailUrl(fs.imageUrl || matchedSvc?.primaryImageUrl || FALLBACK_CARD_IMAGE),
+        videoUrl: matchedSvc?.videoUrl || undefined,
         endTime: fs.endTime,
       };
     });
@@ -1209,7 +1211,7 @@ export function Home() {
           <div className="relative rounded-2xl overflow-hidden shadow-xl border border-sky-900/40 my-6">
             <div 
               className="absolute inset-0 bg-cover bg-center"
-              style={{ backgroundImage: `url('/images/hero/08-cano-cao-toc-luot-vinh-da-nang.jpg')` }}
+              style={{ backgroundImage: `url('/images/hero/08-cano-cao-toc-luot-vinh-da-nang.webp')` }}
             />
             <div
               className="absolute inset-0 pointer-events-none"

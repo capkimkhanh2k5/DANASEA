@@ -6,6 +6,7 @@ import { useWishlistStore } from '../../store/useWishlistStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { ArrowRight, Star, Tag, Zap } from 'lucide-react';
 import { getTourUrl } from '../../utils/seo';
+import { SmartPreviewVideo } from '../common/SmartPreviewVideo';
 
 interface CategoryExperienceCarouselProps {
   title: string;
@@ -192,14 +193,27 @@ export function CategoryExperienceCarousel({
                         : 'border-slate-200/80 hover:border-slate-300'
                     }`}
                   >
-                    {/* Image Container */}
+                    {/* Image / Video Preview Container */}
                     <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 mb-2.5">
-                      <img
-                        src={item.imageUrl}
-                        alt={cardTitle}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out pointer-events-none"
-                        loading="lazy"
-                      />
+                      {item.videoUrl ? (
+                        <SmartPreviewVideo
+                          videoUrl={item.videoUrl}
+                          posterUrl={item.imageUrl}
+                          fallbackPosterUrl={item.imageUrl}
+                          alt={cardTitle}
+                          mode="hover-or-tap"
+                          showPreviewBadge
+                          manualPlayLabel={language === 'en' ? `Preview ${cardTitle}` : `Xem trước ${cardTitle}`}
+                          className="w-full h-full"
+                        />
+                      ) : (
+                        <img
+                          src={item.imageUrl}
+                          alt={cardTitle}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out pointer-events-none"
+                          loading="lazy"
+                        />
+                      )}
 
                       {/* Single clean Flash Sale badge on image */}
                       {item.flashSalePercent && item.flashSalePercent > 0 && (

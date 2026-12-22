@@ -50,6 +50,9 @@ public final class FileSignatureValidator {
             case "image/webp" -> startsWith(bytes, "RIFF".getBytes(StandardCharsets.US_ASCII))
                     && bytes.length >= 12
                     && matchesAt(bytes, 8, "WEBP".getBytes(StandardCharsets.US_ASCII));
+            case "video/mp4", "video/quicktime" -> bytes.length >= 12
+                    && matchesAt(bytes, 4, "ftyp".getBytes(StandardCharsets.US_ASCII));
+            case "video/webm" -> startsWith(bytes, new byte[] {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3});
             case "application/pdf" -> startsWith(bytes, "%PDF-".getBytes(StandardCharsets.US_ASCII));
             default -> false;
         };

@@ -51,6 +51,7 @@ class CatalogControllerTest {
         ServiceSummaryResult result = ServiceSummaryResult.builder()
                 .id(UUID.randomUUID())
                 .name("Public Service")
+                .videoUrl("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/promo.mp4")
                 .build();
 
         when(searchServicesUseCase.execute(any())).thenReturn(List.of(result));
@@ -62,6 +63,7 @@ class CatalogControllerTest {
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].name").value("Public Service"))
+                .andExpect(jsonPath("$.content[0].videoUrl").value("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/promo.mp4"))
                 .andExpect(jsonPath("$.totalElements").value(1));
     }
 
@@ -89,6 +91,7 @@ class CatalogControllerTest {
         ServiceDetailResult result = ServiceDetailResult.builder()
                 .id(id)
                 .name("Service Name")
+                .videoUrl("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/detail.mp4")
                 .build();
 
         when(getServiceDetailUseCase.execute(eq(id), any(), any())).thenReturn(result);
@@ -97,7 +100,8 @@ class CatalogControllerTest {
                 .header("X-Session-Id", "sess-123")
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Service Name"));
+                .andExpect(jsonPath("$.name").value("Service Name"))
+                .andExpect(jsonPath("$.videoUrl").value("https://res.cloudinary.com/xmxguqpi/video/upload/v1/services/detail.mp4"));
     }
 
     @Test

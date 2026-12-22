@@ -46,6 +46,7 @@ export interface ServiceSummaryDto {
   reviewCount: number;
   viewCount: number;
   primaryImageUrl?: string;
+  videoUrl?: string | null;
   address?: string;
 }
 
@@ -106,6 +107,7 @@ export interface ServiceDetailDto {
   categoryId: string;
   categoryName?: string;
   imageUrls: string[];
+  videoUrl?: string | null;
   availableSlots?: string[];
   options: ServiceOptionDto[];
   vendorId: string;

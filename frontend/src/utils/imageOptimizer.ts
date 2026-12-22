@@ -18,7 +18,7 @@ export interface CloudinaryTransformOptions {
 
 // Local high-res scenic ocean fallbacks (stored directly in /public/images/scenes)
 export const FALLBACK_HERO_IMAGE = '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.jpg';
-export const FALLBACK_CARD_IMAGE = '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.jpg';
+export const FALLBACK_CARD_IMAGE = '/images/scenes/sean-oulashin-KMn4VEeEPR8-unsplash.webp';
 
 /**
  * Transforms a raw Cloudinary URL with dynamic parameters for optimal sharpness and performance.
@@ -144,5 +144,44 @@ export function getStageCardImageUrl(url?: string | null, fallback = FALLBACK_HE
     gravity: 'auto',
     quality: 'auto:best',
     sharpen: 30,
+  });
+}
+
+/**
+ * Preset for Service Detail primary gallery image (1200px, preserves framing)
+ */
+export function getDetailMainImageUrl(url?: string | null, fallback = FALLBACK_HERO_IMAGE): string {
+  if (!url || !url.trim()) return fallback;
+  return optimizeCloudinaryUrl(url, {
+    width: 1200,
+    crop: 'limit',
+    quality: 'auto:good',
+  });
+}
+
+/**
+ * Preset for Service Detail secondary mosaic tiles (600x450, smart crop)
+ */
+export function getDetailTileImageUrl(url?: string | null, fallback = FALLBACK_CARD_IMAGE): string {
+  if (!url || !url.trim()) return fallback;
+  return optimizeCloudinaryUrl(url, {
+    width: 600,
+    height: 450,
+    aspectRatio: '4:3',
+    crop: 'fill',
+    gravity: 'auto',
+    quality: 'auto:good',
+  });
+}
+
+/**
+ * Preset for full-screen Lightbox inspection (1920px crisp limit)
+ */
+export function getLightboxImageUrl(url?: string | null, fallback = FALLBACK_HERO_IMAGE): string {
+  if (!url || !url.trim()) return fallback;
+  return optimizeCloudinaryUrl(url, {
+    width: 1920,
+    crop: 'limit',
+    quality: 'auto:best',
   });
 }

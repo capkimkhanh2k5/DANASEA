@@ -87,8 +87,9 @@ public class CloudinaryStorageAdapter implements FileStoragePort {
 
             Map<String, Object> params = new HashMap<>();
             params.put("invalidate", true);
-            if (fileUrl.contains("/raw/")) {
-                params.put("resource_type", "raw");
+            String resourceType = extractResourceType(fileUrl);
+            if (!"image".equals(resourceType)) {
+                params.put("resource_type", resourceType);
             }
             if (fileUrl.contains("/authenticated/")) {
                 params.put("type", "authenticated");

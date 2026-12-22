@@ -23,4 +23,5 @@ public class ServiceSummaryResult {
     private int reviewCount;
     private int viewCount;
     private String primaryImageUrl;
+    private String videoUrl;
 }

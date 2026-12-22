@@ -7,6 +7,7 @@ import type {
   CreateServiceOptionRequest,
   UpdateServiceOptionRequest,
   ServiceImageDto,
+  ServiceVideoDto,
   SafetyDocumentDto,
   VendorServiceSlotDto,
   CreateServiceSlotRequest,
@@ -96,6 +97,21 @@ export const vendorService = {
       imageIds,
     });
     return res.data || [];
+  },
+
+  async uploadVideo(serviceId: string, file: File): Promise<ServiceVideoDto> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await apiClient.post<ServiceVideoDto>(`/vendor/services/${serviceId}/video`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return res.data;
+  },
+
+  async deleteVideo(serviceId: string): Promise<void> {
+    await apiClient.delete(`/vendor/services/${serviceId}/video`);
   },
 
   // 4. SAFETY DOCUMENTS (V06 Tab 4)

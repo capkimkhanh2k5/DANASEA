@@ -18,6 +18,7 @@ export interface FlashSaleExperience {
   badge?: string;
   badgeEn?: string;
   imageUrl: string;
+  videoUrl?: string | null;
   endTime?: string;
 }
 
@@ -42,6 +43,7 @@ export interface ActivityCardData {
   badge?: string;
   badgeEn?: string;
   imageUrl: string;
+  videoUrl?: string | null;
 }
 
 export interface CoastalBayData {
