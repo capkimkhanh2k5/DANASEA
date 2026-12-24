@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
-import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2, AlertCircle } from "lucide-react";
+import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2, AlertCircle, Info } from "lucide-react";
+import {
+  getVietnamTodayString,
+  toVietnamDateString,
+  toVietnamEndOfDayIso,
+  toVietnamStartOfDayIso,
+} from "../../../utils/vietnamTime";
 import { 
   AtlasPageHeader, 
   AtlasMetricCard, 
@@ -113,7 +119,7 @@ export function Promotions() {
   const [type, setType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
   const [value, setValue] = useState(10);
   const [maxUses, setMaxUses] = useState<number | "">(100);
-  const [validFrom, setValidFrom] = useState(new Date().toISOString().split("T")[0]);
+  const [validFrom, setValidFrom] = useState(() => getVietnamTodayString());
   const [validTo, setValidTo] = useState("2026-12-31");
   const [isActive, setIsActive] = useState(true);
 
@@ -143,7 +149,7 @@ export function Promotions() {
     setType("PERCENTAGE");
     setValue(10);
     setMaxUses(100);
-    setValidFrom(new Date().toISOString().split("T")[0]);
+    setValidFrom(getVietnamTodayString());
     setValidTo("2026-12-31");
     setIsActive(true);
     setIsModalOpen(true);
@@ -158,8 +164,8 @@ export function Promotions() {
     setType(p.type);
     setValue(p.value);
     setMaxUses(p.maxUses ?? "");
-    setValidFrom(p.validFrom.split("T")[0]);
-    setValidTo(p.validTo.split("T")[0]);
+    setValidFrom(toVietnamDateString(p.validFrom));
+    setValidTo(toVietnamDateString(p.validTo));
     setIsActive(p.isActive);
     setIsModalOpen(true);
   };
@@ -180,26 +186,37 @@ export function Promotions() {
       setSaveError("Giảm giá theo phần trăm không được vượt quá 100%!");
       return;
     }
+    if (validFrom && validTo && validTo < validFrom) {
+      setSaveError("Ngày hết hạn phải từ ngày bắt đầu trở đi!");
+      return;
+    }
 
     try {
       setIsSaving(true);
       if (editing) {
         const fields = new FormData(e.currentTarget);
         const limit = (name: typeof optionalLimits[number]["name"]) => {
-          const input = fields.get(name);
-          return input ? Number(input) : undefined;
+          const raw = fields.get(name);
+          const trimmed = typeof raw === "string" ? raw.trim() : "";
+          return trimmed ? Number(trimmed) : undefined;
         };
+        const minOrderAmount = limit("minOrderAmount");
+        const maxDiscountAmount = limit("maxDiscountAmount");
+        const maxUsesPerUser = limit("maxUsesPerUser");
         // Keep the original timestamps when only the discount or usage limit changes.
         const updated = await vendorPromotionService.updatePromotion(editing.id, {
           discountValue: value,
-          minOrderAmount: limit("minOrderAmount"),
-          maxDiscountAmount: limit("maxDiscountAmount"),
-          maxUsesPerUser: limit("maxUsesPerUser"),
+          minOrderAmount,
+          clearMinOrderAmount: minOrderAmount === undefined && editing.minOrderAmount != null,
+          maxDiscountAmount,
+          clearMaxDiscountAmount: maxDiscountAmount === undefined && editing.maxDiscountAmount != null,
+          maxUsesPerUser,
+          clearMaxUsesPerUser: maxUsesPerUser === undefined && editing.maxUsesPerUser != null,
           maxUses: maxUses || undefined,
-          validFrom: validFrom === editing.validFrom.split("T")[0]
-            ? editing.validFrom || undefined : `${validFrom}T00:00:00Z`,
-          validTo: validTo === editing.validTo.split("T")[0]
-            ? editing.validTo || undefined : `${validTo}T23:59:59Z`,
+          validFrom: validFrom === toVietnamDateString(editing.validFrom)
+            ? editing.validFrom || undefined : toVietnamStartOfDayIso(validFrom),
+          validTo: validTo === toVietnamDateString(editing.validTo)
+            ? editing.validTo || undefined : toVietnamEndOfDayIso(validTo),
           isActive,
         });
         let saved = updated;
@@ -225,8 +242,8 @@ export function Promotions() {
           discountType: type,
           discountValue: value,
           maxUses: maxUses || undefined,
-          validFrom: validFrom ? `${validFrom}T00:00:00Z` : undefined,
-          validTo: validTo ? `${validTo}T23:59:59Z` : undefined,
+          validFrom: validFrom ? toVietnamStartOfDayIso(validFrom) : undefined,
+          validTo: validTo ? toVietnamEndOfDayIso(validTo) : undefined,
           isActive: isActive,
         });
         const newPromo: PromoCode = {
@@ -451,7 +468,7 @@ export function Promotions() {
                       </div>
                     </td>
                     <td className="py-3.5 px-3 text-xs text-slate-600 tabular-nums">
-                      <div>{p.validFrom.split("T")[0] || "—"} – {p.validTo.split("T")[0] || "—"}</div>
+                      <div>{toVietnamDateString(p.validFrom) || "—"} – {toVietnamDateString(p.validTo) || "—"}</div>
                     </td>
                     <td className="py-3.5 px-3 text-center">
                       <button
@@ -545,7 +562,7 @@ export function Promotions() {
                 <div className="flex justify-between">
                   <span className="text-slate-600">Thời gian hiệu lực:</span>
                   <span className="text-slate-700 tabular-nums">
-                    {selectedVoucherHistory.validFrom.split("T")[0] || "—"} – {selectedVoucherHistory.validTo.split("T")[0] || "—"}
+                    {toVietnamDateString(selectedVoucherHistory.validFrom) || "—"} – {toVietnamDateString(selectedVoucherHistory.validTo) || "—"}
                   </span>
                 </div>
                 <p className="text-slate-600 pt-1 border-t border-slate-100">
@@ -677,9 +694,8 @@ export function Promotions() {
                         name={name}
                         min={min}
                         step={step}
-                        required={editing[name] != null}
                         defaultValue={editing[name] ?? ""}
-                        placeholder="Không đặt"
+                        placeholder="Không giới hạn"
                         className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
                       />
                     </label>
@@ -712,6 +728,20 @@ export function Promotions() {
                     onChange={(e) => setValidTo(e.target.value)}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80 text-xs text-slate-700 leading-relaxed">
+                <Info className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold text-slate-900 mb-0.5">
+                    Lưu ý khi kết hợp cùng Flash Sale của Sàn (K2)
+                  </p>
+                  <p>
+                    Nếu dịch vụ đang có Flash Sale, điều kiện đơn tối thiểu và mức giảm (%) của mã này tính trên{' '}
+                    <strong>giá sau trợ giá Flash Sale</strong>. Gian hàng chịu 100% giá trị giảm của mã đối tác và
+                    hoa hồng sàn vẫn tính theo <strong>giá niêm yết gốc</strong> để khớp đối soát Flash Sale.
+                  </p>
                 </div>
               </div>
 

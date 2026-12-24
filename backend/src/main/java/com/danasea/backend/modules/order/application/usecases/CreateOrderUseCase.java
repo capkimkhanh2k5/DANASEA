@@ -232,10 +232,6 @@ public class CreateOrderUseCase {
 
             DiscountCode discountCode = discountCodeMapper.toDomain(appliedCodeEntity);
 
-            if (hasFlashSale && !discountCode.isStackableWithFlashSale()) {
-                throw new FlashSaleException("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED");
-            }
-
             long userUsageCount = 0;
             if (discountRedemptionRepository != null) {
                 userUsageCount = discountRedemptionRepository.countByDiscountCodeIdAndCustomerId(appliedCodeEntity.getId(), command.customerId());
@@ -272,7 +268,8 @@ public class CreateOrderUseCase {
                         item.serviceId(),
                         subtotal,
                         rate,
-                        categoryId
+                        categoryId,
+                        promotion != null
                 ));
             }
 
@@ -285,6 +282,9 @@ public class CreateOrderUseCase {
             );
 
             if (!allocationResult.valid()) {
+                if ("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED".equals(allocationResult.errorCode())) {
+                    throw new FlashSaleException("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED");
+                }
                 throw new InvalidDiscountException(allocationResult.errorCode(), allocationResult.message());
             }
 

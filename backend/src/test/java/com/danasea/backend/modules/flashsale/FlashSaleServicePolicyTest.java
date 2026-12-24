@@ -184,4 +184,62 @@ class FlashSaleServicePolicyTest {
                 .isInstanceOf(FlashSaleException.class)
                 .hasMessageContaining("FLASH_SALE_NOT_FOUND");
     }
+
+    @Test
+    @DisplayName("enabled FlashSale with policySnapshot survives live policy reduction and nullable policyId (V40)")
+    void snapshottedEnabledSaleIgnoresMidFlightConfigReductionAndNullablePolicyId() {
+        UUID saleId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID optionId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-24T02:00:00Z");
+        service.setClock(Clock.fixed(now, ZoneOffset.UTC));
+
+        FlashSale draft = new FlashSale(
+                saleId, serviceId, optionId, "DRAFT",
+                new BigDecimal("40000"), now.minusSeconds(300), now.plusSeconds(3600),
+                10, new BigDecimal("400000"), null, null, UUID.randomUUID(), null
+        );
+        when(store.sale(saleId, true)).thenReturn(draft);
+        when(store.option(serviceId, optionId)).thenReturn(new FlashSaleStore.Option(
+                serviceId, optionId, vendorId, new BigDecimal("500000"), "PER_PACKAGE", "Jetski Tour", null, true
+        ));
+        when(store.usage(saleId)).thenReturn(FlashSaleStore.Usage.empty());
+        // PLATFORM_CONFIG policy has null policyId (V40)
+        Policy platformPolicy = new Policy(
+                null, vendorId, 1,
+                new BigDecimal("0.100000"), new BigDecimal("0.800000"),
+                BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG"
+        );
+        when(commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null)).thenReturn(platformPolicy);
+
+        var activated = service.activate(saleId, UUID.randomUUID());
+        FlashSale enabledSale = activated.flashSale();
+        assertThat(enabledSale.status()).isEqualTo("ENABLED");
+        assertThat(enabledSale.policyId()).isNull();
+        assertThat(enabledSale.policySnapshot()).isNotNull();
+        assertThat(enabledSale.policySnapshot().commissionRate()).isEqualByComparingTo("0.100000");
+
+        // Admin later slashes live FLASH_SALE_MAX_SUBSIDY_RATIO to 0.10 (max 5k < 40k):
+        Policy reducedLivePolicy = new Policy(
+                null, vendorId, 1,
+                new BigDecimal("0.100000"), new BigDecimal("0.100000"),
+                BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG"
+        );
+        when(commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null)).thenReturn(reducedLivePolicy);
+        when(store.enabledSales()).thenReturn(List.of(enabledSale));
+        when(store.sale(saleId, false)).thenReturn(enabledSale);
+        when(store.sale(saleId, true)).thenReturn(enabledSale);
+
+        // Public offer & reserve still work using the frozen policySnapshot
+        var offers = service.active();
+        assertThat(offers).hasSize(1);
+        assertThat(offers.get(0).salePrice()).isEqualByComparingTo("460000");
+
+        var reserved = service.reserve(
+                saleId, serviceId, optionId, new BigDecimal("500000"), "PER_PACKAGE", 1, UUID.randomUUID(), UUID.randomUUID()
+        );
+        assertThat(reserved.commissionRate()).isEqualByComparingTo("0.100000");
+        assertThat(reserved.subsidyAmount()).isEqualByComparingTo("40000");
+    }
 }

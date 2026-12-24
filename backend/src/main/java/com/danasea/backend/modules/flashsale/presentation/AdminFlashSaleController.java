@@ -2,6 +2,8 @@ package com.danasea.backend.modules.flashsale.presentation;
 
 import com.danasea.backend.modules.flashsale.application.FlashSaleService;
 import com.danasea.backend.modules.flashsale.application.FlashSaleService.AdminDetail;
+import com.danasea.backend.modules.flashsale.application.FlashSaleService.CampaignDetail;
+import com.danasea.backend.modules.flashsale.application.FlashSaleService.CreateCampaignRequest;
 import com.danasea.backend.modules.flashsale.application.FlashSaleService.Terms;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Policy;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
@@ -46,6 +48,19 @@ public class AdminFlashSaleController {
     @DeleteMapping("/{id}") public ResponseEntity<Void> delete(@PathVariable UUID id) { service.delete(id,actor()); return ResponseEntity.noContent().build(); }
     @PostMapping("/{id}/activate") public Object activate(@PathVariable UUID id) { return service.activate(id,actor()); }
     @PostMapping("/{id}/cancel") public Object cancel(@PathVariable UUID id) { return service.cancel(id,actor()); }
+    @PostMapping("/campaigns") public ResponseEntity<CampaignDetail> createCampaign(@RequestBody CreateCampaignRequest r) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.createCampaign(r, actor()));
+    }
+    @GetMapping("/campaigns") public Object listCampaigns(@RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
+        return service.listCampaigns(page, size);
+    }
+    @GetMapping("/campaigns/{id}") public Object campaignDetail(@PathVariable UUID id) { return service.campaignDetail(id); }
+    @PostMapping("/campaigns/{id}/activate") public Object activateCampaign(@PathVariable UUID id) { return service.activateCampaign(id, actor()); }
+    @PostMapping("/campaigns/{id}/cancel") public Object cancelCampaign(@PathVariable UUID id) { return service.cancelCampaign(id, actor()); }
+    @DeleteMapping("/campaigns/{id}") public ResponseEntity<Void> deleteCampaign(@PathVariable UUID id) {
+        service.deleteCampaign(id, actor());
+        return ResponseEntity.noContent().build();
+    }
     @PostMapping("/commission-policies") public Object policy(@RequestBody PolicyRequest p) {
         return service.configure(
                 new Policy(

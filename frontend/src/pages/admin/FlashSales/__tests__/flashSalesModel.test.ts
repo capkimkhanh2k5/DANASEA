@@ -12,11 +12,13 @@ import {
   enrichEligibleOptions,
   evaluateBulkOptionCreateStatus,
   evaluateDraftSubmissionGate,
+  filterCampaignDetails,
   filterEligibleOptionsByScope,
   filterFlashSaleItems,
   formatPackageLabel,
   formatPriceWithUnit,
   getCampaignDisplayCode,
+  getCampaignScopeLabel,
   getEnabledTimeWindowStatus,
   getFinancialUnavailableReason,
   getLifecycleCapabilities,
@@ -32,7 +34,9 @@ import {
   hasEnabledTimeOverlap,
   isoToVnDateTimeLocal,
   parseGlobalRatioPercent,
+  suggestCampaignName,
   toGlobalRatioPayload,
+  validateCampaignName,
   validateFlashSaleForm,
   validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
@@ -45,6 +49,7 @@ import {
   translateFlashSaleIssueCode,
 } from '../../../../services/adminFlashSaleService.ts';
 import type {
+  AdminFlashSaleCampaignDetail,
   AdminFlashSaleDetail,
   FlashSaleEligibleOption,
   FlashSalePreviewResponse,
@@ -743,5 +748,68 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
       nowMs: Date.parse('2026-11-29T12:00:00Z'),
     });
     assert.equal(blockedOverlap.valid, false);
+  });
+
+  test('validates, suggests, labels, and filters 2-tier Flash Sale campaigns cleanly', () => {
+    assert.equal(suggestCampaignName('CATEGORY', 'Lặn ngắm san hô', ''), 'Flash Sale Lặn ngắm san hô');
+    assert.equal(suggestCampaignName('VENDOR', '', 'Loca Travel'), 'Flash Sale Loca Travel');
+    assert.equal(suggestCampaignName('SPECIFIC'), 'Flash Sale Đặc Biệt');
+
+    assert.equal(validateCampaignName('   ').valid, false);
+    assert.equal(validateCampaignName('A'.repeat(161)).valid, false);
+    assert.equal(validateCampaignName('Flash Sale Lễ 30/4').valid, true);
+
+    const catMap = new Map([['cat-1', 'Thể thao nước']]);
+    const venMap = new Map([['ven-1', 'Kajin Vina']]);
+
+    const c1: AdminFlashSaleCampaignDetail = {
+      campaign: {
+        id: 'camp-1',
+        name: 'Siêu Sale Cuối Tuần',
+        scopeType: 'CATEGORY',
+        scopeTargetId: 'cat-1',
+        startsAt: '2026-12-26T02:00:00Z',
+        endsAt: '2026-12-29T14:00:00Z',
+        createdBy: 'admin-1',
+        createdAt: '2026-12-24T00:00:00Z',
+      },
+      status: 'DRAFT',
+      itemCount: 1,
+      enabledCount: 0,
+      draftCount: 1,
+      cancelledCount: 0,
+      totalQuota: 10,
+      usedQuota: 0,
+      totalBudget: 250000,
+      consumedBudget: 0,
+      items: [makeDetail({ id: 'fs-1', serviceId: 'srv-1', campaignId: 'camp-1', status: 'DRAFT' })],
+    };
+    const c2: AdminFlashSaleCampaignDetail = {
+      ...c1,
+      campaign: {
+        ...c1.campaign,
+        id: 'camp-2',
+        name: 'Ưu đãi Đối tác Kajin',
+        scopeType: 'VENDOR',
+        scopeTargetId: 'ven-1',
+      },
+      status: 'ENABLED',
+      enabledCount: 1,
+      draftCount: 0,
+      items: [makeDetail({ id: 'fs-2', serviceId: 'srv-2', campaignId: 'camp-2', status: 'ENABLED' })],
+    };
+
+    assert.equal(getCampaignScopeLabel(c1.campaign, catMap, venMap), 'Danh mục: Thể thao nước');
+    assert.equal(getCampaignScopeLabel(c2.campaign, catMap, venMap), 'Đối tác: Kajin Vina');
+
+    assert.equal(filterCampaignDetails([c1, c2], '', 'all', catMap, venMap).length, 2);
+    assert.deepEqual(
+      filterCampaignDetails([c1, c2], '', 'ENABLED', catMap, venMap).map(c => c.campaign.id),
+      ['camp-2']
+    );
+    assert.deepEqual(
+      filterCampaignDetails([c1, c2], 'Thể thao nước', 'all', catMap, venMap).map(c => c.campaign.id),
+      ['camp-1']
+    );
   });
 });

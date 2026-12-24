@@ -36,6 +36,7 @@ import {
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   canAdminEditPromotion,
+  canAdminTogglePromotion,
   filterPromotions,
   isCompensationOrPersonalVoucher,
   validatePromotionForm,
@@ -45,8 +46,12 @@ import {
   isPromotionDepleted,
   getVietnamTodayString,
   getLastDayOfMonth,
+  toVietnamDateString,
+  toVietnamStartOfDayIso,
+  toVietnamEndOfDayIso,
   computeNextValidToOnStartChange,
   parseOptionalMoneyAmount,
+  parseOptionalPositiveInt,
   type PromotionStatusFilter,
   type PromotionTypeFilter,
   type PromotionTargetScope,
@@ -67,6 +72,7 @@ function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
     maxDiscountAmount: d.maxDiscountAmount ?? null,
     maxUses: d.maxUses || 0,
     usedCount: d.usedCount || 0,
+    maxUsesPerUser: d.maxUsesPerUser ?? null,
     validFrom: d.validFrom || '',
     validTo: d.validTo || '',
     isActive: d.isActive,
@@ -99,18 +105,22 @@ export function AdminPromotions() {
   const [pendingTogglePromo, setPendingTogglePromo] = useState<DiscountCode | null>(null);
 
   // Form State
-  const [formData, setFormData] = useState<PromotionFormData>({
-    code: '',
-    targetScope: 'ALL',
-    categoryId: '',
-    discountType: 'FIXED',
-    discountValue: 50000,
-    minOrderAmount: '',
-    maxDiscountAmount: '',
-    maxUses: 500,
-    validFrom: new Date().toISOString().slice(0, 10),
-    validTo: '2026-12-31',
-    isActive: true,
+  const [formData, setFormData] = useState<PromotionFormData>(() => {
+    const today = getVietnamTodayString();
+    return {
+      code: '',
+      targetScope: 'ALL',
+      categoryId: '',
+      discountType: 'FIXED',
+      discountValue: 50000,
+      minOrderAmount: '',
+      maxDiscountAmount: '',
+      maxUses: 500,
+      maxUsesPerUser: '1',
+      validFrom: today,
+      validTo: getLastDayOfMonth(today),
+      isActive: true,
+    };
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -222,6 +232,7 @@ export function AdminPromotions() {
       minOrderAmount: '',
       maxDiscountAmount: '',
       maxUses: 500,
+      maxUsesPerUser: '1',
       validFrom: today,
       validTo: endOfMonth,
       isActive: true,
@@ -249,8 +260,9 @@ export function AdminPromotions() {
       minOrderAmount: promo.minOrderAmount && promo.minOrderAmount > 0 ? String(promo.minOrderAmount) : '',
       maxDiscountAmount: promo.maxDiscountAmount && promo.maxDiscountAmount > 0 ? String(promo.maxDiscountAmount) : '',
       maxUses: promo.maxUses,
-      validFrom: promo.validFrom?.slice(0, 10) || '',
-      validTo: promo.validTo?.slice(0, 10) || '',
+      maxUsesPerUser: promo.maxUsesPerUser && promo.maxUsesPerUser > 0 ? String(promo.maxUsesPerUser) : '',
+      validFrom: toVietnamDateString(promo.validFrom),
+      validTo: toVietnamDateString(promo.validTo),
       isActive: promo.isActive,
     });
     setFormError(null);
@@ -313,17 +325,34 @@ export function AdminPromotions() {
     const parsedMinOrder = parseOptionalMoneyAmount(formData.minOrderAmount);
     const parsedMaxCap =
       formData.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(formData.maxDiscountAmount) : null;
+    const parsedMaxUsesPerUser = parseOptionalPositiveInt(formData.maxUsesPerUser);
 
     try {
       if (editingPromo) {
+        const nextValidFrom =
+          formData.validFrom === toVietnamDateString(editingPromo.validFrom) && editingPromo.validFrom
+            ? editingPromo.validFrom
+            : toVietnamStartOfDayIso(formData.validFrom);
+        const nextValidTo =
+          formData.validTo === toVietnamDateString(editingPromo.validTo) && editingPromo.validTo
+            ? editingPromo.validTo
+            : toVietnamEndOfDayIso(formData.validTo);
+
         const updated = await adminDiscountCodeService.updateDiscountCode(editingPromo.id, {
           discountValue: formData.discountValue,
-          minOrderAmount: parsedMinOrder !== null && Number.isFinite(parsedMinOrder) ? parsedMinOrder : 0,
+          minOrderAmount: parsedMinOrder !== null && Number.isFinite(parsedMinOrder) ? parsedMinOrder : undefined,
+          clearMinOrderAmount: parsedMinOrder === null,
           maxDiscountAmount:
             parsedMaxCap !== null && Number.isFinite(parsedMaxCap) && parsedMaxCap > 0 ? parsedMaxCap : undefined,
+          clearMaxDiscountAmount: formData.discountType === 'PERCENTAGE' && parsedMaxCap === null,
           maxUses: formData.maxUses,
-          validFrom: `${formData.validFrom}T00:00:00Z`,
-          validTo: `${formData.validTo}T23:59:59Z`,
+          maxUsesPerUser:
+            parsedMaxUsesPerUser !== null && Number.isInteger(parsedMaxUsesPerUser) && parsedMaxUsesPerUser > 0
+              ? parsedMaxUsesPerUser
+              : undefined,
+          clearMaxUsesPerUser: parsedMaxUsesPerUser === null,
+          validFrom: nextValidFrom,
+          validTo: nextValidTo,
           isActive: formData.isActive,
         });
         const mapped = mapDtoToDiscountCode(updated);
@@ -340,8 +369,12 @@ export function AdminPromotions() {
           maxDiscountAmount:
             parsedMaxCap !== null && Number.isFinite(parsedMaxCap) && parsedMaxCap > 0 ? parsedMaxCap : undefined,
           maxUses: formData.maxUses,
-          validFrom: `${formData.validFrom}T00:00:00Z`,
-          validTo: `${formData.validTo}T23:59:59Z`,
+          maxUsesPerUser:
+            parsedMaxUsesPerUser !== null && Number.isInteger(parsedMaxUsesPerUser) && parsedMaxUsesPerUser > 0
+              ? parsedMaxUsesPerUser
+              : undefined,
+          validFrom: toVietnamStartOfDayIso(formData.validFrom),
+          validTo: toVietnamEndOfDayIso(formData.validTo),
           isActive: formData.isActive,
           scope: 'PLATFORM',
           categoryId: targetCategoryId,
@@ -627,7 +660,7 @@ export function AdminPromotions() {
                         <div className="admin-promotions__date-range">
                           <Calendar size={15} style={{ color: 'var(--admin-muted, #737373)' }} aria-hidden="true" />
                           <span className="admin-promotions__date">
-                            {promo.validFrom?.slice(0, 10)} → {promo.validTo?.slice(0, 10)}
+                            {toVietnamDateString(promo.validFrom)} → {toVietnamDateString(promo.validTo)}
                           </span>
                         </div>
                       </td>
@@ -659,19 +692,21 @@ export function AdminPromotions() {
                               <Pencil size={15} aria-hidden="true" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className={`admin-action-icon-btn ${promo.isActive ? 'admin-action-icon-btn--danger' : ''}`}
-                            aria-label={promo.isActive ? `Tạm tắt mã ưu đãi ${promo.code}` : `Kích hoạt mã ưu đãi ${promo.code}`}
-                            title={promo.isActive ? 'Tạm tắt mã ưu đãi' : 'Kích hoạt lại mã ưu đãi'}
-                            onClick={() => handleRequestToggle(promo)}
-                          >
-                            {promo.isActive ? (
-                              <Pause size={15} aria-hidden="true" />
-                            ) : (
-                              <Play size={15} aria-hidden="true" />
-                            )}
-                          </button>
+                          {canAdminTogglePromotion(promo) && (
+                            <button
+                              type="button"
+                              className={`admin-action-icon-btn ${promo.isActive ? 'admin-action-icon-btn--danger' : ''}`}
+                              aria-label={promo.isActive ? `Tạm tắt mã ưu đãi ${promo.code}` : `Kích hoạt mã ưu đãi ${promo.code}`}
+                              title={promo.isActive ? 'Tạm tắt mã ưu đãi' : 'Kích hoạt lại mã ưu đãi'}
+                              onClick={() => handleRequestToggle(promo)}
+                            >
+                              {promo.isActive ? (
+                                <Pause size={15} aria-hidden="true" />
+                              ) : (
+                                <Play size={15} aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -918,29 +953,47 @@ export function AdminPromotions() {
             )}
           </div>
 
-          {/* Max Uses */}
-          <div className="admin-promotions__form-group">
-            <label className="admin-promotions__form-label">
-              GIỚI HẠN SỐ LƯỢT ÁP DỤNG *
-              <span className="admin-promotions__form-hint">Tối thiểu 1 lượt</span>
-            </label>
-            <input
-              type="number"
-              className="admin-promotions__input"
-              value={formData.maxUses}
-              onChange={(e) => setFormData(prev => ({ ...prev, maxUses: Number(e.target.value) }))}
-              min={1}
-              required
-            />
+          {/* Max Uses & Max Uses Per User */}
+          <div className="admin-promotions__date-grid">
+            <div className="admin-promotions__form-group">
+              <label className="admin-promotions__form-label">
+                GIỚI HẠN LƯỢT DÙNG *
+                <span className="admin-promotions__form-hint">Tối thiểu 1</span>
+              </label>
+              <input
+                type="number"
+                className="admin-promotions__input"
+                value={formData.maxUses}
+                onChange={(e) => setFormData(prev => ({ ...prev, maxUses: Number(e.target.value) }))}
+                min={1}
+                required
+              />
+            </div>
+
+            <div className="admin-promotions__form-group">
+              <label className="admin-promotions__form-label">
+                LƯỢT MỖI KHÁCH
+                <span className="admin-promotions__form-hint">Trống = không giới hạn</span>
+              </label>
+              <input
+                type="number"
+                className="admin-promotions__input"
+                placeholder="Không giới hạn"
+                min={1}
+                step={1}
+                value={formData.maxUsesPerUser ?? ''}
+                onChange={(e) => setFormData(prev => ({ ...prev, maxUsesPerUser: e.target.value }))}
+              />
+            </div>
           </div>
 
           {/* Date Range */}
           <div className="admin-promotions__form-group">
-            <label className="admin-promotions__form-label">THỜI GIAN HIỆU LỰC</label>
+            <label className="admin-promotions__form-label">THỜI GIAN HIỆU LỰC (GIỜ VIỆT NAM UTC+7)</label>
             <div className="admin-promotions__date-grid">
               <div>
                 <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', display: 'block', marginBottom: 4 }}>
-                  Từ ngày
+                  Từ ngày (00:00 +07:00)
                 </span>
                 <input
                   type="date"
@@ -952,13 +1005,13 @@ export function AdminPromotions() {
               </div>
               <div>
                 <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', display: 'block', marginBottom: 4 }}>
-                  Đến ngày (tối thiểu {formData.validFrom ? getLastDayOfMonth(formData.validFrom) : 'cuối tháng'})
+                  Đến ngày (23:59 +07:00)
                 </span>
                 <input
                   type="date"
                   className="admin-promotions__input"
                   value={formData.validTo}
-                  min={formData.validFrom ? getLastDayOfMonth(formData.validFrom) : undefined}
+                  min={formData.validFrom || undefined}
                   onChange={(e) => setFormData(prev => ({ ...prev, validTo: e.target.value }))}
                   required
                 />

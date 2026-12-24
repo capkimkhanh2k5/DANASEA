@@ -147,41 +147,36 @@ public class AdminDiscountCodeUseCase {
         DiscountCodeJpaEntity entity = discountCodeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new InvalidDiscountException("DISCOUNT_NOT_FOUND", "Discount code was not found: " + id));
 
-        if (entity.getCompensationDisruptionId() != null) {
-            throw new InvalidDiscountException("INVALID_DISCOUNT", "Vendor-fault compensation vouchers cannot be edited.");
+        if (entity.getCompensationDisruptionId() != null
+                || entity.getReplacementSubOrderId() != null
+                || entity.getRecipientCustomerId() != null) {
+            throw new InvalidDiscountException("INVALID_DISCOUNT",
+                    "Personal and compensation vouchers cannot be edited.");
         }
 
-        if (request.discountValue() != null) {
-            entity.setDiscountValue(request.discountValue());
+        if (entity.getScope() == DiscountScope.VENDOR && hasVendorForbiddenFieldEdits(request)) {
+            throw new InvalidDiscountException("VENDOR_DISCOUNT_MODIFICATION_FORBIDDEN",
+                    "Admin can only toggle active status on vendor-sponsored vouchers.");
         }
-        if (request.minOrderAmount() != null) {
-            entity.setMinOrderAmount(request.minOrderAmount());
-        }
-        if (request.maxDiscountAmount() != null) {
-            entity.setMaxDiscountAmount(request.maxDiscountAmount());
-        }
-        if (request.maxUses() != null) {
-            if (entity.getUsedCount() != null && request.maxUses() < entity.getUsedCount()) {
-                throw new InvalidDiscountException("MAX_USES_LESS_THAN_USED", "Maximum uses cannot be less than reserved or consumed uses.");
-            }
-            entity.setMaxUses(request.maxUses());
-        }
-        if (request.maxUsesPerUser() != null) {
-            entity.setMaxUsesPerUser(request.maxUsesPerUser());
-        }
-        if (request.validFrom() != null) {
-            entity.setValidFrom(request.validFrom());
-        }
-        if (request.validTo() != null) {
-            entity.setValidTo(request.validTo());
-        }
-        if (request.isActive() != null) {
-            entity.setIsActive(request.isActive());
-        }
+
+        DiscountCodeRules.applyUpdates(entity, request);
 
         validateConfiguration(entity);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);
         return DiscountCodeResponse.fromEntity(saved);
+    }
+
+    private static boolean hasVendorForbiddenFieldEdits(UpdateDiscountCodeRequest request) {
+        return request.discountValue() != null
+                || request.minOrderAmount() != null
+                || request.maxDiscountAmount() != null
+                || request.maxUses() != null
+                || request.maxUsesPerUser() != null
+                || request.validFrom() != null
+                || request.validTo() != null
+                || Boolean.TRUE.equals(request.clearMinOrderAmount())
+                || Boolean.TRUE.equals(request.clearMaxDiscountAmount())
+                || Boolean.TRUE.equals(request.clearMaxUsesPerUser());
     }
     private void validateConfiguration(DiscountCodeJpaEntity entity) {
         DiscountCodeRules.validate(entity);

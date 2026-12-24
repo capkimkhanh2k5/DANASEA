@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V72",
+  "reviewedMigrations": "V1-V74",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -41,6 +41,7 @@
     "equipment_maintenance_moves": "replace",
     "exchange_rates": "preserve",
     "flash_sale_allocations": "replace",
+    "flash_sale_campaigns": "replace",
     "flash_sale_hold_requests": "replace",
     "flash_sales": "replace",
     "flyway_schema_history": "preserve",
@@ -3033,6 +3034,66 @@
         ]
       },
       {
+        "name": "public.flash_sale_campaigns",
+        "kind": "r",
+        "columns": [
+          [
+            "id",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "name",
+            "character varying(160)",
+            true,
+            ""
+          ],
+          [
+            "scope_type",
+            "character varying(20)",
+            true,
+            ""
+          ],
+          [
+            "scope_target_id",
+            "uuid",
+            false,
+            ""
+          ],
+          [
+            "starts_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "ends_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "created_by",
+            "uuid",
+            true,
+            ""
+          ],
+          [
+            "created_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ],
+          [
+            "updated_at",
+            "timestamp with time zone",
+            true,
+            ""
+          ]
+        ]
+      },
+      {
         "name": "public.flash_sale_hold_requests",
         "kind": "r",
         "columns": [
@@ -3148,6 +3209,48 @@
             "created_at",
             "timestamp with time zone",
             true,
+            ""
+          ],
+          [
+            "campaign_id",
+            "uuid",
+            false,
+            ""
+          ],
+          [
+            "snapshot_policy_version",
+            "integer",
+            false,
+            ""
+          ],
+          [
+            "snapshot_commission_rate",
+            "numeric(8,6)",
+            false,
+            ""
+          ],
+          [
+            "snapshot_maximum_subsidy_ratio",
+            "numeric(8,6)",
+            false,
+            ""
+          ],
+          [
+            "snapshot_estimated_unit_cost",
+            "numeric(14,2)",
+            false,
+            ""
+          ],
+          [
+            "snapshot_minimum_unit_margin",
+            "numeric(14,2)",
+            false,
+            ""
+          ],
+          [
+            "snapshot_policy_provenance",
+            "character varying(200)",
+            false,
             ""
           ]
         ]
@@ -7352,6 +7455,19 @@
         "validated": true
       },
       {
+        "name": "flash_sale_campaigns_created_by_fkey",
+        "child": "public.flash_sale_campaigns",
+        "parent": "public.users",
+        "childcolumns": [
+          "created_by"
+        ],
+        "parentcolumns": [
+          "id"
+        ],
+        "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+        "validated": true
+      },
+      {
         "name": "flash_sale_hold_requests_booking_id_fkey",
         "child": "public.flash_sale_hold_requests",
         "parent": "public.bookings",
@@ -7375,6 +7491,19 @@
           "id"
         ],
         "definition": "FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE RESTRICT",
+        "validated": true
+      },
+      {
+        "name": "flash_sales_campaign_id_fkey",
+        "child": "public.flash_sales",
+        "parent": "public.flash_sale_campaigns",
+        "childcolumns": [
+          "campaign_id"
+        ],
+        "parentcolumns": [
+          "id"
+        ],
+        "definition": "FOREIGN KEY (campaign_id) REFERENCES flash_sale_campaigns(id) ON DELETE RESTRICT",
         "validated": true
       },
       {

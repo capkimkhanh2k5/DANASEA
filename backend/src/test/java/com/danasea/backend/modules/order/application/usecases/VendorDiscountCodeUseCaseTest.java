@@ -466,6 +466,26 @@ class VendorDiscountCodeUseCaseTest {
         verify(discountCodeRepository).save(entity);
     }
 
+    @Test
+    @DisplayName("updateVendorDiscountCode clears optional limits when clear flags are true")
+    void updateVendorDiscountCodeClearsOptionalLimits() {
+        DiscountCodeJpaEntity entity = createValidVendorEntity();
+        entity.setMinOrderAmount(new BigDecimal("100000.00"));
+        entity.setMaxDiscountAmount(new BigDecimal("50000.00"));
+        entity.setMaxUsesPerUser(2);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest clearReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, true, true, true);
+        DiscountCodeResponse res = useCase.updateVendorDiscountCode(vendorId, discountId, clearReq);
+
+        assertThat(res.minOrderAmount()).isNull();
+        assertThat(res.maxDiscountAmount()).isNull();
+        assertThat(res.maxUsesPerUser()).isNull();
+    }
+
     private DiscountCodeJpaEntity createValidVendorEntity() {
         DiscountCodeJpaEntity entity = new DiscountCodeJpaEntity();
         entity.setId(discountId);

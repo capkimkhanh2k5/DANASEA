@@ -138,7 +138,10 @@ public class CatalogController {
         List<ServiceSummaryResult> results = searchServicesUseCase.execute(criteria);
         long total = searchServicesUseCase.count(criteria);
 
-        List<PublicOffer> offers = flashSale != null ? flashSale.active() : List.of();
+        List<UUID> serviceIds = results.stream().map(ServiceSummaryResult::getId).toList();
+        List<PublicOffer> offers = (flashSale != null && !serviceIds.isEmpty())
+                ? flashSale.activeForServices(serviceIds)
+                : List.of();
         List<DiscountCodeJpaEntity> activeVendorCodes = discountCodeRepository != null
                 ? discountCodeRepository.findActivePublicVendorDiscounts(OffsetDateTime.now())
                 : List.of();
@@ -384,7 +387,7 @@ public class CatalogController {
                 : List.of();
 
         return ServiceDetailResponse.builder()
-                .flashSales(flashSale != null ? flashSale.active().stream().filter(o -> o.serviceId().equals(serviceId)).toList() : List.of())
+                .flashSales(flashSale != null ? flashSale.activeForServices(List.of(serviceId)) : List.of())
                 .vendorPromotions(matchingVendorPromotions(result.getVendorId(), serviceId, activeVendorCodes))
                 .id(result.getId())
                 .name(result.getName())

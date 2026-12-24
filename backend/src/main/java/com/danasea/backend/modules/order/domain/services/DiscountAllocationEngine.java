@@ -30,7 +30,8 @@ public class DiscountAllocationEngine {
             UUID serviceId,
             BigDecimal subtotalAmount,
             BigDecimal commissionRate,
-            UUID categoryId
+            UUID categoryId,
+            boolean hasFlashSale
     ) {
         public CandidateItem(
                 UUID itemId,
@@ -39,7 +40,18 @@ public class DiscountAllocationEngine {
                 BigDecimal subtotalAmount,
                 BigDecimal commissionRate
         ) {
-            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, null);
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, null, false);
+        }
+
+        public CandidateItem(
+                UUID itemId,
+                UUID vendorId,
+                UUID serviceId,
+                BigDecimal subtotalAmount,
+                BigDecimal commissionRate,
+                UUID categoryId
+        ) {
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, categoryId, false);
         }
     }
 
@@ -145,20 +157,29 @@ public class DiscountAllocationEngine {
             return AllocationResult.invalid("EMPTY_ITEMS", "Booking has no items.");
         }
 
-        // 1. Phân loại item đủ điều kiện (Eligibility)
+        // 1. Phân loại item đủ điều kiện (Eligibility), tách riêng item đang hưởng Flash Sale nếu mã không cho cộng dồn
         List<CandidateItem> eligibleItems = new ArrayList<>();
         List<CandidateItem> nonEligibleItems = new ArrayList<>();
+        boolean blockedByFlashSaleStacking = false;
 
         for (CandidateItem item : items) {
-            boolean eligible = isItemEligible(discountCode, item);
-            if (eligible) {
-                eligibleItems.add(item);
-            } else {
+            boolean matchesScope = isItemEligible(discountCode, item);
+            if (!matchesScope) {
                 nonEligibleItems.add(item);
+            } else if (item.hasFlashSale() && !discountCode.isStackableWithFlashSale()) {
+                blockedByFlashSaleStacking = true;
+                nonEligibleItems.add(item);
+            } else {
+                eligibleItems.add(item);
             }
         }
 
         if (eligibleItems.isEmpty()) {
+            if (blockedByFlashSaleStacking) {
+                return AllocationResult.invalid(
+                        "FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED",
+                        "Platform discount codes cannot be stacked with Flash Sale items.");
+            }
             return AllocationResult.invalid("DISCOUNT_SCOPE_MISMATCH", "Discount does not apply to any booking item.");
         }
 

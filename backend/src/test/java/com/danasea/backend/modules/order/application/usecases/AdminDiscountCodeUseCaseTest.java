@@ -460,7 +460,7 @@ class AdminDiscountCodeUseCaseTest {
     }
 
     @Test
-    @DisplayName("updateDiscountCode preserves replacement voucher invariants (must remain personal, single-use, PLATFORM FIXED)")
+    @DisplayName("updateDiscountCode blocks editing replacement and personal recipient vouchers completely")
     void updateDiscountCodePreservesReplacementVoucherInvariants() {
         DiscountCodeJpaEntity replacementVoucher = createValidPlatformEntity();
         replacementVoucher.setReplacementSubOrderId(UUID.randomUUID());
@@ -473,14 +473,67 @@ class AdminDiscountCodeUseCaseTest {
 
         when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(replacementVoucher));
 
-        // Attempting to change maxUses to 2 on replacement voucher must fail
         UpdateDiscountCodeRequest reqIncreaseUses = new UpdateDiscountCodeRequest(null, null, null, 2, null, null, null, null);
         assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, reqIncreaseUses))
                 .isInstanceOf(InvalidDiscountException.class)
                 .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT")
-                .hasMessageContaining("Replacement vouchers must remain personal, single-use platform fixed discounts.");
+                .hasMessageContaining("Personal and compensation vouchers cannot be edited.");
+
+        // Also blocks toggling isActive on a personal recipient voucher
+        DiscountCodeJpaEntity personalVoucher = createValidPlatformEntity();
+        personalVoucher.setRecipientCustomerId(UUID.randomUUID());
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(personalVoucher));
+        UpdateDiscountCodeRequest reqToggle = new UpdateDiscountCodeRequest(null, null, null, null, null, null, null, false);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, reqToggle))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT");
 
         verify(discountCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateDiscountCode blocks Admin from editing VENDOR voucher fields, while allowing isActive toggle")
+    void updateDiscountCodeGuardsVendorVoucherEditsAndAllowsToggle() {
+        DiscountCodeJpaEntity vendorVoucher = createValidPlatformEntity();
+        vendorVoucher.setScope(DiscountScope.VENDOR);
+        vendorVoucher.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorVoucher.setVendorId(vendorId);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(vendorVoucher));
+
+        UpdateDiscountCodeRequest editValue = new UpdateDiscountCodeRequest(
+                new BigDecimal("99000.00"), null, null, null, null, null, null, false);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, editValue))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "VENDOR_DISCOUNT_MODIFICATION_FORBIDDEN");
+        verify(discountCodeRepository, never()).save(any());
+
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        UpdateDiscountCodeRequest toggleOnly = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, false);
+        DiscountCodeResponse toggled = useCase.updateDiscountCode(discountId, toggleOnly);
+        assertThat(toggled.isActive()).isFalse();
+        verify(discountCodeRepository).save(vendorVoucher);
+    }
+
+    @Test
+    @DisplayName("updateDiscountCode clears optional limits when clear flags are true")
+    void updateDiscountCodeClearsOptionalLimits() {
+        DiscountCodeJpaEntity entity = createValidPlatformEntity();
+        entity.setMinOrderAmount(new BigDecimal("200000.00"));
+        entity.setMaxDiscountAmount(new BigDecimal("100000.00"));
+        entity.setMaxUsesPerUser(2);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest clearReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, true, true, true);
+        DiscountCodeResponse res = useCase.updateDiscountCode(discountId, clearReq);
+
+        assertThat(res.minOrderAmount()).isNull();
+        assertThat(res.maxDiscountAmount()).isNull();
+        assertThat(res.maxUsesPerUser()).isNull();
     }
 
     @Test

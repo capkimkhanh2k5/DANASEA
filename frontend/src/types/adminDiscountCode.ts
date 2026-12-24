@@ -54,6 +54,9 @@ export interface UpdateDiscountCodeRequest {
   validFrom?: string | null;
   validTo?: string | null;
   isActive?: boolean;
+  clearMinOrderAmount?: boolean;
+  clearMaxDiscountAmount?: boolean;
+  clearMaxUsesPerUser?: boolean;
 }
 
 export interface GetDiscountCodesParams {

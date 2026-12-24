@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Eye,
+  Layers,
   MoreVertical,
   Pencil,
   Play,
@@ -24,6 +27,7 @@ import { adminServiceApprovalService } from '../../../services/adminServiceAppro
 import { adminSettingService } from '../../../services/adminSettingService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import type {
+  AdminFlashSaleCampaignDetail,
   AdminFlashSaleDetail,
   FlashSaleEligibleOption,
   FlashSalePolicy,
@@ -49,6 +53,7 @@ import {
   enrichEligibleOptions,
   evaluateBulkOptionCreateStatus,
   evaluateDraftSubmissionGate,
+  filterCampaignDetails,
   filterEligibleOptionsByScope,
   filterFlashSaleItems,
   FLASH_SALE_STATUS_META,
@@ -57,6 +62,7 @@ import {
   formatVnDateTime,
   formatVnd,
   getCampaignDisplayCode,
+  getCampaignScopeLabel,
   getEnabledTimeWindowStatus,
   getFinancialUnavailableReason,
   getLifecycleCapabilities,
@@ -69,6 +75,8 @@ import {
   groupEligibleOptionsByService,
   hasEnabledTimeOverlap,
   parseGlobalRatioPercent,
+  suggestCampaignName,
+  validateCampaignName,
   validateFlashSaleForm,
   validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
@@ -217,6 +225,17 @@ export function AdminFlashSales() {
   const [selectedDraftIds, setSelectedDraftIds] = useState<Set<string>>(() => new Set());
   const [bulkActivateConfirmOpen, setBulkActivateConfirmOpen] = useState(false);
 
+  // 2-Tier Campaign Management View & State
+  const [viewMode, setViewMode] = useState<'campaigns' | 'items'>('campaigns');
+  const [campaigns, setCampaigns] = useState<AdminFlashSaleCampaignDetail[]>([]);
+  const [expandedCampaignIds, setExpandedCampaignIds] = useState<Set<string>>(() => new Set());
+  const [campaignName, setCampaignName] = useState('');
+  const [campaignNameEdited, setCampaignNameEdited] = useState(false);
+  const [campaignConfirmAction, setCampaignConfirmAction] = useState<{
+    kind: LifecycleActionKind;
+    campaign: AdminFlashSaleCampaignDetail;
+  } | null>(null);
+
   // Lifecycle Confirm Modal
   const [confirmAction, setConfirmAction] = useState<{
     kind: LifecycleActionKind;
@@ -255,8 +274,9 @@ export function AdminFlashSales() {
     setLoading(true);
     setErrorMessage(null);
 
-    const [salesRes, optionsRes, vendorsRes, servicesRes, categoriesRes] = await Promise.allSettled([
+    const [salesRes, campaignsRes, optionsRes, vendorsRes, servicesRes, categoriesRes] = await Promise.allSettled([
       adminFlashSaleService.listAllFlashSales(signal),
+      adminFlashSaleService.listCampaigns(0, 100, signal),
       adminFlashSaleService.listAllEligibleServices(signal),
       adminVendorService.getVendors({ page: 0, size: 100 }),
       adminServiceApprovalService.getAdminServices(),
@@ -274,6 +294,9 @@ export function AdminFlashSales() {
 
     setDetails(salesRes.value.items);
     setIsTruncated(salesRes.value.isTruncated);
+    if (campaignsRes.status === 'fulfilled') {
+      setCampaigns(campaignsRes.value);
+    }
 
     const nextVendorMap = new Map<string, string>();
     const nextVendorCodes = new Map<string, string>();
@@ -778,6 +801,8 @@ export function AdminFlashSales() {
     setEditingDetail(null);
     setServiceFilterQuery('');
     setFormState(defaults);
+    setCampaignName('');
+    setCampaignNameEdited(false);
     setCreateScopeMode('SPECIFIC');
     setCreateCategoryId(defaultCategoryId);
     setCreateVendorId(defaultVendorId);
@@ -1069,44 +1094,57 @@ export function AdminFlashSales() {
     setFormError(null);
     setIsMutating(true);
     try {
-      const results = await Promise.allSettled(
-        bulkValidation.items.map(item => adminFlashSaleService.createFlashSale(item.payload))
-      );
-      const createdDetails: AdminFlashSaleDetail[] = [];
-      const failedKeys: string[] = [];
-      const failedMessages: string[] = [];
-
-      results.forEach((res, idx) => {
-        const target = bulkValidation.items[idx];
-        if (res.status === 'fulfilled') {
-          createdDetails.push(res.value);
-        } else {
-          failedKeys.push(target.option.optionKey);
-          const mapped = getAdminFlashSaleError(
-            res.reason,
-            'Không thể tạo bản nháp.',
-            true
-          );
-          failedMessages.push(`${target.option.name}: ${mapped.message}`);
-        }
-      });
-
-      if (createdDetails.length > 0) {
-        setDetails(prev => [...createdDetails.reverse(), ...prev]);
+      const campaignTitle = (campaignNameEdited ? campaignName : suggestedCampaignName).trim();
+      const targetId =
+        createScopeMode === 'CATEGORY'
+          ? createCategoryId || null
+          : createScopeMode === 'VENDOR'
+            ? createVendorId || null
+            : null;
+      const startsAtIso = vnDateTimeLocalToIso(bulkStartsAtLocal);
+      const endsAtIso = vnDateTimeLocalToIso(bulkEndsAtLocal);
+      if (!startsAtIso || !endsAtIso) {
+        setFormError('Vui lòng nhập khung thời gian hợp lệ.');
+        return;
       }
 
-      if (failedKeys.length === 0) {
-        setNotice(
-          createdDetails.length === 1
-            ? 'Đã tạo bản nháp Flash Sale mới.'
-            : `Đã tạo ${createdDetails.length} bản nháp Flash Sale mới.`
-        );
-        setFormDrawerOpen(false);
-      } else {
-        setSelectedOptionKeys(failedKeys);
-        setFormError(
-          `Đã tạo ${createdDetails.length}/${bulkValidation.items.length} bản nháp. ${failedMessages.slice(0, 3).join(' · ')}`
-        );
+      const createdCampaign = await adminFlashSaleService.createCampaign({
+        name: campaignTitle,
+        scopeType: createScopeMode,
+        scopeTargetId: targetId,
+        startsAt: startsAtIso,
+        endsAt: endsAtIso,
+        items: bulkValidation.items.map(i => ({
+          serviceId: i.payload.serviceId,
+          optionId: i.payload.optionId,
+          unitSubsidy: i.payload.unitSubsidy,
+          quota: i.payload.quota,
+          budget: i.payload.budget,
+        })),
+      });
+
+      setExpandedCampaignIds(prev => {
+        const next = new Set(prev);
+        next.add(createdCampaign.campaign.id);
+        return next;
+      });
+      setViewMode('campaigns');
+      setStatusFilter('all');
+      setCurrentPage(1);
+      await loadWorkspaceData();
+      setNotice(
+        `Đã tạo đợt chiến dịch "${createdCampaign.campaign.name}" gồm ${createdCampaign.itemCount} gói dịch vụ (trạng thái Bản nháp).`
+      );
+      setFormDrawerOpen(false);
+    } catch (err) {
+      const mapped = getAdminFlashSaleError(
+        err,
+        'Không thể tạo đợt chiến dịch Flash Sale.',
+        true
+      );
+      setFormError(mapped.message);
+      if (mapped.outcomeUnknown) {
+        await loadWorkspaceData();
       }
     } finally {
       setIsMutating(false);
@@ -1183,9 +1221,7 @@ export function AdminFlashSales() {
       });
 
       if (updatedById.size > 0) {
-        setDetails(prev =>
-          prev.map(d => updatedById.get(d.flashSale.id) ?? d)
-        );
+        await loadWorkspaceData();
       }
 
       setSelectedDraftIds(prev => {
@@ -1207,6 +1243,54 @@ export function AdminFlashSales() {
     }
   };
 
+  const toggleExpandCampaign = (campaignId: string) => {
+    setExpandedCampaignIds(prev => {
+      const next = new Set(prev);
+      if (next.has(campaignId)) next.delete(campaignId);
+      else next.add(campaignId);
+      return next;
+    });
+  };
+
+  const handleConfirmCampaignLifecycle = async () => {
+    if (!campaignConfirmAction || isMutating) return;
+    const { kind, campaign } = campaignConfirmAction;
+    const id = campaign.campaign.id;
+    setIsMutating(true);
+    try {
+      if (kind === 'activate') {
+        await adminFlashSaleService.activateCampaign(id);
+        setNotice(`Đã kích hoạt toàn bộ đợt chiến dịch "${campaign.campaign.name}".`);
+      } else if (kind === 'cancel') {
+        await adminFlashSaleService.cancelCampaign(id);
+        setNotice(`Đã hủy toàn bộ đợt chiến dịch "${campaign.campaign.name}".`);
+      } else if (kind === 'delete') {
+        await adminFlashSaleService.deleteCampaign(id);
+        setExpandedCampaignIds(prev => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        setNotice(`Đã xóa đợt chiến dịch nháp "${campaign.campaign.name}".`);
+      }
+      setCampaignConfirmAction(null);
+      await loadWorkspaceData();
+    } catch (err) {
+      const mapped = getAdminFlashSaleError(
+        err,
+        'Không thể xử lý thao tác trên đợt chiến dịch.',
+        true
+      );
+      setNotice(mapped.message);
+      setCampaignConfirmAction(null);
+      if (mapped.outcomeUnknown) {
+        await loadWorkspaceData();
+      }
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
   const handleConfirmLifecycle = async () => {
     if (!confirmAction || isMutating) return;
     const { kind, item } = confirmAction;
@@ -1214,20 +1298,18 @@ export function AdminFlashSales() {
     setIsMutating(true);
     try {
       if (kind === 'activate') {
-        const updated = await adminFlashSaleService.activateFlashSale(id);
-        setDetails(prev => prev.map(d => (d.flashSale.id === id ? updated : d)));
+        await adminFlashSaleService.activateFlashSale(id);
         setNotice(`Đã kích hoạt chiến dịch cho "${item.serviceName}".`);
       } else if (kind === 'cancel') {
-        const updated = await adminFlashSaleService.cancelFlashSale(id);
-        setDetails(prev => prev.map(d => (d.flashSale.id === id ? updated : d)));
+        await adminFlashSaleService.cancelFlashSale(id);
         setNotice(`Đã hủy chiến dịch "${item.serviceName}".`);
       } else if (kind === 'delete') {
         await adminFlashSaleService.deleteFlashSale(id);
-        setDetails(prev => prev.filter(d => d.flashSale.id !== id));
         if (detailTargetId === id) setDetailTargetId(null);
         setNotice(`Đã xóa bản nháp "${item.serviceName}".`);
       }
       setConfirmAction(null);
+      await loadWorkspaceData();
     } catch (err) {
       const mapped = getAdminFlashSaleError(err, 'Không thể thực hiện thao tác trên chiến dịch.', true);
       setNotice(mapped.message);
@@ -1351,10 +1433,63 @@ export function AdminFlashSales() {
     formClockMs,
   ]);
 
+  const suggestedCampaignName = suggestCampaignName(
+    createScopeMode,
+    createCategoryId ? categoryMap.get(createCategoryId) : undefined,
+    createVendorId ? vendorMap.get(createVendorId) : undefined
+  );
+
+  const effectiveCampaignName = campaignNameEdited ? campaignName : suggestedCampaignName;
+  const campaignNameCheck = validateCampaignName(effectiveCampaignName);
+
   const bulkPreviewSynced = Boolean(
     desiredBulkFingerprint && bulkPreviewFingerprint === desiredBulkFingerprint && !bulkPreviewLoading
   );
-  const bulkCanSubmit = bulkPreviewSynced && Boolean(bulkCheck?.valid);
+  const bulkCanSubmit = bulkPreviewSynced && Boolean(bulkCheck?.valid) && campaignNameCheck.valid;
+
+  const displayItemBySaleId = useMemo(() => {
+    const map = new Map<string, FlashSaleDisplayItem>();
+    displayItems.forEach(item => map.set(item.detail.flashSale.id, item));
+    return map;
+  }, [displayItems]);
+
+  const campaignNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    campaigns.forEach(c => map.set(c.campaign.id, c.campaign.name));
+    return map;
+  }, [campaigns]);
+
+  const campaignStatusCounts = useMemo(
+    () => ({
+      all: campaigns.length,
+      ENABLED: campaigns.filter(c => c.status === 'ENABLED').length,
+      DRAFT: campaigns.filter(c => c.status === 'DRAFT').length,
+      CANCELLED: campaigns.filter(c => c.status === 'CANCELLED').length,
+    }),
+    [campaigns]
+  );
+
+  const activeStatusCounts = viewMode === 'campaigns' ? campaignStatusCounts : statusCounts;
+
+  const filteredCampaigns = useMemo(
+    () =>
+      filterCampaignDetails(
+        campaigns,
+        searchQuery,
+        statusFilter,
+        categoryMap,
+        vendorMap,
+        serviceInfoMap
+      ),
+    [campaigns, searchQuery, statusFilter, categoryMap, vendorMap, serviceInfoMap]
+  );
+
+  const campaignTotalPages = Math.ceil(filteredCampaigns.length / PAGE_SIZE) || 1;
+  const activeCampaignPage = Math.min(Math.max(1, currentPage), campaignTotalPages);
+  const paginatedCampaigns = useMemo(() => {
+    const start = (activeCampaignPage - 1) * PAGE_SIZE;
+    return filteredCampaigns.slice(start, start + PAGE_SIZE);
+  }, [filteredCampaigns, activeCampaignPage]);
 
   const bulkHasInvalidSelected = useMemo(
     () =>
@@ -1446,12 +1581,45 @@ export function AdminFlashSales() {
               setCurrentPage(1);
             }}
             items={[
-              { value: 'all', label: 'Tất cả', count: statusCounts.all },
-              { value: 'ENABLED', label: 'Đang kích hoạt', count: statusCounts.ENABLED },
-              { value: 'DRAFT', label: 'Bản nháp', count: statusCounts.DRAFT },
-              { value: 'CANCELLED', label: 'Đã hủy', count: statusCounts.CANCELLED },
+              { value: 'all', label: 'Tất cả', count: activeStatusCounts.all },
+              { value: 'ENABLED', label: 'Đang kích hoạt', count: activeStatusCounts.ENABLED },
+              { value: 'DRAFT', label: 'Bản nháp', count: activeStatusCounts.DRAFT },
+              { value: 'CANCELLED', label: 'Đã hủy', count: activeStatusCounts.CANCELLED },
             ]}
           />
+
+          <div className="admin-flash-sales__view-switch" role="tablist" aria-label="Chế độ xem Flash Sale">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'campaigns'}
+              className={`admin-flash-sales__view-btn ${
+                viewMode === 'campaigns' ? 'admin-flash-sales__view-btn--active' : ''
+              }`}
+              onClick={() => {
+                setOpenMenuState(null);
+                setViewMode('campaigns');
+                setCurrentPage(1);
+              }}
+            >
+              Đợt chiến dịch ({campaigns.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'items'}
+              className={`admin-flash-sales__view-btn ${
+                viewMode === 'items' ? 'admin-flash-sales__view-btn--active' : ''
+              }`}
+              onClick={() => {
+                setOpenMenuState(null);
+                setViewMode('items');
+                setCurrentPage(1);
+              }}
+            >
+              Tất cả gói ({displayItems.length})
+            </button>
+          </div>
 
           <div className="admin-flash-sales__toolbar-right">
             <label className="admin-search-field">
@@ -1495,7 +1663,313 @@ export function AdminFlashSales() {
           />
         )}
 
-        {!loading && !errorMessage && filteredItems.length === 0 && (
+        {!loading && !errorMessage && viewMode === 'campaigns' && filteredCampaigns.length === 0 && (
+          <AdminState
+            kind="empty"
+            compact
+            title="Chưa có đợt chiến dịch Flash Sale phù hợp"
+            description={
+              campaigns.length === 0 && displayItems.length > 0
+                ? 'Hiện có các gói Flash Sale tạo lẻ trước đây. Bạn có thể chuyển sang tab "Tất cả gói" hoặc tạo đợt chiến dịch mới.'
+                : 'Thử thay đổi từ khóa tìm kiếm, chọn trạng thái khác hoặc tạo đợt chiến dịch mới.'
+            }
+            action={
+              campaigns.length === 0 ? (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <AdminButton variant="primary" onClick={openCreateDrawer}>
+                    Tạo Flash Sale
+                  </AdminButton>
+                  {displayItems.length > 0 && (
+                    <AdminButton onClick={() => setViewMode('items')}>
+                      Xem tất cả gói ({displayItems.length})
+                    </AdminButton>
+                  )}
+                </div>
+              ) : (
+                <AdminButton
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                    setCurrentPage(1);
+                  }}
+                >
+                  Xóa bộ lọc
+                </AdminButton>
+              )
+            }
+          />
+        )}
+
+        {!loading && !errorMessage && viewMode === 'campaigns' && filteredCampaigns.length > 0 && (
+          <>
+            <div className="admin-flash-sales__table-wrap">
+              <table className="admin-flash-sales__table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="admin-flash-sales__checkbox-col" aria-label="Mở rộng" />
+                    <th scope="col">Đợt chiến dịch &amp; Phạm vi</th>
+                    <th scope="col">Thời gian áp dụng</th>
+                    <th scope="col">Tổng hạn mức &amp; Ngân sách</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Thao tác đợt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedCampaigns.map(c => {
+                    const camp = c.campaign;
+                    const meta = FLASH_SALE_STATUS_META[c.status];
+                    const isExpanded = expandedCampaignIds.has(camp.id);
+                    const canActivateCamp = c.draftCount > 0;
+                    const canCancelCamp = c.status !== 'CANCELLED' && (c.enabledCount > 0 || c.draftCount > 0);
+                    const canDeleteCamp = c.enabledCount === 0 && c.cancelledCount === 0;
+                    const scopeLabel = getCampaignScopeLabel(camp, categoryMap, vendorMap);
+                    const breakdownParts = [
+                      c.enabledCount > 0 ? `${c.enabledCount} đang bật` : null,
+                      c.draftCount > 0 ? `${c.draftCount} bản nháp` : null,
+                      c.cancelledCount > 0 ? `${c.cancelledCount} đã hủy` : null,
+                    ].filter(Boolean);
+
+                    return (
+                      <Fragment key={camp.id}>
+                        <tr>
+                          <td className="admin-flash-sales__checkbox-col">
+                            <button
+                              type="button"
+                              className="admin-flash-sales__expand-btn"
+                              aria-label={isExpanded ? `Thu gọn ${camp.name}` : `Mở rộng ${camp.name}`}
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleExpandCampaign(camp.id)}
+                            >
+                              {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                            </button>
+                          </td>
+
+                          <td>
+                            <div className="admin-flash-sales__cell-main">{camp.name}</div>
+                            <div className="admin-flash-sales__campaign-meta">
+                              <span className="admin-flash-sales__badge admin-flash-sales__badge--teal">
+                                {scopeLabel}
+                              </span>
+                              <span className="admin-flash-sales__cell-sub">
+                                {c.itemCount} gói{breakdownParts.length > 0 ? ` (${breakdownParts.join(' · ')})` : ''}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td>
+                            <div className="admin-flash-sales__num">{formatVnDateTime(camp.startsAt)}</div>
+                            <div className="admin-flash-sales__cell-sub admin-flash-sales__num">
+                              đến {formatVnDateTime(camp.endsAt)}
+                            </div>
+                          </td>
+
+                          <td className="admin-flash-sales__num">
+                            <div>
+                              {c.usedQuota} / {c.totalQuota} suất
+                            </div>
+                            <div className="admin-flash-sales__cell-sub">
+                              {formatVnd(c.consumedBudget)} / {formatVnd(c.totalBudget)}
+                            </div>
+                          </td>
+
+                          <td>
+                            <AdminBadge tone={meta.tone}>{meta.label}</AdminBadge>
+                          </td>
+
+                          <td>
+                            <div className="admin-flash-sales__campaign-actions">
+                              {canActivateCamp && (
+                                <AdminButton
+                                  variant="primary"
+                                  disabled={isMutating}
+                                  onClick={() => setCampaignConfirmAction({ kind: 'activate', campaign: c })}
+                                >
+                                  <Play size={14} aria-hidden="true" />
+                                  Kích hoạt cả đợt
+                                </AdminButton>
+                              )}
+                              {canCancelCamp && (
+                                <AdminButton
+                                  disabled={isMutating}
+                                  onClick={() => setCampaignConfirmAction({ kind: 'cancel', campaign: c })}
+                                >
+                                  Hủy đợt
+                                </AdminButton>
+                              )}
+                              {canDeleteCamp && (
+                                <AdminButton
+                                  variant="danger"
+                                  disabled={isMutating}
+                                  onClick={() => setCampaignConfirmAction({ kind: 'delete', campaign: c })}
+                                >
+                                  Xóa
+                                </AdminButton>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isExpanded && (
+                          <tr className="admin-flash-sales__nested-row">
+                            <td colSpan={6}>
+                              <div className="admin-flash-sales__nested-card">
+                                <table className="admin-flash-sales__nested-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Dịch vụ &amp; Đối tác</th>
+                                      <th>Gói áp dụng</th>
+                                      <th>Trợ giá &amp; Giá sale</th>
+                                      <th>Hạn mức &amp; Ngân sách</th>
+                                      <th>Trạng thái</th>
+                                      <th>Thao tác gói</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {c.items.map(childDetail => {
+                                      const fsChild = childDetail.flashSale;
+                                      const childDisplay = displayItemBySaleId.get(fsChild.id);
+                                      const childMeta = FLASH_SALE_STATUS_META[fsChild.status];
+                                      const childCaps = getLifecycleCapabilities(fsChild.status);
+                                      const unit = childDisplay?.pricingUnit ?? '';
+                                      const refPrice =
+                                        childDisplay?.referencePrice ??
+                                        childDetail.financialPreview?.originalUnitPrice ??
+                                        fsChild.originalUnitPrice ??
+                                        null;
+                                      return (
+                                        <tr key={fsChild.id}>
+                                          <td>
+                                            <div className="admin-flash-sales__cell-main">
+                                              {childDisplay?.serviceName ?? getServiceDisplayCode(fsChild.serviceId)}
+                                            </div>
+                                            <div className="admin-flash-sales__cell-sub">
+                                              {childDisplay?.vendorName || 'Chưa rõ đối tác'}
+                                            </div>
+                                          </td>
+                                          <td>
+                                            <div>
+                                              {childDisplay
+                                                ? formatPackageLabel(childDisplay)
+                                                : formatPackageLabel({
+                                                    optionType: childDetail.optionType,
+                                                    optionName: childDetail.optionName,
+                                                    pricingUnit: unit,
+                                                  })}
+                                            </div>
+                                            <div className="admin-flash-sales__cell-sub admin-flash-sales__num">
+                                              Niêm yết {formatPriceWithUnit(refPrice, unit)}
+                                            </div>
+                                          </td>
+                                          <td className="admin-flash-sales__num">
+                                            <div>{formatPriceWithUnit(fsChild.unitSubsidy, unit)}</div>
+                                            <div className="admin-flash-sales__cell-sub">
+                                              {childDetail.financialPreview
+                                                ? `Sale: ${formatPriceWithUnit(childDetail.financialPreview.customerPayable, unit)}`
+                                                : 'Chưa có giá sau trợ giá'}
+                                            </div>
+                                          </td>
+                                          <td className="admin-flash-sales__num">
+                                            <div>
+                                              {childDetail.usage?.quantity ?? 0} / {fsChild.quota} suất
+                                            </div>
+                                            <div className="admin-flash-sales__cell-sub">
+                                              {formatVnd(childDetail.usage?.budget ?? 0)} / {formatVnd(fsChild.budget)}
+                                            </div>
+                                          </td>
+                                          <td>
+                                            <AdminBadge tone={childMeta.tone}>{childMeta.label}</AdminBadge>
+                                          </td>
+                                          <td>
+                                            <div className="admin-flash-sales__campaign-actions">
+                                              <button
+                                                type="button"
+                                                className="admin-flash-sales__link-btn"
+                                                onClick={() => setDetailTargetId(fsChild.id)}
+                                              >
+                                                Chi tiết
+                                              </button>
+                                              {childCaps.canEdit && (
+                                                <button
+                                                  type="button"
+                                                  className="admin-flash-sales__link-btn"
+                                                  disabled={isMutating}
+                                                  onClick={() => openEditDrawer(childDetail)}
+                                                >
+                                                  Sửa
+                                                </button>
+                                              )}
+                                              {childCaps.canActivate && childDisplay && (
+                                                <button
+                                                  type="button"
+                                                  className="admin-flash-sales__link-btn"
+                                                  disabled={isMutating}
+                                                  onClick={() =>
+                                                    setConfirmAction({ kind: 'activate', item: childDisplay })
+                                                  }
+                                                >
+                                                  Kích hoạt
+                                                </button>
+                                              )}
+                                              {childCaps.canCancel && childDisplay && (
+                                                <button
+                                                  type="button"
+                                                  className="admin-flash-sales__link-btn"
+                                                  disabled={isMutating}
+                                                  onClick={() =>
+                                                    setConfirmAction({ kind: 'cancel', item: childDisplay })
+                                                  }
+                                                >
+                                                  Hủy
+                                                </button>
+                                              )}
+                                              {childCaps.canDelete && childDisplay && (
+                                                <button
+                                                  type="button"
+                                                  className="admin-flash-sales__link-btn"
+                                                  disabled={isMutating}
+                                                  onClick={() =>
+                                                    setConfirmAction({ kind: 'delete', item: childDisplay })
+                                                  }
+                                                >
+                                                  Xóa
+                                                </button>
+                                              )}
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="admin-flash-sales__pagination-wrap">
+              <AdminPagination
+                currentPage={activeCampaignPage}
+                totalPages={campaignTotalPages}
+                totalRecords={filteredCampaigns.length}
+                pageSize={PAGE_SIZE}
+                recordLabel="đợt chiến dịch"
+                onPageChange={page => {
+                  setOpenMenuState(null);
+                  setCurrentPage(page);
+                }}
+                hideOnSinglePage={false}
+              />
+            </div>
+          </>
+        )}
+
+        {!loading && !errorMessage && viewMode === 'items' && filteredItems.length === 0 && (
           <AdminState
             kind="empty"
             compact
@@ -1521,7 +1995,7 @@ export function AdminFlashSales() {
           />
         )}
 
-        {!loading && !errorMessage && filteredItems.length > 0 && (
+        {!loading && !errorMessage && viewMode === 'items' && filteredItems.length > 0 && (
           <>
             {validSelectedDraftIds.size > 0 && (
               <div className="admin-flash-sales__bulk-bar" role="region" aria-label="Thao tác hàng loạt bản nháp">
@@ -1602,6 +2076,12 @@ export function AdminFlashSales() {
                           <div className="admin-flash-sales__cell-sub">
                             {item.vendorName || 'Chưa rõ đối tác'}
                           </div>
+                          {fs.campaignId && campaignNameById.get(fs.campaignId) && (
+                            <span className="admin-flash-sales__campaign-chip">
+                              <Layers size={11} aria-hidden="true" />
+                              {campaignNameById.get(fs.campaignId)}
+                            </span>
+                          )}
                         </td>
 
                         <td>
@@ -1967,17 +2447,17 @@ export function AdminFlashSales() {
                     : previewResponse
                       ? 'Đã xác nhận xem trước tài chính hợp lệ.'
                       : draftGate.reason || 'Nhập đầy đủ thông tin chiến dịch để lưu bản nháp.'
-                : selectedCreateOptions.length === 0
-                  ? 'Chọn ít nhất 1 gói dịch vụ để tạo bản nháp Flash Sale.'
-                  : bulkPreviewLoading
-                    ? 'Đang kiểm tra tài chính từ hệ thống cho các gói đã chọn...'
-                    : bulkCheck?.error
-                      ? bulkCheck.error
-                      : !bulkPreviewSynced
-                        ? 'Đang đồng bộ dữ liệu xem trước...'
-                        : selectedCreateOptions.length > 1
-                          ? `Sẵn sàng tạo ${selectedCreateOptions.length} bản nháp · Tổng ngân sách dự kiến ${formatVnd(bulkTotalPlannedBudget)}.`
-                          : 'Đã sẵn sàng tạo bản nháp Flash Sale.'}
+                : !campaignNameCheck.valid
+                  ? campaignNameCheck.error
+                  : selectedCreateOptions.length === 0
+                    ? 'Chọn ít nhất 1 gói dịch vụ để tạo đợt chiến dịch.'
+                    : bulkPreviewLoading
+                      ? 'Đang kiểm tra tài chính từ hệ thống cho các gói đã chọn...'
+                      : bulkCheck?.error
+                        ? bulkCheck.error
+                        : !bulkPreviewSynced
+                          ? 'Đang đồng bộ dữ liệu xem trước...'
+                          : `Sẵn sàng tạo đợt "${effectiveCampaignName.trim()}" (${selectedCreateOptions.length} gói · Dự kiến ${formatVnd(bulkTotalPlannedBudget)}).`}
             </span>
             <div className="admin-flash-sales__footer-group">
               <AdminButton disabled={isMutating} onClick={() => setFormDrawerOpen(false)}>
@@ -1993,8 +2473,8 @@ export function AdminFlashSales() {
                 {editingDetail
                   ? 'Lưu thay đổi'
                   : selectedCreateOptions.length > 1
-                    ? `Tạo ${selectedCreateOptions.length} bản nháp`
-                    : 'Tạo bản nháp'}
+                    ? `Tạo đợt (${selectedCreateOptions.length} gói)`
+                    : 'Tạo đợt chiến dịch'}
               </AdminButton>
             </div>
           </div>
@@ -2009,6 +2489,26 @@ export function AdminFlashSales() {
 
           {!editingDetail ? (
             <>
+              <section className="admin-flash-sales__section">
+                <h3 className="admin-flash-sales__section-title">Thông tin đợt chiến dịch</h3>
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="bulk-campaign-name">Tên đợt chiến dịch *</label>
+                  <input
+                    id="bulk-campaign-name"
+                    type="text"
+                    required
+                    maxLength={160}
+                    className="admin-flash-sales__input"
+                    value={effectiveCampaignName}
+                    onChange={e => {
+                      setCampaignName(e.target.value);
+                      setCampaignNameEdited(true);
+                    }}
+                    placeholder="Ví dụ: Flash Sale Lặn ngắm san hô Cuối năm"
+                  />
+                </div>
+              </section>
+
               {/* Bước 1: Phạm vi áp dụng & danh sách gói */}
               <section className="admin-flash-sales__section">
                 <h3 className="admin-flash-sales__section-title">1. Phạm vi áp dụng &amp; Gói dịch vụ</h3>
@@ -2944,6 +3444,74 @@ export function AdminFlashSales() {
             </div>
           ))}
         </div>
+      </AdminDialog>
+
+      {/* Campaign Lifecycle Confirmation Modal */}
+      <AdminDialog
+        open={Boolean(campaignConfirmAction)}
+        onClose={() => !isMutating && setCampaignConfirmAction(null)}
+        variant="modal"
+        title={
+          campaignConfirmAction?.kind === 'activate'
+            ? 'Kích hoạt toàn bộ đợt Flash Sale'
+            : campaignConfirmAction?.kind === 'cancel'
+              ? 'Hủy toàn bộ đợt Flash Sale'
+              : 'Xóa đợt Flash Sale nháp'
+        }
+        description={
+          campaignConfirmAction?.kind === 'activate'
+            ? 'Hệ thống sẽ kích hoạt toàn bộ các gói bản nháp trong đợt chiến dịch này trong cùng một giao dịch.'
+            : campaignConfirmAction?.kind === 'cancel'
+              ? 'Toàn bộ gói đang bật hoặc bản nháp thuộc đợt sẽ dừng áp dụng ngay lập tức.'
+              : 'Đợt chiến dịch và toàn bộ gói bản nháp bên trong sẽ bị xóa khỏi hệ thống.'
+        }
+        footer={
+          <>
+            <AdminButton disabled={isMutating} onClick={() => setCampaignConfirmAction(null)}>
+              Quay lại
+            </AdminButton>
+            <AdminButton
+              variant={campaignConfirmAction?.kind === 'activate' ? 'primary' : 'danger'}
+              loading={isMutating}
+              disabled={isMutating}
+              onClick={handleConfirmCampaignLifecycle}
+            >
+              {campaignConfirmAction?.kind === 'activate'
+                ? 'Xác nhận kích hoạt cả đợt'
+                : campaignConfirmAction?.kind === 'cancel'
+                  ? 'Xác nhận hủy cả đợt'
+                  : 'Xác nhận xóa đợt'}
+            </AdminButton>
+          </>
+        }
+      >
+        {campaignConfirmAction && (
+          <div className="admin-flash-sales__section">
+            <div className="admin-flash-sales__kv-grid">
+              <div className="admin-flash-sales__kv-item">
+                <span className="admin-flash-sales__kv-label">Tên đợt chiến dịch</span>
+                <span className="admin-flash-sales__kv-value">{campaignConfirmAction.campaign.campaign.name}</span>
+              </div>
+              <div className="admin-flash-sales__kv-item">
+                <span className="admin-flash-sales__kv-label">Phạm vi &amp; Số gói</span>
+                <span className="admin-flash-sales__kv-value">
+                  {getCampaignScopeLabel(campaignConfirmAction.campaign.campaign, categoryMap, vendorMap)} ·{' '}
+                  {campaignConfirmAction.campaign.itemCount} gói
+                </span>
+              </div>
+              <div className="admin-flash-sales__kv-item">
+                <span className="admin-flash-sales__kv-label">Tổng hạn mức</span>
+                <span className="admin-flash-sales__kv-value">{campaignConfirmAction.campaign.totalQuota} suất</span>
+              </div>
+              <div className="admin-flash-sales__kv-item">
+                <span className="admin-flash-sales__kv-label">Tổng ngân sách</span>
+                <span className="admin-flash-sales__kv-value">
+                  {formatVnd(campaignConfirmAction.campaign.totalBudget)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </AdminDialog>
 
       {/* Lifecycle Confirmation Modal */}

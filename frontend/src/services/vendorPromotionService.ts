@@ -15,10 +15,14 @@ export interface CreatePromotionRequest {
   serviceId?: string;
 }
 
-export type UpdatePromotionRequest = Pick<CreatePromotionRequest,
+export interface UpdatePromotionRequest extends Pick<CreatePromotionRequest,
   'discountValue' | 'minOrderAmount' | 'maxDiscountAmount' | 'maxUses' |
   'maxUsesPerUser' | 'validFrom' | 'validTo' | 'isActive'
->;
+> {
+  clearMinOrderAmount?: boolean;
+  clearMaxDiscountAmount?: boolean;
+  clearMaxUsesPerUser?: boolean;
+}
 
 export interface PromotionResponse {
   id: string;

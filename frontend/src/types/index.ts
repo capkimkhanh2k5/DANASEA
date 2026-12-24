@@ -190,6 +190,7 @@ export interface DiscountCode {
   maxDiscountAmount?: number | null;
   maxUses: number;
   usedCount: number;
+  maxUsesPerUser?: number | null;
   validFrom: string;
   validTo: string;
   isActive: boolean;

@@ -5,11 +5,49 @@ import com.danasea.backend.modules.order.domain.models.DiscountScope;
 import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
 import com.danasea.backend.modules.order.domain.models.DiscountType;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
+import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
 
 import java.math.BigDecimal;
 
 public final class DiscountCodeRules {
     private DiscountCodeRules() { }
+
+    public static void applyUpdates(DiscountCodeJpaEntity entity, UpdateDiscountCodeRequest request) {
+        if (request.discountValue() != null) {
+            entity.setDiscountValue(request.discountValue());
+        }
+        if (request.minOrderAmount() != null) {
+            entity.setMinOrderAmount(request.minOrderAmount());
+        } else if (Boolean.TRUE.equals(request.clearMinOrderAmount())) {
+            entity.setMinOrderAmount(null);
+        }
+        if (request.maxDiscountAmount() != null) {
+            entity.setMaxDiscountAmount(request.maxDiscountAmount());
+        } else if (Boolean.TRUE.equals(request.clearMaxDiscountAmount())) {
+            entity.setMaxDiscountAmount(null);
+        }
+        if (request.maxUses() != null) {
+            if (entity.getUsedCount() != null && request.maxUses() < entity.getUsedCount()) {
+                throw new InvalidDiscountException("MAX_USES_LESS_THAN_USED",
+                        "Maximum uses cannot be less than reserved or consumed uses.");
+            }
+            entity.setMaxUses(request.maxUses());
+        }
+        if (request.maxUsesPerUser() != null) {
+            entity.setMaxUsesPerUser(request.maxUsesPerUser());
+        } else if (Boolean.TRUE.equals(request.clearMaxUsesPerUser())) {
+            entity.setMaxUsesPerUser(null);
+        }
+        if (request.validFrom() != null) {
+            entity.setValidFrom(request.validFrom());
+        }
+        if (request.validTo() != null) {
+            entity.setValidTo(request.validTo());
+        }
+        if (request.isActive() != null) {
+            entity.setIsActive(request.isActive());
+        }
+    }
 
     public static void validate(DiscountCodeJpaEntity code) {
         if (code.getReplacementSubOrderId() != null

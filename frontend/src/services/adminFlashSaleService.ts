@@ -1,7 +1,9 @@
 import { isAxiosError } from 'axios';
 import { apiClient } from './apiClient';
 import type {
+  AdminFlashSaleCampaignDetail,
   AdminFlashSaleDetail,
+  CreateFlashSaleCampaignPayload,
   CreateFlashSalePolicyPayload,
   FlashSaleEligibleOption,
   FlashSalePolicy,
@@ -35,6 +37,11 @@ const FLASH_SALE_ERROR_MESSAGES: Record<string, string> = {
   IDEMPOTENCY_KEY_REUSED:
     'Yêu cầu trùng khóa xử lý với dữ liệu khác trước đó. Vui lòng tải lại dữ liệu.',
   FLASH_SALE_NOT_FOUND: 'Chiến dịch Flash Sale không tồn tại hoặc đã bị xóa.',
+  FLASH_SALE_CAMPAIGN_NOT_FOUND: 'Đợt chiến dịch Flash Sale không tồn tại hoặc đã bị xóa.',
+  INVALID_CAMPAIGN_NAME: 'Tên đợt chiến dịch không được để trống và tối đa 160 ký tự.',
+  INVALID_CAMPAIGN_SCOPE: 'Phạm vi áp dụng của đợt chiến dịch không hợp lệ.',
+  EMPTY_CAMPAIGN_ITEMS: 'Đợt chiến dịch phải có ít nhất một gói dịch vụ áp dụng.',
+  DUPLICATE_CAMPAIGN_OPTION: 'Có gói dịch vụ bị trùng lặp trong cùng một đợt chiến dịch.',
   SERVICE_OPTION_NOT_FOUND: 'Không tìm thấy dịch vụ hoặc gói áp dụng tương ứng.',
   INVALID_PAGE: 'Tham số phân trang gửi lên máy chủ không hợp lệ.',
 };
@@ -215,5 +222,45 @@ export const adminFlashSaleService = {
   async createCommissionPolicy(payload: CreateFlashSalePolicyPayload): Promise<FlashSalePolicy> {
     const { data } = await apiClient.post<FlashSalePolicy>('/admin/flash-sales/commission-policies', payload);
     return data;
+  },
+
+  async listCampaigns(
+    page = 0,
+    size = 100,
+    signal?: AbortSignal
+  ): Promise<AdminFlashSaleCampaignDetail[]> {
+    const { data } = await apiClient.get<AdminFlashSaleCampaignDetail[]>(
+      '/admin/flash-sales/campaigns',
+      { params: { page, size }, signal }
+    );
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createCampaign(
+    payload: CreateFlashSaleCampaignPayload
+  ): Promise<AdminFlashSaleCampaignDetail> {
+    const { data } = await apiClient.post<AdminFlashSaleCampaignDetail>(
+      '/admin/flash-sales/campaigns',
+      payload
+    );
+    return data;
+  },
+
+  async activateCampaign(id: string): Promise<AdminFlashSaleCampaignDetail> {
+    const { data } = await apiClient.post<AdminFlashSaleCampaignDetail>(
+      `/admin/flash-sales/campaigns/${encodeURIComponent(id)}/activate`
+    );
+    return data;
+  },
+
+  async cancelCampaign(id: string): Promise<AdminFlashSaleCampaignDetail> {
+    const { data } = await apiClient.post<AdminFlashSaleCampaignDetail>(
+      `/admin/flash-sales/campaigns/${encodeURIComponent(id)}/cancel`
+    );
+    return data;
+  },
+
+  async deleteCampaign(id: string): Promise<void> {
+    await apiClient.delete(`/admin/flash-sales/campaigns/${encodeURIComponent(id)}`);
   },
 };

@@ -302,6 +302,12 @@ public class OrderPaymentService {
                 objectMapper, createPaymentIntentUseCase, null, null);
     }
 
+    /**
+     * @deprecated Legacy checkout path without discount code support.
+     *             Use {@link com.danasea.backend.modules.order.application.usecases.CreateOrderUseCase}
+     *             for all production order creation flows.
+     */
+    @Deprecated(since = "2026-12", forRemoval = false)
     @Transactional
     public OrderResponse createOrder(UUID customerId, UUID bookingId, String idempotencyKey) {
         requireIdempotencyKey(idempotencyKey);

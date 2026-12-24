@@ -119,14 +119,6 @@ public class DiscountPreviewUseCase {
         DiscountCodeJpaEntity codeEntity = codeOpt.get();
         DiscountCode discountCode = discountCodeMapper.toDomain(codeEntity);
 
-        if (hasFlashSale && !discountCode.isStackableWithFlashSale()) {
-            return DiscountPreviewResponse.invalid(
-                    "FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED",
-                    messages.get("error.flash_sale_voucher_stacking_not_allowed"),
-                    cleanCode
-            );
-        }
-
         // 3. Đếm số lần user đã sử dụng mã này
         long userUsageCount = discountRedemptionRepository.countByDiscountCodeIdAndCustomerId(codeEntity.getId(), customerId);
 
@@ -162,7 +154,8 @@ public class DiscountPreviewUseCase {
                     item.serviceId(),
                     subtotal,
                     rate,
-                    categoryId
+                    categoryId,
+                    promotion != null
             ));
         }
 

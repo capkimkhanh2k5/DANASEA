@@ -1,4 +1,5 @@
 import type {
+  AdminFlashSaleCampaignDetail,
   AdminFlashSaleDetail,
   CreateFlashSalePolicyPayload,
   FlashSaleEligibleOption,
@@ -931,4 +932,78 @@ export function buildBulkFlashSalePayloads(params: {
   }
 
   return { valid: true, error: null, items };
+}
+
+export function suggestCampaignName(
+  scopeMode: FlashSaleCreateScopeMode,
+  categoryName?: string,
+  vendorName?: string
+): string {
+  if (scopeMode === 'CATEGORY' && categoryName && categoryName.trim()) {
+    return `Flash Sale ${categoryName.trim()}`;
+  }
+  if (scopeMode === 'VENDOR' && vendorName && vendorName.trim()) {
+    return `Flash Sale ${vendorName.trim()}`;
+  }
+  return 'Flash Sale Đặc Biệt';
+}
+
+export function validateCampaignName(name: string): { valid: boolean; error: string | null } {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Vui lòng nhập tên đợt chiến dịch Flash Sale.' };
+  }
+  if (trimmed.length > 160) {
+    return { valid: false, error: 'Tên đợt chiến dịch tối đa 160 ký tự.' };
+  }
+  return { valid: true, error: null };
+}
+
+export function getCampaignScopeLabel(
+  campaign: { scopeType: string; scopeTargetId?: string | null },
+  categoryMap: Map<string, string>,
+  vendorMap: Map<string, string>
+): string {
+  if (campaign.scopeType === 'CATEGORY') {
+    const label = campaign.scopeTargetId ? categoryMap.get(campaign.scopeTargetId) : undefined;
+    return `Danh mục: ${label || 'Đã chọn'}`;
+  }
+  if (campaign.scopeType === 'VENDOR') {
+    const label = campaign.scopeTargetId ? vendorMap.get(campaign.scopeTargetId) : undefined;
+    return `Đối tác: ${label || 'Đã chọn'}`;
+  }
+  return 'Gói chỉ định';
+}
+
+export function filterCampaignDetails(
+  campaigns: AdminFlashSaleCampaignDetail[],
+  searchQuery: string,
+  statusFilter: FlashSaleStatusFilter,
+  categoryMap: Map<string, string>,
+  vendorMap: Map<string, string>,
+  serviceInfoMap?: Map<string, { name: string }>
+): AdminFlashSaleCampaignDetail[] {
+  const q = searchQuery.trim().toLocaleLowerCase('vi');
+  return campaigns.filter(item => {
+    if (statusFilter !== 'all' && item.status !== statusFilter) {
+      return false;
+    }
+    if (!q) return true;
+    const scopeLabel = getCampaignScopeLabel(item.campaign, categoryMap, vendorMap).toLocaleLowerCase('vi');
+    if (
+      item.campaign.name.toLocaleLowerCase('vi').includes(q) ||
+      scopeLabel.includes(q) ||
+      item.campaign.id.toLocaleLowerCase('vi').includes(q)
+    ) {
+      return true;
+    }
+    return item.items.some(child => {
+      const srvName = serviceInfoMap?.get(child.flashSale.serviceId)?.name ?? '';
+      const code = getCampaignDisplayCode(child.flashSale);
+      return (
+        srvName.toLocaleLowerCase('vi').includes(q) ||
+        code.toLocaleLowerCase('vi').includes(q)
+      );
+    });
+  });
 }

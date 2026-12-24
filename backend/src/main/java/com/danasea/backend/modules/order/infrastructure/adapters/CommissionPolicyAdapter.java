@@ -160,14 +160,8 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
         BigDecimal maxSubsidyRatio = null;
         BigDecimal unitCost = BigDecimal.ZERO;
         BigDecimal minMargin = BigDecimal.ZERO;
-        UUID policyId = null;
 
         if (systemConfigRepository != null) {
-            var configOpt = systemConfigRepository.findByKey(PLATFORM_COMMISSION_KEY);
-            if (configOpt.isPresent()) {
-                policyId = configOpt.get().getId();
-            }
-
             var maxRatioOpt = systemConfigRepository.findByKey(FLASH_SALE_MAX_SUBSIDY_RATIO_KEY);
             if (maxRatioOpt.isPresent() && maxRatioOpt.get().getValue() != null && !maxRatioOpt.get().getValue().isBlank()) {
                 maxSubsidyRatio = parseRatio(maxRatioOpt.get().getValue().trim());
@@ -189,7 +183,7 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
         }
 
         return new FlashSalePricing.Policy(
-                policyId,
+                null,
                 vendorId,
                 1,
                 commissionRate,
