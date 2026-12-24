@@ -21,7 +21,14 @@ import {
   Zap,
   Tag,
   Calendar,
-  Smile,
+  CloudSun,
+  Sun,
+  Cloud,
+  CloudFog,
+  CloudDrizzle,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
   Layers,
   Play,
 } from 'lucide-react';
@@ -29,6 +36,8 @@ import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useLanguageStore } from '../../../store/useLanguageStore';
 import { serviceCatalogService } from '../../../services/serviceCatalogService';
+import { apiClient } from '../../../services/apiClient';
+import type { WeatherInfoDto } from '../../../types/weather';
 import { reviewService, type ReviewResponse } from '../../../services/reviewService';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
@@ -46,6 +55,48 @@ import {
 } from '../../../utils/videoOptimizer';
 import type { ServiceDetailDto, ServiceOptionDto, StructuredSlotDto } from '../../../types/service';
 import { cleanServiceDescription, getServiceDurationMinutes } from '../../../data/serviceDurations';
+
+const weatherConditions = [
+  { codes: [0], icon: Sun, vi: 'Trời nắng', en: 'Clear' },
+  { codes: [1, 2], icon: CloudSun, vi: 'Có mây', en: 'Partly cloudy' },
+  { codes: [3], icon: Cloud, vi: 'Nhiều mây', en: 'Overcast' },
+  { codes: [45, 48], icon: CloudFog, vi: 'Có sương mù', en: 'Foggy' },
+  { codes: [51, 53, 55, 56, 57], icon: CloudDrizzle, vi: 'Mưa phùn', en: 'Drizzle' },
+  { codes: [61, 63, 65, 66, 67, 80, 81, 82], icon: CloudRain, vi: 'Có mưa', en: 'Rainy' },
+  { codes: [71, 73, 75, 77, 85, 86], icon: CloudSnow, vi: 'Có tuyết', en: 'Snowy' },
+  { codes: [95, 96, 99], icon: CloudLightning, vi: 'Mưa dông', en: 'Thunderstorms' },
+];
+
+function CurrentWeather({ lat, lng }: { lat?: number; lng?: number }) {
+  const language = useLanguageStore(state => state.language);
+  const [code, setCode] = useState<number>();
+
+  useEffect(() => {
+    if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)
+      || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiClient.get<WeatherInfoDto>('/weather/current', { params: { lat, lng }, signal })
+      .then(({ data }) => {
+        if (!signal.aborted && data && !data.stale) setCode(data.weather?.weatherCode);
+      })
+      .catch(() => {
+        if (!signal.aborted) setCode(undefined);
+      });
+    return () => controller.abort();
+  }, [lat, lng]);
+
+  const condition = code == null ? undefined : weatherConditions.find(item => item.codes.includes(code));
+  if (!condition) return <span>{language === 'en' ? 'Not available' : 'Chưa cập nhật'}</span>;
+  const Icon = condition.icon;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-slate-500">
+      <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+      {language === 'en' ? condition.en : condition.vi}
+    </span>
+  );
+}
 
 export function ExperienceDetail() {
   const { id } = useParams<{ id: string }>();
@@ -977,9 +1028,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       <span className="text-slate-500 whitespace-nowrap shrink-0">
                         {language === 'en' ? 'Weather:' : 'Thời tiết:'}
                       </span>
-                      <span className="inline-flex items-center justify-center p-1 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-200/60" title={language === 'en' ? 'Good' : 'Tốt'}>
-                        <Smile className="w-4 h-4" />
-                      </span>
+                      <CurrentWeather
+                        key={`${service.latitude},${service.longitude}`}
+                        lat={service.latitude}
+                        lng={service.longitude}
+                      />
                     </div>
                     {service.address && (
                       <div className="flex items-baseline gap-2 text-slate-700 sm:col-span-2 min-w-0">
