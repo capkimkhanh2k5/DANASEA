@@ -41,6 +41,7 @@ import { copyAdminDisplayCode } from '../../../components/admin/adminDisplayCopy
 import { formatDisplayCode } from '../../../utils/displayCode';
 import {
   buildDefaultFlashSaleForm,
+  buildEmptyGlobalPolicyForm,
   buildEmptyPolicyForm,
   buildFormFromDetail,
   countActionableMissingPolicyCampaigns,
@@ -62,12 +63,15 @@ import {
   getServiceDisplayCode,
   getTimeWindowMeta,
   groupEligibleOptionsByService,
+  parseGlobalRatioPercent,
   validateFlashSaleForm,
+  validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
   vnDateTimeLocalToIso,
   type FlashSaleDisplayItem,
   type FlashSaleFormState,
   type FlashSaleStatusFilter,
+  type GlobalSubsidyPolicyFormState,
   type PolicyFormState,
 } from './flashSalesModel';
 import './AdminFlashSales.css';
@@ -206,6 +210,11 @@ export function AdminFlashSales() {
   const [policyForm, setPolicyForm] = useState<PolicyFormState>(() => buildEmptyPolicyForm(''));
   const [policyFormError, setPolicyFormError] = useState<string | null>(null);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [globalPolicyForm, setGlobalPolicyForm] = useState<GlobalSubsidyPolicyFormState>(() =>
+    buildEmptyGlobalPolicyForm()
+  );
+  const [globalPolicyError, setGlobalPolicyError] = useState<string | null>(null);
+  const [savingGlobalPolicy, setSavingGlobalPolicy] = useState(false);
 
   const loadWorkspaceData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -480,18 +489,28 @@ export function AdminFlashSales() {
     const fallbackVendor = preferredVendorId || vendorChoices[0]?.id || '';
     setSelectedPolicyVendorId(fallbackVendor);
     setPolicyFormError(null);
+    setGlobalPolicyError(null);
     setPlatformConfigRate(null);
     setPlatformMaxRatioConfigured(false);
     setPolicyForm(buildEmptyPolicyForm(fallbackVendor, null));
+    setGlobalPolicyForm(buildEmptyGlobalPolicyForm());
     setPolicyDrawerOpen(true);
 
     try {
       const configs = await adminSettingService.getSystemConfigs();
       const rateCfg = configs.find(c => c.key.toUpperCase() === 'PLATFORM_COMMISSION_RATE');
       const maxRatioCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_MAX_SUBSIDY_RATIO');
+      const unitCostCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_ESTIMATED_UNIT_COST');
+      const minMarginCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_MINIMUM_UNIT_MARGIN');
       const resolvedRate = rateCfg?.value?.trim() || null;
+      const parsedMaxRatio = parseGlobalRatioPercent(maxRatioCfg?.value);
       setPlatformConfigRate(resolvedRate);
-      setPlatformMaxRatioConfigured(Boolean(maxRatioCfg?.value?.trim()));
+      setPlatformMaxRatioConfigured(Boolean(parsedMaxRatio));
+      setGlobalPolicyForm({
+        maxRatioPercent: parsedMaxRatio,
+        unitCost: unitCostCfg?.value?.trim() || '0',
+        minimumMargin: minMarginCfg?.value?.trim() || '0',
+      });
       if (resolvedRate) {
         setPolicyForm(prev =>
           prev.ratePercent ? prev : { ...prev, ratePercent: resolvedRate }
@@ -720,6 +739,47 @@ export function AdminFlashSales() {
       }
     } finally {
       setIsMutating(false);
+    }
+  };
+
+  const handleSaveGlobalPolicy = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (savingGlobalPolicy) return;
+    const validation = validateGlobalSubsidyPolicyForm(globalPolicyForm);
+    if (!validation.valid || !validation.payload) {
+      setGlobalPolicyError(validation.error);
+      return;
+    }
+
+    setGlobalPolicyError(null);
+    setSavingGlobalPolicy(true);
+    try {
+      await Promise.all([
+        adminSettingService.updateSystemConfig('FLASH_SALE_MAX_SUBSIDY_RATIO', {
+          value: validation.payload.maxSubsidyRatio,
+          description: 'Default maximum Flash Sale subsidy ratio relative to commission (0 to 1)',
+        }),
+        adminSettingService.updateSystemConfig('FLASH_SALE_ESTIMATED_UNIT_COST', {
+          value: validation.payload.unitCost,
+          description: 'Default estimated platform unit cost for Flash Sale (VND)',
+        }),
+        adminSettingService.updateSystemConfig('FLASH_SALE_MINIMUM_UNIT_MARGIN', {
+          value: validation.payload.minimumMargin,
+          description: 'Default minimum retained platform unit margin for Flash Sale (VND)',
+        }),
+      ]);
+      setPlatformMaxRatioConfigured(true);
+      setNotice('Đã lưu cấu hình trợ giá mặc định toàn sàn.');
+      await loadWorkspaceData();
+      if (formDrawerOpen) {
+        setPreviewRefreshNonce(n => n + 1);
+      }
+    } catch (err) {
+      setGlobalPolicyError(
+        getAdminFlashSaleError(err, 'Không thể lưu cấu hình trợ giá toàn sàn.', true).message
+      );
+    } finally {
+      setSavingGlobalPolicy(false);
     }
   };
 
@@ -1614,21 +1674,82 @@ export function AdminFlashSales() {
       {/* Subsidy Policy Drawer */}
       <AdminDialog
         open={policyDrawerOpen}
-        onClose={() => !savingPolicy && setPolicyDrawerOpen(false)}
+        onClose={() => !(savingPolicy || savingGlobalPolicy) && setPolicyDrawerOpen(false)}
         variant="drawer"
         title="Chính sách trợ giá Flash Sale"
-        description="Quản lý giới hạn trợ giá theo đối tác dựa trên cấu hình hoa hồng hiện hành của sàn."
+        description="Quản lý cấu hình trợ giá mặc định toàn sàn và chính sách ghi đè riêng cho từng đối tác."
       >
         <div className="admin-flash-sales__drawer-stack">
           <div className="admin-flash-sales__alert admin-flash-sales__alert--info">
             <div>
-              <strong>Liên kết với Cấu hình hoa hồng:</strong> Hệ thống hiện sử dụng tỷ lệ hoa hồng từ trang <em>Cấu hình hoa hồng</em> ({platformConfigRate ? `mặc định sàn ${platformConfigRate}%` : 'quy tắc đối tác/danh mục'}). Tỷ lệ trợ giá tối đa toàn sàn hiện{' '}
-              <strong>{platformMaxRatioConfigured ? 'đã được cấu hình' : 'chưa được thiết lập'}</strong>, nên mỗi đối tác cần một chính sách trợ giá riêng nếu áp dụng Flash Sale.
+              <strong>Thứ tự ưu tiên chính sách:</strong> Tỷ lệ hoa hồng được lấy từ trang <em>Cấu hình hoa hồng</em> ({platformConfigRate ? `mặc định sàn ${platformConfigRate}%` : 'quy tắc đối tác mới / danh mục / mặc định sàn'}). Giới hạn trợ giá ưu tiên <strong>chính sách riêng của đối tác</strong> (nếu đã thiết lập), sau đó mới áp dụng <strong>cấu hình mặc định toàn sàn</strong> (hiện <strong>{platformMaxRatioConfigured ? 'đã cấu hình' : 'chưa thiết lập'}</strong>).
             </div>
           </div>
 
+          <form className="admin-flash-sales__section" onSubmit={handleSaveGlobalPolicy}>
+            <h3 className="admin-flash-sales__section-title">Cấu hình trợ giá mặc định toàn sàn</h3>
+            {globalPolicyError && (
+              <div className="admin-flash-sales__alert admin-flash-sales__alert--error" role="alert">
+                {globalPolicyError}
+              </div>
+            )}
+            <div className="admin-flash-sales__form-grid">
+              <div className="admin-flash-sales__field admin-flash-sales__field--full">
+                <label htmlFor="global-policy-ratio">Trần trợ giá tối đa (% trên hoa hồng)</label>
+                <input
+                  id="global-policy-ratio"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  required
+                  className="admin-flash-sales__input"
+                  value={globalPolicyForm.maxRatioPercent}
+                  onChange={e => setGlobalPolicyForm(prev => ({ ...prev, maxRatioPercent: e.target.value }))}
+                  placeholder="Ví dụ: 80"
+                />
+              </div>
+
+              <div className="admin-flash-sales__field">
+                <label htmlFor="global-policy-cost">Chi phí đơn vị ước tính (VNĐ)</label>
+                <input
+                  id="global-policy-cost"
+                  type="number"
+                  min={0}
+                  step="any"
+                  required
+                  className="admin-flash-sales__input"
+                  value={globalPolicyForm.unitCost}
+                  onChange={e => setGlobalPolicyForm(prev => ({ ...prev, unitCost: e.target.value }))}
+                  placeholder="Nhập số tiền >= 0"
+                />
+              </div>
+
+              <div className="admin-flash-sales__field">
+                <label htmlFor="global-policy-margin">Biên giữ lại tối thiểu (VNĐ)</label>
+                <input
+                  id="global-policy-margin"
+                  type="number"
+                  min={0}
+                  step="any"
+                  required
+                  className="admin-flash-sales__input"
+                  value={globalPolicyForm.minimumMargin}
+                  onChange={e => setGlobalPolicyForm(prev => ({ ...prev, minimumMargin: e.target.value }))}
+                  placeholder="Nhập số tiền >= 0"
+                />
+              </div>
+            </div>
+
+            <div className="admin-flash-sales__footer-group" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+              <AdminButton type="submit" variant="secondary" loading={savingGlobalPolicy} disabled={savingGlobalPolicy}>
+                Lưu cấu hình toàn sàn
+              </AdminButton>
+            </div>
+          </form>
+
           <div className="admin-flash-sales__field">
-            <label htmlFor="policy-vendor-select">Chọn đối tác áp dụng</label>
+            <label htmlFor="policy-vendor-select">Chọn đối tác áp dụng chính sách riêng</label>
             <select
               id="policy-vendor-select"
               className="admin-flash-sales__select"
@@ -1679,7 +1800,7 @@ export function AdminFlashSales() {
           </section>
 
           <form className="admin-flash-sales__section" onSubmit={handleSavePolicy}>
-            <h3 className="admin-flash-sales__section-title">Thiết lập chính sách mới</h3>
+            <h3 className="admin-flash-sales__section-title">Thiết lập chính sách riêng cho đối tác (ghi đè toàn sàn)</h3>
             {policyFormError && (
               <div className="admin-flash-sales__alert admin-flash-sales__alert--error" role="alert">
                 {policyFormError}

@@ -132,6 +132,31 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
     public FlashSalePricing.Policy resolveFlashSalePolicy(UUID vendorId, UUID serviceId, UUID categoryId) {
         BigDecimal commissionRate = resolveCommissionRate(vendorId, serviceId, categoryId);
 
+        // 1. Ưu tiên chính sách trợ giá riêng cho đối tác nếu đã thiết lập (giữ nguyên commissionRate thống nhất)
+        if (policies != null && vendorId != null) {
+            try {
+                var vendorPolicy = policies.latestPolicy(vendorId);
+                if (vendorPolicy != null && vendorPolicy.maximumRatio() != null) {
+                    String provenance = (vendorPolicy.provenance() != null && !vendorPolicy.provenance().isBlank())
+                            ? vendorPolicy.provenance()
+                            : "VENDOR_POLICY";
+                    return new FlashSalePricing.Policy(
+                            vendorPolicy.id(),
+                            vendorId,
+                            vendorPolicy.version() > 0 ? vendorPolicy.version() : 1,
+                            commissionRate,
+                            vendorPolicy.maximumRatio(),
+                            vendorPolicy.unitCost() != null ? vendorPolicy.unitCost() : BigDecimal.ZERO,
+                            vendorPolicy.minimumMargin() != null ? vendorPolicy.minimumMargin() : BigDecimal.ZERO,
+                            provenance
+                    );
+                }
+            } catch (Exception ignored) {
+                // Vendor chưa có chính sách riêng; fallback về cấu hình mặc định toàn sàn
+            }
+        }
+
+        // 2. Fallback về cấu hình trợ giá mặc định toàn sàn (system_configs)
         BigDecimal maxSubsidyRatio = null;
         BigDecimal unitCost = BigDecimal.ZERO;
         BigDecimal minMargin = BigDecimal.ZERO;
@@ -156,20 +181,6 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
             var marginOpt = systemConfigRepository.findByKey(FLASH_SALE_MIN_MARGIN_KEY);
             if (marginOpt.isPresent() && marginOpt.get().getValue() != null && !marginOpt.get().getValue().isBlank()) {
                 minMargin = parseMoney(marginOpt.get().getValue().trim());
-            }
-        }
-
-        // Nếu system_configs chưa có FLASH_SALE_MAX_SUBSIDY_RATIO, kiểm tra safety constraints từ policy đã cấu hình
-        if (maxSubsidyRatio == null && policies != null && vendorId != null) {
-            try {
-                var legacyPolicy = policies.latestPolicy(vendorId);
-                if (legacyPolicy != null && legacyPolicy.maximumRatio() != null) {
-                    maxSubsidyRatio = legacyPolicy.maximumRatio();
-                    if (legacyPolicy.unitCost() != null) unitCost = legacyPolicy.unitCost();
-                    if (legacyPolicy.minimumMargin() != null) minMargin = legacyPolicy.minimumMargin();
-                }
-            } catch (Exception ignored) {
-                // Policy not configured
             }
         }
 

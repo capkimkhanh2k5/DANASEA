@@ -37,6 +37,12 @@ export interface PolicyFormState {
   provenance: string;
 }
 
+export interface GlobalSubsidyPolicyFormState {
+  maxRatioPercent: string;
+  unitCost: string;
+  minimumMargin: string;
+}
+
 export interface EligibleServiceGroup {
   serviceId: string;
   serviceName: string;
@@ -236,6 +242,29 @@ export function buildEmptyPolicyForm(vendorId: string, platformRatePercent: stri
     minimumMargin: '',
     provenance: '',
   };
+}
+
+export function buildEmptyGlobalPolicyForm(): GlobalSubsidyPolicyFormState {
+  return {
+    maxRatioPercent: '',
+    unitCost: '',
+    minimumMargin: '',
+  };
+}
+
+export function parseGlobalRatioPercent(raw?: string | null): string {
+  if (!raw || !raw.trim()) return '';
+  const num = Number(raw.trim());
+  if (!Number.isFinite(num) || num < 0 || num > 100) return '';
+  if (num <= 1) {
+    return String(Number((num * 100).toFixed(4)));
+  }
+  return String(Number(num.toFixed(4)));
+}
+
+export function toGlobalRatioPayload(percentRaw: string): string {
+  const num = Number(percentRaw.trim());
+  return (num / 100).toFixed(4);
 }
 
 export function groupEligibleOptionsByService(
@@ -452,6 +481,45 @@ export function validatePolicyForm(
       unitCost,
       minimumMargin,
       provenance,
+    },
+  };
+}
+
+export function validateGlobalSubsidyPolicyForm(form: GlobalSubsidyPolicyFormState): {
+  valid: boolean;
+  error: string | null;
+  payload?: { maxSubsidyRatio: string; unitCost: string; minimumMargin: string };
+} {
+  const ratioTrimmed = form.maxRatioPercent.trim();
+  const unitCostTrimmed = form.unitCost.trim();
+  const minMarginTrimmed = form.minimumMargin.trim();
+
+  if (!ratioTrimmed || !unitCostTrimmed || !minMarginTrimmed) {
+    return { valid: false, error: 'Vui lòng nhập đầy đủ các thông số cấu hình toàn sàn bắt buộc.' };
+  }
+
+  const maxRatioPercent = Number(ratioTrimmed);
+  if (!Number.isFinite(maxRatioPercent) || maxRatioPercent < 0 || maxRatioPercent > 100) {
+    return { valid: false, error: 'Trần trợ giá tối đa toàn sàn (% hoa hồng) phải nằm trong khoảng 0 đến 100.' };
+  }
+
+  const unitCost = Number(unitCostTrimmed);
+  if (!Number.isFinite(unitCost) || unitCost < 0 || !/^\d+(\.\d{1,2})?$/.test(unitCostTrimmed)) {
+    return { valid: false, error: 'Chi phí đơn vị ước tính phải lớn hơn hoặc bằng 0 (tối đa 2 chữ số thập phân).' };
+  }
+
+  const minimumMargin = Number(minMarginTrimmed);
+  if (!Number.isFinite(minimumMargin) || minimumMargin < 0 || !/^\d+(\.\d{1,2})?$/.test(minMarginTrimmed)) {
+    return { valid: false, error: 'Biên giữ lại tối thiểu phải lớn hơn hoặc bằng 0 (tối đa 2 chữ số thập phân).' };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    payload: {
+      maxSubsidyRatio: toGlobalRatioPayload(ratioTrimmed),
+      unitCost: String(unitCost),
+      minimumMargin: String(minimumMargin),
     },
   };
 }

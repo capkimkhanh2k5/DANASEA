@@ -28,6 +28,15 @@ public class AdminFlashSaleController {
     public AdminFlashSaleController(FlashSaleService service) { this.service=service; }
     private UUID actor() { return SecurityUtils.getCurrentUserId().orElseThrow(); }
     public record Preview(UUID serviceId,UUID optionId,BigDecimal unitSubsidy) {}
+    public record PolicyRequest(
+            UUID id,
+            UUID vendorId,
+            Integer version,
+            BigDecimal rate,
+            BigDecimal maximumRatio,
+            BigDecimal unitCost,
+            BigDecimal minimumMargin,
+            String provenance) {}
     @GetMapping("/eligible-services") public Object eligible(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) { return service.eligible(page,size); }
     @PostMapping("/preview") public Object preview(@RequestBody Preview p) { return service.preview(p.serviceId(),p.optionId(),p.unitSubsidy()); }
     @PostMapping public ResponseEntity<AdminDetail> create(@RequestBody Terms t) { return ResponseEntity.status(HttpStatus.CREATED).body(service.create(t,actor())); }
@@ -37,6 +46,18 @@ public class AdminFlashSaleController {
     @DeleteMapping("/{id}") public ResponseEntity<Void> delete(@PathVariable UUID id) { service.delete(id,actor()); return ResponseEntity.noContent().build(); }
     @PostMapping("/{id}/activate") public Object activate(@PathVariable UUID id) { return service.activate(id,actor()); }
     @PostMapping("/{id}/cancel") public Object cancel(@PathVariable UUID id) { return service.cancel(id,actor()); }
-    @PostMapping("/commission-policies") public Object policy(@RequestBody Policy p) { return service.configure(p,actor()); }
+    @PostMapping("/commission-policies") public Object policy(@RequestBody PolicyRequest p) {
+        return service.configure(
+                new Policy(
+                        p.id(),
+                        p.vendorId(),
+                        p.version() != null ? p.version() : 1,
+                        p.rate(),
+                        p.maximumRatio(),
+                        p.unitCost(),
+                        p.minimumMargin(),
+                        p.provenance()),
+                actor());
+    }
     @GetMapping("/commission-policies") public Object policies(@RequestParam UUID vendorId) { return service.policies(vendorId); }
 }

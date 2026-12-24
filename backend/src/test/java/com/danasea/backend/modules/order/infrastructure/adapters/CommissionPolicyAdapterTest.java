@@ -238,4 +238,104 @@ class CommissionPolicyAdapterTest {
         BigDecimal rate = adapter.resolveCommissionRate(vendorId, serviceId, categoryId);
         assertThat(rate).isEqualByComparingTo("0.100000");
     }
+
+    @Test
+    @DisplayName("Vendor Flash Sale policy overrides global subsidy limits while keeping resolved commission rate")
+    void resolveFlashSalePolicy_VendorPolicyOverridesGlobalSubsidyLimits() {
+        UUID vendorId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID vendorPolicyId = UUID.randomUUID();
+
+        // Resolved commission rate is 10% (from system_configs), NOT vendor policy's 25%
+        SystemConfigJpaEntity rateConfig = new SystemConfigJpaEntity();
+        rateConfig.setId(UUID.randomUUID());
+        rateConfig.setKey("PLATFORM_COMMISSION_RATE");
+        rateConfig.setValue("10.0");
+        when(configRepo.findByKey("PLATFORM_COMMISSION_RATE")).thenReturn(Optional.of(rateConfig));
+
+        SystemConfigJpaEntity globalRatioConfig = new SystemConfigJpaEntity();
+        globalRatioConfig.setKey("FLASH_SALE_MAX_SUBSIDY_RATIO");
+        globalRatioConfig.setValue("0.80");
+        when(configRepo.findByKey("FLASH_SALE_MAX_SUBSIDY_RATIO")).thenReturn(Optional.of(globalRatioConfig));
+
+        // Vendor-specific policy overrides subsidy ceiling to 50%, cost 5000, margin 10000
+        Policy vendorPolicy = new Policy(
+                vendorPolicyId,
+                vendorId,
+                2,
+                new BigDecimal("0.250000"),
+                new BigDecimal("0.500000"),
+                new BigDecimal("5000.00"),
+                new BigDecimal("10000.00"),
+                "VENDOR_VIP_CONTRACT"
+        );
+        when(policies.latestPolicy(vendorId)).thenReturn(vendorPolicy);
+
+        Policy resolved = adapter.resolveFlashSalePolicy(vendorId, serviceId, null);
+
+        assertThat(resolved.id()).isEqualTo(vendorPolicyId);
+        assertThat(resolved.version()).isEqualTo(2);
+        assertThat(resolved.rate()).isEqualByComparingTo("0.100000");
+        assertThat(resolved.maximumRatio()).isEqualByComparingTo("0.500000");
+        assertThat(resolved.unitCost()).isEqualByComparingTo("5000.00");
+        assertThat(resolved.minimumMargin()).isEqualByComparingTo("10000.00");
+        assertThat(resolved.provenance()).isEqualTo("VENDOR_VIP_CONTRACT");
+    }
+
+    @Test
+    @DisplayName("Falls back to global system_configs when vendor has no dedicated Flash Sale policy")
+    void resolveFlashSalePolicy_FallsBackToPlatformConfigWhenVendorHasNoPolicy() {
+        UUID vendorId = UUID.randomUUID();
+        UUID configId = UUID.randomUUID();
+
+        when(policies.latestPolicy(vendorId)).thenThrow(new FlashSaleException("COMMISSION_POLICY_MISSING"));
+
+        SystemConfigJpaEntity rateConfig = new SystemConfigJpaEntity();
+        rateConfig.setId(configId);
+        rateConfig.setKey("PLATFORM_COMMISSION_RATE");
+        rateConfig.setValue("12.0");
+        when(configRepo.findByKey("PLATFORM_COMMISSION_RATE")).thenReturn(Optional.of(rateConfig));
+
+        SystemConfigJpaEntity ratioConfig = new SystemConfigJpaEntity();
+        ratioConfig.setKey("FLASH_SALE_MAX_SUBSIDY_RATIO");
+        ratioConfig.setValue("0.80");
+        when(configRepo.findByKey("FLASH_SALE_MAX_SUBSIDY_RATIO")).thenReturn(Optional.of(ratioConfig));
+
+        SystemConfigJpaEntity costConfig = new SystemConfigJpaEntity();
+        costConfig.setKey("FLASH_SALE_ESTIMATED_UNIT_COST");
+        costConfig.setValue("2000");
+        when(configRepo.findByKey("FLASH_SALE_ESTIMATED_UNIT_COST")).thenReturn(Optional.of(costConfig));
+
+        SystemConfigJpaEntity marginConfig = new SystemConfigJpaEntity();
+        marginConfig.setKey("FLASH_SALE_MINIMUM_UNIT_MARGIN");
+        marginConfig.setValue("3000");
+        when(configRepo.findByKey("FLASH_SALE_MINIMUM_UNIT_MARGIN")).thenReturn(Optional.of(marginConfig));
+
+        Policy resolved = adapter.resolveFlashSalePolicy(vendorId);
+
+        assertThat(resolved.id()).isEqualTo(configId);
+        assertThat(resolved.rate()).isEqualByComparingTo("0.120000");
+        assertThat(resolved.maximumRatio()).isEqualByComparingTo("0.800000");
+        assertThat(resolved.unitCost()).isEqualByComparingTo("2000.00");
+        assertThat(resolved.minimumMargin()).isEqualByComparingTo("3000.00");
+        assertThat(resolved.provenance()).isEqualTo("PLATFORM_CONFIG");
+    }
+
+    @Test
+    @DisplayName("Throws COMMISSION_POLICY_MISSING when both vendor policy and global ratio are missing")
+    void resolveFlashSalePolicy_ThrowsWhenBothVendorPolicyAndGlobalRatioMissing() {
+        UUID vendorId = UUID.randomUUID();
+
+        when(policies.latestPolicy(vendorId)).thenThrow(new FlashSaleException("COMMISSION_POLICY_MISSING"));
+
+        SystemConfigJpaEntity rateConfig = new SystemConfigJpaEntity();
+        rateConfig.setKey("PLATFORM_COMMISSION_RATE");
+        rateConfig.setValue("10.0");
+        when(configRepo.findByKey("PLATFORM_COMMISSION_RATE")).thenReturn(Optional.of(rateConfig));
+        when(configRepo.findByKey("FLASH_SALE_MAX_SUBSIDY_RATIO")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> adapter.resolveFlashSalePolicy(vendorId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("COMMISSION_POLICY_MISSING");
+    }
 }

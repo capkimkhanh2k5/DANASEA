@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { AxiosError, AxiosHeaders } from 'axios';
 import {
   buildDefaultFlashSaleForm,
+  buildEmptyGlobalPolicyForm,
   buildEmptyPolicyForm,
   buildFormFromDetail,
   countActionableMissingPolicyCampaigns,
@@ -24,7 +25,10 @@ import {
   getTimeWindowMeta,
   groupEligibleOptionsByService,
   isoToVnDateTimeLocal,
+  parseGlobalRatioPercent,
+  toGlobalRatioPayload,
   validateFlashSaleForm,
+  validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
   vnDateTimeLocalToIso,
   type FlashSaleDisplayItem,
@@ -305,6 +309,54 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
     assert.equal(res.valid, true);
     assert.equal(res.payload?.rate, 0.115);
     assert.equal(res.payload?.maximumRatio, 0.8);
+  });
+
+  test('parses, formats as decimal fraction, and validates global subsidy policy config', () => {
+    const emptyGlobal = buildEmptyGlobalPolicyForm();
+    assert.equal(emptyGlobal.maxRatioPercent, '');
+    assert.equal(validateGlobalSubsidyPolicyForm(emptyGlobal).valid, false);
+
+    // parseGlobalRatioPercent handles decimal fraction [0, 1] and percent (1, 100]
+    assert.equal(parseGlobalRatioPercent('0.80'), '80');
+    assert.equal(parseGlobalRatioPercent('0.29'), '29');
+    assert.equal(parseGlobalRatioPercent('1'), '100');
+    assert.equal(parseGlobalRatioPercent('75'), '75');
+    assert.equal(parseGlobalRatioPercent(''), '');
+    assert.equal(parseGlobalRatioPercent('-5'), '');
+
+    // toGlobalRatioPayload always sends decimal fraction so "1%" does not turn into 100% ("1")
+    assert.equal(toGlobalRatioPayload('1'), '0.0100');
+    assert.equal(toGlobalRatioPayload('80'), '0.8000');
+    assert.equal(toGlobalRatioPayload('100'), '1.0000');
+
+    const validGlobal = validateGlobalSubsidyPolicyForm({
+      maxRatioPercent: '1',
+      unitCost: '5000',
+      minimumMargin: '10000',
+    });
+    assert.equal(validGlobal.valid, true);
+    assert.deepEqual(validGlobal.payload, {
+      maxSubsidyRatio: '0.0100',
+      unitCost: '5000',
+      minimumMargin: '10000',
+    });
+
+    assert.equal(
+      validateGlobalSubsidyPolicyForm({
+        maxRatioPercent: '101',
+        unitCost: '0',
+        minimumMargin: '0',
+      }).valid,
+      false
+    );
+    assert.equal(
+      validateGlobalSubsidyPolicyForm({
+        maxRatioPercent: '80',
+        unitCost: '100.123',
+        minimumMargin: '0',
+      }).valid,
+      false
+    );
   });
 });
 

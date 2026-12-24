@@ -113,6 +113,12 @@ public class FlashSaleService implements FlashSaleBookingPort {
     private PublicOffer offer(FlashSale s) {
         var o=store.option(s.serviceId(),s.optionId());
         if(!o.eligible() || s.originalUnitPrice()==null || o.price().compareTo(s.originalUnitPrice())!=0) return null;
+        try {
+            Policy policy=resolvePolicy(o.vendorId(), s.serviceId());
+            FlashSalePricing.calculate(s.originalUnitPrice(), 1, policy, s.unitSubsidy());
+        } catch(FlashSaleException e) {
+            return null;
+        }
         var use=store.usage(s.id());
         int remaining=Math.max(0,Math.min(s.quota()-use.quantity(),s.budget().subtract(use.budget())
                 .divide(s.unitSubsidy(),0,RoundingMode.FLOOR).min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
@@ -135,7 +141,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
         var o=eligibleOption(service,option);
         if(o.price().compareTo(verifiedPrice)!=0 || o.price().compareTo(s.originalUnitPrice())!=0 || !o.pricingUnit().equals(pricing))
             throw new FlashSaleException("FLASH_SALE_PRICE_CHANGED");
-        Policy policy=resolvePolicy(o.vendorId());
+        Policy policy=resolvePolicy(o.vendorId(), service);
         var snapshot=FlashSalePricing.calculate(s.originalUnitPrice(),quantity,policy,s.unitSubsidy());
         var usage=store.usage(s.id());
         if(quantity>s.quota()-usage.quantity()) throw new FlashSaleException("FLASH_SALE_QUOTA_EXHAUSTED");
