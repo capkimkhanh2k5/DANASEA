@@ -212,7 +212,7 @@ export function Auth() {
             ? 'Your account has been suspended by DANASEA Administration'
             : 'Tài khoản đang bị tạm ngưng bởi Ban Quản trị DANASEA');
       }
-    } catch (err) { console.debug("[Auth] Local storage check ignored:", err); }
+    } catch (err) { console.debug("[Auth] Local storage check ignored:", err instanceof Error ? err.name : "Error"); }
 
     if (isLocallyLocked) {
       setBanner('locked');
@@ -270,7 +270,7 @@ export function Auth() {
     } catch (caught: unknown) {
       setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
-      console.error('[Auth Flow] Lỗi đăng nhập thất bại:', err);
+      console.error('[Auth Flow] Lỗi đăng nhập thất bại:', err instanceof Error ? err.name : "Error");
 
       const status = err.response?.status;
       const serverMessage = err.response?.data?.message;
@@ -319,7 +319,7 @@ export function Auth() {
           setOtpCooldown(60);
           setOtpSessionExpiresAt(Date.now() + 15 * 60 * 1000);
           authService.sendVerificationOtp().catch((otpErr) => {
-            console.warn('[Auth Flow] Tự động gửi lại OTP thất bại:', otpErr);
+            console.warn('[Auth Flow] Tự động gửi lại OTP thất bại:', otpErr instanceof Error ? otpErr.name : "Error");
           });
           return;
         }
@@ -395,7 +395,7 @@ export function Auth() {
           avatarUrl: profile.avatarUrl || DEFAULT_AVATARS[profile.role] || DEFAULT_AVATARS.CUSTOMER,
           isEmailVerified: profile.isEmailVerified,
           isLocked: false,
-          phone: '',
+          phone: profile.phone ?? '',
           passwordHash: '',
           locale: profile.locale || language,
         };
@@ -433,7 +433,7 @@ export function Auth() {
     } catch (caught: unknown) {
       setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
-      console.error('[Google Auth] Lỗi đăng nhập Google thất bại:', err);
+      console.error('[Google Auth] Lỗi đăng nhập Google thất bại:', err instanceof Error ? err.name : "Error");
       const status = err.response?.status;
       const serverMessage = err.response?.data?.message;
 
@@ -536,7 +536,7 @@ export function Auth() {
       try {
         await authService.sendVerificationOtp();
       } catch (otpSendErr) {
-        console.warn('[Auth Register] Cảnh báo gửi OTP bước đầu:', otpSendErr);
+        console.warn('[Auth Register] Cảnh báo gửi OTP bước đầu:', otpSendErr instanceof Error ? otpSendErr.name : "Error");
       }
 
       setOtpCooldown(60);
@@ -544,7 +544,7 @@ export function Auth() {
       setRegStep('otp');
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error('[Auth Register] Đăng ký thất bại:', err);
+      console.error('[Auth Register] Đăng ký thất bại:', err instanceof Error ? err.name : "Error");
 
       const status = err.response?.status;
       const code = err.response?.data?.code;
@@ -662,7 +662,7 @@ export function Auth() {
     } catch (caught: unknown) {
       setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
-      console.error('[Auth OTP] Xác thực OTP thất bại:', err);
+      console.error('[Auth OTP] Xác thực OTP thất bại:', err instanceof Error ? err.name : "Error");
       const status = err.response?.status;
       const code = err.response?.data?.code;
 
@@ -722,7 +722,7 @@ export function Auth() {
       setForgotCooldown(60);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error('[Auth ForgotPassword] Gửi yêu cầu thất bại:', err);
+      console.error('[Auth ForgotPassword] Gửi yêu cầu thất bại:', err instanceof Error ? err.name : "Error");
       const status = err.response?.status;
       if (status === 429) {
         setBanner('custom_error');
@@ -757,7 +757,7 @@ export function Auth() {
       setForgotCooldown(60);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error('[Auth ForgotPassword] Gửi lại mã thất bại:', err);
+      console.error('[Auth ForgotPassword] Gửi lại mã thất bại:', err instanceof Error ? err.name : "Error");
       const status = err.response?.status;
       if (status === 429) {
         setBanner('custom_error');
@@ -828,7 +828,7 @@ export function Auth() {
       setShowSuccessToast(true);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error('[Auth ForgotPassword] Đặt lại mật khẩu thất bại:', err);
+      console.error('[Auth ForgotPassword] Đặt lại mật khẩu thất bại:', err instanceof Error ? err.name : "Error");
       const status = err.response?.status;
       const code = err.response?.data?.code;
 

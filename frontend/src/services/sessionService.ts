@@ -48,6 +48,7 @@ export function syncProfile(): Promise<void> {
           email: profile.email,
           role: profile.role,
           fullName: profile.fullName || user.fullName,
+          phone: profile.phone ?? '',
           avatarUrl: profile.avatarUrl || user.avatarUrl || DEFAULT_AVATARS[profile.role],
           isEmailVerified: profile.isEmailVerified,
           locale: profile.locale || user.locale,

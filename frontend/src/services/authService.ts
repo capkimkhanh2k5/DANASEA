@@ -17,6 +17,7 @@ export interface UserProfileResponse {
   id: string;
   email: string;
   fullName: string | null;
+  phone?: string | null;
   avatarUrl: string | null;
   locale: string | null;
   role: Role;
@@ -42,7 +43,7 @@ export const authService = {
    * Log in with email and password
    */
   async login(credentials: LoginCredentials): Promise<AuthenticationResponse> {
-    console.log('[authService] Initiating login for:', credentials.email);
+    console.log('[authService] Initiating login for');
     const response = await apiClient.post<AuthenticationResponse>('/auth/login', credentials);
     return response.data;
   },
@@ -51,7 +52,7 @@ export const authService = {
    * Register a new user account (CUSTOMER role)
    */
   async register(credentials: RegisterCredentials): Promise<AuthenticationResponse> {
-    console.log('[authService] Initiating registration for:', credentials.email);
+    console.log('[authService] Initiating registration for');
     const response = await apiClient.post<AuthenticationResponse>('/auth/register', credentials);
     return response.data;
   },
@@ -80,7 +81,7 @@ export const authService = {
    * Verify 6-digit OTP code to activate email
    */
   async verifyOtp(payload: VerifyOtpPayload): Promise<void> {
-    console.log('[authService] Verifying OTP code:', payload.code);
+    console.log('[authService] Verifying OTP code');
     await apiClient.post('/auth/otp/verify', payload);
   },
 
@@ -92,7 +93,7 @@ export const authService = {
     try {
       await apiClient.post('/auth/logout');
     } catch (error) {
-      console.warn('[authService] Server logout notification failed, continuing local cleanup:', error);
+      console.warn('[authService] Server logout notification failed, continuing local cleanup:', error instanceof Error ? error.name : "Error");
     }
   },
 
@@ -124,7 +125,7 @@ export const authService = {
    * Request password reset OTP code
    */
   async forgotPassword(email: string): Promise<{ message: string }> {
-    console.log('[authService] Requesting forgot password OTP for:', email);
+    console.log('[authService] Requesting forgot password OTP for');
     const response = await apiClient.post<{ message: string }>('/auth/forgot-password', { email });
     return response.data;
   },
@@ -133,7 +134,7 @@ export const authService = {
    * Reset password with 6-digit OTP and new password
    */
   async resetPassword(payload: { email: string; otp: string; newPassword: string }): Promise<{ message: string }> {
-    console.log('[authService] Submitting reset password for:', payload.email);
+    console.log('[authService] Submitting reset password for');
     const response = await apiClient.post<{ message: string }>('/auth/reset-password', payload);
     return response.data;
   },
