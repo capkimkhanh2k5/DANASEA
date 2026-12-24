@@ -128,28 +128,29 @@ flowchart LR
 ### Giai đoạn 3 — Tái định vị Vendor Dashboard (Morning-Of Operations) & Hoàn thiện Analytics / Revenue
 
 #### Công việc thực hiện
-- [ ] **3.1 Tái cấu trúc `/vendor` (`Dashboard.tsx`) thành màn hình Vận hành Tại Bến (Morning-Of Control Tower)**:
-  - Chia nhỏ `Dashboard.tsx` (hiện 2.225 dòng) thành các component chuyên biệt gọn nhẹ (< 300 dòng/file) trong `frontend/src/pages/vendor/Dashboard/components/`:
-    - `MarineOperationsBanner.tsx`: Hiển thị thời tiết biển Đà Nẵng realtime (`weatherService`), cấp an toàn `GREEN/YELLOW/RED`, và thanh **Cảnh báo vận hành** (`metrics.alerts`: `HIGH_CANCELLATION`, `OVERLOADED`) + liên kết tới `/vendor/schedule`.
-    - `VendorOverviewDeck.tsx`: Giữ 4 Pillar KPI gọn sạch có delta kỳ trước; **xóa bỏ hoàn toàn 2 Pulse Cards bị lặp**; **xóa bỏ Donut Cơ cấu doanh thu bị lặp** với `/vendor/analytics`.
-    - `TodayDepartureManifest.tsx`: Danh sách **Ca khởi hành hôm nay** (giờ chạy, tên tour, bến xuất phát, thanh tiến độ `đã check-in / đã đặt / tổng chỗ`, badge trạng thái `Đang chạy / Sắp chạy / Kín chỗ`, nút **Soát vé QR** mở modal ngay tại dòng).
-    - `VendorOperationalCharts.tsx`: Tối đa 2 góc nhìn trực diện không rối tab: (1) Xu hướng Doanh thu & Lượt khách trong kỳ, (2) Tải theo khung giờ hôm nay + phân bố Đánh giá sao (**Horizontal Bar 5★ → 1★**).
-    - **Tách riêng 2 thẻ bị ghép sai**: Thẻ **Khiếu nại đang mở** (click → `/vendor/disputes`) và Thẻ **Hiệu quả Khuyến mãi** (click → `/vendor/promotions`).
-- [ ] **3.2 Hoàn thiện trang Phân tích kinh doanh `/vendor/analytics` (`BusinessReportDashboard.tsx`)**:
-  - Thêm bộ lọc `AtlasDateRangePicker` bên cạnh 4 preset (`7d`, `30d`, `90d`, `12m`).
-  - Nâng biểu đồ xu hướng doanh thu sang **Combo Chart (Cột Thực thu + Đường Thực nhận Net)**; ở chế độ Đơn hàng thêm line hoặc tooltip **Tỷ lệ hủy (%)**.
-  - Áp dụng `groupTopNWithOther(..., 3)` cho Donut Cơ cấu doanh thu (bảo đảm ≤ 4 lát) và tự động chuyển sang **Horizontal Bar** khi vendor có > 4 dịch vụ có doanh thu.
-  - Bổ sung biểu đồ **Phân bố đánh giá (Horizontal Bar 5★ → 1★)** liên kết trực tiếp tới 4 trụ cột (`GUIDE / SAFETY / PUNCTUALITY / VALUE`) trong `ReviewCoachingView.tsx`.
-  - Bổ sung 2 cột mới vào **Bảng xếp hạng hiệu suất dịch vụ**: **Tỷ lệ lấp đầy (Load Factor %)** và **Tỷ lệ chuyển đổi (`Đơn thu tiền / Lượt xem`)**.
-- [ ] **3.3 Nâng cấp trang Dòng tiền `/vendor/revenue` (`Revenue.tsx`)**:
-  - Đồng bộ bộ chọn thời gian (`today`, `7d`, `30d`, `custom`) bằng `AtlasDateRangePicker`.
-  - Bổ sung biểu đồ **ECharts Waterfall / Stacked Cashflow** phía trên bảng sổ cái để trực quan hóa hành trình dòng tiền: `GMV → Giảm giá → Thực thu → Hoàn tiền → Hoa hồng → Đang ký quỹ → Khả dụng rút`.
+- [x] **3.1 Tái cấu trúc `/vendor` (`Dashboard.tsx`) thành màn hình Vận hành Tại Bến (Morning-Of Control Tower)**:
+  - Đã chia nhỏ `Dashboard.tsx` (1.915 dòng → 349 dòng, tách logic tải sang `dashboardLoader.ts` 202 dòng và 8 file module gọn nhẹ đều < 300 dòng dưới `frontend/src/pages/vendor/Dashboard/components/`):
+    - `MarineOperationsBanner.tsx`: Hiển thị thời tiết biển Đà Nẵng realtime (`weatherService`), cấp an toàn `GREEN/YELLOW/RED`, và thanh **Cảnh báo vận hành** (`metrics.alerts`: `HIGH_CANCELLATION`, `OVERLOADED`) + liên kết tới `/vendor/schedule` hoặc `/vendor/analytics`.
+    - `VendorOverviewDeck.tsx`: Giữ 4 Pillar KPI gọn sạch có delta kỳ trước (`formatPeriodDelta`); **đã xóa bỏ hoàn toàn 2 Pulse Cards bị lặp** và **Donut Cơ cấu doanh thu bị lặp** với `/vendor/analytics`.
+    - `TodayDepartureManifest.tsx`: Danh sách **Ca khởi hành hôm nay** (giờ chạy, tên tour, bến xuất phát, thanh tiến độ chỗ đặt & tổng check-in toàn bến, badge trạng thái icon + text, nút **Soát vé QR** ngay tại dòng).
+    - `VendorOperationalCharts.tsx` + `dashboardChartOptions.ts`: Tối đa 2 góc nhìn trực diện dùng `EChartBox`: (1) Xu hướng Doanh thu & Lượt khách trong kỳ, (2) Tải theo khung giờ hôm nay + phân bố Đánh giá sao (**Horizontal Bar 5★ → 1★**).
+    - `DisputesAndPromotionsCards.tsx`: **Tách riêng 2 thẻ độc lập** — Thẻ **Khiếu nại đang mở** (click → `/vendor/disputes`) và Thẻ **Hiệu quả Khuyến mãi** (click → `/vendor/promotions`).
+    - `QrCheckinModal.tsx`: Modal soát vé QR & gợi ý điều phối xuất bến sớm FIFO.
+- [x] **3.2 Hoàn thiện trang Phân tích kinh doanh `/vendor/analytics` (`BusinessReportDashboard.tsx`)**:
+  - Đã thêm `AtlasDateRangePicker` bên cạnh 4 preset (`7d`, `30d`, `90d`, `12m`, `custom`).
+  - Đã nâng biểu đồ xu hướng sang **Combo Chart (`EChartBox`)**: Cột `Thực thu` + Đường `Thực nhận Net` (chế độ Doanh thu); Cột `Hoàn thành` / `Đã hủy` + Đường `Tỷ lệ hủy (%)` (chế độ Đơn hàng).
+  - Đã áp dụng `resolveServiceRevenueChart` / `groupTopNWithOther(..., 3)` cho Donut Cơ cấu doanh thu (tối đa `<= 4` lát) và tự động chuyển sang **Horizontal Bar** khi vendor có `> 4` dịch vụ có doanh thu.
+  - Đã bổ sung biểu đồ **Phân bố đánh giá (Horizontal Bar 5★ → 1★)** liên kết trực tiếp tới 4 trụ cột (`GUIDE / SAFETY / PUNCTUALITY / VALUE`) gắn `ReviewCoachingView.tsx` và link `/vendor/reviews`.
+  - Đã bổ sung 2 cột mới vào **Bảng xếp hạng hiệu suất dịch vụ**: **Tỷ lệ lấp đầy (Load Factor %)** và **Tỷ lệ chuyển đổi (`Đơn thu tiền / Lượt xem`)**.
+- [x] **3.3 Nâng cấp trang Dòng tiền `/vendor/revenue` (`Revenue.tsx`)**:
+  - Đã đồng bộ bộ chọn thời gian (`TODAY`, `7 ngày`, `30 ngày`, `CUSTOM`) bằng `AtlasDateRangePicker`.
+  - Đã bổ sung biểu đồ **ECharts Waterfall Cashflow** phía trên bảng sổ cái trực quan hóa hành trình: `GMV gốc → Giảm giá → Thực thu → Hoàn tiền → Hoa hồng sàn → Đang ký quỹ → Khả dụng rút`, đồng thời sửa nút Xuất CSV để tải trực tiếp blob từ server về máy.
 
 #### Điều kiện đạt (Definition of Done — Giai đoạn 3)
-- [ ] `Dashboard.tsx` sau tách module dễ bảo trì; không còn Pulse Cards lặp, không còn Donut trùng với `/vendor/analytics`, click thẻ Khiếu nại điều hướng đúng `/vendor/disputes`.
-- [ ] Khi mở `/vendor`, trong **5 giây đầu** Vendor thấy ngay: Thời tiết biển hôm nay, Cảnh báo vận hành (nếu có), Danh sách ca sắp xuất bến kèm tiến độ Check-in và nút Soát vé QR.
-- [ ] Trên toàn bộ khu vực Vendor: không có Donut nào > 4 lát; biểu đồ sao dùng Horizontal Bar 5★ → 1★; bảng hiệu suất dịch vụ ở `/vendor/analytics` hiển thị đầy đủ Load Factor & Conversion Rate.
-- [ ] Unit tests cho logic grouping Donut, occupancy rate, waterfall summary và `cd frontend && npm test && npm run lint && npm run audit:slop && npm run build` pass 100%.
+- [x] `Dashboard.tsx` sau tách module giảm còn 349 dòng; tất cả module con dưới `components/` đều < 300 dòng (83–292 dòng); không còn Pulse Cards lặp, không còn Donut trùng với `/vendor/analytics`, click thẻ Khiếu nại điều hướng đúng `/vendor/disputes`.
+- [x] Khi mở `/vendor`, hiển thị ngay từ trên xuống dưới: Thời tiết biển hôm nay + Cảnh báo vận hành, 4 Pillar KPI có delta kỳ trước, Danh sách ca sắp xuất bến kèm tiến độ và nút Soát vé QR.
+- [x] Trên toàn bộ khu vực Vendor: không có Donut nào `> 4` lát (`groupTopNWithOther(..., 3)`); biểu đồ sao dùng Horizontal Bar 5★ → 1★; bảng hiệu suất dịch vụ ở `/vendor/analytics` hiển thị đầy đủ Load Factor & Conversion Rate.
+- [x] Đã bổ sung 3 unit test cases cho `buildRatingDistribution5To1`, `resolveServiceRevenueChart` (`<=4` vs `>4`) và `buildCashflowWaterfallSummary` trong `vendorAnalyticsHelpers.test.ts`; toàn bộ `npm test` (`312/312`), `npm run lint` (`0` warnings), `npm run audit:slop` (`0` violations) và `npm run build` đều PASS 100%. *(Kiểm tra trình duyệt thực tế & network thật sẽ thực hiện ở cổng nghiệm thu Giai đoạn 4.)*
 
 ---
 

@@ -2,9 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   bucketHourlyCapacity,
+  buildCashflowWaterfallSummary,
   buildContinuousDailyTrend,
+  buildRatingDistribution5To1,
   clampOccupancyRate,
   parseTimeToMinutes,
+  resolveServiceRevenueChart,
 } from "../vendorAnalyticsHelpers.ts";
 
 describe("vendorAnalyticsHelpers — continuous daily trend & 30d completeness", () => {
@@ -92,5 +95,81 @@ describe("vendorAnalyticsHelpers — minute-accurate hourly bucketing & occupanc
     assert.equal(clampOccupancyRate(0, 20), 0);
     assert.equal(clampOccupancyRate(15, 20), 75);
     assert.equal(clampOccupancyRate(25, 20), 100);
+  });
+});
+
+describe("vendorAnalyticsHelpers — Phase 3 rating bars, service breakdown mode & cashflow waterfall", () => {
+  it("buildRatingDistribution5To1 always outputs 5★ down to 1★ buckets accurately", () => {
+    const empty = buildRatingDistribution5To1([]);
+    assert.deepEqual(empty.map((b) => b.star), [5, 4, 3, 2, 1]);
+    assert.ok(empty.every((b) => b.count === 0 && b.percentage === 0));
+
+    const dist = buildRatingDistribution5To1([5, 5, 4, 3, 2, 1, 4.7, 5]);
+    assert.deepEqual(dist.map((b) => b.star), [5, 4, 3, 2, 1]);
+    assert.equal(dist[0].count, 4); // three 5s + 4.7 rounded to 5
+    assert.equal(dist[0].percentage, 50);
+    assert.equal(dist[1].count, 1);
+    assert.equal(dist[2].count, 1);
+    assert.equal(dist[3].count, 1);
+    assert.equal(dist[4].count, 1);
+  });
+
+  it("resolveServiceRevenueChart keeps donut (<=4 slices) for <=4 services and switches to horizontal_bar for >4 services", () => {
+    const fourServices = [
+      { name: "Dù bay", rev: 5_000_000 },
+      { name: "Jetski", rev: 3_000_000 },
+      { name: "Lặn san hô", rev: 2_000_000 },
+      { name: "SUP", rev: 0 },
+    ];
+    const smallModel = resolveServiceRevenueChart(fourServices, (s) => s.name, (s) => s.rev);
+    assert.equal(smallModel.mode, "donut");
+    assert.equal(smallModel.donutSlices.length, 3);
+    assert.equal(smallModel.totalRevenue, 10_000_000);
+
+    const sixServices = [
+      { name: "A", rev: 6_000_000 },
+      { name: "B", rev: 4_000_000 },
+      { name: "C", rev: 3_000_000 },
+      { name: "D", rev: 2_000_000 },
+      { name: "E", rev: 1_500_000 },
+      { name: "F", rev: 500_000 },
+    ];
+    const largeModel = resolveServiceRevenueChart(sixServices, (s) => s.name, (s) => s.rev);
+    assert.equal(largeModel.mode, "horizontal_bar");
+    assert.equal(largeModel.positiveCount, 6);
+    assert.equal(largeModel.donutSlices.length, 4);
+    assert.equal(
+      largeModel.donutSlices.reduce((sum, s) => sum + s.value, 0),
+      17_000_000,
+    );
+    assert.equal(largeModel.sortedBars[0].label, "A");
+  });
+
+  it("buildCashflowWaterfallSummary computes accurate 7-step cashflow bases and netAfterDeductions", () => {
+    const summary = buildCashflowWaterfallSummary({
+      gmv: 20_000_000,
+      discount: 1_000_000,
+      collectedCash: 19_000_000,
+      refunds: 2_000_000,
+      commission: 1_700_000,
+      inEscrow: 4_500_000,
+      available: 10_800_000,
+    });
+
+    assert.equal(summary.steps.length, 7);
+    assert.deepEqual(
+      summary.steps.map((s) => s.key),
+      ["gmv", "discount", "collectedCash", "refunds", "commission", "inEscrow", "available"],
+    );
+    assert.equal(summary.steps[0].barValue, 20_000_000);
+    assert.equal(summary.steps[1].base, 19_000_000);
+    assert.equal(summary.steps[1].barValue, 1_000_000);
+    assert.equal(summary.steps[3].base, 17_000_000);
+    assert.equal(summary.steps[3].barValue, 2_000_000);
+    assert.equal(summary.steps[4].base, 15_300_000);
+    assert.equal(summary.steps[4].barValue, 1_700_000);
+    assert.equal(summary.netAfterDeductions, 15_300_000);
+    assert.equal(summary.steps[5].barValue, 4_500_000);
+    assert.equal(summary.steps[6].barValue, 10_800_000);
   });
 });

@@ -5,6 +5,7 @@ import type {
 } from "../../../services/vendorReportService";
 import {
   enumerateIsoDates,
+  groupTopNWithOther,
   type IsoDateRange,
 } from "../../../utils/analyticsDateRange";
 
@@ -26,6 +27,65 @@ export interface HourlyCapacitySlotInput {
   time?: string;
   booked: number;
   capacity: number;
+}
+
+export interface RatingBarBucket {
+  star: 5 | 4 | 3 | 2 | 1;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface ServiceRevenueSlice {
+  label: string;
+  value: number;
+  isOther: boolean;
+  percentage: number;
+}
+
+export interface ServiceRevenueBarItem {
+  label: string;
+  value: number;
+  percentage: number;
+}
+
+export interface ServiceRevenueChartModel {
+  mode: "donut" | "horizontal_bar";
+  donutSlices: ServiceRevenueSlice[];
+  sortedBars: ServiceRevenueBarItem[];
+  totalRevenue: number;
+  positiveCount: number;
+}
+
+export interface CashflowWaterfallInput {
+  gmv: number;
+  discount: number;
+  collectedCash: number;
+  refunds: number;
+  commission: number;
+  inEscrow: number;
+  available: number;
+}
+
+export interface CashflowWaterfallStep {
+  key:
+    | "gmv"
+    | "discount"
+    | "collectedCash"
+    | "refunds"
+    | "commission"
+    | "inEscrow"
+    | "available";
+  label: string;
+  base: number;
+  barValue: number;
+  signedAmount: number;
+  kind: "total" | "subtotal" | "deduction" | "escrow" | "available";
+}
+
+export interface CashflowWaterfallSummary {
+  steps: CashflowWaterfallStep[];
+  netAfterDeductions: number;
 }
 
 /**
@@ -127,4 +187,168 @@ export function bucketHourlyCapacity(
       orders: 0,
       revenue: 0,
     }));
+}
+
+/**
+ * Build explicit 5-star down to 1-star rating distribution buckets
+ * for Horizontal Bar charts (preserving every tier 5★ -> 1★ cleanly).
+ */
+export function buildRatingDistribution5To1(
+  ratings: readonly number[],
+): RatingBarBucket[] {
+  const counts: Record<5 | 4 | 3 | 2 | 1, number> = {
+    5: 0,
+    4: 0,
+    3: 0,
+    2: 0,
+    1: 0,
+  };
+  let validCount = 0;
+
+  for (const raw of ratings) {
+    if (!Number.isFinite(raw)) continue;
+    const clamped = Math.min(5, Math.max(1, Math.round(raw))) as 5 | 4 | 3 | 2 | 1;
+    counts[clamped] += 1;
+    validCount += 1;
+  }
+
+  const stars: readonly (5 | 4 | 3 | 2 | 1)[] = [5, 4, 3, 2, 1];
+  return stars.map((star) => ({
+    star,
+    label: `${star} sao`,
+    count: counts[star],
+    percentage: validCount > 0 ? Math.round((counts[star] / validCount) * 1000) / 10 : 0,
+  }));
+}
+
+/**
+ * Resolve service revenue distribution: Donut capped at <= 4 slices for <= 4 positive
+ * services, automatically switching to horizontal bars when > 4 positive services exist.
+ */
+export function resolveServiceRevenueChart<T>(
+  items: readonly T[],
+  getLabel: (item: T) => string,
+  getValue: (item: T) => number,
+): ServiceRevenueChartModel {
+  const positive = items
+    .map((item) => ({
+      label: getLabel(item),
+      value: Math.round(Number(getValue(item)) || 0),
+    }))
+    .filter((entry) => Number.isFinite(entry.value) && entry.value > 0)
+    .sort((a, b) => b.value - a.value);
+
+  const totalRevenue = positive.reduce((sum, entry) => sum + entry.value, 0);
+  const grouped = groupTopNWithOther(
+    positive,
+    (entry) => entry.label,
+    (entry) => entry.value,
+    3,
+    "Các dịch vụ khác",
+  );
+
+  const donutSlices: ServiceRevenueSlice[] = grouped.map((slice) => ({
+    label: slice.label,
+    value: slice.value,
+    isOther: slice.isOther,
+    percentage: totalRevenue > 0 ? Math.round((slice.value / totalRevenue) * 1000) / 10 : 0,
+  }));
+
+  const sortedBars: ServiceRevenueBarItem[] = positive.map((entry) => ({
+    label: entry.label,
+    value: entry.value,
+    percentage: totalRevenue > 0 ? Math.round((entry.value / totalRevenue) * 1000) / 10 : 0,
+  }));
+
+  return {
+    mode: positive.length > 4 ? "horizontal_bar" : "donut",
+    donutSlices,
+    sortedBars,
+    totalRevenue,
+    positiveCount: positive.length,
+  };
+}
+
+/**
+ * Build exact 7-step Cashflow Waterfall series for ECharts stacked bridge chart:
+ * GMV -> Giảm giá -> Thực thu -> Hoàn tiền -> Hoa hồng -> Đang ký quỹ -> Khả dụng rút.
+ */
+export function buildCashflowWaterfallSummary(
+  input: CashflowWaterfallInput,
+): CashflowWaterfallSummary {
+  const gmv = Math.max(0, Math.round(Number(input.gmv) || 0));
+  const discount = Math.max(0, Math.round(Number(input.discount) || 0));
+  const collectedCash = Math.max(0, Math.round(Number(input.collectedCash) || 0));
+  const refunds = Math.max(0, Math.round(Number(input.refunds) || 0));
+  const commission = Math.max(0, Math.round(Number(input.commission) || 0));
+  const inEscrow = Math.max(0, Math.round(Number(input.inEscrow) || 0));
+  const available = Math.max(0, Math.round(Number(input.available) || 0));
+
+  const discountGap = gmv > collectedCash ? gmv - collectedCash : discount;
+  const afterRefunds = collectedCash - refunds;
+  const netAfterDeductions = afterRefunds - commission;
+
+  const steps: CashflowWaterfallStep[] = [
+    {
+      key: "gmv",
+      label: "GMV gốc",
+      base: 0,
+      barValue: gmv,
+      signedAmount: gmv,
+      kind: "total",
+    },
+    {
+      key: "discount",
+      label: "Giảm giá",
+      base: Math.max(0, gmv - discountGap),
+      barValue: discountGap,
+      signedAmount: -discountGap,
+      kind: "deduction",
+    },
+    {
+      key: "collectedCash",
+      label: "Thực thu",
+      base: 0,
+      barValue: collectedCash,
+      signedAmount: collectedCash,
+      kind: "subtotal",
+    },
+    {
+      key: "refunds",
+      label: "Hoàn tiền",
+      base: Math.max(0, Math.min(collectedCash, afterRefunds)),
+      barValue: refunds,
+      signedAmount: -refunds,
+      kind: "deduction",
+    },
+    {
+      key: "commission",
+      label: "Hoa hồng sàn",
+      base: Math.max(0, Math.min(Math.max(0, afterRefunds), Math.max(0, netAfterDeductions))),
+      barValue: commission,
+      signedAmount: -commission,
+      kind: "deduction",
+    },
+    {
+      key: "inEscrow",
+      label: "Đang ký quỹ",
+      base: 0,
+      barValue: inEscrow,
+      signedAmount: inEscrow,
+      kind: "escrow",
+    },
+    {
+      key: "available",
+      label: "Khả dụng rút",
+      base: 0,
+      barValue: available,
+      signedAmount: available,
+      kind: "available",
+    },
+  ];
+
+  return {
+    steps,
+    netAfterDeductions,
+  };
 }

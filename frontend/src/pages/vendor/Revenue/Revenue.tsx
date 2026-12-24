@@ -2,33 +2,41 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { vendorSettlementService } from '../../../services/vendorSettlementService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
 import { vendorProfileService, type VendorProfileDto } from '../../../services/vendorProfileService';
-import { vendorReportService, type VendorCashflowItemDto } from '../../../services/vendorReportService';
-import { addDaysIso, formatVietnamIsoDate } from '../../../utils/analyticsDateRange';
-import { 
-  Printer, 
-  Download, 
-  Search, 
-  RotateCcw, 
-  X, 
-  Wallet, 
-  ArrowUpRight, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle
+import {
+  vendorReportService,
+  type RevenueReportItemDto,
+  type VendorCashflowItemDto,
+} from '../../../services/vendorReportService';
+import { getPresetDateRange, type IsoDateRange } from '../../../utils/analyticsDateRange';
+import { buildCashflowWaterfallSummary } from '../utils/vendorAnalyticsHelpers';
+import {
+  Printer,
+  Download,
+  Search,
+  RotateCcw,
+  X,
+  Wallet,
+  ArrowUpRight,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { SettlementStatementDocument } from './SettlementStatementDocument';
-import { 
-  AtlasPageHeader, 
-  AtlasMetricCard, 
+import {
+  AtlasPageHeader,
+  AtlasMetricCard,
   AtlasSegmentedTabs,
-  AtlasBadge, 
+  AtlasBadge,
   AtlasButton,
-  AtlasPagination
+  AtlasPagination,
 } from '../../../components/vendor/atlas/AtlasDesignSystem';
+import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
+import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
+import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
 import { toast } from '../../../store/useToastStore';
 import { formatDisplayCode } from '../../../utils/displayCode';
 
-export type TimeRangeFilter = 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME';
+export type TimeRangeFilter = 'TODAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 
 export interface CashflowTransaction {
   id: string;
@@ -73,53 +81,48 @@ export interface SettlementPeriod {
   itemsCount: number;
 }
 
+function formatCompactAxis(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return '0';
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} tỷ`;
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (abs >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return String(value);
+}
+
 export function Revenue() {
-  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('THIS_MONTH');
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('MONTH');
+  const [range, setRange] = useState<IsoDateRange>(() => getPresetDateRange('30d'));
   const [activeTab, setActiveTab] = useState<'ALL' | 'AVAILABLE' | 'ESCROW' | 'REFUNDED' | 'SETTLEMENTS'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Raw DB data
   const [cashflowItems, setCashflowItems] = useState<VendorCashflowItemDto[]>([]);
+  const [revenueItems, setRevenueItems] = useState<RevenueReportItemDto[]>([]);
   const [eligibleBalance, setEligibleBalance] = useState(0);
   const [settlementPeriods, setSettlementPeriods] = useState<SettlementPeriod[]>([]);
   const [vendorProfile, setVendorProfile] = useState<VendorProfileDto | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const getCashflowDateWindow = useCallback((range: TimeRangeFilter) => {
-    const to = formatVietnamIsoDate();
-    if (range === 'TODAY') {
-      return { from: to, to };
-    }
-    if (range === 'THIS_WEEK') {
-      const anchor = new Date(`${to}T00:00:00Z`);
-      const dayOfWeek = anchor.getUTCDay() || 7;
-      return { from: addDaysIso(to, -(dayOfWeek - 1)), to };
-    }
-    if (range === 'THIS_MONTH') {
-      return { from: `${to.slice(0, 7)}-01`, to };
-    }
-    // ALL_TIME bounded safely within backend TimeRange 3660-day cap (5 years)
-    return { from: addDaysIso(to, -1825), to };
-  }, []);
-
   useEffect(() => {
-    vendorProfileService.getProfile().then((p) => {
-      setVendorProfile(p);
-    }).catch(() => {});
+    vendorProfileService
+      .getProfile()
+      .then((p) => {
+        setVendorProfile(p);
+      })
+      .catch(() => {});
   }, []);
 
-  // Fetch live cashflow ledger & settlements from Backend SSOT (0 N+1)
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const { from, to } = getCashflowDateWindow(timeRange);
-      const [cashflowRes, eligibleRes, settleRes] = await Promise.allSettled([
-        vendorReportService.getCashflowLedger(from, to),
+      const [cashflowRes, revenueRes, eligibleRes, settleRes] = await Promise.allSettled([
+        vendorReportService.getCashflowLedger(range.from, range.to),
+        vendorReportService.getRevenueReport(range.from, range.to, 'day'),
         vendorPayoutService.getEligibleSettlements(),
         vendorSettlementService.getSettlements({ size: 20 }),
       ]);
@@ -128,16 +131,17 @@ export function Revenue() {
         setLoadError('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra kết nối và thử lại.');
       }
 
-      if (cashflowRes.status === 'fulfilled' && cashflowRes.value?.items) {
-        setCashflowItems(cashflowRes.value.items);
-      } else {
-        setCashflowItems([]);
-      }
+      setCashflowItems(
+        cashflowRes.status === 'fulfilled' && cashflowRes.value?.items ? cashflowRes.value.items : [],
+      );
+      setRevenueItems(
+        revenueRes.status === 'fulfilled' && revenueRes.value?.items ? revenueRes.value.items : [],
+      );
 
       if (eligibleRes.status === 'fulfilled') {
         const totalEligible = (eligibleRes.value || []).reduce(
           (acc, c) => acc + (Number(c.remainingEligibleBalance) || 0),
-          0
+          0,
         );
         setEligibleBalance(totalEligible);
       } else {
@@ -156,8 +160,11 @@ export function Revenue() {
             commissionRate: grossAmt > 0 ? commAmt / grossAmt : 0,
             commissionAmount: commAmt,
             netAmount: Number(s.netPayableAmount) || 0,
-            payoutDate: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'Đã thanh toán ngân hàng' : 'Đang xử lý đối soát',
-            status: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'PAID' : 'PENDING',
+            payoutDate:
+              s.status === 'PAID' || s.status === 'FINALIZED'
+                ? 'Đã thanh toán ngân hàng'
+                : 'Đang xử lý đối soát',
+            status: s.status === 'PAID' || s.status === 'FINALIZED' ? 'PAID' : 'PENDING',
             itemsCount: 0,
           };
         });
@@ -170,10 +177,10 @@ export function Revenue() {
     } finally {
       setIsLoading(false);
     }
-  }, [timeRange, getCashflowDateWindow]);
+  }, [range]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {
@@ -210,26 +217,144 @@ export function Revenue() {
     });
   }, [cashflowItems]);
 
+  const reportSummary = useMemo(() => {
+    return revenueItems.reduce(
+      (acc, r) => ({
+        gmv: acc.gmv + (Number(r.gmv) || 0),
+        discount: acc.discount + (Number(r.discountAmount) || 0),
+        collectedCash: acc.collectedCash + (Number(r.collectedCash) || 0),
+        refunds: acc.refunds + (Number(r.refunds) || 0),
+        commission: acc.commission + (Number(r.platformCommission) || 0),
+        netPayout: acc.netPayout + (Number(r.netVendorPayout) || 0),
+      }),
+      { gmv: 0, discount: 0, collectedCash: 0, refunds: 0, commission: 0, netPayout: 0 },
+    );
+  }, [revenueItems]);
+
   const metrics = useMemo(() => {
     const valid = timeFilteredTransactions.filter((t) => t.status !== 'REFUNDED');
-    const gross = valid.reduce((acc, t) => acc + t.grossAmount, 0);
-    const net = valid.reduce((acc, t) => acc + t.netAmount, 0);
-    const commission = valid.reduce((acc, t) => acc + t.commissionAmount, 0);
+    const ledgerGross = valid.reduce((acc, t) => acc + t.grossAmount, 0);
+    const ledgerNet = valid.reduce((acc, t) => acc + t.netAmount, 0);
+    const ledgerComm = valid.reduce((acc, t) => acc + t.commissionAmount, 0);
+    const ledgerRefunds = timeFilteredTransactions
+      .filter((t) => t.status === 'REFUNDED')
+      .reduce((acc, t) => acc + t.grossAmount, 0);
+
+    const gross = revenueItems.length > 0 ? Math.round(reportSummary.collectedCash) : ledgerGross;
+    const net = revenueItems.length > 0 ? Math.round(reportSummary.netPayout) : ledgerNet;
+    const commission = revenueItems.length > 0 ? Math.round(reportSummary.commission) : ledgerComm;
+    const refunds = revenueItems.length > 0 ? Math.round(reportSummary.refunds) : ledgerRefunds;
+    const gmv = revenueItems.length > 0 ? Math.round(reportSummary.gmv) : ledgerGross + refunds;
+    const discount = revenueItems.length > 0 ? Math.round(reportSummary.discount) : 0;
 
     const inEscrow = timeFilteredTransactions
       .filter((t) => t.status === 'ESCROW')
       .reduce((acc, t) => acc + t.netAmount, 0);
 
     return {
+      gmv,
+      discount,
       gross,
       net,
       commission,
+      refunds,
       available: eligibleBalance,
       inEscrow,
     };
-  }, [timeFilteredTransactions, eligibleBalance]);
+  }, [timeFilteredTransactions, eligibleBalance, revenueItems.length, reportSummary]);
 
-  // Filtered table rows based on activeTab and searchQuery
+  const waterfallSummary = useMemo(
+    () =>
+      buildCashflowWaterfallSummary({
+        gmv: metrics.gmv,
+        discount: metrics.discount,
+        collectedCash: metrics.gross,
+        refunds: metrics.refunds,
+        commission: metrics.commission,
+        inEscrow: metrics.inEscrow,
+        available: metrics.available,
+      }),
+    [metrics],
+  );
+
+  const waterfallOption = useMemo<EChartsOption>(() => {
+    const steps = waterfallSummary.steps;
+    const colorMap: Record<string, string> = {
+      total: DANASEA_CHART_COLORS.teal,
+      subtotal: DANASEA_CHART_COLORS.primary,
+      deduction: DANASEA_CHART_COLORS.rose,
+      escrow: DANASEA_CHART_COLORS.amber,
+      available: DANASEA_CHART_COLORS.emerald,
+    };
+
+    return {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: { type: 'shadow' },
+        backgroundColor: '#0f172a',
+        borderWidth: 0,
+        textStyle: { color: '#f8fafc', fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const step = first?.dataIndex != null ? steps[first.dataIndex] : undefined;
+          if (!step) return '';
+          const sign = step.signedAmount < 0 ? '-' : '';
+          return `<div style="font-weight:700;margin-bottom:3px">${step.label}</div><div>Giá trị: <strong>${sign}${Math.abs(step.signedAmount).toLocaleString('vi-VN')} đ</strong></div>`;
+        },
+      },
+      grid: { top: 28, right: 16, bottom: 28, left: 54 },
+      xAxis: {
+        type: 'category',
+        data: steps.map((s) => s.label),
+        axisLine: { lineStyle: { color: '#cbd5e1' } },
+        axisLabel: { color: '#334155', fontSize: 11.5, fontWeight: 600, hideOverlap: true },
+      },
+      yAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: '#f1f5f9' } },
+        axisLabel: { color: '#64748b', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },
+      },
+      series: [
+        {
+          name: 'Mốc nền',
+          type: 'bar',
+          stack: 'cashflow',
+          silent: true,
+          itemStyle: { borderColor: 'transparent', color: 'transparent' },
+          emphasis: { itemStyle: { borderColor: 'transparent', color: 'transparent' } },
+          data: steps.map((s) => s.base),
+        },
+        {
+          name: 'Dòng tiền',
+          type: 'bar',
+          stack: 'cashflow',
+          barMaxWidth: 42,
+          label: {
+            show: true,
+            position: 'top',
+            color: '#0f172a',
+            fontSize: 11,
+            fontWeight: 600,
+            formatter: (params: { dataIndex: number }) => {
+              const s = steps[params.dataIndex];
+              if (!s || s.barValue === 0) return '0';
+              return `${s.signedAmount < 0 ? '-' : ''}${formatCompactAxis(s.barValue)}`;
+            },
+          },
+          data: steps.map((s) => ({
+            value: s.barValue,
+            itemStyle: {
+              color: colorMap[s.kind] ?? DANASEA_CHART_COLORS.primary,
+              borderRadius: [5, 5, 0, 0],
+            },
+          })),
+        },
+      ],
+    };
+  }, [waterfallSummary]);
+
   const filteredRows = useMemo(() => {
     if (activeTab === 'SETTLEMENTS') return [];
 
@@ -247,7 +372,6 @@ export function Revenue() {
     });
   }, [timeFilteredTransactions, activeTab, searchQuery]);
 
-  // Tab counts
   const countAvailable = timeFilteredTransactions.filter((t) => t.status === 'AVAILABLE').length;
   const countEscrow = timeFilteredTransactions.filter((t) => t.status === 'ESCROW').length;
   const countRefunded = timeFilteredTransactions.filter((t) => t.status === 'REFUNDED').length;
@@ -255,32 +379,46 @@ export function Revenue() {
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const paginatedRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
+  const handleSelectPreset = (nextPreset: 'TODAY' | 'WEEK' | 'MONTH') => {
+    setTimeRange(nextPreset);
+    setCurrentPage(1);
+    setRange(
+      nextPreset === 'TODAY'
+        ? getPresetDateRange('today')
+        : nextPreset === 'WEEK'
+          ? getPresetDateRange('7d')
+          : getPresetDateRange('30d'),
+    );
+  };
+
+  const handleCustomRange = (nextRange: IsoDateRange) => {
+    setTimeRange('CUSTOM');
+    setCurrentPage(1);
+    setRange(nextRange);
+  };
+
   const handleExportCSV = async () => {
-    if (filteredRows.length === 0) {
-      toast.error('Không có dữ liệu giao dịch để xuất file CSV.');
-      return;
-    }
-
-    const now = new Date();
-    const toDateStr = now.toISOString().slice(0, 10);
-    let fromDateStr = toDateStr;
-    if (timeRange === 'THIS_WEEK') {
-      const dayOfWeek = now.getDay() || 7;
-      const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1);
-      fromDateStr = startOfWeek.toISOString().slice(0, 10);
-    } else if (timeRange === 'THIS_MONTH') {
-      fromDateStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-    } else if (timeRange === 'ALL_TIME') {
-      fromDateStr = new Date(now.getTime() - 90 * 86400000).toISOString().slice(0, 10);
-    }
-
     try {
-      // 1. Try server-side official report export
-      await vendorReportService.exportReport('revenue', fromDateStr, toDateStr, 'day');
+      const blob = await vendorReportService.exportReport('revenue', range.from, range.to, 'day');
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      try {
+        link.href = url;
+        link.download = `DANASEA_DOANH_THU_${range.from}_${range.to}.csv`;
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
       toast.success('Đã tải báo cáo doanh thu chính thức từ hệ thống!');
       return;
     } catch {
-      // 2. Fallback to client-side formatted CSV
+      if (filteredRows.length === 0) {
+        toast.error('Không có dữ liệu giao dịch để xuất file CSV.');
+        return;
+      }
+
       const csvRows = [
         ['Mã Giao Dịch', 'Thời Gian', 'Dịch Vụ', 'Khách Hàng', 'Số Lượng', 'Doanh Thu Gộp', 'Khấu Trừ Sàn', 'Thực Nhận', 'Trạng Thái Dòng Tiền'],
         ...filteredRows.map((item) => [
@@ -301,7 +439,7 @@ export function Revenue() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `DANASEA_DONG_TIEN_${timeRange}_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `DANASEA_DONG_TIEN_${range.from}_${range.to}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -313,27 +451,22 @@ export function Revenue() {
   return (
     <>
       <div className="w-full max-w-[1400px] mx-auto px-6 py-5 space-y-5 print:hidden">
-        {/* 1. Header Toolbar with Time Range Switcher */}
         <AtlasPageHeader
           title="Doanh thu & Dòng tiền đối tác"
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Time Range Selector */}
               <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70 text-xs font-medium text-slate-600">
                 {(
                   [
                     { id: 'TODAY', label: 'Hôm nay' },
-                    { id: 'THIS_WEEK', label: 'Tuần này' },
-                    { id: 'THIS_MONTH', label: 'Tháng này' },
-                    { id: 'ALL_TIME', label: 'Tất cả' },
+                    { id: 'WEEK', label: '7 ngày' },
+                    { id: 'MONTH', label: '30 ngày' },
                   ] as const
                 ).map((r) => (
                   <button
                     key={r.id}
-                    onClick={() => {
-                      setTimeRange(r.id);
-                      setCurrentPage(1);
-                    }}
+                    type="button"
+                    onClick={() => handleSelectPreset(r.id)}
                     className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                       timeRange === r.id
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
@@ -344,6 +477,13 @@ export function Revenue() {
                   </button>
                 ))}
               </div>
+
+              <AtlasDateRangePicker
+                from={range.from}
+                to={range.to}
+                onChange={handleCustomRange}
+                compact
+              />
 
               <AtlasButton
                 variant="outline"
@@ -357,7 +497,7 @@ export function Revenue() {
               <AtlasButton
                 variant="primary"
                 size="md"
-                onClick={handleExportCSV}
+                onClick={() => void handleExportCSV()}
                 icon={<Download className="w-4 h-4" />}
               >
                 Xuất CSV
@@ -366,7 +506,7 @@ export function Revenue() {
           }
         />
 
-        {/* 2. Atlas 4-Card Cashflow & Revenue Strip */}
+        {/* 4-Card Cashflow & Revenue Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <AtlasMetricCard
             label="Doanh thu thực nhận (Net)"
@@ -397,9 +537,56 @@ export function Revenue() {
           />
         </div>
 
-        {/* 3. Unified Card Container: Cashflow Ledger (Atlas Standard Table Layout) */}
+        {/* ECharts Cashflow Waterfall Bridge */}
+        <section
+          aria-label="Biểu đồ hành trình dòng tiền đối tác"
+          className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Hành trình dòng tiền: GMV → Giảm giá → Thực thu → Hoàn tiền → Hoa hồng → Ký quỹ → Khả dụng
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                Kỳ lọc {range.from} → {range.to} · Thực nhận sau khấu trừ:{' '}
+                <strong className="text-emerald-700">
+                  {waterfallSummary.netAfterDeductions.toLocaleString('vi-VN')} đ
+                </strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D6F]" />
+                GMV / Thực thu
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]" />
+                Khấu trừ & Hoàn
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]" />
+                Đang ký quỹ
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#10B981]" />
+                Khả dụng rút
+              </span>
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="w-full h-[250px] rounded-xl bg-slate-100 animate-pulse" />
+          ) : (
+            <EChartBox
+              option={waterfallOption}
+              className="w-full h-[250px]"
+              ariaLabel="Biểu đồ thác nước dòng tiền đối tác từ GMV đến số dư khả dụng rút"
+            />
+          )}
+        </section>
+
+        {/* Cashflow Ledger Table */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col">
-          {/* Card Head: Segmented Tabs */}
           <div className="p-4 sm:p-5 border-b border-slate-100">
             <AtlasSegmentedTabs<typeof activeTab>
               activeTab={activeTab}
@@ -417,10 +604,8 @@ export function Revenue() {
             />
           </div>
 
-          {/* Conditional Rendering: Cashflow Ledger vs Period History Table */}
           {activeTab !== 'SETTLEMENTS' ? (
             <>
-              {/* Card Toolbar */}
               <div className="p-3.5 border-b border-slate-100 bg-[#fbfcfd] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[260px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -436,7 +621,9 @@ export function Revenue() {
                   />
                   {searchQuery && (
                     <button
+                      type="button"
                       onClick={() => setSearchQuery('')}
+                      aria-label="Xóa từ khóa tìm kiếm"
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -445,11 +632,12 @@ export function Revenue() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setActiveTab('ALL');
                     setCurrentPage(1);
-                    loadData();
+                    void loadData();
                     toast.success('Đã làm mới sổ cái dòng tiền!');
                   }}
                   className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer shrink-0"
@@ -459,7 +647,6 @@ export function Revenue() {
                 </button>
               </div>
 
-              {/* Table Body */}
               <div className="overflow-x-auto flex-1 scrollbar-thin">
                 <table className="w-full text-left text-sm border-collapse table-auto">
                   <thead>
@@ -492,7 +679,7 @@ export function Revenue() {
                           <div className="flex flex-col items-center justify-center gap-3 max-w-sm mx-auto">
                             <AlertCircle className="w-7 h-7 text-rose-500 stroke-[1.5]" />
                             <p className="text-sm font-medium text-slate-700">{loadError}</p>
-                            <AtlasButton variant="outline" size="sm" onClick={loadData}>
+                            <AtlasButton variant="outline" size="sm" onClick={() => void loadData()}>
                               Thử lại
                             </AtlasButton>
                           </div>
@@ -548,7 +735,6 @@ export function Revenue() {
                 </table>
               </div>
 
-              {/* Pagination */}
               <AtlasPagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -559,7 +745,6 @@ export function Revenue() {
               />
             </>
           ) : (
-            /* Period History Table (Kỳ đối soát định kỳ) */
             <div className="overflow-x-auto flex-1 scrollbar-thin">
               <table className="w-full text-left text-sm border-collapse table-auto">
                 <thead>
@@ -601,6 +786,7 @@ export function Revenue() {
                         </td>
                         <td className="py-4 px-4 text-center">
                           <button
+                            type="button"
                             onClick={() => setShowPrintModal(true)}
                             className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer"
                           >
@@ -626,7 +812,6 @@ export function Revenue() {
         </div>
       </div>
 
-      {/* Print Statement Modal */}
       {showPrintModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div
@@ -639,6 +824,7 @@ export function Revenue() {
                 Biên bản đối soát & Quyết toán tài chính
               </h3>
               <button
+                type="button"
                 onClick={() => setShowPrintModal(false)}
                 className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                 aria-label="Đóng biên bản"
@@ -650,7 +836,7 @@ export function Revenue() {
             <SettlementStatementDocument
               cycle={{
                 code: settlementPeriods[0]?.code || '#SET-CURRENT',
-                dateRange: settlementPeriods[0]?.dateRange || new Date().toISOString().slice(0, 10),
+                dateRange: settlementPeriods[0]?.dateRange || `${range.from} – ${range.to}`,
                 grossAmount: metrics.gross,
                 commissionAmount: metrics.commission,
                 netAmount: metrics.net,
