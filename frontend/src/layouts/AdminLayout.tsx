@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Outlet, useLocation, Navigate, Link, useNavigate } from 'react-router-dom';
-import { FlaskConical, Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
+import { Outlet, useLocation, Navigate, useNavigate } from 'react-router-dom';
+import { Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useAuthHydrated } from '../hooks/useAuthHydrated';
 import { buildUnauthenticatedAuthState } from '../services/sessionEvents';
@@ -107,11 +107,7 @@ export function AdminLayout() {
     };
   }, [mobileOpen]);
 
-  const isDev = Boolean(import.meta.env.DEV);
-  const demoParam = new URLSearchParams(location.search).get('demo') === '1';
   const accessResult = evaluateAdminAccess({
-    isDev,
-    demoParam,
     user,
     isAuthenticated,
     token,
@@ -152,7 +148,6 @@ export function AdminLayout() {
     }
   }
 
-  const demo = accessResult.allowed && accessResult.reason === 'demo';
   const page = adminPages.find(item => item.to === location.pathname) ?? adminPages[0];
   const isExpanded = mobileOpen || isPinned;
   const desktopWidth = resolveDesktopSidebarWidth(isPinned);
@@ -296,8 +291,6 @@ export function AdminLayout() {
         <div className="p-3 border-t border-slate-200/80 flex flex-col gap-2 shrink-0">
           <AdminAccount
             user={user}
-            token={token}
-            demo={demo}
             isExpanded={isExpanded}
             onNavigate={closeOverlays}
           />
@@ -321,7 +314,7 @@ export function AdminLayout() {
         style={{ marginLeft: 0 }}
         inert={mobileOpen || undefined}
       >
-        {!demo && user && user.role !== 'ADMIN' && (
+        {user && user.role !== 'ADMIN' && (
           <div className="admin-role-context" role="status">
             <ShieldAlert size={17} />
             <span>Phiên hiện tại mang vai trò <strong>{user.role === 'VENDOR' ? 'Đối tác (Vendor)' : 'Khách hàng'}</strong>. Dữ liệu Admin vẫn yêu cầu quyền do Backend kiểm tra.</span>
@@ -351,37 +344,6 @@ export function AdminLayout() {
               </div>
 
               <div className="admin-main-header-right">
-                {demo ? (
-                  <div className="admin-demo-toggle-cluster">
-                    <span
-                      className="admin-demo-pill"
-                      title="Dữ liệu mẫu độc lập. Thao tác chỉ thay đổi bản xem thử, không ảnh hưởng dữ liệu thật."
-                      aria-label="Chế độ Demo Mode: Bật"
-                    >
-                      <span className="admin-demo-pulse-dot" />
-                      DEMO MODE: Bật
-                    </span>
-                    <Link
-                      to={location.pathname}
-                      className="admin-demo-toggle-btn admin-demo-toggle-btn--off"
-                      title="Tắt chế độ xem trước, chuyển về dữ liệu hệ thống"
-                    >
-                      Tắt
-                    </Link>
-                  </div>
-                ) : (
-                  isDev && (
-                    <Link
-                      to={`${location.pathname}?demo=1`}
-                      className="admin-demo-toggle-btn admin-demo-toggle-btn--on"
-                      title="Bật chế độ xem trước với dữ liệu mẫu độc lập"
-                    >
-                      <FlaskConical size={14} aria-hidden="true" />
-                      Bật dữ liệu mẫu
-                    </Link>
-                  )
-                )}
-
                 {(location.pathname === '/admin' || location.pathname === '/admin/') && (
                   <div className="admin-time-segmented" role="group" aria-label="Kỳ thống kê">
                     <button

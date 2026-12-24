@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { ChevronDown, FileSearch, Filter, Search } from 'lucide-react';
-import { MOCK_ADMIN_SERVICES, MOCK_ADMIN_CATEGORIES, MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import { adminServiceApprovalService, getAdminServiceError } from '../../../services/adminServiceApprovalService';
 import { adminVendorService } from '../../../services/adminVendorService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
@@ -11,7 +9,6 @@ import { AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
-  applyServiceDecision,
   excludeDraftServices,
   filterServices,
   type ServiceDecisionKind,
@@ -25,18 +22,15 @@ import './ServiceApproval.css';
 function mapResultToRecord(
   s: AdminServiceResult,
   vendorMap?: Map<string, string>,
-  categoryMap?: Map<string, string>,
-  demo = false
+  categoryMap?: Map<string, string>
 ): ServiceRecord {
   const thumb = (s.images && s.images[0]?.url) || '';
   const vendorName =
     vendorMap?.get(s.vendorId) ||
-    (demo ? MOCK_ADMIN_VENDORS.find(v => v.id === s.vendorId)?.businessName : undefined) ||
     (s.vendorId ? `Đối tác #${formatDisplayCode(s.vendorId, 'VEN')}` : 'Chưa liên kết đối tác');
 
   const categoryName =
     categoryMap?.get(s.categoryId) ||
-    (demo ? MOCK_ADMIN_CATEGORIES.find(c => c.id === s.categoryId)?.name : undefined) ||
     'Hoạt động biển';
 
   return {
@@ -72,17 +66,9 @@ function mapResultToRecord(
 }
 
 export function ServiceApproval() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
-  const [review, setReview] = useState<ServiceReviewState>(() => ({
-    services: demo ? excludeDraftServices(MOCK_ADMIN_SERVICES) : [],
-    timeline: [],
-  }));
-  const [categories, setCategories] = useState<Pick<Category, 'id' | 'name'>[]>(() =>
-    demo ? MOCK_ADMIN_CATEGORIES : []
-  );
-  const [loading, setLoading] = useState(() => !demo);
+  const [review, setReview] = useState<ServiceReviewState>({ services: [] });
+  const [categories, setCategories] = useState<Pick<Category, 'id' | 'name'>[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -99,8 +85,6 @@ export function ServiceApproval() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     const controller = new AbortController();
 
@@ -142,7 +126,7 @@ export function ServiceApproval() {
         setCategories(loadedCategories);
 
         const mapped = excludeDraftServices(servicesRes.value)
-          .map(s => mapResultToRecord(s, vendorMap, categoryMap, demo))
+          .map(s => mapResultToRecord(s, vendorMap, categoryMap))
           .sort((a, b) => {
             const isPendingA = a.status === 'PENDING_APPROVAL' || (a.status as string) === 'PENDING_REVIEW';
             const isPendingB = b.status === 'PENDING_APPROVAL' || (b.status as string) === 'PENDING_REVIEW';
@@ -152,7 +136,7 @@ export function ServiceApproval() {
             const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
             return timeB - timeA;
           });
-        setReview({ services: mapped, timeline: [] });
+        setReview({ services: mapped });
         setLoading(false);
       })
       .catch(err => {
@@ -166,7 +150,7 @@ export function ServiceApproval() {
       isMounted = false;
       controller.abort();
     };
-  }, [demo]);
+  }, []);
 
   const visibleServices = review.services;
   const selected = visibleServices.find(service => service.id === selectedId);
@@ -218,29 +202,6 @@ export function ServiceApproval() {
 
   const confirmDecision = async () => {
     if (!selected || !decisionOpen) return;
-
-    if (demo) {
-      const action = {
-        serviceId: selected.id,
-        kind: decisionKind,
-        reason: decisionKind === 'reject' ? rejectReason : '',
-        note: adminNote,
-        at: new Date().toISOString(),
-      };
-
-      setReview(prev => applyServiceDecision(prev, action, demo));
-      setDecisionOpen(false);
-
-      const message =
-        decisionKind === 'approve'
-          ? `Đã phê duyệt xuất bản tour "${selected.name}" trong bản demo. Dịch vụ chuyển sang ACTIVE.`
-          : decisionKind === 'pause'
-          ? `Đã tạm ngưng mở bán tour "${selected.name}" trong bản demo.`
-          : `Đã ghi nhận từ chối tour "${selected.name}" trong bản demo.`;
-
-      setNotice(message);
-      return;
-    }
 
     try {
       setIsSubmitting(true);
@@ -318,7 +279,7 @@ export function ServiceApproval() {
                 <select
                   className="admin-select-input"
                   value={categoryFilter}
-                  disabled={!demo && categories.length === 0}
+                  disabled={categories.length === 0}
                   onChange={e => {
                     setCategoryFilter(e.target.value);
                     setCurrentPage(1);
@@ -478,7 +439,7 @@ export function ServiceApproval() {
         )}
 
         <div className="admin-services-list-footer">
-          Hiển thị {filtered.length} dịch vụ {demo ? 'biển mẫu · Chi tiết mở trong ngăn bên riêng, giữ nguyên vị trí danh sách.' : 'từ hệ thống cơ sở dữ liệu DANASEA.'}
+          Hiển thị {filtered.length} dịch vụ từ hệ thống cơ sở dữ liệu DANASEA.
         </div>
       </section>
 
@@ -496,49 +457,18 @@ export function ServiceApproval() {
           selected && (
             <div className="admin-services-drawer-footer">
               <p>
-                {demo
-                  ? 'Thao tác demo chỉ lưu trong phiên này. Tải lại trang sẽ khôi phục dữ liệu mẫu ban đầu.'
-                  : 'Phê duyệt sẽ xuất bản dịch vụ lên cổng khách hàng. Từ chối sẽ gửi phản hồi lý do cho đối tác.'}
+                Phê duyệt sẽ xuất bản dịch vụ lên cổng khách hàng. Từ chối sẽ gửi phản hồi lý do cho đối tác.
               </p>
               <div className="admin-services-drawer-buttons">
                 {selected.status === 'ACTIVE' ? (
-                  demo ? (
-                    <>
-                      <AdminButton
-                        disabled={isSubmitting}
-                        variant="secondary"
-                        onClick={() => initiateDecision('pause')}
-                      >
-                        Tạm ngưng mở bán (demo)
-                      </AdminButton>
-                      <AdminButton
-                        disabled={isSubmitting}
-                        variant="primary"
-                        onClick={() => initiateDecision('approve')}
-                      >
-                        Cập nhật phê duyệt (demo)
-                      </AdminButton>
-                    </>
-                  ) : (
-                    <span className="text-sm font-semibold text-emerald-800 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-300 inline-flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                      Dịch vụ đã phê duyệt &amp; Đang mở bán
-                    </span>
-                  )
+                  <span className="text-sm font-semibold text-emerald-800 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-300 inline-flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    Dịch vụ đã phê duyệt &amp; Đang mở bán
+                  </span>
                 ) : selected.status === 'PAUSED' ? (
-                  demo ? (
-                    <AdminButton
-                      disabled={isSubmitting}
-                      variant="primary"
-                      onClick={() => initiateDecision('approve')}
-                    >
-                      Kích hoạt mở bán lại (demo)
-                    </AdminButton>
-                  ) : (
-                    <span className="text-sm font-semibold text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-300">
-                      Dịch vụ đang tạm ngưng mở bán
-                    </span>
-                  )
+                  <span className="text-sm font-semibold text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-300">
+                    Dịch vụ đang tạm ngưng mở bán
+                  </span>
                 ) : selected.status === 'DRAFT' ? (
                   <span className="text-sm font-semibold text-slate-600 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200">
                     Bản nháp đối tác · Chưa gửi duyệt
@@ -571,8 +501,6 @@ export function ServiceApproval() {
             <ServiceDetail
               key={selected.id}
               service={selected}
-              timeline={demo ? review.timeline.filter(e => e.serviceId === selected.id) : []}
-              demo={demo}
               adminNote={adminNote}
               onAdminNoteChange={setAdminNote}
             />
@@ -589,11 +517,9 @@ export function ServiceApproval() {
         title={
           decisionKind === 'approve'
             ? 'Xác nhận Phê duyệt & Xuất bản Tour'
-            : decisionKind === 'pause'
-            ? 'Xác nhận Tạm ngưng mở bán'
             : 'Xác nhận Từ chối Thẩm định'
         }
-        description={demo ? "Chỉ cập nhật dữ liệu mẫu trong phiên xem thử demo; không gửi thông báo hay ảnh hưởng CSDL thật." : "Thao tác sẽ cập nhật trực tiếp trạng thái dịch vụ trên hệ thống."}
+        description="Thao tác sẽ cập nhật trực tiếp trạng thái dịch vụ trên hệ thống."
         footer={
           <>
             <AdminButton disabled={isSubmitting} onClick={() => setDecisionOpen(false)}>Quay lại</AdminButton>
@@ -606,8 +532,6 @@ export function ServiceApproval() {
                 ? 'Đang xử lý...'
                 : decisionKind === 'approve'
                 ? 'Xác nhận xuất bản (ACTIVE)'
-                : decisionKind === 'pause'
-                ? 'Xác nhận tạm ngưng (PAUSED)'
                 : 'Xác nhận từ chối (REJECTED)'}
             </AdminButton>
           </>
@@ -645,12 +569,6 @@ export function ServiceApproval() {
             </p>
           )}
 
-          {decisionKind === 'pause' && (
-            <p>
-              Dịch vụ sẽ chuyển sang trạng thái <strong>PAUSED (Tạm ngưng)</strong>. Các ca đặt mới sẽ bị tạm ngưng cho đến khi điều kiện biển an toàn trở lại.
-            </p>
-          )}
-
           {decisionKind === 'reject' && (
             <div>
               <label className="admin-field">
@@ -668,9 +586,7 @@ export function ServiceApproval() {
           )}
 
           <p className="admin-detail-note">
-            {demo
-              ? 'Thao tác mô phỏng an toàn, không thực hiện thay đổi dữ liệu trên máy chủ hoặc dịch vụ thanh toán.'
-              : 'Thao tác sẽ cập nhật trực tiếp trạng thái dịch vụ trong cơ sở dữ liệu hệ thống.'}
+            Thao tác sẽ cập nhật trực tiếp trạng thái dịch vụ trong cơ sở dữ liệu hệ thống.
           </p>
         </div>
       </AdminDialog>

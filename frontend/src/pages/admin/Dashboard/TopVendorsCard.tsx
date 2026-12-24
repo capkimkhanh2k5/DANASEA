@@ -8,13 +8,11 @@ interface TopVendorsCardProps {
   vendors?: TopVendorItem[] | null;
   loading: boolean;
   rangeLabel: string;
-  demo?: boolean;
 }
 
-export function TopVendorsCard({ vendors, loading, rangeLabel, demo = false }: TopVendorsCardProps) {
+export function TopVendorsCard({ vendors, loading, rangeLabel }: TopVendorsCardProps) {
   const items = (vendors ?? []).filter(v => v.revenue > 0);
   const empty = !loading && items.length === 0;
-  const demoSuffix = demo ? '&demo=1' : '';
 
   return (
     <section className="admin-card admin-dashboard-ranking-block" aria-label="Top 5 đối tác theo doanh thu">
@@ -28,7 +26,7 @@ export function TopVendorsCard({ vendors, loading, rangeLabel, demo = false }: T
             {rangeLabel} · Đóng góp thị phần, lấp đầy slot & tỷ lệ hủy · Nhấn để xem báo cáo đối tác
           </p>
         </div>
-        <Link to={`/admin/reports${demo ? '?demo=1' : ''}`} className="admin-button admin-button--text">
+        <Link to="/admin/reports" className="admin-button admin-button--text">
           Xem toàn bộ đối tác
           <ArrowUpRight size={14} aria-hidden="true" />
         </Link>
@@ -53,7 +51,7 @@ export function TopVendorsCard({ vendors, loading, rangeLabel, demo = false }: T
 
             return (
               <Link
-                to={`/admin/reports?vendorId=${encodeURIComponent(item.vendorId)}${demoSuffix}`}
+                to={`/admin/reports?vendorId=${encodeURIComponent(item.vendorId)}`}
                 className="admin-ranking-row admin-ranking-row--link"
                 key={item.vendorId}
               >

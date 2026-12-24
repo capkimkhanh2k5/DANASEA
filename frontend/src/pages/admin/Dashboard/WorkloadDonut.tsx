@@ -6,13 +6,10 @@ import { formatNumber, formatWorkloadPercent, type OperationCounts, workloadGrou
 interface WorkloadDonutProps {
   counts?: OperationCounts;
   loading: boolean;
-  demo?: boolean;
 }
 
-export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutProps) {
+export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
   const navigate = useNavigate();
-
-  const href = (path: string) => `${path}${demo ? '?demo=1' : ''}`;
 
   const groups = workloadGroups
     .map(g => {
@@ -83,7 +80,7 @@ export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutPr
                 type="button"
                 role="listitem"
                 className="admin-priority-queue-row"
-                onClick={() => navigate(href(item.path))}
+                onClick={() => navigate(item.path)}
                 title={`${item.actionLabel} (${item.isUnknown ? 'Chưa xác định' : `${item.count} mục`})`}
               >
                 <div className="admin-priority-queue-top">

@@ -425,7 +425,7 @@ export function AdminDocumentPreviewModal({
               <h3>Khung xem trước minh họa</h3>
               <p className="admin-doc-viewer-empty-name">{title}</p>
               <p className="admin-doc-viewer-empty-desc">
-                Đây là tài liệu minh họa trong dữ liệu mẫu. Chưa có tệp hình ảnh trực tuyến được tải lên từ hồ sơ.
+                Chưa có tệp hình ảnh trực tuyến được tải lên từ hồ sơ.
               </p>
             </div>
           ) : null}

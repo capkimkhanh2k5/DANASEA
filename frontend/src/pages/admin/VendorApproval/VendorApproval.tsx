@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { ChevronDown, Eye, Search, SlidersHorizontal } from 'lucide-react';
-import { MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import { adminVendorService, getAdminVendorError } from '../../../services/adminVendorService';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
 import { BADGE_TIER_VALUES, getBadgeTierLabel, getBadgeTierTone, normalizeBadgeTier } from '../../../utils/badgeTier';
@@ -9,7 +7,7 @@ import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { AdminDocumentPreviewModal } from '../../../components/admin/AdminDocumentPreviewModal';
-import { applyVendorDecision, filterVendors, formatTaxCode, type VendorRecord, type VendorReviewState } from './vendorApprovalModel';
+import { filterVendors, formatTaxCode, type VendorRecord } from './vendorApprovalModel';
 import { VendorProfile, VendorStatus } from './VendorProfile';
 import './VendorApproval.css';
 
@@ -41,10 +39,8 @@ function mapVendorResponseToRecord(v: AdminVendorResponse): VendorRecord {
 }
 
 export function VendorApproval() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-  const [review, setReview] = useState<VendorReviewState>(() => ({ vendors: demo ? MOCK_ADMIN_VENDORS : [], timeline: [] }));
-  const [loading, setLoading] = useState(() => !demo);
+  const [vendors, setVendors] = useState<VendorRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -63,14 +59,12 @@ export function VendorApproval() {
   const profileReqIdRef = useRef(0);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     adminVendorService.getVendors({ page: 0, size: 50 })
       .then(res => {
         if (!isMounted) return;
         const mapped = (res.content || []).map(mapVendorResponseToRecord);
-        setReview({ vendors: mapped, timeline: [] });
+        setVendors(mapped);
         setLoading(false);
       })
       .catch(err => {
@@ -83,9 +77,9 @@ export function VendorApproval() {
     return () => {
       isMounted = false;
     };
-  }, [demo]);
+  }, []);
 
-  const visibleVendors = review.vendors;
+  const visibleVendors = vendors;
   const selected = visibleVendors.find(vendor => vendor.id === selectedId);
   const filtered = useMemo(() => filterVendors(visibleVendors, search, status, tierFilter), [visibleVendors, search, status, tierFilter]);
   const count = (value: string) => visibleVendors.filter(vendor => vendor.verificationStatus === value).length;
@@ -114,25 +108,20 @@ export function VendorApproval() {
     setPreviewUrl('');
     setDrawerOpen(true);
 
-    if (!demo) {
-      try {
-        const full = await adminVendorService.getVendor(vendor.id);
-        if (full && profileReqIdRef.current === reqId) {
-          setReview(prev => ({
-            ...prev,
-            vendors: prev.vendors.map(v => v.id === vendor.id ? {
-              ...v,
-              documents: full.documents || [],
-              bankName: full.bankName || v.bankName,
-              bankAccountNumber: full.bankAccountNumber || v.bankAccountNumber,
-              bankAccountHolder: full.bankAccountHolder || v.bankAccountHolder,
-              address: full.address || v.address,
-            } : v)
-          }));
-        }
-      } catch (err) {
-        console.error('Không thể tải chi tiết chứng từ đối tác:', err);
+    try {
+      const full = await adminVendorService.getVendor(vendor.id);
+      if (full && profileReqIdRef.current === reqId) {
+        setVendors(prev => prev.map(v => v.id === vendor.id ? {
+          ...v,
+          documents: full.documents || [],
+          bankName: full.bankName || v.bankName,
+          bankAccountNumber: full.bankAccountNumber || v.bankAccountNumber,
+          bankAccountHolder: full.bankAccountHolder || v.bankAccountHolder,
+          address: full.address || v.address,
+        } : v));
       }
+    } catch (err) {
+      console.error('Không thể tải chi tiết chứng từ đối tác:', err);
     }
   };
 
@@ -141,13 +130,10 @@ export function VendorApproval() {
     try {
       setIsSubmitting(true);
       await adminVendorService.approveVendorDocument(selected.id, docId);
-      setReview(prev => ({
-        ...prev,
-        vendors: prev.vendors.map(v => v.id === selected.id ? {
-          ...v,
-          documents: v.documents?.map(d => d.id === docId ? { ...d, status: 'APPROVED' } : d)
-        } : v)
-      }));
+      setVendors(prev => prev.map(v => v.id === selected.id ? {
+        ...v,
+        documents: v.documents?.map(d => d.id === docId ? { ...d, status: 'APPROVED' } : d)
+      } : v));
       setNotice('Đã phê duyệt chứng từ.');
     } catch (err) {
       setNotice(getAdminVendorError(err, 'Lỗi khi phê duyệt chứng từ.'));
@@ -161,13 +147,10 @@ export function VendorApproval() {
     try {
       setIsSubmitting(true);
       await adminVendorService.rejectVendorDocument(selected.id, docId, reason || 'Chứng từ chưa đạt yêu cầu');
-      setReview(prev => ({
-        ...prev,
-        vendors: prev.vendors.map(v => v.id === selected.id ? {
-          ...v,
-          documents: v.documents?.map(d => d.id === docId ? { ...d, status: 'REJECTED' } : d)
-        } : v)
-      }));
+      setVendors(prev => prev.map(v => v.id === selected.id ? {
+        ...v,
+        documents: v.documents?.map(d => d.id === docId ? { ...d, status: 'REJECTED' } : d)
+      } : v));
       setNotice('Đã từ chối chứng từ và yêu cầu bổ sung.');
     } catch (err) {
       setNotice(getAdminVendorError(err, 'Lỗi khi từ chối chứng từ.'));
@@ -181,34 +164,20 @@ export function VendorApproval() {
       setNotice('Vui lòng nhập lý do từ chối bắt buộc để thông báo cho đối tác.');
       return;
     }
-    if (demo) {
-      const action = { vendorId: selected.id, kind: decision, note, at: new Date().toISOString() };
-      setReview(previous => applyVendorDecision(previous, action, demo));
-      setDecisionOpen(false);
-      setNote('');
-      setNotice(`Đã ${decision === 'approve' ? 'cập nhật phê duyệt' : 'ghi nhận từ chối'} cho ${selected.businessName} trong bản demo.`);
-      return;
-    }
 
     try {
       setIsSubmitting(true);
       if (decision === 'approve') {
         const approved = await adminVendorService.approveVendor(selected.id);
-        setReview(prev => ({
-          ...prev,
-          vendors: prev.vendors.map(v => v.id === selected.id ? {
-            ...v,
-            verificationStatus: 'VERIFIED' as unknown as VendorRecord['verificationStatus'],
-            badgeTier: approved?.badgeTier ? normalizeBadgeTier(approved.badgeTier) : v.badgeTier,
-          } : v)
-        }));
+        setVendors(prev => prev.map(v => v.id === selected.id ? {
+          ...v,
+          verificationStatus: 'VERIFIED' as unknown as VendorRecord['verificationStatus'],
+          badgeTier: approved?.badgeTier ? normalizeBadgeTier(approved.badgeTier) : v.badgeTier,
+        } : v));
         setNotice(`Đã phê duyệt đối tác "${selected.businessName}".`);
       } else {
         await adminVendorService.rejectVendor(selected.id, note || 'Không đạt điều kiện xét duyệt');
-        setReview(prev => ({
-          ...prev,
-          vendors: prev.vendors.map(v => v.id === selected.id ? { ...v, verificationStatus: 'REJECTED' as unknown as VendorRecord['verificationStatus'] } : v)
-        }));
+        setVendors(prev => prev.map(v => v.id === selected.id ? { ...v, verificationStatus: 'REJECTED' as unknown as VendorRecord['verificationStatus'] } : v));
         setNotice(`Đã từ chối duyệt đối tác "${selected.businessName}".`);
       }
       setDecisionOpen(false);
@@ -233,13 +202,10 @@ export function VendorApproval() {
     setIsRetrying(true);
 
     try {
-      if (!demo && selected) {
+      if (selected) {
         const full = await adminVendorService.getVendor(selected.id);
         if (full?.documents && full.documents.length > 0) {
-          setReview(prev => ({
-            ...prev,
-            vendors: prev.vendors.map(v => v.id === selected.id ? { ...v, documents: full.documents || [] } : v)
-          }));
+          setVendors(prev => prev.map(v => v.id === selected.id ? { ...v, documents: full.documents || [] } : v));
 
           const isLicense = documentName.includes('Kinh doanh') || documentName.includes('GPKD');
           const matched = full.documents.find(d => isLicense ? d.docType === 'BUSINESS_LICENSE' : d.docType === 'SAFETY_CERT')
@@ -374,15 +340,15 @@ export function VendorApproval() {
           }
         />
       )}
-      <div className="admin-vendors-list-footer">Hiển thị {filtered.length} hồ sơ {demo ? 'mẫu' : 'từ hệ thống DANASEA'} · Chi tiết mở trong ngăn riêng, giữ nguyên danh sách và bộ lọc.</div>
+      <div className="admin-vendors-list-footer">Hiển thị {filtered.length} hồ sơ từ hệ thống DANASEA · Chi tiết mở trong ngăn riêng, giữ nguyên danh sách và bộ lọc.</div>
     </section>
     {!drawerOpen && <AdminNotice message={notice} onDismiss={() => setNotice(null)} />}
 
     <AdminDialog open={drawerOpen} onClose={() => setDrawerOpen(false)} variant="drawer" title={selected?.businessName || 'Hồ sơ đối tác'} description="Hồ sơ đối tác · Rà soát tính hợp lệ và chứng từ"
-      footer={selected && <div className="admin-drawer-actions admin-vendors-actions"><p>{demo ? 'Thao tác demo chỉ lưu trong phiên này. Tải lại trang sẽ khôi phục dữ liệu mẫu.' : 'Quyết định phê duyệt sẽ cập nhật trạng thái hoạt động thực của đối tác.'}</p>
+      footer={selected && <div className="admin-drawer-actions admin-vendors-actions"><p>Quyết định phê duyệt sẽ cập nhật trạng thái hoạt động thực của đối tác.</p>
         <div><AdminButton disabled={isSubmitting} variant="danger" onClick={() => { setNote(''); setDecision('reject'); setDecisionOpen(true); }}>Từ chối</AdminButton>
           <AdminButton disabled={isSubmitting} variant="primary" onClick={() => { setNote(''); setDecision('approve'); setDecisionOpen(true); }}>{selected.verificationStatus === 'VERIFIED' ? 'Cập nhật phê duyệt' : 'Phê duyệt đối tác'}</AdminButton></div></div>}>
-      {selected && <><VendorProfile key={selected.id} vendor={selected} timeline={demo ? review.timeline.filter(event => event.vendorId === selected.id) : []} demo={demo}
+      {selected && <><VendorProfile key={selected.id} vendor={selected}
         onPreview={(urlOrName, name) => {
           setIsRetrying(false);
           if (urlOrName.startsWith('http')) {
@@ -401,7 +367,7 @@ export function VendorApproval() {
     </AdminDialog>
 
     <AdminDialog open={decisionOpen} onClose={() => setDecisionOpen(false)} title={decision === 'reject' ? 'Xác nhận từ chối' : 'Xác nhận phê duyệt'}
-      description={demo ? 'Chỉ thay đổi dữ liệu mẫu trong phiên hiện tại; không gửi quyết định đến đối tác.' : 'Thao tác sẽ gửi thông báo và cập nhật quyền bán dịch vụ của đối tác.'}
+      description="Thao tác sẽ gửi thông báo và cập nhật quyền bán dịch vụ của đối tác."
       footer={<><AdminButton onClick={() => setDecisionOpen(false)}>Quay lại hồ sơ</AdminButton><AdminButton variant={decision === 'reject' ? 'danger' : 'primary'} disabled={isSubmitting || !selected} onClick={confirmDecision}>
         {isSubmitting ? 'Đang xử lý...' : decision === 'reject' ? 'Xác nhận từ chối' : 'Xác nhận phê duyệt'}</AdminButton></>}>
       <div className="admin-vendors-confirm"><p><strong>{selected?.businessName}</strong></p>

@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Copy,
   Download,
@@ -9,12 +8,10 @@ import {
   Mail,
   Shield,
   UserCheck,
-  UserPlus,
   Users as UsersIcon,
   Search,
 } from 'lucide-react';
 import { formatDisplayCode } from '../../../utils/displayCode';
-import { MOCK_ADMIN_USERS } from '../../../data/adminMockData';
 import { adminUserService, getAdminUserError } from '../../../services/adminUserService';
 import type { Role, User } from '../../../types';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
@@ -27,11 +24,8 @@ import {
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { useAuthStore } from '../../../store/useAuthStore';
 import {
-  createAdminAccount,
   filterUsers,
   getUserInitials,
-  toggleUserLock,
-  updateUserRole,
   usersToCsv,
   type UserEmailFilter,
   type UserRoleFilter,
@@ -76,8 +70,6 @@ function UserAvatarItem({
 }
 
 export function Users() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
   const currentAuthUser = useAuthStore(state => state.user);
 
   const isCurrentUser = (u?: User | null) => {
@@ -93,8 +85,8 @@ export function Users() {
     return false;
   };
 
-  const [users, setUsers] = useState<User[]>(() => demo ? MOCK_ADMIN_USERS : []);
-  const [loading, setLoading] = useState(() => !demo);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRoleFilter>('all');
@@ -111,19 +103,10 @@ export function Users() {
   const [isLockModalOpen, setIsLockModalOpen] = useState(false);
   const [isSubmittingLock, setIsSubmittingLock] = useState(false);
 
-  // Add Admin Modal State
-  const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
-  const [newAdminName, setNewAdminName] = useState('');
-  const [newAdminEmail, setNewAdminEmail] = useState('');
-  const [newAdminPhone, setNewAdminPhone] = useState('');
-  const [addAdminError, setAddAdminError] = useState<string | null>(null);
-
   // Notice
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     const controller = new AbortController();
 
@@ -172,7 +155,7 @@ export function Users() {
       isMounted = false;
       controller.abort();
     };
-  }, [demo]);
+  }, []);
 
   const visibleUsers = users;
 
@@ -215,14 +198,7 @@ export function Users() {
       setNotice('Không thể gán quyền VENDOR trực tiếp: Khách hàng bắt buộc phải gửi đơn Hợp tác doanh nghiệp và được thẩm định qua mục "Duyệt vai trò".');
       return;
     }
-    if (!demo) {
-      setNotice('Hệ thống không hỗ trợ đổi vai trò tài khoản tùy ý. Quy trình chuyển vai trò sang VENDOR phải thông qua "Duyệt vai trò".');
-      return;
-    }
-
-    setUsers(prev => updateUserRole(prev, selectedUser.id, newRole, demo));
-    setSelectedUser(prev => (prev ? { ...prev, role: newRole } : null));
-    setNotice(`Đã chuyển vai trò của tài khoản "${selectedUser.fullName}" sang ${newRole}.`);
+    setNotice('Hệ thống không hỗ trợ đổi vai trò tài khoản tùy ý. Quy trình chuyển vai trò sang VENDOR phải thông qua "Duyệt vai trò".');
   };
 
   const promptLockToggle = (user: User, e?: React.MouseEvent) => {
@@ -241,27 +217,6 @@ export function Users() {
     if (isCurrentUser(lockTarget)) {
       setNotice('Bạn không thể khóa tài khoản của chính mình.');
       setIsLockModalOpen(false);
-      setLockTarget(null);
-      return;
-    }
-    if (demo) {
-      const { updatedList, targetUser, nextLockedState } = toggleUserLock(
-        users,
-        lockTarget.id,
-        lockReason,
-        demo
-      );
-
-      setUsers(updatedList);
-      if (selectedUser?.id === lockTarget.id && targetUser) {
-        setSelectedUser(targetUser);
-      }
-      setIsLockModalOpen(false);
-      setNotice(
-        nextLockedState
-          ? `Đã khóa tài khoản "${lockTarget.fullName}" trong bản demo.`
-          : `Đã mở khóa tài khoản "${lockTarget.fullName}" trong bản demo.`
-      );
       setLockTarget(null);
       return;
     }
@@ -311,36 +266,6 @@ export function Users() {
       setIsLockModalOpen(false);
     } finally {
       setIsSubmittingLock(false);
-    }
-  };
-
-  const handleAddAdminSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!demo) {
-      setAddAdminError('Bật thao tác demo (?demo=1) để thử tạo tài khoản quản trị viên.');
-      return;
-    }
-
-    if (!newAdminName.trim() || !newAdminEmail.trim() || !newAdminPhone.trim()) {
-      setAddAdminError('Vui lòng điền đầy đủ họ tên, email và số điện thoại.');
-      return;
-    }
-
-    const { updatedList, createdUser } = createAdminAccount(
-      users,
-      { fullName: newAdminName, email: newAdminEmail, phone: newAdminPhone },
-      demo
-    );
-
-    setUsers(updatedList);
-    setIsAddAdminOpen(false);
-    setNewAdminName('');
-    setNewAdminEmail('');
-    setNewAdminPhone('');
-    setAddAdminError(null);
-
-    if (createdUser) {
-      setNotice(`Đã tạo tài khoản Quản trị viên mới: ${createdUser.fullName} (${createdUser.email}).`);
     }
   };
 
@@ -433,9 +358,6 @@ export function Users() {
 
             <AdminButton variant="secondary" onClick={handleExportCSV}>
               <Download size={15} aria-hidden="true" /> Xuất CSV
-            </AdminButton>
-            <AdminButton variant="primary" onClick={() => setIsAddAdminOpen(true)}>
-              <UserPlus size={16} aria-hidden="true" /> Thêm Quản trị viên
             </AdminButton>
           </div>
         </div>
@@ -610,7 +532,7 @@ export function Users() {
         )}
 
         <div className="admin-users-list-footer">
-          Hiển thị {filtered.length} tài khoản {demo ? 'mẫu · Mọi thao tác cập nhật vai trò hoặc khóa tài khoản được giới hạn an toàn trong phiên demo.' : 'từ hệ thống cơ sở dữ liệu DANASEA.'}
+          Hiển thị {filtered.length} tài khoản từ hệ thống cơ sở dữ liệu DANASEA.
         </div>
       </section>
 
@@ -743,7 +665,7 @@ export function Users() {
             <section className="admin-detail-section">
               <h4>Thay đổi phân quyền vai trò (Role)</h4>
               <p className="admin-detail-note">
-                Chỉ thay đổi trong phiên demo. Không lưu vào cơ sở dữ liệu hoặc hệ thống xác thực Auth thật.
+                Hệ thống không hỗ trợ đổi vai trò trực tiếp. Chuyển sang VENDOR phải thông qua quy trình "Duyệt vai trò".
               </p>
               <div className="admin-users-role-selector">
                 {[
@@ -789,7 +711,7 @@ export function Users() {
         onClose={() => setIsLockModalOpen(false)}
         variant="modal"
         title={lockTarget?.isLocked ? 'Xác nhận mở khóa tài khoản' : 'Xác nhận khóa tài khoản'}
-        description={demo ? 'Thao tác mô phỏng trong phiên xem thử demo' : 'Thao tác cập nhật trạng thái tài khoản vào hệ thống'}
+        description="Thao tác cập nhật trạng thái tài khoản vào hệ thống"
         footer={
           <>
             <AdminButton disabled={isSubmittingLock} onClick={() => setIsLockModalOpen(false)}>Hủy bỏ</AdminButton>
@@ -826,56 +748,6 @@ export function Users() {
         )}
       </AdminDialog>
 
-      {/* 7. Add Admin Modal */}
-      <AdminDialog
-        open={isAddAdminOpen}
-        onClose={() => setIsAddAdminOpen(false)}
-        variant="modal"
-        title="Thêm Quản trị viên Hệ thống"
-        description="Tạo tài khoản ADMIN có quyền điều hành trong bản demo"
-        footer={
-          <>
-            <AdminButton onClick={() => setIsAddAdminOpen(false)}>Hủy</AdminButton>
-            <AdminButton variant="primary" onClick={handleAddAdminSubmit}>
-              Tạo tài khoản ADMIN
-            </AdminButton>
-          </>
-        }
-      >
-        <form onSubmit={handleAddAdminSubmit} className="admin-users-form-dialog">
-          {addAdminError && <div className="admin-categories-form-error">{addAdminError}</div>}
-          <label className="admin-field">
-            <span>Họ và tên *</span>
-            <input
-              type="text"
-              value={newAdminName}
-              onChange={e => setNewAdminName(e.target.value)}
-              placeholder="VD: Nguyễn Văn Hoàng"
-              required
-            />
-          </label>
-          <label className="admin-field">
-            <span>Email công vụ (@danasea.vn) *</span>
-            <input
-              type="email"
-              value={newAdminEmail}
-              onChange={e => setNewAdminEmail(e.target.value)}
-              placeholder="VD: hoang.admin@danasea.vn"
-              required
-            />
-          </label>
-          <label className="admin-field">
-            <span>Số điện thoại *</span>
-            <input
-              type="tel"
-              value={newAdminPhone}
-              onChange={e => setNewAdminPhone(e.target.value)}
-              placeholder="VD: 0905123456"
-              required
-            />
-          </label>
-        </form>
-      </AdminDialog>
     </div>
   );
 }

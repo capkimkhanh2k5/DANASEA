@@ -72,10 +72,7 @@ export function saveCategory(
   categories: Category[],
   data: CategoryFormData,
   editingId: string | null,
-  demo: boolean
 ): { updatedList: Category[]; savedItem: Category | null } {
-  if (!demo) return { updatedList: categories, savedItem: null };
-
   const now = new Date().toISOString();
   if (editingId) {
     const existing = categories.find(c => c.id === editingId);
@@ -121,17 +118,13 @@ export function saveCategory(
 export function toggleCategoryStatus(
   categories: Category[],
   id: string,
-  demo: boolean
 ): Category[] {
-  if (!demo) return categories;
   return categories.map(c => (c.id === id ? { ...c, isActive: !c.isActive, updatedAt: new Date().toISOString() } : c));
 }
 
 export function deleteCategory(
   categories: Category[],
   id: string,
-  demo: boolean
 ): Category[] {
-  if (!demo) return categories;
   return categories.filter(c => c.id !== id);
 }

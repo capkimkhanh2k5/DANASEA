@@ -10,7 +10,6 @@ interface BadgeQualityCardProps {
   atRiskAlerts?: BadgeRiskAlert[] | null;
   allAlerts?: BadgeRiskAlert[] | null;
   loading: boolean;
-  demo?: boolean;
 }
 
 type AlertFilter = 'ALL' | 'CRITICAL' | 'WARNING';
@@ -37,7 +36,6 @@ export function BadgeQualityCard({
   atRiskAlerts,
   allAlerts,
   loading,
-  demo = false,
 }: BadgeQualityCardProps) {
   const [severityFilter, setSeverityFilter] = useState<AlertFilter>('ALL');
 
@@ -57,8 +55,6 @@ export function BadgeQualityCard({
     return true;
   });
 
-  const demoSuffix = demo ? '&demo=1' : '';
-
   return (
     <section className="admin-card admin-dashboard-ranking-block admin-badge-quality-card" aria-label="Sức khỏe đối tác và trung tâm cảnh báo">
       <div className="admin-dashboard-block-header admin-badge-card-header">
@@ -71,7 +67,7 @@ export function BadgeQualityCard({
             Cơ cấu 3 hạng uy tín & 3 loại cảnh báo vận hành
           </p>
         </div>
-        <Link to={`/admin/vendor-approval${demo ? '?demo=1' : ''}`} className="admin-button admin-button--text admin-badge-manage-link">
+        <Link to="/admin/vendor-approval" className="admin-button admin-button--text admin-badge-manage-link">
           Quản lý đối tác
         </Link>
       </div>
@@ -171,7 +167,7 @@ export function BadgeQualityCard({
                           <AdminBadge tone={issueMeta.tone}>{issueMeta.label}</AdminBadge>
                           {alert.vendorId && (
                             <Link
-                              to={`/admin/reports?vendorId=${encodeURIComponent(alert.vendorId)}${demoSuffix}`}
+                              to={`/admin/reports?vendorId=${encodeURIComponent(alert.vendorId)}`}
                               className="admin-alert-drill-link"
                             >
                               Phân tích

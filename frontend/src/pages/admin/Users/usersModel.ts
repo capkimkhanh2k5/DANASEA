@@ -84,9 +84,7 @@ export function updateUserRole(
   users: User[],
   userId: string,
   newRole: Role,
-  demo: boolean
 ): User[] {
-  if (!demo) return users;
   return users.map(u =>
     u.id === userId
       ? { ...u, role: newRole, updatedAt: new Date().toISOString() }
@@ -97,12 +95,11 @@ export function updateUserRole(
 export function toggleUserLock(
   users: User[],
   userId: string,
-  reason: string,
-  demo: boolean
+  _reason?: string,
 ): { updatedList: User[]; targetUser: User | null; nextLockedState: boolean } {
   const target = users.find(u => u.id === userId);
-  if (!demo || !target) {
-    return { updatedList: users, targetUser: target || null, nextLockedState: target ? !target.isLocked : false };
+  if (!target) {
+    return { updatedList: users, targetUser: null, nextLockedState: false };
   }
 
   const nextLocked = !target.isLocked;
@@ -122,10 +119,7 @@ export function toggleUserLock(
 export function createAdminAccount(
   users: User[],
   input: { fullName: string; email: string; phone: string },
-  demo: boolean
 ): { updatedList: User[]; createdUser: User | null } {
-  if (!demo) return { updatedList: users, createdUser: null };
-
   const now = new Date().toISOString();
   const newAdmin: User = {
     id: `usr-adm-${Date.now()}`,

@@ -34,7 +34,6 @@ interface ExecutiveDigestBannerProps {
   adminTotals?: AdminOverviewTotals | null;
   loading?: boolean;
   unavailable?: boolean;
-  demo?: boolean;
 }
 
 function DeltaPill({
@@ -74,9 +73,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
   adminTotals = null,
   loading = false,
   unavailable = false,
-  demo = false,
 }) => {
-  const demoQuery = demo ? '?demo=1' : '';
   const gmv = metrics.gmv;
   const collected = metrics.revenue;
   const commission = metrics.commission;
@@ -115,7 +112,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={gmv} previous={previousSummary?.gmv} />
           )}
-          <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+          <Link to="/admin/orders" className="admin-digest-card-link admin-digest-card-stretched-link">
             Đơn hàng
           </Link>
         </div>
@@ -129,6 +126,15 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
             <span>Hoa hồng sàn</span>
             <MetricInfoTooltip metricKey="COMMISSION" align="left" />
           </div>
+        </div>
+        <div className="admin-digest-card-value-row">
+          <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
+            <AnimatedKpiCounter
+              value={commission}
+              formatter={formatVnd}
+              unavailable={isFinancialUnavailable}
+            />
+          </div>
           {!isFinancialUnavailable && (
             <span className="admin-digest-period-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
               <span>Take rate {takeRate}%</span>
@@ -136,20 +142,13 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
             </span>
           )}
         </div>
-        <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
-          <AnimatedKpiCounter
-            value={commission}
-            formatter={formatVnd}
-            unavailable={isFinancialUnavailable}
-          />
-        </div>
         <div className="admin-digest-card-foot">
           {isFinancialUnavailable ? (
             <span className="admin-digest-card-sub">Chờ dữ liệu báo cáo</span>
           ) : (
             <DeltaPill current={commission} previous={previousSummary?.commission} />
           )}
-          <Link to={`/admin/reports${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+          <Link to="/admin/reports" className="admin-digest-card-link admin-digest-card-stretched-link">
             Phân tích
           </Link>
         </div>
@@ -177,7 +176,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={payout} previous={previousSummary?.payout} />
           )}
-          <Link to={`/admin/payouts${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+          <Link to="/admin/payouts" className="admin-digest-card-link admin-digest-card-stretched-link">
             Đối soát
           </Link>
         </div>
@@ -209,7 +208,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={refunds} previous={previousSummary?.refunds} inverse />
           )}
-          <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+          <Link to="/admin/orders" className="admin-digest-card-link admin-digest-card-stretched-link">
             Chi tiết
           </Link>
         </div>
@@ -250,7 +249,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
               ? `Hoàn tất ${completionRate}% · ${adminTotals.inProgressOrders} đơn đang xử lý`
               : `${metrics.completed}/${metrics.bookings} đơn hoàn tất`}
           </span>
-          <Link to={`/admin/vendor-approval${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+          <Link to="/admin/vendor-approval" className="admin-digest-card-link admin-digest-card-stretched-link">
             Đối tác
           </Link>
         </div>

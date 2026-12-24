@@ -115,11 +115,12 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
       },
       legend: {
         top: 0,
-        right: 0,
+        left: 'center',
+        itemGap: 18,
         textStyle: { color: '#475569', fontSize: 12 },
       },
       grid: {
-        top: 38,
+        top: 54,
         left: 56,
         right: 56,
         bottom: 28,
@@ -134,6 +135,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
         {
           type: 'value',
           name: barLabel,
+          nameGap: 14,
           nameTextStyle: { color: '#64748B', fontSize: 11, align: 'left' },
           splitLine: { lineStyle: { color: '#F1F5F9' } },
           axisLabel: { color: '#64748B', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },
@@ -141,6 +143,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
         {
           type: 'value',
           name: 'Hoa hồng',
+          nameGap: 14,
           nameTextStyle: { color: '#059669', fontSize: 11, align: 'right' },
           splitLine: { show: false },
           axisLabel: { color: '#059669', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },

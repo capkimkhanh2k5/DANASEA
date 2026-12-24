@@ -1,45 +1,30 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { LogOut, Settings2 } from 'lucide-react';
 import type { User } from '../../types';
-import { useAuthStore } from '../../store/useAuthStore';
 import { logoutSession } from '../../services/sessionService';
-import { markManualLogout } from '../../services/sessionEvents';
 
 interface AdminAccountProps {
   user: Pick<User, 'fullName' | 'role'> | null;
-  token: string | null;
-  demo: boolean;
   isExpanded?: boolean;
   onNavigate: () => void;
 }
 
 export function AdminAccount({
   user,
-  token,
-  demo,
   isExpanded = true,
   onNavigate,
 }: AdminAccountProps) {
   const navigate = useNavigate();
-  const name = demo ? 'Admin xem thử' : user?.fullName || 'Chưa đăng nhập';
+  const name = user?.fullName || 'Chưa đăng nhập';
   const roles = { ADMIN: 'Quản trị viên', VENDOR: 'Đối tác (Vendor)', CUSTOMER: 'Khách hàng' };
-  const role = demo ? 'Dữ liệu mẫu' : user ? roles[user.role] : 'Chưa có phiên Admin';
+  const role = user ? roles[user.role] : 'Chưa có phiên Admin';
   const initials = name.split(' ').filter(Boolean).slice(-2).map(word => word[0]).join('').toUpperCase() || 'AD';
-  const source = demo
-    ? 'Không thay đổi phiên đăng nhập'
-    : token?.startsWith('mock_jwt_token_')
-    ? 'Tài khoản demo từ bộ chuyển phân hệ'
-    : user
+  const source = user
     ? 'Hồ sơ của phiên đăng nhập hiện tại'
     : 'Đăng nhập để xem dữ liệu hệ thống';
 
   const handleLogout = async () => {
-    if (demo) {
-      markManualLogout();
-      useAuthStore.getState().logout();
-    } else {
-      await logoutSession();
-    }
+    await logoutSession();
     onNavigate();
     navigate('/auth', { replace: true });
   };
@@ -58,7 +43,7 @@ export function AdminAccount({
 
         {/* Quick Settings */}
         <Link
-          to={demo ? '/admin/settings?demo=1' : '/admin/settings'}
+          to="/admin/settings"
           onClick={onNavigate}
           className="w-10 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0B5D6F] hover:bg-teal-50 transition-colors"
           title="Cấu hình hệ thống"
@@ -97,14 +82,14 @@ export function AdminAccount({
               {name}
             </span>
             <span className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
-              {role}{!demo && token?.startsWith('mock_jwt_token_') ? ' · Demo' : ''}
+              {role}
             </span>
           </div>
         </div>
 
         {/* Settings button */}
         <Link
-          to={demo ? '/admin/settings?demo=1' : '/admin/settings'}
+          to="/admin/settings"
           onClick={onNavigate}
           className="p-1.5 rounded-lg text-slate-400 hover:text-[#0B5D6F] hover:bg-teal-50 transition-colors shrink-0"
           title="Cấu hình hệ thống"

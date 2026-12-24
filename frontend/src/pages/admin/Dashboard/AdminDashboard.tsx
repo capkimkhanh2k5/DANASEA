@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
-import { ArrowRight, BarChart3, CircleHelp, Download } from 'lucide-react';
+import { Link, useOutletContext } from 'react-router-dom';
+import { BarChart3, CircleHelp, Download } from 'lucide-react';
 import { AdminState } from '../../../components/admin/AdminUI';
 import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
 import { adminDashboardService, getAdminDashboardError } from '../../../services/adminDashboardService';
@@ -39,8 +39,6 @@ function triggerCsvDownload(blob: Blob, filename: string) {
 }
 
 export function AdminDashboard() {
-  const [searchParams] = useSearchParams();
-  const demo = Boolean(import.meta.env.DEV && searchParams.get('demo') === '1');
   const outletCtx = useOutletContext<AdminOutletContext | undefined>();
 
   const defaultRange = useMemo(() => getPresetDateRange('7d'), []);
@@ -51,7 +49,7 @@ export function AdminDashboard() {
   const [exportingType, setExportingType] = useState<AdminExportReportType | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const dashboard = useAdminDashboard(range, demo);
+  const dashboard = useAdminDashboard(range);
   const data = dashboard.data;
   const loading = dashboard.loading;
   const error = dashboard.error;
@@ -69,10 +67,6 @@ export function AdminDashboard() {
   };
 
   const handleQuickExport = async (type: AdminExportReportType) => {
-    if (demo) {
-      setExportError('Chế độ Demo không gọi API xuất file CSV từ máy chủ.');
-      return;
-    }
     setExportingType(type);
     setExportError(null);
     try {
@@ -98,7 +92,7 @@ export function AdminDashboard() {
       {/* Utility Toolbar: Marine Weather + Custom Range Picker + Quick CSV + Deep Reports */}
       <div className="admin-dashboard-utility-bar">
         <div className="admin-dashboard-utility-left">
-          <MarineWeatherPill demo={demo} />
+          <MarineWeatherPill />
           <span className="admin-range-summary-pill">
             Kỳ: <strong>{rangeLabel}</strong>
           </span>
@@ -145,7 +139,7 @@ export function AdminDashboard() {
           </div>
 
           <Link
-            to={`/admin/reports${demo ? '?demo=1' : ''}`}
+            to="/admin/reports"
             className="admin-button admin-button--primary admin-button--compact"
           >
             <BarChart3 size={14} aria-hidden="true" />
@@ -172,17 +166,9 @@ export function AdminDashboard() {
             title="Không thể tải dữ liệu điều khiển"
             description={error}
             action={
-              <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button type="button" onClick={refresh} className="admin-button">
-                  Thử lại
-                </button>
-                {import.meta.env.DEV && !demo && (
-                  <Link to="/admin?demo=1" className="admin-button">
-                    Xem giao diện với dữ liệu demo
-                    <ArrowRight size={13} />
-                  </Link>
-                )}
-              </div>
+              <button type="button" onClick={refresh} className="admin-button">
+                Thử lại
+              </button>
             }
           />
         </section>
@@ -206,7 +192,6 @@ export function AdminDashboard() {
             adminTotals={data?.adminTotals ?? null}
             loading={loading}
             unavailable={revenueUnavailable}
-            demo={demo}
           />
 
           {/* Tầng 2: Combo Chart Xu hướng doanh thu, hoa hồng & hoàn tiền */}
@@ -228,7 +213,6 @@ export function AdminDashboard() {
             <WorkloadDonut
               counts={counts}
               loading={loading}
-              demo={demo}
             />
           </div>
 
@@ -246,7 +230,6 @@ export function AdminDashboard() {
               atRiskAlerts={data?.badgeRiskAlerts}
               allAlerts={data?.allAlerts}
               loading={loading}
-              demo={demo}
             />
           </div>
 
@@ -255,7 +238,6 @@ export function AdminDashboard() {
             vendors={data?.topVendors}
             loading={loading}
             rangeLabel={rangeLabel}
-            demo={demo}
           />
 
           {/* Tầng 6: Domain nâng cao — Cổng thanh toán, Hold hết hạn, Flash Sale & AI Risk */}
@@ -263,7 +245,6 @@ export function AdminDashboard() {
             paymentTelemetry={data?.paymentTelemetry}
             flashSaleSummary={data?.flashSaleSummary}
             loading={loading}
-            demo={demo}
           />
         </>
       )}

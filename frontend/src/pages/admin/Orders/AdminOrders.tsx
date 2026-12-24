@@ -1,16 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, Download, Eye, FileCheck, Search } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  MOCK_ADMIN_MASTER_ORDERS,
-  MOCK_ADMIN_SUB_ORDERS,
-  MOCK_ADMIN_PAYMENTS,
-  MOCK_ADMIN_REFUNDS,
-  MOCK_ADMIN_USERS,
-  MOCK_ADMIN_VENDORS,
-  MOCK_ADMIN_SERVICES,
-  type DemoMasterOrderExtended
-} from '../../../data/adminMockData';
+import { useNavigate } from 'react-router-dom';
 import { adminOrderService, getAdminOrderError } from '../../../services/adminOrderService';
 import { adminUserService } from '../../../services/adminUserService';
 import type { PaymentResponse } from '../../../types/adminOrder';
@@ -26,9 +16,7 @@ import {
   selectOrderPayment,
   matchesOrderStatusTab,
   ordersToCsv,
-  relatedSubOrders,
   resolveEntityDisplayCode,
-  simulateRefund,
   formatDisplayCode,
   type AdminDisplayOrder,
   type AdminDisplaySubOrder,
@@ -66,10 +54,9 @@ function OrderPaymentBadge({ order, payment }: { order: AdminDisplayOrder; payme
   return <AdminBadge tone={tone}>{tone === 'teal' && provider ? `${label} · ${provider}` : label}</AdminBadge>;
 }
 
-function customerContact(order: MasterOrder, user: Pick<AdminUserSummaryDto, 'fullName' | 'phone'> | undefined, demo: boolean) {
-  const demoName = demo ? (order as DemoMasterOrderExtended).customerName : undefined;
+function customerContact(order: AdminDisplayOrder, user: Pick<AdminUserSummaryDto, 'fullName' | 'phone'> | undefined) {
   return {
-    name: demoName || user?.fullName?.trim() || 'Chưa có thông tin',
+    name: user?.fullName?.trim() || order.customerName?.trim() || 'Chưa có thông tin',
     phone: user?.phone?.trim() || 'Chưa có thông tin',
   };
 }
@@ -78,18 +65,12 @@ export function OrderDetailContent({
   master,
   customer,
   subs,
-  demo,
-  simulatedReasons,
-  onRefund,
   payment,
   refund,
 }: {
-  master: MasterOrder;
+  master: AdminDisplayOrder;
   customer: ReturnType<typeof customerContact>;
   subs: AdminDisplaySubOrder[];
-  demo: boolean;
-  simulatedReasons: Record<string, string>;
-  onRefund: (sub: SubOrder) => void;
   payment?: AdminPayment;
   refund?: Refund;
 }) {
@@ -106,7 +87,7 @@ export function OrderDetailContent({
   };
 
   const handleDownloadReceipt = async () => {
-    if (demo || downloadingPdf) return;
+    if (downloadingPdf) return;
     setDownloadingPdf(true);
     setReceiptError(null);
     let objectUrl: string | null = null;
@@ -228,10 +209,8 @@ export function OrderDetailContent({
         ) : (
           <div className="admin-orders-sub-list">
             {subs.map(sub => {
-              const service = MOCK_ADMIN_SERVICES.find(s => s.id === sub.serviceId);
-              const vendor = MOCK_ADMIN_VENDORS.find(v => v.id === sub.vendorId);
-              const serviceTitle = service?.name || `Trải nghiệm #${formatDisplayCode(sub.serviceId, 'SRV')}`;
-              const vendorTitle = vendor?.businessName || `Đối tác #${formatDisplayCode(sub.vendorId, 'VEN')}`;
+              const serviceTitle = `Trải nghiệm #${formatDisplayCode(sub.serviceId, 'SRV')}`;
+              const vendorTitle = `Đối tác #${formatDisplayCode(sub.vendorId, 'VEN')}`;
 
               const subCode = resolveEntityDisplayCode(sub.subOrderCode, sub.id, 'SUB');
               const masterCode = resolveEntityDisplayCode((master as AdminDisplayOrder).orderCode, sub.masterOrderId, 'ORD');
@@ -261,11 +240,6 @@ export function OrderDetailContent({
                     <span>Thành tiền:</span>
                     <strong>{money(sub.subtotalAmount)}</strong>
                   </div>
-                  {demo && simulatedReasons[sub.id] && (
-                    <p className="admin-orders-simulation">
-                      <strong>Mô phỏng cục bộ:</strong> {simulatedReasons[sub.id]}. Không phải bằng chứng hoàn tiền.
-                    </p>
-                  )}
 
                   {/* Thông tin vận hành trực diện */}
                   <dl className="admin-detail-grid" style={{ margin: '12px 0 6px', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #edf2f5' }}>
@@ -314,22 +288,10 @@ export function OrderDetailContent({
                       <div><dt>Ngày tạo</dt><dd>{dateTime(sub.createdAt)}</dd></div>
                     </dl>
                   </AdminDisclosure>
-                  {demo && sub.status !== 'REFUNDED' && (
-                    <div className="admin-orders-sub-actions">
-                      <AdminButton variant="danger" onClick={() => onRefund(sub as SubOrder)} aria-describedby="orders-demo-explanation">
-                        Mô phỏng hoàn tiền
-                      </AdminButton>
-                    </div>
-                  )}
                 </article>
               );
             })}
           </div>
-        )}
-        {demo && (
-          <p className="admin-detail-note" id="orders-demo-explanation">
-            Thao tác demo cần lý do và xác nhận, chỉ đổi trạng thái SubOrder trong phiên xem thử. Không thực hiện chuyển tiền.
-          </p>
         )}
       </section>
 
@@ -337,7 +299,7 @@ export function OrderDetailContent({
       <section className="admin-detail-section">
         <div className="admin-orders-detail-heading">
           <h3>Thanh toán &amp; hoàn tiền</h3>
-          <OrderPaymentBadge order={master} payment={demo ? payment : undefined} />
+          <OrderPaymentBadge order={master} payment={payment} />
         </div>
 
         {payment ? (
@@ -442,7 +404,7 @@ export function OrderDetailContent({
             <div className="admin-orders-invoice" style={{ marginTop: '14px' }}>
               <AdminButton
                 variant="secondary"
-                disabled={demo || downloadingPdf}
+                disabled={downloadingPdf}
                 loading={downloadingPdf}
                 onClick={() => void handleDownloadReceipt()}
               >
@@ -455,9 +417,7 @@ export function OrderDetailContent({
                 </p>
               )}
               <p className="admin-detail-note">
-                {demo
-                  ? 'Chứng từ thanh toán PDF chỉ tải trực tiếp từ máy chủ khi tắt DEMO MODE.'
-                  : 'Chứng từ thanh toán nội bộ DANASEA (không phải hóa đơn GTGT/VAT).'}
+                Chứng từ thanh toán nội bộ DANASEA (không phải hóa đơn GTGT/VAT).
               </p>
             </div>
           </>
@@ -494,41 +454,26 @@ export function OrderDetailContent({
 
 export function AdminOrders() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const demo = import.meta.env.DEV && searchParams.get('demo') === '1';
 
-  const [masterOrders, setMasterOrders] = useState<AdminDisplayOrder[]>(() => (demo ? MOCK_ADMIN_MASTER_ORDERS : []));
-  const [subOrders, setSubOrders] = useState<SubOrder[]>(() => (demo ? MOCK_ADMIN_SUB_ORDERS : []));
-  const [loading, setLoading] = useState(() => !demo);
+  const [masterOrders, setMasterOrders] = useState<AdminDisplayOrder[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [simulatedReasons, setSimulatedReasons] = useState<Record<string, string>>({});
-  const visibleSubs = subOrders;
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AdminOrderTabFilter>('all');
-  const [refundTarget, setRefundTarget] = useState<SubOrder | null>(null);
-  const [refundOpen, setRefundOpen] = useState(false);
   const [refundQueueOpen, setRefundQueueOpen] = useState(false);
-  const [refundReason, setRefundReason] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [exportError, setExportError] = useState(false);
 
-  // Tra cứu User và Payment nhanh bằng Map (chế độ demo hoặc API thật)
+  // Tra cứu User nhanh bằng Map
   const [liveUsers, setLiveUsers] = useState<AdminUserSummaryDto[]>([]);
-  const customerMap = useMemo(() => {
-    if (demo) return new Map(MOCK_ADMIN_USERS.map(u => [u.id, u]));
-    return new Map(liveUsers.map(u => [u.id, u]));
-  }, [demo, liveUsers]);
-  const paymentMap = useMemo(() => (demo ? new Map(MOCK_ADMIN_PAYMENTS.map(p => [p.masterOrderId, p])) : new Map()), [demo]);
-  const refundMap = useMemo(() => (demo ? new Map(MOCK_ADMIN_REFUNDS.map(r => [r.subOrderId, r])) : new Map()), [demo]);
+  const customerMap = useMemo(() => new Map(liveUsers.map(u => [u.id, u])), [liveUsers]);
 
   const [liveSubOrders, setLiveSubOrders] = useState<AdminDisplaySubOrder[]>([]);
   const [livePayments, setLivePayments] = useState<PaymentResponse[]>([]);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     Promise.all([
       adminOrderService.getOrders({ page: 0, size: 200 }),
@@ -572,10 +517,10 @@ export function AdminOrders() {
     return () => {
       isMounted = false;
     };
-  }, [demo]);
+  }, []);
 
   useEffect(() => {
-    if (demo || !selectedOrderId) {
+    if (!selectedOrderId) {
       setLiveSubOrders([]);
       setLivePayments([]);
       return;
@@ -628,7 +573,7 @@ export function AdminOrders() {
     return () => {
       isMounted = false;
     };
-  }, [demo, selectedOrderId]);
+  }, [selectedOrderId]);
 
   const filteredOrders = useMemo(
     () => filterMasterOrders(masterOrders, searchQuery, statusFilter),
@@ -650,7 +595,7 @@ export function AdminOrders() {
   const needsDetail = !selectedCustomer?.fullName?.trim() || !selectedCustomer.phone?.trim();
 
   useEffect(() => {
-    if (demo || !drawerOpen || !customerId || !needsDetail) return;
+    if (!drawerOpen || !customerId || !needsDetail) return;
     const controller = new AbortController();
     adminUserService.getUserDetail(customerId, controller.signal)
       .then(detail => {
@@ -669,45 +614,14 @@ export function AdminOrders() {
         // Keep the available summary fields if the profile cannot be loaded.
       });
     return () => controller.abort();
-  }, [customerId, demo, drawerOpen, needsDetail]);
+  }, [customerId, drawerOpen, needsDetail]);
 
-  const selectedSubs = useMemo(() => {
-    if (demo) {
-      return selectedMaster ? relatedSubOrders(visibleSubs, selectedMaster.id) : [];
-    }
-    return liveSubOrders;
-  }, [demo, selectedMaster, visibleSubs, liveSubOrders]);
+  const selectedSubs = liveSubOrders;
 
-  const selectedPayment = useMemo(() => {
-    if (demo) {
-      return selectedMaster ? paymentMap.get(selectedMaster.id) : undefined;
-    }
-    return selectOrderPayment(livePayments, selectedMaster);
-  }, [demo, selectedMaster, paymentMap, livePayments]);
-
-  const selectedRefund = selectedSubs.find(s => refundMap.has(s.id)) ? refundMap.get(selectedSubs.find(s => refundMap.has(s.id))!.id) : undefined;
-
-  const openRefund = (sub: SubOrder) => {
-    if (!demo || sub.status === 'REFUNDED') return;
-    setRefundTarget(sub);
-    setRefundReason('');
-    setRefundOpen(true);
-  };
-
-  const confirmRefund = () => {
-    if (!refundTarget || !demo) return;
-    const next = simulateRefund(subOrders, {
-      demo,
-      masterOrderId: refundTarget.masterOrderId,
-      subOrderId: refundTarget.id,
-      reason: refundReason,
-    });
-    if (next === subOrders) return;
-    setSubOrders(next);
-    setSimulatedReasons(previous => ({ ...previous, [refundTarget.id]: refundReason.trim() }));
-    setRefundOpen(false);
-    setNotice(`Đã mô phỏng trạng thái REFUNDED cho #${refundTarget.id}. Không tạo giao dịch hoặc chuyển tiền.`);
-  };
+  const selectedPayment = useMemo(
+    () => selectOrderPayment(livePayments, selectedMaster),
+    [livePayments, selectedMaster]
+  );
 
   const exportCsv = () => {
     setExportError(false);
@@ -784,7 +698,7 @@ export function AdminOrders() {
                 Xóa bộ lọc
               </AdminButton>
             )}
-            {!demo && <AdminButton onClick={() => setRefundQueueOpen(true)}>Yêu cầu hoàn tiền</AdminButton>}
+            <AdminButton onClick={() => setRefundQueueOpen(true)}>Yêu cầu hoàn tiền</AdminButton>
             <AdminButton onClick={exportCsv} disabled={filteredOrders.length === 0}>
               <Download size={16} aria-hidden="true" />
               Xuất CSV ({filteredOrders.length})
@@ -827,9 +741,8 @@ export function AdminOrders() {
               </thead>
               <tbody>
                 {paginatedOrders.map(order => {
-                  const ext = order as DemoMasterOrderExtended & AdminDisplayOrder;
-                  const customer = customerContact(order, customerMap.get(order.customerId), demo);
-                  const orderPayment = paymentMap.get(order.id);
+                  const ext = order as AdminDisplayOrder;
+                  const customer = customerContact(order, customerMap.get(order.customerId));
 
                   const orderCode = resolveEntityDisplayCode(ext.orderCode, order.id, 'ORD');
                   return (
@@ -878,7 +791,7 @@ export function AdminOrders() {
                           </button>
                         </small>
                       </td>
-                      <td style={{ fontWeight: 600 }}>{demo ? relatedSubOrders(visibleSubs, order.id).length : ((order as AdminDisplayOrder).totalItems || 0)}</td>
+                      <td style={{ fontWeight: 600 }}>{order.totalItems || 0}</td>
                       <td className="admin-orders-money">
                         <strong>{money(order.totalAmount)}</strong>
                         {order.discountAmount > 0 && (
@@ -889,7 +802,7 @@ export function AdminOrders() {
                         <OrderStatus status={order.status} />
                       </td>
                       <td>
-                        <OrderPaymentBadge order={order} payment={orderPayment} />
+                        <OrderPaymentBadge order={order} />
                       </td>
                       <td>
                         <button
@@ -956,7 +869,7 @@ export function AdminOrders() {
         description={selectedMaster ? `Đơn hàng #${resolveEntityDisplayCode((selectedMaster as AdminDisplayOrder).orderCode, selectedMaster.id, 'ORD')} · Dữ liệu đối soát hệ thống` : 'Master / Sub Orders · Dữ liệu đối soát hệ thống'}
         footer={
           <div className="admin-drawer-actions">
-            <AdminButton onClick={() => navigate(`/admin/disputes${demo ? '?demo=1' : ''}`)}>
+            <AdminButton onClick={() => navigate('/admin/disputes')}>
               Tra soát / Khiếu nại
             </AdminButton>
             <AdminButton variant="primary" onClick={() => setDrawerOpen(false)}>
@@ -969,57 +882,15 @@ export function AdminOrders() {
           <OrderDetailContent
             key={selectedMaster.id}
             master={selectedMaster}
-            customer={customerContact(selectedMaster, selectedCustomer, demo)}
+            customer={customerContact(selectedMaster, selectedCustomer)}
             subs={selectedSubs}
-            demo={demo}
-            simulatedReasons={demo ? simulatedReasons : {}}
-            onRefund={openRefund}
             payment={selectedPayment}
-            refund={selectedRefund}
           />
         )}
       </AdminDialog>
 
-      {!demo && (
-        <AdminDialog open={refundQueueOpen} onClose={() => setRefundQueueOpen(false)} title="Yêu cầu hoàn tiền đang chờ" variant="drawer">
-          {refundQueueOpen && <ManualRefundPanel />}
-        </AdminDialog>
-      )}
-
-      {/* Modal xác nhận mô phỏng hoàn tiền */}
-      <AdminDialog
-        open={refundOpen && demo}
-        onClose={() => setRefundOpen(false)}
-        title="Xác nhận mô phỏng hoàn tiền"
-        description={`Dịch vụ con #${refundTarget?.id || ''} · Chỉ thay đổi cục bộ trong DEMO MODE`}
-        footer={
-          <div className="admin-drawer-actions">
-            <AdminButton onClick={() => setRefundOpen(false)}>Hủy</AdminButton>
-            <AdminButton
-              variant="danger"
-              disabled={!demo || !refundReason.trim()}
-              onClick={confirmRefund}
-            >
-              Xác nhận mô phỏng
-            </AdminButton>
-          </div>
-        }
-      >
-        <p className="admin-detail-note">
-          Thao tác chỉ đổi trạng thái đơn con thành REFUNDED trong phiên xem thử. Không tạo bản ghi Refund, không trích quỹ, không chuyển tiền và không thay đổi Master Order.
-        </p>
-        <label className="admin-field">
-          <span>
-            Lý do mô phỏng <span aria-hidden="true">*</span>
-          </span>
-          <textarea
-            required
-            rows={4}
-            value={refundReason}
-            onChange={event => setRefundReason(event.target.value)}
-            placeholder="Nhập lý do để xác nhận mô phỏng (ví dụ: Khách báo hủy trước 24h hoặc Cảng vụ cấm biển)"
-          />
-        </label>
+      <AdminDialog open={refundQueueOpen} onClose={() => setRefundQueueOpen(false)} title="Yêu cầu hoàn tiền đang chờ" variant="drawer">
+        {refundQueueOpen && <ManualRefundPanel />}
       </AdminDialog>
     </main>
   );

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Pencil,
   Plus,
@@ -7,7 +6,6 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { MOCK_ADMIN_CATEGORIES } from '../../../data/adminMockData';
 import { adminCategoryService, getAdminCategoryError } from '../../../services/adminCategoryService';
 import type { Category } from '../../../types';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
@@ -19,11 +17,8 @@ import {
 } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
-  deleteCategory,
   filterCategories,
-  saveCategory,
   slugifyCategory,
-  toggleCategoryStatus,
   validateCategoryForm,
   type CategoryCertFilter,
   type CategoryFormData,
@@ -32,11 +27,8 @@ import {
 import './Categories.css';
 
 export function Categories() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
-  const [categories, setCategories] = useState<Category[]>(() => demo ? MOCK_ADMIN_CATEGORIES : []);
-  const [loading, setLoading] = useState(() => !demo);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<CategoryStatusFilter>('all');
@@ -61,7 +53,6 @@ export function Categories() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const refreshCategories = useCallback(async (signal?: AbortSignal) => {
-    if (demo) return;
     try {
       setLoading(true);
       const dtos = await adminCategoryService.getCategories(signal);
@@ -83,7 +74,7 @@ export function Categories() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [demo]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,21 +159,6 @@ export function Categories() {
       return;
     }
 
-    if (demo) {
-      const { updatedList, savedItem } = saveCategory(categories, data, editingCategory?.id || null, demo);
-      setCategories(updatedList);
-      setIsDrawerOpen(false);
-
-      if (savedItem) {
-        setNotice(
-          editingCategory
-            ? `Đã cập nhật danh mục "${savedItem.name}" thành công trong bản demo.`
-            : `Đã tạo mới danh mục "${savedItem.name}" thành công trong bản demo.`
-        );
-      }
-      return;
-    }
-
     try {
       setIsSubmitting(true);
       if (editingCategory) {
@@ -238,12 +214,6 @@ export function Categories() {
     const target = categories.find(c => c.id === id);
     if (!target) return;
 
-    if (demo) {
-      setCategories(prev => toggleCategoryStatus(prev, id, demo));
-      setNotice(`Đã chuyển trạng thái danh mục "${target.name}" sang ${!target.isActive ? 'Hiển thị' : 'Tạm ẩn'}.`);
-      return;
-    }
-
     try {
       if (target.isActive) {
         await adminCategoryService.deactivateCategory(id);
@@ -267,14 +237,6 @@ export function Categories() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-
-    if (demo) {
-      setCategories(prev => deleteCategory(prev, deleteTarget.id, demo));
-      setIsDeleteModalOpen(false);
-      setNotice(`Đã xóa danh mục "${deleteTarget.name}" khỏi danh sách demo.`);
-      setDeleteTarget(null);
-      return;
-    }
 
     try {
       await adminCategoryService.deleteCategory(deleteTarget.id);
@@ -477,7 +439,7 @@ export function Categories() {
         )}
 
         <div className="admin-categories-list-footer">
-          Hiển thị {filtered.length} danh mục {demo ? 'mẫu · Danh mục được gán trực tiếp vào các tour và trải nghiệm biển của Vendor.' : 'từ hệ thống cơ sở dữ liệu DANASEA.'}
+          Hiển thị {filtered.length} danh mục từ hệ thống cơ sở dữ liệu DANASEA.
         </div>
       </section>
 
@@ -490,11 +452,7 @@ export function Categories() {
         onClose={() => setIsDrawerOpen(false)}
         variant="drawer"
         title={editingCategory ? `Chỉnh sửa: ${editingCategory.name}` : 'Thêm mới danh mục trải nghiệm'}
-        description={
-          demo
-            ? 'Cấu hình thông tin danh mục dịch vụ biển · Dữ liệu dùng thử trong phiên'
-            : 'Cấu hình thông tin danh mục dịch vụ biển trên hệ thống DANASEA'
-        }
+        description="Cấu hình thông tin danh mục dịch vụ biển trên hệ thống DANASEA"
         footer={
           <div className="admin-categories-drawer-footer">
             <AdminButton onClick={() => setIsDrawerOpen(false)}>Hủy</AdminButton>

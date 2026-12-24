@@ -3,10 +3,6 @@ import { AlertTriangle, RefreshCw, ShieldCheck, Waves, Wind } from 'lucide-react
 import { weatherService } from '../../../services/weatherService';
 import type { MarineSafetySummary, WeatherInfoDto } from '../../../types/weather';
 
-interface MarineWeatherPillProps {
-  demo?: boolean;
-}
-
 interface WeatherPillState {
   loading: boolean;
   error: boolean;
@@ -14,7 +10,7 @@ interface WeatherPillState {
   safety: MarineSafetySummary | null;
 }
 
-export function MarineWeatherPill({ demo = false }: MarineWeatherPillProps) {
+export function MarineWeatherPill() {
   const [state, setState] = useState<WeatherPillState>({
     loading: true,
     error: false,
@@ -60,25 +56,6 @@ export function MarineWeatherPill({ demo = false }: MarineWeatherPillProps) {
   }
 
   if (state.error || !state.weather || !state.safety) {
-    if (demo) {
-      return (
-        <div
-          className="admin-weather-pill admin-weather-pill--green"
-          title="Dữ liệu thời tiết mẫu khu vực biển Sơn Trà / Mỹ Khê"
-        >
-          <ShieldCheck size={14} aria-hidden="true" />
-          <span>Biển êm (Mẫu)</span>
-          <span className="admin-weather-sep" aria-hidden="true">·</span>
-          <span>Sóng 0.5 m</span>
-          <span className="admin-weather-sep" aria-hidden="true">·</span>
-          <span className="admin-weather-metric">
-            <Wind size={12} aria-hidden="true" />
-            12 km/h
-          </span>
-        </div>
-      );
-    }
-
     return (
       <div className="admin-weather-pill admin-weather-pill--neutral" role="status">
         <AlertTriangle size={14} aria-hidden="true" />

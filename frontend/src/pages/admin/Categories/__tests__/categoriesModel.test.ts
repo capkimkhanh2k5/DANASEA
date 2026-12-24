@@ -147,37 +147,23 @@ describe('categoriesModel - validateCategoryForm', () => {
   });
 });
 
-describe('categoriesModel - saveCategory & demo guards', () => {
-  it('returns unchanged list when demo is false', () => {
+describe('categoriesModel - saveCategory, toggle and delete helpers', () => {
+  it('appends new category cleanly', () => {
     const res = saveCategory(mockCategories, {
-      name: 'New',
-      nameEn: 'New',
-      slug: 'new',
-      parentId: '',
-      iconUrl: 'surfing',
-      isActive: true,
-      requiresSafetyCert: null,
-    }, null, false);
-    assert.equal(res.updatedList, mockCategories);
-    assert.equal(res.savedItem, null);
-  });
-
-  it('appends new category when demo is true', () => {
-    const res = saveCategory(mockCategories, {
-      name: 'New Demo',
-      nameEn: 'New Demo En',
-      slug: 'new-demo',
+      name: 'New Category',
+      nameEn: 'New Category En',
+      slug: 'new-category',
       parentId: '',
       iconUrl: 'surfing',
       isActive: true,
       requiresSafetyCert: true,
-    }, null, true);
+    }, null);
     assert.equal(res.updatedList.length, mockCategories.length + 1);
-    assert.equal(res.savedItem?.name, 'New Demo');
+    assert.equal(res.savedItem?.name, 'New Category');
     assert.equal(res.savedItem?.requiresSafetyCert, true);
   });
 
-  it('updates existing category when editing in demo mode without overwriting omitted parentId or iconUrl', () => {
+  it('updates existing category without overwriting omitted parentId or iconUrl', () => {
     const customCategories: Category[] = [
       {
         ...mockCategories[0],
@@ -191,7 +177,7 @@ describe('categoriesModel - saveCategory & demo guards', () => {
       slug: 'cheo-sup-nang-cao',
       isActive: true,
       requiresSafetyCert: false,
-    }, 'cat-1', true);
+    }, 'cat-1');
     const updated = res.updatedList.find(c => c.id === 'cat-1');
     assert.equal(updated?.name, 'Chèo SUP Nâng Cao');
     assert.equal(updated?.requiresSafetyCert, false);
@@ -206,26 +192,18 @@ describe('categoriesModel - saveCategory & demo guards', () => {
       slug: 'trai-nghiem-moi',
       isActive: true,
       requiresSafetyCert: null,
-    }, null, true);
+    }, null);
     assert.equal(res.savedItem?.parentId, '');
     assert.equal(res.savedItem?.iconUrl, '');
   });
-});
 
-describe('categoriesModel - toggle and delete guards', () => {
-  it('toggleCategoryStatus toggles isActive only in demo mode', () => {
-    const nonDemo = toggleCategoryStatus(mockCategories, 'cat-1', false);
-    assert.equal(nonDemo[0].isActive, true);
-
-    const demoRes = toggleCategoryStatus(mockCategories, 'cat-1', true);
-    assert.equal(demoRes[0].isActive, false);
+  it('toggleCategoryStatus toggles isActive cleanly', () => {
+    const next = toggleCategoryStatus(mockCategories, 'cat-1');
+    assert.equal(next[0].isActive, false);
   });
 
-  it('deleteCategory removes item only in demo mode', () => {
-    const nonDemo = deleteCategory(mockCategories, 'cat-1', false);
-    assert.equal(nonDemo.length, mockCategories.length);
-
-    const demoRes = deleteCategory(mockCategories, 'cat-1', true);
-    assert.equal(demoRes.length, mockCategories.length - 1);
+  it('deleteCategory removes target item cleanly', () => {
+    const next = deleteCategory(mockCategories, 'cat-1');
+    assert.equal(next.length, mockCategories.length - 1);
   });
 });

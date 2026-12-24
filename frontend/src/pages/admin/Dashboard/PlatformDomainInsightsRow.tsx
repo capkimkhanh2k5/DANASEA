@@ -15,7 +15,6 @@ interface PlatformDomainInsightsRowProps {
   paymentTelemetry?: AdminPaymentTelemetry | null;
   flashSaleSummary?: AdminFlashSaleSummary | null;
   loading: boolean;
-  demo?: boolean;
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -39,9 +38,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
   paymentTelemetry,
   flashSaleSummary,
   loading,
-  demo = false,
 }) => {
-  const demoQuery = demo ? '?demo=1' : '';
 
   const gatewaySlices = useMemo(() => {
     const items = (paymentTelemetry?.providerBreakdown ?? []).filter((p) => p.amount > 0);
@@ -130,7 +127,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
               Phân bổ dòng tiền qua cổng & tỷ lệ gián đoạn thanh toán
             </p>
           </div>
-          <Link to={`/admin/orders${demoQuery}`} className="admin-button admin-button--text">
+          <Link to="/admin/orders" className="admin-button admin-button--text">
             Đơn hàng
           </Link>
         </div>
@@ -217,7 +214,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
               Tỷ lệ bán hết suất ưu đãi biển & hồ sơ cần Admin rà soát
             </p>
           </div>
-          <Link to={`/admin/flash-sales${demoQuery}`} className="admin-button admin-button--text">
+          <Link to="/admin/flash-sales" className="admin-button admin-button--text">
             Flash Sale
           </Link>
         </div>
@@ -297,7 +294,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
                   : 'Hiện không có hồ sơ rủi ro nào đang tồn đọng chờ rà soát.'}
               </p>
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Link to={`/admin/disputes${demoQuery}`} className="admin-digest-card-link">
+                <Link to="/admin/disputes" className="admin-digest-card-link">
                   Mở trung tâm xử lý &rarr;
                 </Link>
               </div>

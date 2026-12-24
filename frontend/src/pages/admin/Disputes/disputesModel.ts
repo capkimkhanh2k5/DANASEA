@@ -1,8 +1,13 @@
-import type { MOCK_ADMIN_DISPUTES } from '../../../data/adminMockData';
-import type { DisputeStatus } from '../../../types';
+import type { Dispute } from '../../../types';
 import { matchesDisplayCodeOrId, resolveEntityDisplayCode } from '../../../utils/displayCode';
 
-export type DisputeExtended = (typeof MOCK_ADMIN_DISPUTES)[0] & {
+export type DisputeExtended = Dispute & {
+  customerName?: string;
+  customerPhone?: string;
+  vendorName?: string;
+  serviceName?: string;
+  orderAmount?: number;
+  evidenceImages?: string[];
   disputeCode?: string | null;
   orderId?: string;
   orderCode?: string | null;
@@ -86,66 +91,5 @@ export function calculateDisputeMetrics(disputes: DisputeExtended[]) {
     pendingActionCount: openCount + inProgressCount,
     resolvedCount,
     totalDisputedAmount,
-  };
-}
-
-export function resolveDisputeWithRefund(
-  disputes: DisputeExtended[],
-  id: string,
-  refundPercentage: number,
-  note: string,
-  resolvedBy: string,
-  demo: boolean
-): { updatedList: DisputeExtended[]; targetDispute: DisputeExtended | null; refundAmount: number } {
-  const target = disputes.find(d => d.id === id);
-  if (!target) {
-    return { updatedList: disputes, targetDispute: null, refundAmount: 0 };
-  }
-
-  const orderAmt = target.orderAmount || 0;
-  const refundAmount = Math.round((orderAmt * refundPercentage) / 100);
-
-  if (!demo) {
-    return { updatedList: disputes, targetDispute: target, refundAmount };
-  }
-
-  const updated: DisputeExtended = {
-    ...target,
-    status: 'RESOLVED' as DisputeStatus,
-    resolutionNote: `${note.trim()} (Đã phê duyệt hoàn ${refundPercentage}% tương ứng ${refundAmount.toLocaleString('vi-VN')} đ)`,
-    resolvedBy: resolvedBy || 'Vũ Hải Đăng (Admin)',
-    resolvedAt: new Date().toISOString(),
-  };
-
-  return {
-    updatedList: disputes.map(d => (d.id === id ? updated : d)),
-    targetDispute: updated,
-    refundAmount,
-  };
-}
-
-export function dismissDispute(
-  disputes: DisputeExtended[],
-  id: string,
-  reason: string,
-  resolvedBy: string,
-  demo: boolean
-): { updatedList: DisputeExtended[]; targetDispute: DisputeExtended | null } {
-  const target = disputes.find(d => d.id === id);
-  if (!demo || !target) {
-    return { updatedList: disputes, targetDispute: null };
-  }
-
-  const updated: DisputeExtended = {
-    ...target,
-    status: 'RESOLVED' as DisputeStatus,
-    resolutionNote: `Bác bỏ khiếu nại: ${reason.trim()}`,
-    resolvedBy: resolvedBy || 'Vũ Hải Đăng (Admin)',
-    resolvedAt: new Date().toISOString(),
-  };
-
-  return {
-    updatedList: disputes.map(d => (d.id === id ? updated : d)),
-    targetDispute: updated,
   };
 }

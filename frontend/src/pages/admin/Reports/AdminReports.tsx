@@ -33,8 +33,6 @@ import {
   formatVND,
   shortDate,
 } from '../Dashboard/dashboardModel';
-import { createDashboardDemo } from '../Dashboard/dashboardDemo';
-import { MOCK_ADMIN_VENDORS } from '../../../data/adminMockData';
 import '../../../components/admin/admin.css';
 import '../../../components/admin/adminInteractions.css';
 import '../Dashboard/Dashboard.css';
@@ -64,26 +62,6 @@ function formatPeriodLabel(periodKey: string, groupBy: AdminReportGroupBy): stri
   return periodKey;
 }
 
-function getIsoWeekKey(isoDate: string): string {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  const dayNum = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
-
-function groupDemoKey(isoDate: string, groupBy: AdminReportGroupBy): string {
-  if (groupBy === 'week') return getIsoWeekKey(isoDate);
-  if (groupBy === 'quarter') {
-    const month = Number(isoDate.slice(5, 7));
-    const q = Math.floor((month - 1) / 3) + 1;
-    return `${isoDate.slice(0, 4)}-Q${q}`;
-  }
-  if (groupBy === 'year') return isoDate.slice(0, 4);
-  return isoDate;
-}
-
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -104,100 +82,8 @@ function formatAxisCompact(value: number): string {
   return String(value);
 }
 
-function buildDemoReportData(range: IsoDateRange, groupBy: AdminReportGroupBy, vendorId: string) {
-  const demo = createDashboardDemo(range);
-  const vendorFactor = vendorId ? 0.35 : 1;
-
-  const revMap = new Map<string, RevenueReportItem>();
-  for (const r of demo.revenue ?? []) {
-    const key = groupDemoKey(r.periodKey, groupBy);
-    const cur = revMap.get(key) ?? {
-      periodKey: key,
-      gmv: 0,
-      discountAmount: 0,
-      collectedCash: 0,
-      refunds: 0,
-      platformCommission: 0,
-      netVendorPayout: 0,
-      orderCount: 0,
-    };
-    const gmv = Math.round(Number(r.gmv) * vendorFactor);
-    const cash = Math.round(Number(r.collectedCash) * vendorFactor);
-    const comm = Math.round(Number(r.platformCommission) * vendorFactor);
-    const ref = Math.round(Number(r.refunds) * vendorFactor);
-    cur.gmv += gmv;
-    cur.collectedCash += cash;
-    cur.platformCommission += comm;
-    cur.refunds += ref;
-    cur.netVendorPayout += cash - comm - ref;
-    revMap.set(key, cur);
-  }
-
-  const bookMap = new Map<string, BookingReportItem>();
-  for (const b of demo.bookings ?? []) {
-    const key = groupDemoKey(b.periodKey, groupBy);
-    const cur = bookMap.get(key) ?? {
-      periodKey: key,
-      totalOrders: 0,
-      completedOrders: 0,
-      cancelledOrders: 0,
-      inProgressOrders: 0,
-      cancellationReasonBreakdown: {},
-    };
-    cur.totalOrders += Math.max(vendorId ? 1 : 0, Math.round(b.totalOrders * vendorFactor));
-    cur.completedOrders += Math.round(b.completedOrders * vendorFactor);
-    cur.cancelledOrders += Math.round(b.cancelledOrders * vendorFactor);
-    cur.inProgressOrders = (cur.inProgressOrders ?? 0) + Math.round((b.inProgressOrders ?? 0) * vendorFactor);
-    if (b.cancellationReasonBreakdown) {
-      for (const [rk, rv] of Object.entries(b.cancellationReasonBreakdown)) {
-        cur.cancellationReasonBreakdown[rk] = (cur.cancellationReasonBreakdown[rk] ?? 0) + rv;
-      }
-    }
-    bookMap.set(key, cur);
-  }
-
-  const vendors: VendorPerformanceItem[] = MOCK_ADMIN_VENDORS.slice(0, 8).map((v, i) => {
-    const matchTop = demo.topVendors?.find(t => t.vendorId === v.id);
-    const revenue = matchTop?.revenue ?? Math.max(1_500_000, 18_000_000 - i * 2_200_000);
-    const totalOrders = matchTop?.totalOrders ?? Math.max(4, 24 - i * 2);
-    const completedOrders = matchTop?.completedOrders ?? Math.max(2, totalOrders - (i % 4) - 1);
-    const cancelledOrders = Math.max(0, totalOrders - completedOrders);
-    const cancelRate = totalOrders > 0 ? Math.round((cancelledOrders / totalOrders) * 1000) / 10 : 0;
-    const occupancy = i === 1 ? 96.4 : Math.max(35, 88 - i * 7);
-    const rating = i === 2 ? 4.55 : Number((4.9 - i * 0.1).toFixed(2));
-    const issues: string[] = [];
-    if (cancelRate > 20) issues.push('HIGH_CANCELLATION');
-    if (occupancy >= 95) issues.push('OVERLOADED');
-    if (v.badgeTier === 'TOP_RATED' && rating < 4.65) issues.push('BADGE_AT_RISK');
-
-    return {
-      vendorId: v.id,
-      businessName: v.businessName,
-      badgeTier: v.badgeTier,
-      revenue,
-      netPayout: Math.round(revenue * 0.9),
-      totalOrders,
-      completedOrders,
-      cancelledOrders,
-      cancellationRate: cancelRate,
-      slotOccupancyRate: occupancy,
-      rating,
-      ratingCount: 12 + i * 3,
-      severity: cancelRate > 40 ? 'CRITICAL' : issues.length > 0 ? 'WARNING' : 'HEALTHY',
-      issues,
-    };
-  });
-
-  return {
-    revenueItems: Array.from(revMap.values()),
-    bookingItems: Array.from(bookMap.values()),
-    vendorItems: vendors,
-  };
-}
-
 export function AdminReports() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const demo = Boolean(import.meta.env.DEV && searchParams.get('demo') === '1');
   const initialVendorId = searchParams.get('vendorId') ?? '';
 
   const token = useAuthStore(state => state.accessToken);
@@ -242,7 +128,7 @@ export function AdminReports() {
   useEffect(() => {
     let active = true;
 
-    if (!demo && !isRealAdmin) {
+    if (!isRealAdmin) {
       setLoading(false);
       setError('Vui lòng đăng nhập tài khoản Admin để xem báo cáo hệ thống.');
       return;
@@ -250,15 +136,6 @@ export function AdminReports() {
 
     setLoading(true);
     setError(null);
-
-    if (demo) {
-      const result = buildDemoReportData(range, groupBy, vendorId);
-      setRevenueItems(result.revenueItems);
-      setBookingItems(result.bookingItems);
-      setVendorItems(result.vendorItems);
-      setLoading(false);
-      return;
-    }
 
     const vendorParam = vendorId || undefined;
     Promise.all([
@@ -295,7 +172,7 @@ export function AdminReports() {
     return () => {
       active = false;
     };
-  }, [demo, isRealAdmin, range, groupBy, vendorId, reloadTick]);
+  }, [isRealAdmin, range, groupBy, vendorId, reloadTick]);
 
   const handlePresetClick = (nextPreset: Exclude<AnalyticsPresetRange, 'today' | 'custom'>) => {
     setPreset(nextPreset);
@@ -303,10 +180,6 @@ export function AdminReports() {
   };
 
   const handleExport = async (type: AdminExportReportType) => {
-    if (demo) {
-      setExportMessage('Chế độ Demo không hỗ trợ tải CSV từ máy chủ.');
-      return;
-    }
     setExportingType(type);
     setExportMessage(null);
     try {
@@ -572,7 +445,7 @@ export function AdminReports() {
       {/* Toolbar & Filters */}
       <section className="admin-card admin-reports-toolbar" aria-label="Bộ lọc báo cáo chuyên sâu">
         <div className="admin-reports-filters">
-          <Link to={`/admin${demo ? '?demo=1' : ''}`} className="admin-button admin-button--compact">
+          <Link to="/admin" className="admin-button admin-button--compact">
             <ArrowLeft size={14} aria-hidden="true" />
             Tổng quan
           </Link>

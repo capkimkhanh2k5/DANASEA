@@ -1,10 +1,10 @@
-import { FileText, History, Info } from 'lucide-react';
+import { FileText, Info } from 'lucide-react';
 import type { VerificationStatus } from '../../../types';
 import { AdminBadge } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminDisclosure } from '../../../components/admin/AdminWorkspace';
 import { getBadgeTierLabel, getBadgeTierTone } from '../../../utils/badgeTier';
 import { formatDisplayCode } from '../../../utils/displayCode';
-import { formatTaxCode, type VendorRecord, type VendorReviewEvent } from './vendorApprovalModel';
+import { formatTaxCode, type VendorRecord } from './vendorApprovalModel';
 
 function date(value?: string) {
   if (!value) return 'Chưa có dữ liệu';
@@ -18,13 +18,12 @@ export function VendorStatus({ status }: { status: VerificationStatus }) {
   </AdminBadge>;
 }
 
-export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRejectDoc, isSubmitting, demo }: {
-  vendor: VendorRecord; timeline: VendorReviewEvent[];
+export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, isSubmitting }: {
+  vendor: VendorRecord;
   onPreview: (urlOrName: string, name?: string) => void;
   onApproveDoc?: (docId: string) => Promise<void>;
   onRejectDoc?: (docId: string, reason: string) => Promise<void>;
   isSubmitting?: boolean;
-  demo: boolean;
 }) {
   return <div className="admin-vendors-profile">
     <section className="admin-detail-section admin-vendors-profile-summary" aria-label="Thông tin chính">
@@ -78,7 +77,7 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
                     >
                       (Xem ảnh scan gốc)
                     </button>
-                    {!demo && doc.status === 'PENDING' && onApproveDoc && (
+                    {doc.status === 'PENDING' && onApproveDoc && (
                       <button
                         type="button"
                         disabled={isSubmitting}
@@ -88,7 +87,7 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
                         Duyệt chứng từ
                       </button>
                     )}
-                    {!demo && doc.status === 'PENDING' && onRejectDoc && (
+                    {doc.status === 'PENDING' && onRejectDoc && (
                       <button
                         type="button"
                         disabled={isSubmitting}
@@ -125,14 +124,13 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
         <div><dt>Số tài khoản</dt><dd className="admin-vendors-mono">{vendor.bankAccountNumber || 'Chưa cập nhật'}</dd></div><div><dt>Chủ tài khoản</dt><dd>{vendor.bankAccountHolder || 'Chưa cập nhật'}</dd></div></dl>
     </AdminDisclosure>
 
-    <AdminDisclosure title="Thông tin bổ sung & dữ liệu gốc" description="Định danh, ngày đăng ký và thông tin vận hành mẫu">
+    <AdminDisclosure title="Thông tin bổ sung" description="Định danh và ngày cập nhật hồ sơ">
       <dl className="admin-detail-grid"><div><dt>Mã người dùng</dt><dd title={vendor.userId}>#{formatDisplayCode(vendor.userId, 'USR')}</dd></div><div><dt>Ngày tạo</dt><dd>{date(vendor.createdAt)}</dd></div>
         <div><dt>Ngày đăng ký</dt><dd>{date(vendor.registrationDate)}</dd></div><div><dt>Cập nhật gần nhất</dt><dd>{date(vendor.updatedAt)}</dd></div>
-        <div><dt>Dịch vụ đang hoạt động (mẫu)</dt><dd>{vendor.activeServicesCount ?? 'Chưa có dữ liệu'}</dd></div>
-        <div><dt>Doanh thu (mẫu)</dt><dd>{vendor.totalRevenue === undefined ? 'Chưa có dữ liệu' : `${vendor.totalRevenue.toLocaleString('vi-VN')} ₫`}</dd></div>
-        <div><dt>Người duyệt trong dữ liệu</dt><dd>{vendor.verifiedByName ? `${vendor.verifiedByName} (${vendor.verifiedBy})` : (vendor.verifiedBy || 'Chưa có dữ liệu')}</dd></div><div><dt>Thời điểm duyệt trong dữ liệu</dt><dd>{date(vendor.verifiedAt)}</dd></div>
-        <div><dt>Mô tả chứng nhận trong dữ liệu mẫu</dt><dd>{vendor.safetyCertificateStatus || 'Chưa có dữ liệu'}</dd></div></dl>
-      <p className="admin-detail-note">Các mô tả và trạng thái gốc chỉ là dữ liệu mẫu, không chứng minh tài liệu còn hiệu lực.</p>
+        <div><dt>Dịch vụ đang hoạt động</dt><dd>{vendor.activeServicesCount ?? 'Chưa có dữ liệu'}</dd></div>
+        <div><dt>Doanh thu ghi nhận</dt><dd>{vendor.totalRevenue === undefined ? 'Chưa có dữ liệu' : `${vendor.totalRevenue.toLocaleString('vi-VN')} ₫`}</dd></div>
+        <div><dt>Người duyệt</dt><dd>{vendor.verifiedByName ? `${vendor.verifiedByName} (${vendor.verifiedBy})` : (vendor.verifiedBy || 'Chưa có dữ liệu')}</dd></div><div><dt>Thời điểm duyệt</dt><dd>{date(vendor.verifiedAt)}</dd></div>
+        <div><dt>Tình trạng chứng nhận</dt><dd>{vendor.safetyCertificateStatus || 'Chưa có dữ liệu'}</dd></div></dl>
     </AdminDisclosure>
 
     <section className="admin-detail-section" aria-labelledby="vendor-review-heading"><h3 id="vendor-review-heading">Quyết định & huy hiệu</h3>
@@ -147,14 +145,6 @@ export function VendorProfile({ vendor, timeline, onPreview, onApproveDoc, onRej
       </div>
       <div className="admin-vendors-supplement"><AdminButton disabled aria-describedby="vendor-supplement-note">Yêu cầu bổ sung</AdminButton>
         <p id="vendor-supplement-note"><Info size={15} aria-hidden="true" />Chưa có chức năng gửi yêu cầu bổ sung. Bạn có thể ghi chú khi thử quyết định; không gửi đến đối tác.</p></div>
-    </section>
-
-    <section className="admin-detail-section" aria-labelledby="vendor-timeline-heading"><div className="admin-vendors-section-heading"><h3 id="vendor-timeline-heading"><History size={18} aria-hidden="true" />Lịch sử thao tác cục bộ</h3></div>
-      <p className="admin-detail-note">Chỉ ghi lại thao tác demo trong phiên này. Không phải nhật ký thẩm định của hệ thống.</p>
-      {timeline.length === 0 ? <p className="admin-vendors-timeline-empty">Chưa có thao tác trong phiên. Thông tin người duyệt ban đầu nằm trong phần dữ liệu gốc.</p>
-        : <ol className="admin-timeline">{[...timeline].reverse().map((event, index) => <li key={`${event.at}-${index}`}><div><strong>{event.kind === 'approve' ? 'Phê duyệt demo' : 'Từ chối demo'}</strong>
-          <time dateTime={event.at}>{date(event.at)}</time></div><span>Admin xem thử · Trạng thái trước: {event.previousStatus}</span>
-          <p>{event.note || 'Không có ghi chú.'}</p></li>)}</ol>}
     </section>
   </div>;
 }
