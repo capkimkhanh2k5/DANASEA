@@ -26,5 +26,25 @@ public record UpdateDiscountCodeRequest(
 
         OffsetDateTime validTo,
 
-        Boolean isActive
-) {}
+        Boolean isActive,
+
+        Boolean clearMinOrderAmount,
+
+        Boolean clearMaxDiscountAmount,
+
+        Boolean clearMaxUsesPerUser
+) {
+    public UpdateDiscountCodeRequest(
+            BigDecimal discountValue,
+            BigDecimal minOrderAmount,
+            BigDecimal maxDiscountAmount,
+            Integer maxUses,
+            Integer maxUsesPerUser,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            Boolean isActive
+    ) {
+        this(discountValue, minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser,
+                validFrom, validTo, isActive, null, null, null);
+    }
+}

@@ -17,6 +17,11 @@ public class PaymentAttemptConflictException extends InvalidOrderStateException 
         return new PaymentAttemptConflictException("PAYMENT_WINDOW_EXPIRED", "The payment deadline has expired.");
     }
 
+    public static PaymentAttemptConflictException payosAmountUnsupported() {
+        return new PaymentAttemptConflictException("PAYOS_AMOUNT_UNSUPPORTED",
+                "payOS requires a whole VND amount. Please choose another payment method.");
+    }
+
     public String getCode() {
         return code;
     }

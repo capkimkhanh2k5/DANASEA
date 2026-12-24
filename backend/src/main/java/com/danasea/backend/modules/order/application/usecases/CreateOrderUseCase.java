@@ -31,6 +31,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.Dis
 import com.danasea.backend.modules.order.infrastructure.persistence.mappers.DiscountCodeMapper;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountRedemptionRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,7 @@ import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,6 +64,13 @@ public class CreateOrderUseCase {
     @Autowired
     public void setDepartureCheckout(DepartureCheckoutGuard departureCheckout) {
         this.departureCheckout = departureCheckout;
+    }
+
+    private JpaServiceRepository serviceRepository;
+
+    @Autowired(required = false)
+    public void setServiceRepository(JpaServiceRepository serviceRepository) {
+        this.serviceRepository = serviceRepository;
     }
 
     private final MasterOrderRepositoryPort masterOrderRepository;
@@ -222,16 +232,13 @@ public class CreateOrderUseCase {
 
             DiscountCode discountCode = discountCodeMapper.toDomain(appliedCodeEntity);
 
-            if (hasFlashSale && !discountCode.isStackableWithFlashSale()) {
-                throw new FlashSaleException("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED");
-            }
-
             long userUsageCount = 0;
             if (discountRedemptionRepository != null) {
                 userUsageCount = discountRedemptionRepository.countByDiscountCodeIdAndCustomerId(appliedCodeEntity.getId(), command.customerId());
             }
 
             List<CandidateItem> candidateItems = new ArrayList<>();
+            Map<UUID, UUID> serviceCategoryCache = new HashMap<>();
             for (BookingOrderView.BookingItemOrderView item : booking.items()) {
                 var promotion = flashSale != null ? flashSale.snapshot(item.bookingItemId()).orElse(null) : null;
                 BigDecimal rate = promotion != null
@@ -243,13 +250,26 @@ public class CreateOrderUseCase {
                 if (rate == null) {
                     throw new FlashSaleException("COMMISSION_POLICY_MISSING");
                 }
+                UUID categoryId = null;
+                if (serviceRepository != null && item.serviceId() != null) {
+                    if (serviceCategoryCache.containsKey(item.serviceId())) {
+                        categoryId = serviceCategoryCache.get(item.serviceId());
+                    } else {
+                        categoryId = serviceRepository.findById(item.serviceId())
+                                .map(ServiceJpaEntity::getCategoryId)
+                                .orElse(null);
+                        serviceCategoryCache.put(item.serviceId(), categoryId);
+                    }
+                }
                 BigDecimal subtotal = item.price().multiply(BigDecimal.valueOf(item.quantity()));
                 candidateItems.add(new CandidateItem(
                         item.bookingItemId(),
                         item.vendorId(),
                         item.serviceId(),
                         subtotal,
-                        rate
+                        rate,
+                        categoryId,
+                        promotion != null
                 ));
             }
 
@@ -262,6 +282,9 @@ public class CreateOrderUseCase {
             );
 
             if (!allocationResult.valid()) {
+                if ("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED".equals(allocationResult.errorCode())) {
+                    throw new FlashSaleException("FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED");
+                }
                 throw new InvalidDiscountException(allocationResult.errorCode(), allocationResult.message());
             }
 

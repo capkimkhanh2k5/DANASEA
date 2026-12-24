@@ -18,6 +18,7 @@ export const adminDiscountCodeService = {
     if (params.code && params.code.trim()) queryParams.code = params.code.trim();
     if (params.scope) queryParams.scope = params.scope;
     if (params.vendorId) queryParams.vendorId = params.vendorId;
+    if (params.categoryId) queryParams.categoryId = params.categoryId;
     if (typeof params.isActive === 'boolean') queryParams.isActive = params.isActive;
 
     const { data } = await apiClient.get<PageDiscountCodeResponse>('/admin/discount-codes', {

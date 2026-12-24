@@ -381,4 +381,80 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
 
         assertThat(discountCodeRepository.existsByCodeIgnoreCase("SERVICE_B_DISCOUNT")).isFalse();
     }
+
+    @Test
+    @DisplayName("Admin discount code supports categoryId validation and filtering in DB")
+    void adminDiscountCodeSupportsCategoryCreationValidationAndFiltering() {
+        CreateDiscountCodeRequest validCategoryReq = new CreateDiscountCodeRequest(
+                "CATEGORY_PLATFORM_10",
+                DiscountScope.PLATFORM,
+                DiscountSponsorType.PLATFORM,
+                null,
+                null,
+                DiscountType.PERCENTAGE,
+                new BigDecimal("10.00"),
+                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
+                100,
+                1,
+                null,
+                null,
+                true,
+                category.getId()
+        );
+        DiscountCodeResponse created = adminDiscountCodeUseCase.createDiscountCode(validCategoryReq);
+        assertThat(created.categoryId()).isEqualTo(category.getId());
+
+        // Also create an uncategorized platform code to ensure category filter isolates correctly
+        adminDiscountCodeUseCase.createDiscountCode(new CreateDiscountCodeRequest(
+                "GLOBAL_PLATFORM_NO_CAT",
+                DiscountScope.PLATFORM,
+                DiscountSponsorType.PLATFORM,
+                null,
+                null,
+                DiscountType.FIXED,
+                new BigDecimal("20000.00"),
+                BigDecimal.ZERO,
+                null,
+                50,
+                1,
+                null,
+                null,
+                true
+        ));
+
+        Page<DiscountCodeResponse> categoryFiltered = adminDiscountCodeUseCase.getDiscountCodes(
+                null, null, null, category.getId(), null, PageRequest.of(0, 10)
+        );
+        assertThat(categoryFiltered.getContent()).hasSize(1);
+        assertThat(categoryFiltered.getContent().get(0).code()).isEqualTo("CATEGORY_PLATFORM_10");
+
+        Page<DiscountCodeResponse> blankSearch = adminDiscountCodeUseCase.getDiscountCodes(
+                "   ", null, null, null, null, PageRequest.of(0, 10)
+        );
+        assertThat(blankSearch.getTotalElements()).isEqualTo(2);
+
+        UUID missingCategoryId = UUID.randomUUID();
+        CreateDiscountCodeRequest missingCategoryReq = new CreateDiscountCodeRequest(
+                "CATEGORY_MISSING_FAIL",
+                DiscountScope.PLATFORM,
+                DiscountSponsorType.PLATFORM,
+                null,
+                null,
+                DiscountType.FIXED,
+                new BigDecimal("20000.00"),
+                BigDecimal.ZERO,
+                null,
+                50,
+                1,
+                null,
+                null,
+                true,
+                missingCategoryId
+        );
+        assertThatThrownBy(() -> adminDiscountCodeUseCase.createDiscountCode(missingCategoryReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_INVALID");
+        assertThat(discountCodeRepository.existsByCodeIgnoreCase("CATEGORY_MISSING_FAIL")).isFalse();
+    }
 }

@@ -66,9 +66,8 @@ class AdminConfigAuditIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     void concurrentConfigEditsAuditTheCommittedPredecessor() throws Exception {
         String key = "FLASH_SALE_MAX_SUBSIDY_RATIO";
-        UUID configId = UUID.randomUUID();
-        jdbc.update("INSERT INTO system_configs(id,key,value,created_at,updated_at) VALUES (?,?,?,now(),now())",
-                configId, key, "0.8");
+        UUID configId = jdbc.queryForObject("UPDATE system_configs SET value='0.8' WHERE key=? RETURNING id",
+                UUID.class, key);
 
         overlapTransactions(
                 () -> controller.updateConfig(key, new UpdateConfigRequest("0.7", null)),
@@ -87,6 +86,7 @@ class AdminConfigAuditIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     void concurrentFirstWritesShareOneConfigAndBothAreAudited() throws Exception {
         String key = "FLASH_SALE_ESTIMATED_UNIT_COST";
+        jdbc.update("DELETE FROM system_configs WHERE key=?", key);
 
         overlapTransactions(
                 () -> controller.updateConfig(key, new UpdateConfigRequest("5000", null)),

@@ -79,7 +79,12 @@ public class PayOSPaymentAdapter implements PaymentGatewayPort {
         }
 
         long orderCode = specificOrderCode != null ? specificOrderCode : System.currentTimeMillis();
-        long amountLong = amount.longValueExact();
+        long amountLong;
+        try {
+            amountLong = amount.longValueExact();
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("payOS requires a whole VND amount within the supported range.", ex);
+        }
         String description = "DANASEA";
 
         String returnUrl = PaymentUrlHelper.appendQueryParams(payOSProperties.returnUrl(),

@@ -2,13 +2,20 @@ package com.danasea.backend.modules.flashsale.infrastructure;
 
 import com.danasea.backend.modules.flashsale.application.FlashSaleStore;
 import com.danasea.backend.modules.flashsale.domain.FlashSale;
+import com.danasea.backend.modules.flashsale.domain.FlashSale.PolicySnapshot;
+import com.danasea.backend.modules.flashsale.domain.FlashSaleCampaign;
 import com.danasea.backend.modules.flashsale.domain.FlashSaleException;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Policy;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Snapshot;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,21 +27,40 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
     private final JdbcTemplate db;
     public JdbcFlashSaleStore(JdbcTemplate db) { this.db=db; }
     private static final String OPTION_SQL = """
-        SELECT s.id service_id,o.id option_id,s.vendor_id,o.price,o.pricing_unit,s.name,
+        SELECT s.id service_id,o.id option_id,s.vendor_id,s.category_id,o.price,o.pricing_unit,s.name,
         (SELECT i.url FROM service_images i WHERE i.service_id=s.id ORDER BY i.sort_order LIMIT 1) image,
         (s.status='PUBLISHED' AND o.status='ACTIVE' AND c.is_active AND v.verification_status='APPROVED') eligible
         FROM service_options o JOIN services s ON s.id=o.service_id
         JOIN categories c ON c.id=s.category_id JOIN vendors v ON v.id=s.vendor_id
         """;
     private static final RowMapper<Option> OPTION = (r,n) -> new Option(uuid(r,"service_id"),uuid(r,"option_id"),
-            uuid(r,"vendor_id"),r.getBigDecimal("price"),r.getString("pricing_unit"),r.getString("name"),r.getString("image"),r.getBoolean("eligible"));
+            uuid(r,"vendor_id"),r.getBigDecimal("price"),r.getString("pricing_unit"),r.getString("name"),
+            r.getString("image"),r.getBoolean("eligible"),uuid(r,"category_id"));
     private static UUID uuid(ResultSet r,String name) throws SQLException { return r.getObject(name,UUID.class); }
     private static final RowMapper<Policy> POLICY = (r,n) -> new Policy(uuid(r,"id"),uuid(r,"vendor_id"),r.getInt("version"),
             r.getBigDecimal("commission_rate"),r.getBigDecimal("maximum_subsidy_ratio"),r.getBigDecimal("estimated_unit_cost"),
             r.getBigDecimal("minimum_unit_margin"),r.getString("provenance"));
-    private static final RowMapper<FlashSale> SALE = (r,n) -> new FlashSale(uuid(r,"id"),uuid(r,"service_id"),uuid(r,"option_id"),
-            r.getString("status"),r.getBigDecimal("unit_subsidy"),r.getTimestamp("starts_at").toInstant(),r.getTimestamp("ends_at").toInstant(),
-            r.getInt("quota"),r.getBigDecimal("budget"),r.getBigDecimal("original_unit_price"),uuid(r,"policy_id"),uuid(r,"created_by"));
+    private static final RowMapper<FlashSale> SALE = (r,n) -> {
+        BigDecimal snapRate = r.getBigDecimal("snapshot_commission_rate");
+        BigDecimal snapMaxRatio = r.getBigDecimal("snapshot_maximum_subsidy_ratio");
+        PolicySnapshot policySnapshot = (snapRate != null && snapMaxRatio != null)
+                ? new PolicySnapshot(
+                        r.getObject("snapshot_policy_version", Integer.class),
+                        snapRate,
+                        snapMaxRatio,
+                        r.getBigDecimal("snapshot_estimated_unit_cost"),
+                        r.getBigDecimal("snapshot_minimum_unit_margin"),
+                        r.getString("snapshot_policy_provenance"))
+                : null;
+        return new FlashSale(uuid(r,"id"),uuid(r,"service_id"),uuid(r,"option_id"),
+                r.getString("status"),r.getBigDecimal("unit_subsidy"),r.getTimestamp("starts_at").toInstant(),r.getTimestamp("ends_at").toInstant(),
+                r.getInt("quota"),r.getBigDecimal("budget"),r.getBigDecimal("original_unit_price"),uuid(r,"policy_id"),
+                uuid(r,"created_by"),uuid(r,"campaign_id"),policySnapshot);
+    };
+    private static final RowMapper<FlashSaleCampaign> CAMPAIGN = (r,n) -> new FlashSaleCampaign(
+            uuid(r,"id"),r.getString("name"),r.getString("scope_type"),uuid(r,"scope_target_id"),
+            r.getTimestamp("starts_at").toInstant(),r.getTimestamp("ends_at").toInstant(),uuid(r,"created_by"),
+            r.getTimestamp("created_at").toInstant());
     private static final RowMapper<Snapshot> SNAPSHOT = (r,n) -> new Snapshot(r.getBigDecimal("original_unit_price"),r.getInt("quantity"),
             r.getBigDecimal("original_amount"),uuid(r,"policy_id"),r.getInt("policy_version"),r.getBigDecimal("commission_rate"),
             r.getBigDecimal("commission_amount"),r.getBigDecimal("unit_subsidy"),r.getBigDecimal("subsidy_amount"),r.getBigDecimal("customer_payable"),
@@ -42,6 +68,18 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
     @Override public Option option(UUID service,UUID option) {
         return db.query(OPTION_SQL+" WHERE s.id=? AND o.id=?",OPTION,service,option).stream().findFirst()
                 .orElseThrow(() -> new FlashSaleException("OPTION_NOT_FOUND"));
+    }
+    @Override public Map<UUID, Option> optionsByOptionIds(Collection<UUID> optionIds) {
+        if (optionIds == null || optionIds.isEmpty()) return Map.of();
+        UUID[] ids = optionIds.stream().distinct().toArray(UUID[]::new);
+        Map<UUID, Option> result = new HashMap<>();
+        db.query(OPTION_SQL + " WHERE o.id = ANY(?)",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    Option opt = OPTION.mapRow(rs, 0);
+                    if (opt != null) result.put(opt.optionId(), opt);
+                });
+        return result;
     }
     @Override public List<Option> eligible(int page,int size) {
         return db.query("SELECT * FROM ("+OPTION_SQL+") q WHERE eligible ORDER BY service_id,option_id LIMIT ? OFFSET ?",OPTION,size,page*size);
@@ -70,16 +108,92 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
     }
     @Override public List<FlashSale> sales(int page,int size) { return db.query("SELECT * FROM flash_sales ORDER BY created_at DESC,id LIMIT ? OFFSET ?",SALE,size,page*size); }
     @Override public List<FlashSale> enabledSales() { return db.query("SELECT * FROM flash_sales WHERE status='ENABLED' AND ends_at>CURRENT_TIMESTAMP ORDER BY ends_at,id",SALE); }
+    @Override public Map<UUID, List<FlashSale>> enabledSalesByServiceIds(Collection<UUID> serviceIds) {
+        if (serviceIds == null || serviceIds.isEmpty()) return Map.of();
+        UUID[] ids = serviceIds.stream().distinct().toArray(UUID[]::new);
+        Map<UUID, List<FlashSale>> result = new HashMap<>();
+        for (UUID id : ids) {
+            result.put(id, new ArrayList<>());
+        }
+        db.query("SELECT * FROM flash_sales WHERE status='ENABLED' AND ends_at>CURRENT_TIMESTAMP AND service_id = ANY(?) ORDER BY ends_at,id",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    FlashSale s = SALE.mapRow(rs, 0);
+                    if (s != null) {
+                        result.computeIfAbsent(s.serviceId(), k -> new ArrayList<>()).add(s);
+                    }
+                });
+        return result;
+    }
     @Override public void save(FlashSale s) {
+        PolicySnapshot ps = s.policySnapshot();
         db.update("""
-            INSERT INTO flash_sales(id,service_id,option_id,status,unit_subsidy,starts_at,ends_at,quota,budget,original_unit_price,policy_id,created_by)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET service_id=EXCLUDED.service_id,option_id=EXCLUDED.option_id,
+            INSERT INTO flash_sales(id,service_id,option_id,status,unit_subsidy,starts_at,ends_at,quota,budget,
+            original_unit_price,policy_id,created_by,campaign_id,snapshot_policy_version,snapshot_commission_rate,
+            snapshot_maximum_subsidy_ratio,snapshot_estimated_unit_cost,snapshot_minimum_unit_margin,snapshot_policy_provenance)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET service_id=EXCLUDED.service_id,option_id=EXCLUDED.option_id,
             status=EXCLUDED.status,unit_subsidy=EXCLUDED.unit_subsidy,starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at,
-            quota=EXCLUDED.quota,budget=EXCLUDED.budget,original_unit_price=EXCLUDED.original_unit_price,policy_id=EXCLUDED.policy_id
+            quota=EXCLUDED.quota,budget=EXCLUDED.budget,original_unit_price=EXCLUDED.original_unit_price,policy_id=EXCLUDED.policy_id,
+            campaign_id=EXCLUDED.campaign_id,snapshot_policy_version=EXCLUDED.snapshot_policy_version,
+            snapshot_commission_rate=EXCLUDED.snapshot_commission_rate,snapshot_maximum_subsidy_ratio=EXCLUDED.snapshot_maximum_subsidy_ratio,
+            snapshot_estimated_unit_cost=EXCLUDED.snapshot_estimated_unit_cost,snapshot_minimum_unit_margin=EXCLUDED.snapshot_minimum_unit_margin,
+            snapshot_policy_provenance=EXCLUDED.snapshot_policy_provenance
             """,s.id(),s.serviceId(),s.optionId(),s.status(),s.unitSubsidy(),Timestamp.from(s.startsAt()),Timestamp.from(s.endsAt()),
-                s.quota(),s.budget(),s.originalUnitPrice(),s.policyId(),s.createdBy());
+                s.quota(),s.budget(),s.originalUnitPrice(),s.policyId(),s.createdBy(),s.campaignId(),
+                ps != null ? ps.version() : null,
+                ps != null ? ps.commissionRate() : null,
+                ps != null ? ps.maximumRatio() : null,
+                ps != null ? ps.unitCost() : null,
+                ps != null ? ps.minimumMargin() : null,
+                ps != null ? ps.provenance() : null);
     }
     @Override public void delete(UUID id) { db.update("DELETE FROM flash_sales WHERE id=?",id); }
+    @Override public void saveCampaign(FlashSaleCampaign c) {
+        db.update("""
+            INSERT INTO flash_sale_campaigns(id,name,scope_type,scope_target_id,starts_at,ends_at,created_by)
+            VALUES (?,?,?,?,?,?,?)
+            """,c.id(),c.name(),c.scopeType(),c.scopeTargetId(),Timestamp.from(c.startsAt()),Timestamp.from(c.endsAt()),c.createdBy());
+    }
+    @Override public FlashSaleCampaign campaign(UUID id,boolean lock) {
+        return db.query("SELECT * FROM flash_sale_campaigns WHERE id=?"+(lock?" FOR UPDATE":""),CAMPAIGN,id).stream().findFirst()
+                .orElseThrow(() -> new FlashSaleException("FLASH_SALE_CAMPAIGN_NOT_FOUND"));
+    }
+    @Override public List<FlashSaleCampaign> campaigns(int page,int size) {
+        return db.query("SELECT * FROM flash_sale_campaigns ORDER BY created_at DESC,id LIMIT ? OFFSET ?",CAMPAIGN,size,page*size);
+    }
+    @Override public Map<UUID, FlashSaleCampaign> campaignsByIds(Collection<UUID> campaignIds) {
+        Map<UUID, FlashSaleCampaign> result = new HashMap<>();
+        UUID[] ids = campaignIds.toArray(UUID[]::new);
+        db.query("SELECT * FROM flash_sale_campaigns WHERE id = ANY(?)",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    var campaign = CAMPAIGN.mapRow(rs, 0);
+                    result.put(campaign.id(), campaign);
+                });
+        return result;
+    }
+    @Override public List<FlashSale> salesByCampaign(UUID campaignId, boolean lock) {
+        String ordering = lock ? " ORDER BY id FOR UPDATE" : " ORDER BY created_at ASC,id";
+        return db.query("SELECT * FROM flash_sales WHERE campaign_id=?" + ordering, SALE, campaignId);
+    }
+    @Override public Map<UUID, List<FlashSale>> salesByCampaignIds(Collection<UUID> campaignIds) {
+        if (campaignIds == null || campaignIds.isEmpty()) return Map.of();
+        UUID[] ids = campaignIds.stream().distinct().toArray(UUID[]::new);
+        Map<UUID, List<FlashSale>> result = new HashMap<>();
+        for (UUID id : ids) {
+            result.put(id, new ArrayList<>());
+        }
+        db.query("SELECT * FROM flash_sales WHERE campaign_id = ANY(?) ORDER BY created_at ASC,id",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    FlashSale s = SALE.mapRow(rs, 0);
+                    if (s != null && s.campaignId() != null) {
+                        result.computeIfAbsent(s.campaignId(), k -> new ArrayList<>()).add(s);
+                    }
+                });
+        return result;
+    }
+    @Override public void deleteCampaign(UUID id) { db.update("DELETE FROM flash_sale_campaigns WHERE id=?",id); }
     @Override public Usage usage(UUID id) {
         return db.queryForObject("""
             SELECT coalesce(sum(quantity) FILTER(WHERE state<>'RELEASED'),0) q,
@@ -93,6 +207,42 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
             FROM flash_sale_allocations WHERE flash_sale_id=?
             """,(r,n)->new Usage(r.getInt("q"),r.getBigDecimal("b"),r.getInt("reserved_q"),r.getInt("consumed_q"),
                 r.getLong("released_q"),r.getBigDecimal("reserved_b"),r.getBigDecimal("consumed_b"),r.getBigDecimal("released_b")),id);
+    }
+    @Override public Map<UUID, Usage> usagesBySaleIds(Collection<UUID> saleIds) {
+        if (saleIds == null || saleIds.isEmpty()) return Map.of();
+        UUID[] ids = saleIds.stream().distinct().toArray(UUID[]::new);
+        Map<UUID, Usage> result = new HashMap<>();
+        for (UUID id : ids) {
+            result.put(id, Usage.empty());
+        }
+        db.query("""
+            SELECT flash_sale_id,
+            coalesce(sum(quantity) FILTER(WHERE state<>'RELEASED'),0) q,
+            coalesce(sum(subsidy_amount) FILTER(WHERE state<>'RELEASED'),0) b,
+            coalesce(sum(quantity) FILTER(WHERE state='RESERVED'),0) reserved_q,
+            coalesce(sum(quantity) FILTER(WHERE state='CONSUMED'),0) consumed_q,
+            coalesce(sum(quantity) FILTER(WHERE state='RELEASED'),0) released_q,
+            coalesce(sum(subsidy_amount) FILTER(WHERE state='RESERVED'),0) reserved_b,
+            coalesce(sum(subsidy_amount) FILTER(WHERE state='CONSUMED'),0) consumed_b,
+            coalesce(sum(subsidy_amount) FILTER(WHERE state='RELEASED'),0) released_b
+            FROM flash_sale_allocations WHERE flash_sale_id = ANY(?) GROUP BY flash_sale_id
+            """,
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    UUID saleId = uuid(rs, "flash_sale_id");
+                    if (saleId != null) {
+                        result.put(saleId, new Usage(
+                                rs.getInt("q"),
+                                rs.getBigDecimal("b"),
+                                rs.getInt("reserved_q"),
+                                rs.getInt("consumed_q"),
+                                rs.getLong("released_q"),
+                                rs.getBigDecimal("reserved_b"),
+                                rs.getBigDecimal("consumed_b"),
+                                rs.getBigDecimal("released_b")));
+                    }
+                });
+        return result;
     }
     @Override public void allocate(UUID sale,UUID booking,UUID item,String pricing,Snapshot s) {
         db.update("""
