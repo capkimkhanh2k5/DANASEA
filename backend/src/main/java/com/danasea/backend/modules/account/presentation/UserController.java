@@ -74,6 +74,7 @@ public class UserController {
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
+                user.getPhone(),
                 user.getAvatarUrl(),
                 user.getLocale(),
                 user.getRole() != null ? user.getRole().name() : null,

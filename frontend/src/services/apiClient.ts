@@ -198,47 +198,17 @@ apiClient.interceptors.request.use(
     const method = (config.method || 'GET').toUpperCase();
     const url = `${config.baseURL || ''}${config.url || ''}`;
 
-    // Sanitize data (mask sensitive keys)
-    const isBinaryPayload =
-      (typeof FormData !== 'undefined' && config.data instanceof FormData) ||
-      (typeof Blob !== 'undefined' && config.data instanceof Blob) ||
-      (typeof ArrayBuffer !== 'undefined' && config.data instanceof ArrayBuffer);
-    const isRedactedPayload =
-      Boolean(config.redactRequest) ||
-      (typeof URLSearchParams !== 'undefined' && config.data instanceof URLSearchParams);
-
-    let sanitizedData: unknown = undefined;
-    if (config.data) {
-      if (isRedactedPayload) {
-        sanitizedData = '[Redacted payload]';
-      } else if (isBinaryPayload) {
-        sanitizedData = '[Binary/FormData]';
-      } else if (typeof config.data === 'object' && config.data !== null) {
-        const copy = { ...(config.data as Record<string, unknown>) };
-        if ('password' in copy) copy.password = '******';
-        if ('oldPassword' in copy) copy.oldPassword = '******';
-        if ('currentPassword' in copy) copy.currentPassword = '******';
-        if ('newPassword' in copy) copy.newPassword = '******';
-        sanitizedData = copy;
-      } else {
-        sanitizedData = config.data;
-      }
-    }
+    const sanitizedData = redactBinaryPayload(config.data, config.redactRequest);
 
     if (!config.silent) {
       // Structured Console Logging with Correlation ID
       console.groupCollapsed(
-        `%c[API REQ] ${method} ${url} %c#${correlationId.slice(-6)}`,
+        `%c[API REQ] ${method} ${logPath(url)} %c#${correlationId.slice(-6)}`,
         'color: #0284c7; font-weight: bold;',
         'color: #64748b; font-weight: normal;'
       );
       console.log('Correlation ID:', correlationId);
       console.log('Timestamp:', new Date().toISOString());
-      if (config.redactRequest) {
-        console.log('Headers:', '[Redacted]');
-      } else {
-        console.log('Headers:', config.headers);
-      }
       if (sanitizedData !== undefined) {
         console.log('Body Payload:', sanitizedData);
       }
@@ -248,7 +218,7 @@ apiClient.interceptors.request.use(
     return config;
   },
   (error) => {
-    console.error('[API Request Error]:', error);
+    if (!error?.config?.silent) console.error('[API Request Error]');
     return Promise.reject(error);
   }
 );
@@ -265,6 +235,10 @@ declare module 'axios' {
   }
 }
 
+function logPath(url: string) {
+  return url.split(/[?#]/)[0].replace(/[^/]*(?:@|%40)[^/]*/gi, '[redacted]');
+}
+
 function redactBinaryPayload(payload: unknown, redactRequest?: boolean): unknown {
   if (
     redactRequest ||
@@ -279,7 +253,8 @@ function redactBinaryPayload(payload: unknown, redactRequest?: boolean): unknown
   ) {
     return '[Binary/FormData omitted]';
   }
-  return payload;
+  // Contact data can occur in nested objects and serialized JSON. Log metadata only.
+  return payload == null ? undefined : '[Redacted payload]';
 }
 
 // Response Interceptor: Record Telemetry & Structured Logging
@@ -318,11 +293,11 @@ apiClient.interceptors.response.use(
       timestamp: new Date().toISOString(),
       durationMs,
       method,
-      url,
+      url: logPath(url),
       status,
       statusText: response.statusText,
       requestPayload: redactBinaryPayload(config.data, config.redactRequest),
-      responsePayload: response.data,
+      responsePayload: redactBinaryPayload(response.data),
     });
     if (telemetryLogs.length > MAX_TELEMETRY_LOGS) {
       telemetryLogs.pop();
@@ -331,14 +306,14 @@ apiClient.interceptors.response.use(
     if (!config.silent) {
       // Professional Colored Console Output with Latency
       console.groupCollapsed(
-        `%c[API RES ${status}] ${method} ${url} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
+        `%c[API RES ${status}] ${method} ${logPath(url)} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
         'color: #16a34a; font-weight: bold;',
         'color: #64748b; font-weight: normal;'
       );
       console.log('Correlation ID:', correlationId);
       console.log('Status Text:', response.statusText);
       console.log('Duration:', `${durationMs}ms`);
-      console.log('Response Body:', response.data);
+      console.log('Response Body:', redactBinaryPayload(response.data));
       console.groupEnd();
     }
 
@@ -351,7 +326,7 @@ apiClient.interceptors.response.use(
     const status = error.response?.status;
     const durationMs = config._startTime ? Date.now() - config._startTime : 0;
     const correlationId = config._correlationId || 'unknown';
-    const responseData = error.response?.data;
+    const responseData = redactBinaryPayload(error.response?.data);
     const isSilent = config.silent;
 
     // Gracefully ignore intentional request cancellations
@@ -364,7 +339,7 @@ apiClient.interceptors.response.use(
     const canHandle401 =
       status === 401 &&
       !url.includes('/auth/') &&
-      !isPasswordMismatch401(url, responseData) &&
+      !isPasswordMismatch401(url, error.response?.data) &&
       Boolean(currentToken) &&
       authState.isAuthenticated &&
       !isMockToken(currentToken);
@@ -396,12 +371,12 @@ apiClient.interceptors.response.use(
       timestamp: new Date().toISOString(),
       durationMs,
       method,
-      url,
+      url: logPath(url),
       status,
       statusText: error.response?.statusText,
       requestPayload: redactBinaryPayload(config.data, config.redactRequest),
       responsePayload: responseData,
-      error: error.message,
+      error: error.code,
     });
     if (telemetryLogs.length > MAX_TELEMETRY_LOGS) {
       telemetryLogs.pop();
@@ -409,12 +384,12 @@ apiClient.interceptors.response.use(
 
     if (!isSilent) {
       console.group(
-        `%c[API ERR ${status || 'NETWORK'}] ${method} ${url} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
+        `%c[API ERR ${status || 'NETWORK'}] ${method} ${logPath(url)} %c(${durationMs}ms) #${correlationId.slice(-6)}`,
         'color: #dc2626; font-weight: bold;',
         'color: #991b1b; font-weight: normal;'
       );
       console.error('Correlation ID:', correlationId);
-      console.error('Error Message:', error.message);
+      console.error('Error Code:', error.code);
       console.error('Backend Response:', responseData);
       console.groupEnd();
     }

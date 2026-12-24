@@ -28,8 +28,39 @@ public record SubOrderResponse(
         UUID waiverAcceptedBy,
         String waiverAcceptedLanguage,
         String cancellationPolicyVersion,
-        String subOrderCode
+        String subOrderCode,
+        Departure departure
 ) {
+    public record Departure(UUID slotId, java.time.LocalDate date, java.time.LocalTime startTime, java.time.LocalTime endTime) {}
+
+    public SubOrderResponse(
+        UUID id,
+        UUID vendorId,
+        UUID serviceId,
+        UUID slotId,
+        Integer quantity,
+        BigDecimal unitPrice,
+        BigDecimal subtotalAmount,
+        SubOrderStatus status,
+        BigDecimal discountAmount,
+        BigDecimal finalAmount,
+        Boolean waiverRequired,
+        Integer waiverVersion,
+        String waiverContent,
+        String waiverLanguage,
+        Boolean waiverFallbackUsed,
+        Boolean waiverAccepted,
+        OffsetDateTime waiverAcceptedAt,
+        UUID waiverAcceptedBy,
+        String waiverAcceptedLanguage,
+        String cancellationPolicyVersion,
+        String subOrderCode
+    ) {
+        this(id, vendorId, serviceId, slotId, quantity, unitPrice, subtotalAmount, status, discountAmount, finalAmount,
+                waiverRequired, waiverVersion, waiverContent, waiverLanguage, waiverFallbackUsed, waiverAccepted,
+                waiverAcceptedAt, waiverAcceptedBy, waiverAcceptedLanguage, cancellationPolicyVersion, subOrderCode, null);
+    }
+
     public SubOrderResponse {
         if ((subOrderCode == null || subOrderCode.isBlank()) && id != null) {
             subOrderCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_SUB_ORDER);

@@ -22,6 +22,7 @@ import com.danasea.backend.modules.communication.domain.models.EmailDeliveryStat
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.email.repositories.JpaTransactionalEmailDeliveryRepository;
 
+import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -34,6 +35,7 @@ public class TransactionalEmailWorker {
     private final TransactionalEmailRenderer renderer;
     private final TransactionalEmailSender smtpSender;
     private final TransactionalEmailSender captureSender;
+    private final GuestTicketConfirmation guestTickets;
     private final TransactionalEmailProperties properties;
 
     public TransactionalEmailWorker(
@@ -43,7 +45,8 @@ public class TransactionalEmailWorker {
             TransactionalEmailRenderer renderer,
             @Qualifier("smtpTransactionalEmailSender") TransactionalEmailSender smtpSender,
             @Qualifier("captureTransactionalEmailSender") TransactionalEmailSender captureSender,
-            TransactionalEmailProperties properties
+            TransactionalEmailProperties properties,
+            GuestTicketConfirmation guestTickets
     ) {
         this.repository = repository;
         this.claimService = claimService;
@@ -52,6 +55,7 @@ public class TransactionalEmailWorker {
         this.smtpSender = smtpSender;
         this.captureSender = captureSender;
         this.properties = properties;
+        this.guestTickets = guestTickets;
     }
 
     @Scheduled(fixedDelayString = "${app.transactional-email.worker.poll-interval-ms:15000}")
@@ -195,10 +199,11 @@ public class TransactionalEmailWorker {
             }
         }
 
-        // Resolve recipient
+        boolean guest = entity.getRecipientKey() != null && entity.getRecipientKey().startsWith("CONTACT:");
+        boolean directTicket = guest && entity.getType() == TransactionalEmailType.BOOKING_CONTACT_TICKET;
         Optional<ResolvedRecipient> recipientOpt;
         try {
-            recipientOpt = recipientResolver.resolve(entity.getRecipientKey());
+            recipientOpt = guest ? guestTickets.resolve(entity) : recipientResolver.resolve(entity.getRecipientKey());
         } catch (Exception e) {
             log.warn("Temporary recipient resolution error for email id={}: {}", id, e.getMessage());
             handleRetryOrPermanentRejection(entity, leaseToken, "RECIPIENT_LOOKUP_ERROR", e.getMessage(), now);
@@ -222,7 +227,7 @@ public class TransactionalEmailWorker {
         ResolvedRecipient recipient = recipientOpt.get();
 
         // Check if verified
-        if (!recipient.isEmailVerified()) {
+        if (!directTicket && !recipient.isEmailVerified()) {
             log.info("Recipient {} has unverified email. Marking SKIPPED / UNVERIFIED_EMAIL.", entity.getRecipientKey());
             claimService.recordFinalOutcome(
                     id,

@@ -333,6 +333,10 @@ public class CreateOrderUseCase {
             order.setDiscountCodeId(appliedCodeEntity.getId());
             order.setDiscountAmount(allocationResult.totalDiscountAmount());
         }
+        order.setContactName(command.contactName());
+        order.setContactPhone(command.contactPhone());
+        order.setContactEmail(command.contactEmail());
+        order.setCustomerNotes(command.customerNotes());
         order = masterOrderRepository.save(order);
 
         // 10. Tách Sub-Orders theo quy tắc 1 SubOrder tương ứng với 1 BookingItem và phân bổ discount

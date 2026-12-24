@@ -28,6 +28,18 @@ public class MasterOrderJpaEntity extends BaseJpaEntity {
 
     private UUID customerId;
 
+    @Column(name = "contact_name", length = 150)
+    private String contactName;
+
+    @Column(name = "contact_phone", length = 30)
+    private String contactPhone;
+
+    @Column(name = "contact_email", length = 254)
+    private String contactEmail;
+
+    @Column(name = "customer_notes", columnDefinition = "text")
+    private String customerNotes;
+
     @Column(name = "order_code", length = 24)
     private String orderCode;
 

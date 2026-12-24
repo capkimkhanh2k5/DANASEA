@@ -58,7 +58,7 @@ class GetMyProfileUseCaseTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isEqualTo(new UserProfileResponse(user.getId(), email,
-                "Nguyen An", "https://images.example/avatar.jpg", "en", "CUSTOMER", true));
+                "Nguyen An", "0901234567", "https://images.example/avatar.jpg", "en", "CUSTOMER", true));
         verify(accountInternalApi).findUserByEmail(email);
         verifyNoMoreInteractions(accountInternalApi);
     }
@@ -77,7 +77,7 @@ class GetMyProfileUseCaseTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isEqualTo(new UserProfileResponse(
-                user.getId(), email, null, null, "vi", null, false));
+                user.getId(), email, null, null, null, "vi", null, false));
         verify(accountInternalApi).findUserByEmail(email);
         verifyNoMoreInteractions(accountInternalApi);
     }

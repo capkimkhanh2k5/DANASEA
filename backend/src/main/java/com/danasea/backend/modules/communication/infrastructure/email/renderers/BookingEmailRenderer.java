@@ -66,6 +66,7 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
 
     public boolean supports(TransactionalEmailType type) {
         return type == TransactionalEmailType.BOOKING_CONFIRMED
+                || type == TransactionalEmailType.BOOKING_CONTACT_TICKET
                 || type == TransactionalEmailType.VENDOR_BOOKING_CONFIRMED;
     }
 
@@ -80,8 +81,17 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
         List<SubOrderJpaEntity> allSubOrders = subOrderRepository.findByMasterOrderId(orderId);
         SupportedLanguage language = SupportedLanguage.fromTag(recipient.locale()).orElse(SupportedLanguage.VI);
 
+        if (type == TransactionalEmailType.BOOKING_CONTACT_TICKET) {
+            boolean directTicket = ("CONTACT:" + orderId).equals(entity.getRecipientKey());
+            if ((!directTicket && !recipient.isEmailVerified()) || recipient.isLocked()
+                    || !recipient.email().equalsIgnoreCase(masterOrder.getContactEmail())
+                    || ("USER:" + masterOrder.getCustomerId()).equals(entity.getRecipientKey())) {
+                throw new SupersededEmailException("RECIPIENT_CHANGED", "Ticket recipient no longer eligible");
+            }
+            return renderCustomerBookingConfirmation(masterOrder, allSubOrders, recipient, language, true);
+        }
         if (type == TransactionalEmailType.BOOKING_CONFIRMED) {
-            return renderCustomerBookingConfirmation(masterOrder, allSubOrders, recipient, language);
+            return renderCustomerBookingConfirmation(masterOrder, allSubOrders, recipient, language, false);
         } else if (type == TransactionalEmailType.VENDOR_BOOKING_CONFIRMED) {
             UUID vendorId = extractVendorId(entity.getBusinessKey());
             return renderVendorBookingNotification(masterOrder, allSubOrders, vendorId, recipient, language);
@@ -94,7 +104,8 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
             MasterOrderJpaEntity masterOrder,
             List<SubOrderJpaEntity> subOrders,
             ResolvedRecipient recipient,
-            SupportedLanguage language
+            SupportedLanguage language,
+            boolean ticketOnly
     ) {
         // 1. Check if all sub-orders are cancelled or refunded
         boolean anyValid = subOrders.stream().anyMatch(this::isValidActiveSubOrder);
@@ -176,7 +187,7 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
                     + slot.getDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                     : "Đang cập nhật";
 
-            if (primaryDepartureTime == null && isValidActiveSubOrder(so)) {
+            if (primaryDepartureTime == null && (ticketOnly ? so.getStatus() == SubOrderStatus.CONFIRMED : isValidActiveSubOrder(so))) {
                 primaryDepartureTime = departureTime;
                 primaryConfirmedSubOrderId = so.getId();
             }
@@ -253,7 +264,12 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
         sb.append("---\n");
         sb.append(messages.get("email.common.footer", language));
 
-        String qrData = orderCode;
+        if (!ticketOnly && masterOrder.getContactEmail() != null
+                && !masterOrder.getContactEmail().equalsIgnoreCase(recipient.email())) {
+            // The owner's financial confirmation contains no transferable QR.
+            return RenderedEmail.builder().to(recipient.email()).subject(subject).textBody(sb.toString()).build();
+        }
+        String qrData = ticketOnly ? null : orderCode;
         if (generateCheckinQrUseCase != null && primaryConfirmedSubOrderId != null && masterOrder.getCustomerId() != null) {
             try {
                 var qrResp = generateCheckinQrUseCase.execute(primaryConfirmedSubOrderId, masterOrder.getCustomerId());
@@ -262,6 +278,28 @@ public class BookingEmailRenderer implements TransactionalEmailRenderer {
                 }
             } catch (Exception ignored) {
             }
+        }
+
+        if (ticketOnly) {
+            if (qrData == null) {
+                throw new IllegalStateException("Check-in QR unavailable for ticket delivery");
+            }
+            String title = language == SupportedLanguage.EN ? "DANASEA CHECK-IN TICKET" : "VÉ CHECK-IN DANASEA";
+            String contact = masterOrder.getContactName();
+            var confirmed = ticketItems.stream().filter(TransactionalEmailHtmlLayout.TicketItemView::isConfirmed).toList();
+            StringBuilder ticket = new StringBuilder(title);
+            if (contact != null && !contact.isBlank()) ticket.append("\n").append(contact);
+            ticket.append("\n").append(orderCode);
+            for (var item : confirmed) {
+                ticket.append("\n").append(item.serviceName()).append(" • ").append(item.departureTime())
+                        .append(" • ").append(item.quantityLabel()).append(" • ").append(item.address());
+            }
+            String body = ticket.append(language == SupportedLanguage.EN
+                    ? "\nShow the QR code at the meeting point."
+                    : "\nXuất trình mã QR tại điểm hẹn để check-in.").toString();
+            String html = TransactionalEmailHtmlLayout.buildCheckinTicketHtml(title, contact, orderCode,
+                    qrData, confirmed, properties.getSupportPhone(), language);
+            return RenderedEmail.builder().to(recipient.email()).subject(title).textBody(body).htmlBody(html).build();
         }
 
         String confirmedAtText = masterOrder.getCreatedAt() != null

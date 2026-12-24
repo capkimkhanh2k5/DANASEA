@@ -223,6 +223,9 @@ public final class ServiceSpecifications {
                 criteria.getVendorId(),
                 criteria.getMinRating()
         );
+        if (criteria.getIds() != null) {
+            base = base.and((root, query, cb) -> root.get("id").in(criteria.getIds()));
+        }
         return criteria.getBadgeTier() == null ? base : base.and(hasVendorBadgeTier(criteria.getBadgeTier()));
     }
 

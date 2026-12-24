@@ -25,6 +25,8 @@ import com.danasea.backend.modules.vendor.domain.models.Vendor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -160,5 +162,23 @@ class GetVendorOrdersUseCaseTest {
 
         verify(subOrderRepository).findByVendorId(vendorId, 0, 10);
         verify(subOrderRepository).findByVendorId(vendorId, 0, 100);
+    }
+
+    @Test
+    void resolvesVendorBeforeListingAndRejectsMissingProfile() {
+        var orders = mock(SubOrderRepositoryPort.class);
+        var vendors = mock(VendorInternalApi.class);
+        var useCase = new GetVendorOrdersUseCase(orders, vendors);
+        var userId = UUID.randomUUID();
+        var query = new GetVendorOrdersQuery(userId, 0, 50);
+        assertThrows(AccessDeniedException.class, () -> useCase.execute(query));
+        verifyNoInteractions(orders);
+        var vendor = new Vendor();
+        vendor.setId(UUID.randomUUID());
+        when(vendors.findByUserId(userId)).thenReturn(Optional.of(vendor));
+        when(orders.findByVendorId(vendor.getId(), 0, 50))
+                .thenReturn(new OrderPagedResult<>(List.of(), 0, 50, 0L, 0));
+        useCase.execute(query);
+        verify(orders).findByVendorId(vendor.getId(), 0, 50);
     }
 }

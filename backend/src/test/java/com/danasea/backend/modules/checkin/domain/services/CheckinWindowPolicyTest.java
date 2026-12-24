@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.i18n.LocaleContextHolder;
+import com.danasea.backend.modules.checkin.presentation.handlers.CheckinExceptionHandler;
+import java.util.Locale;
 
 import java.time.*;
 
@@ -39,6 +42,40 @@ class CheckinWindowPolicyTest {
         slot.setEndTime(end);
         slot.setStatus(status);
         return slot;
+    }
+
+    @Test
+    void scanBeforeOpeningAndAfterDeadlineReturnsDistinctLocalizedErrors() {
+        var slot = createSlot(LocalDate.of(2026, 12, 26), LocalTime.of(10, 0), LocalTime.NOON, SlotStatus.OPEN);
+        var opens = OffsetDateTime.parse("2026-12-26T01:00:00Z"); // 08:00 Vietnam
+        var closes = opens.plusMinutes(105);
+        var previous = LocaleContextHolder.getLocaleContext();
+        try {
+            LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+            assertError(slot, opens.minusDays(5), "CHECKIN_NOT_OPEN", "Chưa đến giờ check-in cho ca này.");
+            assertError(slot, opens.minusNanos(1), "CHECKIN_NOT_OPEN", "Chưa đến giờ check-in cho ca này.");
+            assertThat(policy.validate(slot, opens).isLate()).isFalse();
+            assertThat(policy.validate(slot, opens.plusHours(1)).isLate()).isFalse();
+            assertThat(policy.validate(slot, closes).isLate()).isTrue();
+            assertError(slot, closes.plusNanos(1), "CHECKIN_CLOSED", "Đã quá hạn check-in cho ca này.");
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            assertError(slot, opens.minusMinutes(1), "CHECKIN_NOT_OPEN", "Check-in is not open yet for this slot.");
+            assertError(slot, closes.plusMinutes(1), "CHECKIN_CLOSED", "The check-in deadline for this slot has passed.");
+            slot.setStatus(SlotStatus.BLOCKED);
+            assertError(slot, opens, "INVALID_CHECKIN_STATE", "The current state does not allow check-in.");
+        } finally {
+            LocaleContextHolder.setLocaleContext(previous);
+        }
+    }
+
+    private void assertError(ServiceSlotJpaEntity slot, OffsetDateTime now, String code, String message) {
+        assertThatThrownBy(() -> policy.validate(slot, now))
+                .isInstanceOfSatisfying(InvalidCheckinStateException.class, ex -> {
+                    var response = new CheckinExceptionHandler().handleInvalidCheckinState(ex);
+                    assertThat(response.getStatusCode().value()).isEqualTo(400);
+                    assertThat(response.getBody().code()).isEqualTo(code);
+                    assertThat(response.getBody().message()).isEqualTo(message);
+                });
     }
 
     @Nested

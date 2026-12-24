@@ -236,6 +236,26 @@ class MasterQrAndFifoRemediationTest {
         }
 
         @Test
+        void masterQrWithTwoFutureSlotsReportsNotOpenWithoutConsumingTicket() {
+            var token = setupMasterQrToken();
+            var raw = qrTokenSigner.generateToken(masterOrderId, token.getExpiresAt());
+            var date = LocalDate.now(VIETNAM_ZONE).plusDays(5);
+            var first = UUID.randomUUID();
+            var second = UUID.randomUUID();
+            when(subOrderRepository.findByMasterOrderIdForUpdate(masterOrderId)).thenReturn(List.of(
+                    createSubOrder(UUID.randomUUID(), vendorId, first, SubOrderStatus.CONFIRMED, 1),
+                    createSubOrder(UUID.randomUUID(), vendorId, second, SubOrderStatus.CONFIRMED, 1)));
+            for (var id : List.of(first, second)) {
+                when(slotRepository.findById(id)).thenReturn(Optional.of(
+                        createSlot(id, date, LocalTime.NOON, LocalTime.of(13, 0), 20, 2, SlotStatus.OPEN)));
+            }
+            assertThatThrownBy(() -> verifyCheckinUseCase.execute(new VerifyCheckinRequest(raw), staffId))
+                    .isInstanceOfSatisfying(InvalidCheckinStateException.class, ex ->
+                            assertThat(ex.reason()).isEqualTo(InvalidCheckinStateException.Reason.CHECKIN_NOT_OPEN));
+            assertThat(token.getUsedAt()).isNull();
+        }
+
+        @Test
         @DisplayName("2. Master QR: Vendor has 2 SubOrders at different times, only 1 is currently in window -> succeeds and keeps Master QR token active")
         void testMasterQr_MultipleSubOrdersDifferentTimes_OnlyOneInWindow_Success() {
             CheckinTokenJpaEntity tokenEntity = setupMasterQrToken();

@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.order.application.usecases;
 
+import com.danasea.backend.modules.account.application.api.AccountInternalApi;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
@@ -41,7 +42,7 @@ class GetOrderDetailUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new GetOrderDetailUseCase(masterOrderRepository, subOrderRepository);
+        useCase = new GetOrderDetailUseCase(masterOrderRepository, subOrderRepository, org.mockito.Mockito.mock(AccountInternalApi.class));
     }
 
     @Test

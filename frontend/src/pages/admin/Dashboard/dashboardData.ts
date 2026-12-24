@@ -52,11 +52,39 @@ function orderCount(value: unknown) {
   if (!Number.isSafeInteger(result) || result < 0) throw new Error('Invalid order count');
   return result;
 }
-function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
-  return reportRows(value, range).map(row => ({
-    periodKey: row.periodKey, totalOrders: orderCount(row.totalOrders), completedOrders: orderCount(row.completedOrders), cancelledOrders: orderCount(row.cancelledOrders),
-  }));
+// Admin Orders counts master orders. The booking report counts sub-orders and some refunds.
+async function loadOrderOutcomes(get: DashboardGet, range: DateRange, signal: AbortSignal): Promise<BookingMetric[]> {
+  const days = new Map<string, BookingMetric>();
+  const seen = new Set<string>();
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  for (let page = 0; ; page++) {
+    const { data } = await get('/admin/orders', {
+      params: {
+        fromDate: `${range.from}T00:00:00+07:00`, toDate: `${range.to}T23:59:59.999999+07:00`,
+        page, size: 100, sort: 'id,asc',
+      },
+      signal,
+    });
+    const total = count(data);
+    const previous = seen.size;
+    for (const item of list(record(data).content)) {
+      const { id, createdAt, status } = record(item);
+      if (typeof id !== 'string' || typeof createdAt !== 'string' || typeof status !== 'string') throw new Error('Invalid order');
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const key = date.format(new Date(createdAt));
+      if (key < range.from || key > range.to) throw new Error('Order outside selected period');
+      const day = days.get(key) ?? { periodKey: key, totalOrders: 0, completedOrders: 0, cancelledOrders: 0 };
+      day.totalOrders++;
+      if (status === 'COMPLETED') day.completedOrders++;
+      if (status === 'CANCELLED') day.cancelledOrders++;
+      days.set(key, day);
+    }
+    if (seen.size === total) return Array.from(days.values());
+    if (seen.size === previous || seen.size > total) throw new Error('Inconsistent order pages');
+  }
 }
+
 function parseRevenue(value: unknown, range: DateRange): RevenueMetric[] {
   return reportRows(value, range).map(row => {
     return { periodKey: row.periodKey, collectedCash: numeric(row.collectedCash), gmv: numeric(row.gmv), platformCommission: numeric(row.platformCommission), refunds: numeric(row.refunds) };
@@ -180,7 +208,10 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     disputesOpen, disputesReview, settlementDraft, settlementPending, payoutRequested,
     recentOrders, topVendors, roleApplications, adminOverview
   ] = await Promise.all([
-    read('/admin/reports/bookings', { ...range, groupBy: 'day' }, data => parseBookings(data, range), 'báo cáo đặt chỗ'),
+    loadOrderOutcomes(get, range, signal).catch(() => {
+      errors.push('kết quả đơn hàng');
+      return null;
+    }),
     read('/admin/reports/revenue', { ...range, groupBy: 'day' }, data => parseRevenue(data, range), 'báo cáo tiền thu'),
     read('/admin/vendors', { ...page, status: 'PENDING' }, count, 'hồ sơ đối tác'),
     read('/admin/services', { status: 'PENDING_REVIEW' }, data => list(data).length, 'dịch vụ chờ duyệt'),

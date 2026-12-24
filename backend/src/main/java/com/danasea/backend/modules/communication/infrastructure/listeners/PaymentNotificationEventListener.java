@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.communication.infrastructure.listeners;
 
+import com.danasea.backend.modules.account.application.api.AccountInternalApi;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Map;
@@ -29,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 @Component("paymentNotificationEventListener")
 @RequiredArgsConstructor
 public class PaymentNotificationEventListener {
+    private final AccountInternalApi accounts;
     private final SendNotificationUseCase notifications;
     private final JpaMasterOrderRepository masterOrders;
     private final JpaSubOrderRepository subOrders;
@@ -54,7 +56,7 @@ public class PaymentNotificationEventListener {
                 "payment:" + order.getId() + ":customer:" + customerId);
 
         // Transactional outbox for customer confirmation
-        transactionalEmailPort.enqueue(EmailRequest.builder()
+        EmailRequest confirmation = EmailRequest.builder()
                 .type(TransactionalEmailType.BOOKING_CONFIRMED)
                 .businessKey("order:" + order.getId())
                 .recipientKey("USER:" + customerId)
@@ -63,10 +65,20 @@ public class PaymentNotificationEventListener {
                 .expiresAt(now.plusHours(24))
                 .payloadVersion(1)
                 .payload(Map.of("orderId", order.getId().toString()))
-                .build());
+                .build();
+        transactionalEmailPort.enqueue(confirmation);
+        var items = subOrders.findByMasterOrderId(order.getId());
+        String contact = order.getContactEmail();
+        if (contact != null && !contact.isBlank()
+                && items.stream().anyMatch(item -> item.getStatus() == SubOrderStatus.CONFIRMED)
+                && accounts.findUserById(customerId).filter(owner -> contact.equalsIgnoreCase(owner.getEmail())).isEmpty()) {
+            transactionalEmailPort.enqueue(confirmation.toBuilder()
+                    .type(TransactionalEmailType.BOOKING_CONTACT_TICKET)
+                    .recipientKey("CONTACT:" + order.getId()).build());
+        }
 
         Set<UUID> notifiedVendors = new HashSet<>();
-        for (var subOrder : subOrders.findByMasterOrderId(order.getId())) {
+        for (var subOrder : items) {
             if (subOrder.getStatus() != SubOrderStatus.CONFIRMED) continue;
             UUID vendorId = subOrder.getVendorId();
             if (vendorId == null || !notifiedVendors.add(vendorId)) {

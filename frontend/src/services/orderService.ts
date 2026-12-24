@@ -40,7 +40,7 @@ export const orderService = {
       step: '04_ORDER',
       stepName: 'Tạo đơn hàng (Master Order)',
       operation: 'POST /api/orders',
-      payload: { ...request, idempotencyKey: key },
+      payload: { bookingId: request.bookingId },
     });
 
     try {
@@ -66,15 +66,7 @@ export const orderService = {
 
       return response.data;
     } catch (err) {
-      flowLogger.error(
-        {
-          step: '04_ORDER',
-          stepName: 'Tạo đơn hàng (Master Order)',
-          operation: 'POST /api/orders',
-          payload: { ...request, idempotencyKey: key },
-        },
-        err
-      );
+      console.warn('[Order] POST /orders failed');
       throw err;
     }
   },

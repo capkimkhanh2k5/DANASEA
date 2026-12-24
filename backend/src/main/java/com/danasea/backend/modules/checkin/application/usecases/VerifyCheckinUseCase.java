@@ -7,6 +7,7 @@ import com.danasea.backend.modules.booking.infrastructure.persistence.repositori
 import com.danasea.backend.modules.checkin.domain.exceptions.AmbiguousCheckinTargetException;
 import com.danasea.backend.modules.checkin.domain.exceptions.CheckinTokenNotFoundException;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException;
+import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException.Reason;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidQrSignatureException;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidQrTokenException;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidSubOrderStateException;
@@ -57,6 +58,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -299,10 +301,10 @@ public class VerifyCheckinUseCase {
                 } else {
                     // ISSUE-QR-01: Chỉ xét các SubOrder thực sự hợp lệ để check-in tại thời điểm quét
                     List<SubOrderJpaEntity> eligibleSubOrders = new ArrayList<>();
+                    var rejections = EnumSet.noneOf(Reason.class);
                     for (SubOrderJpaEntity cand : confirmedSubOrders) {
-                        if (isSubOrderEligibleForCheckin(cand, now, request.isAllowLateOverride())) {
-                            eligibleSubOrders.add(cand);
-                        }
+                        checkinRejection(cand, now, request.isAllowLateOverride())
+                                .ifPresentOrElse(rejections::add, () -> eligibleSubOrders.add(cand));
                     }
 
                     if (eligibleSubOrders.size() == 1) {
@@ -351,7 +353,9 @@ public class VerifyCheckinUseCase {
                             // (phát sinh thông báo quá giờ / chưa mở check-in và gửi notification nếu quá hạn)
                             subOrder = confirmedSubOrders.get(0);
                         } else {
+                            // Mixed reasons cannot describe the entire master QR.
                             throw new InvalidCheckinStateException(
+                                    rejections.size() == 1 ? rejections.iterator().next() : Reason.INVALID_CHECKIN_STATE,
                                     "Không có hoạt động nào của nhà cung cấp đang trong khung giờ check-in hợp lệ.");
                         }
                     }
@@ -548,30 +552,30 @@ public class VerifyCheckinUseCase {
                 .build();
     }
 
-    private boolean isSubOrderEligibleForCheckin(SubOrderJpaEntity cand, OffsetDateTime now, boolean allowLateOverride) {
+    private Optional<Reason> checkinRejection(SubOrderJpaEntity cand, OffsetDateTime now, boolean allowLateOverride) {
         if (cand == null || cand.getStatus() != SubOrderStatus.CONFIRMED || cand.getSlotId() == null) {
-            return false;
+            return Optional.of(Reason.INVALID_CHECKIN_STATE);
         }
         if (slotRepository == null) {
-            return true;
+            return Optional.empty();
         }
         var slotOpt = slotRepository.findById(cand.getSlotId());
         if (slotOpt.isEmpty()) {
-            return false;
+            return Optional.of(Reason.INVALID_CHECKIN_STATE);
         }
         ServiceSlotJpaEntity slot = slotOpt.get();
         if (slot.getStatus() == SlotStatus.CANCELLED) {
-            return false;
+            return Optional.of(Reason.INVALID_CHECKIN_STATE);
         }
         if (cand.getBookingItemId() != null && slotRepository.hasBlockedEquipmentForBookingItem(cand.getBookingItemId())) {
-            return false;
+            return Optional.of(Reason.INVALID_CHECKIN_STATE);
         }
         if (disruptionRepository != null && cand.getId() != null
                 && disruptionRepository.findBySubOrderIdAndStatus(cand.getId(), "AWAITING_DECISION").isPresent()) {
-            return false;
+            return Optional.of(Reason.INVALID_CHECKIN_STATE);
         }
         if (checkinWindowPolicy == null) {
-            return true;
+            return Optional.empty();
         }
 
         OperationType opType = OperationType.FIXED_DEPARTURE;
@@ -599,9 +603,9 @@ public class VerifyCheckinUseCase {
 
         try {
             checkinWindowPolicy.validate(slot, opType, optType, durationMinutes, now, allowLateOverride);
-            return true;
+            return Optional.empty();
         } catch (InvalidCheckinStateException ex) {
-            return false;
+            return Optional.of(ex.reason());
         }
     }
 

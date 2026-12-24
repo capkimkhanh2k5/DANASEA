@@ -3450,6 +3450,30 @@
             "character varying(24)",
             false,
             ""
+          ],
+          [
+            "contact_name",
+            "character varying(150)",
+            false,
+            ""
+          ],
+          [
+            "contact_phone",
+            "character varying(30)",
+            false,
+            ""
+          ],
+          [
+            "contact_email",
+            "character varying(254)",
+            false,
+            ""
+          ],
+          [
+            "customer_notes",
+            "text",
+            false,
+            ""
           ]
         ]
       },

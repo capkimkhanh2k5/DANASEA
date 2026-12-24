@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.order.application.usecases;
 
+import com.danasea.backend.modules.account.application.api.AccountInternalApi;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,12 +15,14 @@ import com.danasea.backend.modules.order.domain.ports.SubOrderRepositoryPort;
 @Service
 public class GetOrderDetailUseCase {
 
+    private final AccountInternalApi accounts;
     private final MasterOrderRepositoryPort masterOrderRepository;
     private final SubOrderRepositoryPort subOrderRepository;
 
     public GetOrderDetailUseCase(
             MasterOrderRepositoryPort masterOrderRepository,
-            SubOrderRepositoryPort subOrderRepository) {
+            SubOrderRepositoryPort subOrderRepository, AccountInternalApi accounts) {
+        this.accounts = accounts;
         this.masterOrderRepository = masterOrderRepository;
         this.subOrderRepository = subOrderRepository;
     }
@@ -38,6 +41,13 @@ public class GetOrderDetailUseCase {
             throw new UnauthorizedOrderAccessException(query.orderId(), query.userId());
         }
 
+        if (order.getContactEmail() == null) {
+            accounts.findUserById(order.getCustomerId()).ifPresent(user -> {
+                order.setContactName(user.getFullName());
+                order.setContactPhone(user.getPhone());
+                order.setContactEmail(user.getEmail());
+            });
+        }
         order.setSubOrders(subOrderRepository.findByMasterOrderId(order.getId()));
         return MasterOrderDetailResult.fromDomain(order);
     }

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import com.danasea.backend.modules.communication.domain.models.EmailDeliveryMode;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailFamily;
 
+import com.danasea.backend.modules.communication.application.email.EmailRequest;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -65,6 +66,16 @@ public class TransactionalEmailProperties {
 
     public boolean shouldRunWorker() {
         return worker.isEnabled() && getDeliveryMode() != EmailDeliveryMode.OFF;
+    }
+
+    public boolean allows(EmailRequest request) {
+        if (getDeliveryMode() == EmailDeliveryMode.OFF) return false;
+        if (getDeliveryMode() == EmailDeliveryMode.CAPTURE) return true;
+        var from = getLiveFrom(request.family());
+        var pilots = getPilotRecipients();
+        return isFamilyEnabled(request.family())
+                && (from == null || !request.occurredAt().isBefore(from))
+                && (pilots.isEmpty() || pilots.contains(request.recipientKey()));
     }
 
     public boolean isFamilyEnabled(TransactionalEmailFamily family) {

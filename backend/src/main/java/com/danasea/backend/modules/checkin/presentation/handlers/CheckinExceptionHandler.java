@@ -66,7 +66,7 @@ public class CheckinExceptionHandler extends LocalizedExceptionHandlerSupport {
     @ExceptionHandler(InvalidCheckinStateException.class)
     public ResponseEntity<ErrorResponse> handleInvalidCheckinState(InvalidCheckinStateException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(error("SLOT_ALREADY_CONCLUDED"));
+                .body(error(ex.reason().name()));
     }
 
     @ExceptionHandler(AmbiguousCheckinTargetException.class)

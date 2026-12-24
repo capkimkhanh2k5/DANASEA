@@ -13,6 +13,7 @@ import type { PublicVendorPromotionDto } from "../../../types/service";
 import { paymentService } from "../../../services/paymentService";
 import type { BookingHoldResponse } from "../../../types/booking";
 import type { DiscountPreviewResponse, OrderPaymentStatusResponse, PaymentProviderType } from "../../../types/order";
+import { contactErrors, holdState } from "../../../utils/customerRules";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   getPendingOrder,
@@ -85,6 +86,15 @@ interface CheckoutPaymentError {
 }
 
 export function Checkout() {
+  const cart = useCartStore(state => state.items);
+  const [params] = useSearchParams();
+  const booking = params.get(CHECKOUT_BOOKING_PARAM);
+  const key = booking !== null ? 'booking:' + booking : JSON.stringify(cart.map(item =>
+    [item.id, item.serviceId, item.slotId, item.optionId, item.quantity, item.participantsCount, item.flashSaleId]));
+  return <CheckoutSession key={key} />;
+}
+
+function CheckoutSession() {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
@@ -128,12 +138,18 @@ export function Checkout() {
   }, [isBookingMode, cartItems, bookingHold, holdServiceNames]);
   const [now, setNow] = useState(Date.now);
   const [pendingStatus, setPendingStatus] = useState<OrderPaymentStatusResponse & { orderId: string }>();
-  const [sessionCode] = useState(() => Math.floor(10000 + Math.random() * 90000));
 
   // Customer Contact Info State
-  const [fullName, setFullName] = useState<string>(user?.fullName || "Khách Hàng DANASEA");
-  const [phone, setPhone] = useState<string>(user?.phone || "0912 345 678");
-  const [email, setEmail] = useState<string>(user?.email || "khachhang@danasea.vn");
+  const [editedName, setFullName] = useState<string>();
+  const [editedPhone, setPhone] = useState<string>();
+  const [editedEmail, setEmail] = useState<string>();
+  const fullName = editedName ?? user?.fullName ?? '';
+  const phone = editedPhone ?? user?.phone ?? '';
+  const email = editedEmail ?? user?.email ?? '';
+  const errors = contactErrors(fullName, phone, email, isEn);
+  const invalidContact = Object.values(errors).some(Boolean);
+  const [resumeUnavailable, setResumeUnavailable] = useState(false);
+  const submitting = useRef(false);
   const [notes, setNotes] = useState<string>("");
 
   const pendingOrderId = pendingOrder?.id;
@@ -166,7 +182,7 @@ export function Checkout() {
   const countdown = Number.isFinite(deadlineMillis)
     ? Math.max(0, Math.ceil((deadlineMillis - now) / 1000))
     : undefined;
-  const isHoldExpired = countdown === 0 || paymentStatus?.isExpired === true;
+  const isHoldExpired = resumeUnavailable || countdown === 0 || paymentStatus?.isExpired === true;
 
   useEffect(() => {
     if (!isAuthenticated || !pendingOrderId) return;
@@ -244,21 +260,15 @@ export function Checkout() {
     return () => { active = false; };
   }, [heldServiceKey, isEn]);
 
-  // Update editable defaults only when the authenticated user object changes.
-  const [previousUser, setPreviousUser] = useState(user);
-  if (user !== previousUser) {
-    setPreviousUser(user);
-    if (user?.fullName) setFullName(user.fullName);
-    if (user?.phone) setPhone(user.phone);
-    if (user?.email) setEmail(user.email);
-  }
+  // Reuse the in-flight promise across StrictMode effect replays.
+  const [attempt, setAttempt] = useState(0);
+  const holdRequest = useRef<{ attempt: number; customer?: string; request: Promise<BookingHoldResponse> } | null>(null);
+  const phase = bookingLoadFailed ? 'failed' : holdState(bookingHold, now);
+  const canSubmit = isAuthenticated && !isHoldExpired && (Boolean(pendingOrderId) || (phase === 'ready' && !invalidContact));
 
-  // Request backend slot hold on mount
-  const holdRequestedRef = useRef<boolean>(false);
-  const holdRequest = useRef<Promise<BookingHoldResponse> | null>(null);
   useEffect(() => {
-    if (isBookingMode || !isAuthenticated || items.length === 0 || holdRequestedRef.current || getPendingOrder(pendingOrderKey)) return;
-    holdRequestedRef.current = true;
+    if (resumeUnavailable || isBookingMode || !isAuthenticated || items.length === 0 || getPendingOrder(pendingOrderKey)) return;
+    let active = true;
 
     const holdItems = items.map((i) => ({
       slotId: i.slotId,
@@ -280,17 +290,16 @@ export function Checkout() {
       return;
     }
 
-    const request = bookingService.holdBooking({ items: holdItems });
-    holdRequest.current = request;
-    request
-      .then(setBookingHold)
-      .catch((err) => {
-        console.warn('[Checkout] Không thể giữ chỗ qua API:', err);
-      })
-      .finally(() => {
-        if (holdRequest.current === request) holdRequest.current = null;
-      });
-  }, [items, isBookingMode, isAuthenticated, navigate, pendingOrderKey]);
+    if (holdRequest.current?.attempt !== attempt || holdRequest.current.customer !== user?.id) {
+      holdRequest.current = { attempt, customer: user?.id, request: bookingService.holdBooking({ items: holdItems }) };
+    }
+    holdRequest.current.request.then(hold => {
+      if (active) setBookingHold(hold);
+    }).catch(() => {
+      if (active) setBookingLoadFailed('failed');
+    });
+    return () => { active = false; };
+  }, [items, isBookingMode, isAuthenticated, navigate, pendingOrderKey, attempt, user?.id, resumeUnavailable]);
 
   useEffect(() => {
     if (!deadline) return;
@@ -383,7 +392,7 @@ export function Checkout() {
           setPromoError(preview.message || "Mã khuyến mãi không hợp lệ hoặc không áp dụng cho đơn này.");
         }
       } catch (err: unknown) {
-        console.warn('[Checkout] Lỗi áp dụng voucher từ hệ thống:', err);
+        console.warn('[Checkout] Lỗi áp dụng voucher từ hệ thống:', err instanceof Error ? err.name : "Error");
         setPromoError("Mã khuyến mãi không tồn tại hoặc đã hết hạn.");
       } finally {
         setIsApplyingPromo(false);
@@ -414,14 +423,14 @@ export function Checkout() {
       setPaymentError("Thời hạn đã kết thúc. Vui lòng quay lại giỏ hàng để chọn lại suất.");
       return;
     }
-    if (!paymentProvider || isProcessingPayment) return;
-
+    if (!paymentProvider || isProcessingPayment || submitting.current || !canSubmit) return;
+    if (!pendingOrder && (invalidContact || holdState(bookingHold) !== 'ready')) return;
+    submitting.current = true;
     setIsProcessingPayment(true);
     setPaymentError(null);
 
     if (isAuthenticated) {
       try {
-
         // Resume the same order after an uncertain payment submission or browser refresh.
         let orderRes;
         if (pendingOrder) {
@@ -429,38 +438,30 @@ export function Checkout() {
             orderRes = await orderService.getOrderDetail(pendingOrder.id);
           } catch (error) {
             const { status } = (error as CheckoutPaymentError).response ?? {};
-            if (status === 403 || status === 404) savePendingOrder(pendingOrderKey, null);
+            if (status === 403 || status === 404) {
+              setResumeUnavailable(true);
+              savePendingOrder(pendingOrderKey, null);
+            }
             throw error;
           }
           if (orderRes.status !== "PENDING_PAYMENT") {
             savePendingOrder(pendingOrderKey, null);
-            setBookingHold(null);
+            setResumeUnavailable(true);
             setIsProcessingPayment(false);
             setPaymentError("Đơn hàng này đã được xử lý. Vui lòng kiểm tra trạng thái trong mục Đơn hàng.");
             return;
           }
         } else {
-          let activeHold = bookingHold ?? await holdRequest.current;
-          if (isBookingMode && !activeHold?.bookingId) {
+          if (!bookingHold || holdState(bookingHold) !== 'ready') {
             setIsProcessingPayment(false);
-            setPaymentError(isEn
-              ? "The booking hold is not loaded. Please reopen the payment link from the assistant."
-              : "Chưa tải được lượt giữ chỗ. Vui lòng mở lại liên kết thanh toán từ trợ lý.");
             return;
           }
-          if (!activeHold?.bookingId) {
-            activeHold = await bookingService.holdBooking({ items: items.map((item) => ({
-              slotId: item.slotId,
-              quantity: item.quantity,
-              optionId: item.optionId,
-              participantsCount: item.participantsCount ?? item.quantity,
-              allowSplit: false,
-              ...(item.flashSaleId ? { flashSaleId: item.flashSaleId } : {}),
-            })) });
-            setBookingHold(activeHold);
-          }
           orderRes = await orderService.createOrder({
-            bookingId: activeHold.bookingId,
+            bookingId: bookingHold.bookingId,
+            contactName: fullName.trim(),
+            contactPhone: phone.trim().replace(/[ ().-]/g, ''),
+            contactEmail: email.trim(),
+            customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
         }
@@ -549,13 +550,16 @@ export function Checkout() {
         const code = error.response?.data?.code ?? error.response?.data?.errorCode;
         if (code === "PAYMENT_WINDOW_EXPIRED") {
           savePendingOrder(pendingOrderKey, null);
-          setBookingHold(null);
+          setResumeUnavailable(true);
         }
         setIsProcessingPayment(false);
         setPaymentError(error.response?.data?.message || (isEn ? "Failed to initialize payment transaction. Please check your connection and retry." : "Không thể khởi tạo giao dịch thanh toán. Vui lòng kiểm tra lại kết nối và thử lại."));
         return;
+      } finally {
+        submitting.current = false;
       }
     } else {
+      submitting.current = false;
       setIsProcessingPayment(false);
       setPaymentError(isEn ? "Please log in with your customer account to complete payment." : "Vui lòng đăng nhập tài khoản Khách hàng để tiến hành thanh toán vé.");
       return;
@@ -643,10 +647,22 @@ export function Checkout() {
               <div className="w-full rounded-2xl bg-white p-6 shadow-xs border border-slate-200/80 flex flex-col gap-6">
                 {/* Hold Timer Header */}
                 <div className="flex items-center justify-between pb-4 border-b border-slate-100 flex-wrap gap-3">
-                  {isHoldExpired ? (
+                  {!resumeUnavailable && !pendingOrderId && phase === 'failed' ? (
+                    <div role="alert" className="text-sm text-rose-700">
+                      {isEn ? "Could not hold your spot." : "Không thể giữ chỗ. Vui lòng thử lại hoặc chọn suất khác."}
+                      {!isBookingMode && <button type="button" className="ml-3 underline font-semibold" onClick={() => {
+                        setBookingLoadFailed(null);
+                        setBookingHold(null);
+                        setAttempt(value => value + 1);
+                      }}>{isEn ? "Retry" : "Thử lại"}</button>}
+                    </div>
+                  ) : !resumeUnavailable && !pendingOrderId && phase === 'loading' ? (
+                    <span role="status">{!isAuthenticated ? (isEn ? "Please sign in" : "Vui lòng đăng nhập")
+                      : attempt ? (isEn ? "Retrying…" : "Đang thử lại…") : (isEn ? "Holding your spot…" : "Đang giữ chỗ…")}</span>
+                  ) : isHoldExpired ? (
                     <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
                       <Timer className="w-4 h-4 text-rose-600" />
-                      <span>{pendingOrderId ? (isEn ? "Payment expired" : "Hết hạn thanh toán") : (isEn ? "Hold expired" : "Hết thời gian giữ chỗ")}</span>
+                      <span>{resumeUnavailable ? (isEn ? "Order no longer payable" : "Đơn không còn khả dụng để thanh toán") : pendingOrderId ? (isEn ? "Payment expired" : "Hết hạn thanh toán") : (isEn ? "Hold expired" : "Hết thời gian giữ chỗ")}</span>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-slate-900 text-sm">
@@ -659,16 +675,13 @@ export function Checkout() {
                       </span>
                     </div>
                   )}
-                  <div className="text-xs font-mono text-slate-600">
-                    {isEn ? "Session:" : "Mã phiên:"} <span className="font-bold text-slate-900">DNS-{sessionCode}</span>
-                  </div>
                 </div>
 
-                {/* Section 1: Customer Contact Info */}
-                <div className="flex flex-col gap-4">
+                {/* Contact applies only to newly created orders. */}
+                {!pendingOrderId && !resumeUnavailable && <fieldset disabled={isProcessingPayment} className="flex flex-col gap-4">
                   <div className="border-b pb-2 border-slate-100">
                     <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                      {isEn ? "1. Lead Traveler Information" : "1. Thông tin người đặt vé"}
+                      {isEn ? "1. Contact information" : "1. Thông tin người liên hệ"}
                     </h2>
                   </div>
 
@@ -678,10 +691,16 @@ export function Checkout() {
                       <input 
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
                         type="text" 
+                        maxLength={150}
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
+                        onBlur={() => { if (!fullName.trim()) setFullName(undefined); }}
                         placeholder={isEn ? "Enter full name" : "Nhập họ và tên"}
+                        required={!pendingOrderId}
+                        aria-invalid={editedName !== undefined && Boolean(errors.name)}
+                        aria-describedby="contact-name-error"
                       />
+                      {editedName !== undefined && errors.name && <span id="contact-name-error" className="text-xs text-rose-700">{errors.name}</span>}
                     </div>
                     
                     <div className="flex flex-col gap-1.5">
@@ -691,33 +710,40 @@ export function Checkout() {
                         type="tel" 
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
+                        onBlur={() => { if (!phone.trim()) setPhone(undefined); }}
                         placeholder={isEn ? "Phone number for ticket confirmation" : "Số điện thoại nhận vé"}
+                        required={!pendingOrderId}
+                        aria-invalid={editedPhone !== undefined && Boolean(errors.phone)}
+                        aria-describedby="contact-phone-error"
                       />
+                      {editedPhone !== undefined && errors.phone && <span id="contact-phone-error" className="text-xs text-rose-700">{errors.phone}</span>}
                     </div>
 
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Email Address for QR Pass *" : "Địa chỉ Email nhận mã QR vé *"}</label>
+                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Ticket email *" : "Email nhận vé *"}</label>
                       <input 
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
                         type="email" 
+                        maxLength={254}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
+                        onBlur={() => { if (!email.trim()) setEmail(undefined); }}
                         placeholder={isEn ? "Email for booking confirmation" : "Email nhận xác nhận đặt chỗ"}
+                        required={!pendingOrderId}
+                        aria-invalid={editedEmail !== undefined && Boolean(errors.email)}
+                        aria-describedby="contact-email-error"
                       />
+                      {editedEmail !== undefined && errors.email && <span id="contact-email-error" className="text-xs text-rose-700">{errors.email}</span>}
                     </div>
 
-                    <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Special Requests (optional)" : "Ghi chú đặc biệt (tùy chọn)"}</label>
-                      <input 
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
-                        type="text" 
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
+                    <label className="flex flex-col gap-1.5 sm:col-span-2 text-xs font-semibold text-slate-700">
+                      {isEn ? "Special Requests (optional)" : "Ghi chú đặc biệt (tùy chọn)"}
+                      <input type="text" maxLength={500} value={notes} onChange={e => setNotes(e.target.value)}
                         placeholder={isEn ? "Life jacket sizing, photography requests..." : "Yêu cầu kích thước áo phao, hỗ trợ quay chụp..."}
-                      />
-                    </div>
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-normal text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" />
+                    </label>
                   </div>
-                </div>
+                </fieldset>}
 
                 {/* Section 2: Payment Provider */}
                 <div className="flex flex-col gap-4 pt-2 border-t border-slate-100">
@@ -934,9 +960,9 @@ export function Checkout() {
                   ) : (
                     <button 
                       onClick={handlePayment} 
-                      disabled={isProcessingPayment || !paymentProvider}
+                      disabled={isProcessingPayment || !paymentProvider || !canSubmit}
                       className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center cursor-pointer ${
-                        !isProcessingPayment
+                        !isProcessingPayment && canSubmit
                           ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-95'
                           : 'bg-slate-100 text-slate-600 border border-slate-300 cursor-not-allowed'
                       }`} 
