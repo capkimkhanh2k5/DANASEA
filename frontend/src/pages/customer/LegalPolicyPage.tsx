@@ -17,8 +17,6 @@ interface PolicyMeta {
   labelEn: string;
   titleVi: string;
   titleEn: string;
-  updatedVi: string;
-  updatedEn: string;
 }
 
 const POLICY_NAV: PolicyMeta[] = [
@@ -26,66 +24,62 @@ const POLICY_NAV: PolicyMeta[] = [
     id: 'terms',
     labelVi: 'Điều khoản dịch vụ',
     labelEn: 'Terms & Conditions',
-    titleVi: 'ĐIỀU KHOẢN SỬ DỤNG VÀ HƯỚNG DẪN KHÁM PHÁ DỊCH VỤ DANASEA',
-    titleEn: 'DANASEA PLATFORM TERMS OF USE, DISCOVERY & REVIEWS',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Điều khoản sử dụng và hướng dẫn khám phá dịch vụ DANASEA',
+    titleEn: 'DANASEA platform terms of use, discovery & reviews',
   },
   {
     id: 'privacy',
     labelVi: 'Chính sách quyền riêng tư',
     labelEn: 'Privacy Notice',
-    titleVi: 'THÔNG BÁO QUYỀN RIÊNG TƯ VÀ XỬ LÝ DỮ LIỆU CÁ NHÂN',
-    titleEn: 'PRIVACY NOTICE & PERSONAL DATA HANDLING',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026 (bản rà soát vận hành)',
-    updatedEn: 'Reviewed on December 13, 2026 (pending operational verification)',
+    titleVi: 'Thông báo quyền riêng tư và xử lý dữ liệu cá nhân',
+    titleEn: 'Privacy notice & personal data handling',
   },
   {
     id: 'refund',
     labelVi: 'Chính sách hoàn tiền',
     labelEn: 'Refund Policy',
-    titleVi: 'HỦY ĐƠN, ĐỔI LỊCH, HOÀN TIỀN VÀ HỖ TRỢ',
-    titleEn: 'CANCELLATIONS, CHANGES, REFUNDS AND SUPPORT',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Hủy đơn, đổi lịch, hoàn tiền và hỗ trợ',
+    titleEn: 'Cancellations, changes, refunds and support',
   },
   {
     id: 'safety',
     labelVi: 'An toàn hàng hải',
     labelEn: 'Maritime Safety',
-    titleVi: 'HIỂU CẢNH BÁO THỜI TIẾT VÀ TÌNH TRẠNG CA BIỂN',
-    titleEn: 'READING WEATHER WARNINGS FOR MARINE ACTIVITIES',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Hiểu cảnh báo thời tiết và tình trạng ca biển',
+    titleEn: 'Reading weather warnings for marine activities',
   },
   {
     id: 'conservation',
     labelVi: 'Bảo tồn san hô',
     labelEn: 'Coral Conservation',
-    titleVi: 'THAM GIA HOẠT ĐỘNG BIỂN VÀ BẢO VỆ MÔI TRƯỜNG',
-    titleEn: 'MARINE PARTICIPATION & CORAL REEF CONSERVATION',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Tham gia hoạt động biển và bảo vệ môi trường',
+    titleEn: 'Marine participation & coral reef conservation',
   },
   {
     id: 'booking-guide',
     labelVi: 'Hướng dẫn đặt tour',
     labelEn: 'Booking Guide',
-    titleVi: 'ĐẶT TRẢI NGHIỆM, CAM KẾT AN TOÀN VÀ CHECK-IN',
-    titleEn: 'BOOKING, SAFETY WAIVERS AND CHECK-IN',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Đặt trải nghiệm, cam kết an toàn và check-in',
+    titleEn: 'Booking, safety waivers and check-in',
   },
   {
     id: 'about',
     labelVi: 'Giới thiệu nền tảng',
     labelEn: 'Platform Overview',
-    titleVi: 'THÔNG TIN NỀN TẢNG VÀ NGUYÊN TẮC VẬN HÀNH DANASEA',
-    titleEn: 'DANASEA PLATFORM OVERVIEW & OPERATING PRINCIPLES',
-    updatedVi: 'Cập nhật đối chiếu ngày 13 tháng 12 năm 2026',
-    updatedEn: 'Reviewed and aligned on December 13, 2026',
+    titleVi: 'Thông tin nền tảng và nguyên tắc vận hành DANASEA',
+    titleEn: 'DANASEA platform overview & operating principles',
   },
 ];
+
+const photos = {
+  conservation: { src: '/images/scenes/coral-dive.webp', vi: 'Rạn san hô dưới mặt nước', en: 'Coral reef beneath the surface' },
+  about: { src: '/images/scenes/mykhe-danang-1.webp', vi: 'Bờ biển Mỹ Khê, Đà Nẵng', en: 'My Khe Beach, Da Nang' },
+};
+
+const documentStyle = 'space-y-9 sm:space-y-11 [&>p:first-child]:text-slate-600 sm:[&>p:first-child]:text-lg sm:[&>p:first-child]:leading-8';
+const sectionStyle = 'scroll-mt-24 space-y-4';
+const headingStyle = 'text-xl leading-snug font-semibold tracking-tight text-pretty text-slate-900 sm:text-2xl';
+const stepStyle = 'scroll-mt-24 space-y-5 border-t border-slate-200 pt-7 sm:pt-9 [&>h2]:text-balance [&>p]:leading-[1.85]';
 
 export function LegalPolicyPage() {
   const { tab } = useParams<{ tab?: string }>();
@@ -110,35 +104,36 @@ export function LegalPolicyPage() {
     return POLICY_NAV.find((t) => t.id === activeTab) || POLICY_NAV[0];
   }, [activeTab]);
 
+  const photo = activeTab === 'conservation' || activeTab === 'about' ? photos[activeTab] : null;
   return (
-    <div className="w-full min-h-screen bg-white text-slate-800 pt-16 sm:pt-[68px]">
-      <main className="max-w-[920px] mx-auto px-4 sm:px-6 py-10 lg:py-14 leading-relaxed font-normal text-slate-800">
-        <header className="mb-10 space-y-2.5">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug uppercase">
+    <div className="min-h-screen bg-white pt-16 text-slate-800 sm:pt-[68px]">
+      <main lang={isEn ? 'en' : 'vi'} className="mx-auto max-w-[848px] px-5 pt-9 pb-16 sm:px-8 sm:py-14 lg:py-16">
+        <article className="mx-auto min-w-0 max-w-[784px] [overflow-wrap:anywhere]">
+          <h1 className="mb-6 text-[28px] leading-[1.25] font-bold tracking-tight text-balance text-slate-900 sm:mb-8 sm:text-[36px] lg:text-[40px]">
             {isEn ? currentMeta.titleEn : currentMeta.titleVi}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500">
-            {isEn ? currentMeta.updatedEn : currentMeta.updatedVi}
-          </p>
-        </header>
+          {photo && (
+            <img src={photo.src} alt={isEn ? photo.en : photo.vi}
+              className="mb-8 aspect-[16/9] w-full rounded-xl object-cover sm:aspect-[5/2] sm:mb-10" />
+          )}
+          <div className="text-base leading-[1.8] text-slate-700 [&_strong]:text-slate-900">
+            {activeTab === 'terms' && <TermsDocument isEn={isEn} />}
+            {activeTab === 'privacy' && <PrivacyDocument isEn={isEn} />}
+            {activeTab === 'refund' && <RefundDocument isEn={isEn} />}
+            {activeTab === 'safety' && <SafetyDocument isEn={isEn} />}
+            {activeTab === 'conservation' && <ConservationDocument isEn={isEn} />}
+            {activeTab === 'booking-guide' && <BookingGuideDocument isEn={isEn} />}
+            {activeTab === 'about' && <AboutDocument isEn={isEn} />}
+          </div>
 
-        <div className="text-sm sm:text-[15px] space-y-9">
-          {activeTab === 'terms' && <TermsDocument isEn={isEn} />}
-          {activeTab === 'privacy' && <PrivacyDocument isEn={isEn} />}
-          {activeTab === 'refund' && <RefundDocument isEn={isEn} />}
-          {activeTab === 'safety' && <SafetyDocument isEn={isEn} />}
-          {activeTab === 'conservation' && <ConservationDocument isEn={isEn} />}
-          {activeTab === 'booking-guide' && <BookingGuideDocument isEn={isEn} />}
-          {activeTab === 'about' && <AboutDocument isEn={isEn} />}
-        </div>
-
-        <div className="mt-16 pt-8 border-t border-slate-200 text-xs text-slate-500 space-y-2">
-          <p>
-            {isEn
-              ? 'These platform guidelines reflect current DANASEA application behavior. Order-specific terms, hold expiration times, payment providers, and cancellation eligibility are displayed directly on your booking and order details inside the app.'
-              : 'Các nội dung trên phản ánh nguyên tắc vận hành hiện hành trên ứng dụng DANASEA. Điều kiện cụ thể theo từng đơn, thời điểm hết hạn giữ chỗ, cổng thanh toán khả dụng và điều kiện hủy/hoàn được hiển thị trực tiếp trong phiên đặt và chi tiết đơn hàng của bạn.'}
-          </p>
-        </div>
+          <div className="mt-12 border-t border-slate-200 pt-6 text-sm leading-6 text-slate-600">
+            <p>
+              {isEn
+                ? 'These platform guidelines reflect current DANASEA application behavior. Order-specific terms, hold expiration times, payment providers, and cancellation eligibility are displayed directly on your booking and order details inside the app.'
+                : 'Các nội dung trên phản ánh nguyên tắc vận hành hiện hành trên ứng dụng DANASEA. Điều kiện cụ thể theo từng đơn, thời điểm hết hạn giữ chỗ, cổng thanh toán khả dụng và điều kiện hủy/hoàn được hiển thị trực tiếp trong phiên đặt và chi tiết đơn hàng của bạn.'}
+            </p>
+          </div>
+        </article>
       </main>
     </div>
   );
@@ -150,13 +145,13 @@ export function LegalPolicyPage() {
 function TermsDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           DANASEA connects guests with third-party marine experience operators in Da Nang. By browsing, comparing, booking, or submitting reviews on the Platform, you agree to check each listing&apos;s specific terms, live availability, and order details before confirming payment.
         </p>
 
-        <section id="scope-and-roles" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Platform Role &amp; Service Operators</h2>
+        <section id="scope-and-roles" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Platform Role &amp; Service Operators</h2>
           <p>
             1.1 DANASEA provides search, reservation, payment integration, check-in, and operational weather monitoring tools connecting guests with listed operators. Unless explicitly stated otherwise, marine activities are delivered by the named operator on the service listing.
           </p>
@@ -165,8 +160,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="discovery-search" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Finding Experiences That Fit Your Trip</h2>
+        <section id="discovery-search" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Finding Experiences That Fit Your Trip</h2>
           <p>
             2.1 When searching with the assistant or filters, specify your preferred activity, area, date or time window, number of participants, and budget (clarifying whether the budget is per person or for the entire group, and the currency). Mention constraints such as beginner-friendly options, non-swimmers, or shared vs. private departures.
           </p>
@@ -175,8 +170,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="compare-promos-itinerary" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">3. Comparing Options, Promotions &amp; Itineraries</h2>
+        <section id="compare-promos-itinerary" className={sectionStyle}>
+          <h2 className={headingStyle}>3. Comparing Options, Promotions &amp; Itineraries</h2>
           <p>
             3.1 Always compare options for the same date and party size, checking inclusions, duration, meeting point, weather conditions, and the total amount shown at checkout.
           </p>
@@ -185,8 +180,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="booking-and-refund-terms" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">4. Holds, Waivers, Cancellations &amp; Disputes</h2>
+        <section id="booking-and-refund-terms" className={sectionStyle}>
+          <h2 className={headingStyle}>4. Holds, Waivers, Cancellations &amp; Disputes</h2>
           <p>
             4.1 Booking holds remain valid until the expiration timestamp shown in your booking session. Where an activity requires a safety waiver, acceptance is completed per sub-order before checkout using the version displayed in the app.
           </p>
@@ -195,8 +190,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="reviews-guidelines" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">5. Reading &amp; Submitting Reviews</h2>
+        <section id="reviews-guidelines" className={sectionStyle}>
+          <h2 className={headingStyle}>5. Reading &amp; Submitting Reviews</h2>
           <p>
             5.1 Review summaries reflect verified reviews accessible in the system and separate reported guest observations from unverified causes. When no eligible reviews exist yet, check the service details or ask the operator directly.
           </p>
@@ -209,13 +204,13 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         DANASEA là nền tảng kết nối du khách với các đơn vị vận hành trải nghiệm biển tại Đà Nẵng. Khi truy cập, tìm kiếm, so sánh, đặt chỗ hoặc gửi đánh giá trên nền tảng, quý khách đồng ý đối chiếu điều kiện cụ thể của từng dịch vụ, chỗ trống hiện hành và thông tin hiển thị ngay trên đơn hàng.
       </p>
 
-      <section id="scope-and-roles" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Vai Trò Nền Tảng Và Đơn Vị Vận Hành</h2>
+      <section id="scope-and-roles" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Vai trò nền tảng và đơn vị vận hành</h2>
         <p>
           1.1 DANASEA cung cấp công cụ tìm kiếm, giữ chỗ, tích hợp thanh toán, check-in QR và theo dõi điều kiện thời tiết biển cho các trải nghiệm do đơn vị vận hành đăng tải. Trừ khi có thông báo khác, dịch vụ tại bến do đúng đơn vị vận hành nêu trên trang dịch vụ trực tiếp thực hiện.
         </p>
@@ -224,8 +219,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="discovery-search" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Tìm Theo Nhu Cầu Chuyến Đi</h2>
+      <section id="discovery-search" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Tìm theo nhu cầu chuyến đi</h2>
         <p>
           2.1 Khi tìm trải nghiệm hoặc hỏi trợ lý, hãy nêu rõ hoạt động quan tâm, khu vực, ngày hoặc khung giờ, số người và ngân sách (nêu rõ ngân sách tính cho cả nhóm hay mỗi người và đơn vị tiền tệ), cùng các lưu ý như người mới, không biết bơi hoặc nhu cầu ghép đoàn/thuê riêng.
         </p>
@@ -234,8 +229,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="compare-promos-itinerary" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">3. So Sánh, Ưu Đãi Và Lịch Trình</h2>
+      <section id="compare-promos-itinerary" className={sectionStyle}>
+        <h2 className={headingStyle}>3. So sánh, ưu đãi và lịch trình</h2>
         <p>
           3.1 Khi so sánh các lựa chọn, hãy đối chiếu trên cùng ngày và cùng số lượng khách, kiểm tra phần bao gồm, thời lượng, điểm đón, điều kiện thời tiết, điều kiện tham gia và tổng giá thực tế tại bước thanh toán.
         </p>
@@ -244,8 +239,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="booking-and-refund-terms" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">4. Giữ Chỗ, Cam Kết, Hủy Đơn Và Khiếu Nại</h2>
+      <section id="booking-and-refund-terms" className={sectionStyle}>
+        <h2 className={headingStyle}>4. Giữ chỗ, cam kết, hủy đơn và khiếu nại</h2>
         <p>
           4.1 Chỗ được giữ đến thời điểm hết hạn hiển thị trực tiếp trong phiên đặt. Với các hạng mục yêu cầu cam kết an toàn, người đặt hoàn thành xác nhận theo đúng phiên bản và ngôn ngữ hiển thị trên từng hạng mục của đơn trước khi thanh toán.
         </p>
@@ -254,8 +249,8 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="reviews-guidelines" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">5. Đọc Và Gửi Đánh Giá</h2>
+      <section id="reviews-guidelines" className={sectionStyle}>
+        <h2 className={headingStyle}>5. Đọc và gửi đánh giá</h2>
         <p>
           5.1 Bản tóm tắt đánh giá dựa trên các đánh giá hợp lệ hiện có trong hệ thống và tách biệt nội dung khách phản ánh với các suy đoán chưa được xác minh. Nếu dịch vụ chưa có đánh giá hợp lệ, hãy kiểm tra thông tin mô tả và liên hệ đơn vị vận hành để xác minh thêm.
         </p>
@@ -273,13 +268,13 @@ function TermsDocument({ isEn }: { isEn: boolean }) {
 function PrivacyDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           This Privacy Notice explains how DANASEA processes, retains, and handles personal data in alignment with Vietnam&apos;s Law on Personal Data Protection No. 91/2025/QH15, Decree No. 356/2025/ND-CP, and applicable platform regulations.
         </p>
 
-        <section id="account-security" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Protecting Your Account &amp; Order Details</h2>
+        <section id="account-security" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Protecting Your Account &amp; Order Details</h2>
           <p>
             1.1 Never share passwords, one-time verification codes (OTP), payment card details, or QR tickets outside official application flows.
           </p>
@@ -288,8 +283,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="data-categories" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Categories, Third-Party Processors &amp; Retention</h2>
+        <section id="data-categories" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Categories, Third-Party Processors &amp; Retention</h2>
           <p>
             2.1 <strong>Account, Booking &amp; Support Data:</strong> Account contact fields (name, email, phone, locale), bookings, safety waiver acceptance records, QR check-in history, and support/dispute records used to confirm departures and handle support requests. Standard user profiles do not collect national ID (CCCD) numbers or store payment card numbers/CVV in plain text.
           </p>
@@ -301,8 +296,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="data-requests" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">3. Exercising Data Subject Rights</h2>
+        <section id="data-requests" className={sectionStyle}>
+          <h2 className={headingStyle}>3. Exercising Data Subject Rights</h2>
           <p>
             3.1 Under applicable Vietnamese data protection law, you may inspect or update profile details in your account, manage personalization preferences, or submit a request to access, restrict, or delete personal data by emailing{' '}
             <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
@@ -319,13 +314,13 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         Thông báo quyền riêng tư này mô tả cách DANASEA tiếp nhận, lưu trữ và xử lý dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định số 356/2025/NĐ-CP và các quy định vận hành hiện hành của nền tảng.
       </p>
 
-      <section id="account-security" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Giữ An Toàn Cho Tài Khoản Và Thông Tin Đơn</h2>
+      <section id="account-security" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Giữ an toàn cho tài khoản và thông tin đơn</h2>
         <p>
           1.1 Không chia sẻ mật khẩu, mã xác thực OTP, thông tin thẻ thanh toán hoặc mã QR vé ra ngoài các luồng chính thức của ứng dụng.
         </p>
@@ -334,8 +329,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="data-categories" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Nhóm Dữ Liệu, Bên Xử Lý Và Thời Hạn Lưu Trữ</h2>
+      <section id="data-categories" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Nhóm dữ liệu, bên xử lý và thời hạn lưu trữ</h2>
         <p>
           2.1 <strong>Dữ liệu tài khoản, đơn đặt và hỗ trợ:</strong> Họ tên, email, số điện thoại, ngôn ngữ hiển thị, đơn đặt chỗ, xác nhận cam kết an toàn, lịch sử check-in QR và hồ sơ khiếu nại/hỗ trợ. Hồ sơ người dùng chuẩn không thu thập số CCCD và không lưu số thẻ/CVV dạng văn bản thuần.
         </p>
@@ -347,8 +342,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="data-requests" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">3. Gửi Yêu Cầu Về Dữ Liệu Cá Nhân</h2>
+      <section id="data-requests" className={sectionStyle}>
+        <h2 className={headingStyle}>3. Gửi yêu cầu về dữ liệu cá nhân</h2>
         <p>
           3.1 Theo quy định pháp luật về bảo vệ dữ liệu cá nhân, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật/tắt cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, hạn chế xử lý hay xóa dữ liệu tới{' '}
           <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
@@ -370,13 +365,13 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
 function RefundDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           DANASEA evaluates cancellation and refund eligibility per booking item based on the policy version saved on your order, the cancellation reason, and timing. Always inspect your order details and cancellation preview in the app before taking action.
         </p>
 
-        <section id="cancellation-preview" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Preview a Cancellation</h2>
+        <section id="cancellation-preview" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Preview a Cancellation</h2>
           <p>
             1.1 Open your order and request a cancellation preview when available. Review each affected sub-order, applicable conditions, estimated refund amount, and reason. Older orders may carry a different saved policy version (for example, legacy tiered terms) than newly placed orders.
           </p>
@@ -385,8 +380,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="weather-and-operator-changes" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. When Weather or the Operator Affects a Departure</h2>
+        <section id="weather-and-operator-changes" className={sectionStyle}>
+          <h2 className={headingStyle}>2. When Weather or the Operator Affects a Departure</h2>
           <p>
             2.1 Check your app notifications and the slot or order status. A weather forecast or colour alert alone does not confirm that a departure has been cancelled.
           </p>
@@ -395,8 +390,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="reschedule-request" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">3. Request a Different Date or Time</h2>
+        <section id="reschedule-request" className={sectionStyle}>
+          <h2 className={headingStyle}>3. Request a Different Date or Time</h2>
           <p>
             3.1 Check your order details to see whether submitting a schedule change or support request is available. Select your desired date or slot if offered, review the request summary, and submit it for review.
           </p>
@@ -405,8 +400,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="dispute-and-refund-status" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">4. File a Dispute or Check a Refund</h2>
+        <section id="dispute-and-refund-status" className={sectionStyle}>
+          <h2 className={headingStyle}>4. File a Dispute or Check a Refund</h2>
           <p>
             4.1 Open your order details to check whether in-app dispute filing is available for your item (the platform&apos;s technical filing window runs from the experience date up to day +7 inclusive under current backend checks, subject to order status). Describe what occurred, upload evidence through the official flow without exposing third-party personal data, or use the published in-app support channel if the option is unavailable. In-app dispute handling is separate from your statutory rights under Vietnamese law.
           </p>
@@ -419,13 +414,13 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         DANASEA tính toán điều kiện hủy và hoàn tiền theo từng hạng mục (đơn con) dựa trên phiên bản chính sách đã lưu tại thời điểm đặt đơn, lý do và thời điểm xử lý. Luôn kiểm tra chi tiết đơn và màn hình xem trước hủy trong ứng dụng trước khi xác nhận.
       </p>
 
-      <section id="cancellation-preview" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Xem Trước Trước Khi Hủy</h2>
+      <section id="cancellation-preview" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Xem trước khi hủy</h2>
         <p>
           1.1 Mở chi tiết đơn hàng và chọn tính năng xem trước hủy khi khả dụng để kiểm tra từng hạng mục bị ảnh hưởng, điều kiện áp dụng, số tiền hoàn dự kiến và lý do. Đơn cũ và đơn mới có thể mang phiên bản chính sách khác nhau; hệ thống luôn áp dụng theo phiên bản đã lưu trên đơn đó.
         </p>
@@ -434,8 +429,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="weather-and-operator-changes" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Chuyến Bị Thay Đổi Bởi Thời Tiết Hoặc Đơn Vị Vận Hành</h2>
+      <section id="weather-and-operator-changes" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Chuyến bị thay đổi bởi thời tiết hoặc đơn vị vận hành</h2>
         <p>
           2.1 Kiểm tra thông báo trong ứng dụng và trạng thái ca hoặc đơn hàng. Bản thân một bản tin dự báo hoặc cảnh báo màu mới xuất hiện chưa xác nhận ca đã bị hủy.
         </p>
@@ -444,8 +439,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="reschedule-request" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">3. Đổi Ca Hoặc Đổi Ngày</h2>
+      <section id="reschedule-request" className={sectionStyle}>
+        <h2 className={headingStyle}>3. Đổi ca hoặc đổi ngày</h2>
         <p>
           3.1 Kiểm tra trong chi tiết đơn xem hạng mục có hỗ trợ gửi yêu cầu đổi lịch hay không. Chọn ngày hoặc ca mong muốn nếu ứng dụng cho phép, kiểm tra nội dung rồi gửi yêu cầu.
         </p>
@@ -454,8 +449,8 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="dispute-and-refund-status" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">4. Khiếu Nại Và Theo Dõi Hoàn Tiền</h2>
+      <section id="dispute-and-refund-status" className={sectionStyle}>
+        <h2 className={headingStyle}>4. Khiếu nại và theo dõi hoàn tiền</h2>
         <p>
           4.1 Mở chi tiết đơn hàng để xem khả năng gửi khiếu nại trực tiếp trên ứng dụng (cửa sổ kỹ thuật hiện hành cho phép gửi từ ngày trải nghiệm đến hết ngày +7 tùy trạng thái đơn). Mô tả rõ sự việc, tải bằng chứng qua luồng chính thức và tránh đưa thông tin cá nhân của khách khác; nếu nút khiếu nại không khả dụng, hãy dùng kênh hỗ trợ công bố trong ứng dụng. Quy trình khiếu nại trên ứng dụng tách biệt với các quyền khiếu nại theo pháp luật.
         </p>
@@ -473,13 +468,13 @@ function RefundDocument({ isEn }: { isEn: boolean }) {
 function SafetyDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           DANASEA evaluates marine weather risk per activity category, location, departure time, and valid forecast data. Always read both the alert colour and the data status alongside operator notices before departing.
         </p>
 
-        <section id="assessment-colours" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. DANASEA Assessment Colours</h2>
+        <section id="assessment-colours" className={sectionStyle}>
+          <h2 className={headingStyle}>1. DANASEA Assessment Colours</h2>
           <p>
             1.1 <strong>GREEN:</strong> Evaluated inputs show no threshold exceedance under the active category configuration. Still verify forecast coverage, freshness, slot status, and onsite operator guidance before departing.
           </p>
@@ -491,8 +486,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="forecast-confidence" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Forecast Confidence &amp; Data Status</h2>
+        <section id="forecast-confidence" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Forecast Confidence &amp; Data Status</h2>
           <p>
             2.1 <strong>PROVISIONAL:</strong> Part of the assessment relies on model-estimated marine data or partial coverage (for example, longer-range slots). Revalidate closer to departure.
           </p>
@@ -504,8 +499,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="marine-measurements" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">3. Common Marine Measurements</h2>
+        <section id="marine-measurements" className={sectionStyle}>
+          <h2 className={headingStyle}>3. Common Marine Measurements</h2>
           <p>
             3.1 Evaluation metrics include wave height (m), sustained wind speed and wind gusts (km/h), ocean current speed (m/s—subject to nearshore model limitations), visibility (m), and WMO thunderstorm/weather codes.
           </p>
@@ -514,8 +509,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="official-bulletins" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">4. Official Bulletins &amp; Onsite Notices</h2>
+        <section id="official-bulletins" className={sectionStyle}>
+          <h2 className={headingStyle}>4. Official Bulletins &amp; Onsite Notices</h2>
           <p>
             4.1 Official natural-disaster risk levels under Vietnam&apos;s Decision 18/2021/QD-TTg define up to five levels tied to a specific hazard, geographic area, and validity window. DANASEA&apos;s category colour cannot be converted directly into official disaster risk levels.
           </p>
@@ -528,13 +523,13 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         DANASEA đánh giá rủi ro thời tiết biển theo danh mục hoạt động, vị trí, khung giờ ca và dữ liệu dự báo còn hiệu lực. Luôn đọc đồng thời màu đánh giá, trạng thái độ tin cậy dữ liệu và thông báo điều hành trước khi di chuyển.
       </p>
 
-      <section id="assessment-colours" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Màu Đánh Giá Của DANASEA</h2>
+      <section id="assessment-colours" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Màu đánh giá của DANASEA</h2>
         <p>
           1.1 <strong>Xanh · GREEN:</strong> Không thấy chỉ dấu vượt ngưỡng trong các thông số đã đánh giá theo cấu hình hiện hành của danh mục. Vẫn cần kiểm tra độ phủ, độ mới của dự báo, trạng thái ca và hướng dẫn của đơn vị vận hành trước giờ khởi hành.
         </p>
@@ -546,8 +541,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="forecast-confidence" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Độ Tin Cậy Và Tình Trạng Dữ Liệu</h2>
+      <section id="forecast-confidence" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Độ tin cậy và tình trạng dữ liệu</h2>
         <p>
           2.1 <strong>Tạm tính · PROVISIONAL:</strong> Một phần dữ liệu dựa trên ước tính mô hình hoặc chưa có độ phủ hải văn đầy đủ. Kết quả có thể thay đổi và cần kiểm tra lại gần giờ khởi hành.
         </p>
@@ -559,8 +554,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="marine-measurements" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">3. Các Thông Số Thường Gặp</h2>
+      <section id="marine-measurements" className={sectionStyle}>
+        <h2 className={headingStyle}>3. Các thông số thường gặp</h2>
         <p>
           3.1 Các thông số đánh giá gồm chiều cao sóng (m), tốc độ gió duy trì và gió giật (km/h), dòng chảy (m/s — mô hình có giới hạn gần bờ), tầm nhìn (m) và mã thời tiết dông sét WMO.
         </p>
@@ -569,8 +564,8 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="official-bulletins" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">4. Bản Tin Chính Thức Và Thông Báo Tại Bến</h2>
+      <section id="official-bulletins" className={sectionStyle}>
+        <h2 className={headingStyle}>4. Bản tin chính thức và thông báo tại bến</h2>
         <p>
           4.1 Cấp độ rủi ro thiên tai của cơ quan khí tượng theo Điều 4 Quyết định 18/2021/QĐ-TTg gồm tối đa 5 cấp gắn với hiện tượng, khu vực và thời gian cụ thể trong bản tin. Màu đánh giá của DANASEA là đánh giá riêng cho dịch vụ/ca và không quy đổi trực tiếp sang cấp số trong bản tin chính thức.
         </p>
@@ -588,13 +583,13 @@ function SafetyDocument({ isEn }: { isEn: boolean }) {
 function ConservationDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           Participating responsibly in Da Nang marine experiences helps protect both guests and coastal ecosystems. Always confirm activity-specific participation criteria and follow onsite guidance from instructors and local authorities.
         </p>
 
-        <section id="participation-requirements" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Participation Requirements</h2>
+        <section id="participation-requirements" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Participation Requirements</h2>
           <p>
             1.1 Check the specific requirements of the activity and option you selected. Age ranges, height limits, swimming ability, protective gear, and support arrangements depend on the operator and site. If traveling with children, beginners, or non-swimmers, confirm suitability with the operator before payment.
           </p>
@@ -603,8 +598,8 @@ function ConservationDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="coral-and-marine-protection" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Protecting Coral Reefs &amp; Coastal Waters</h2>
+        <section id="coral-and-marine-protection" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Protecting Coral Reefs &amp; Coastal Waters</h2>
           <p>
             2.1 Observe marine wildlife from a respectful distance. Do not touch, stand on, step on, break, or remove coral or marine organisms. Keep personal trash and belongings secured and dispose of waste in designated onshore bins.
           </p>
@@ -617,13 +612,13 @@ function ConservationDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         Tuân thủ điều kiện tham gia và quy tắc ứng xử thân thiện môi trường giúp bảo đảm an toàn cho du khách và bảo vệ hệ sinh thái biển Đà Nẵng. Luôn kiểm tra yêu cầu của đúng dịch vụ đã chọn và nghe theo hướng dẫn trực tiếp tại điểm trải nghiệm.
       </p>
 
-      <section id="participation-requirements" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Điều Kiện Tham Gia</h2>
+      <section id="participation-requirements" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Điều kiện tham gia</h2>
         <p>
           1.1 Đọc kỹ điều kiện của đúng hoạt động và gói đã chọn. Giới hạn tuổi, chiều cao, yêu cầu biết bơi, trang bị và phương án hỗ trợ phụ thuộc vào đơn vị vận hành và địa điểm. Nếu đi cùng trẻ em, người mới hoặc người chưa biết bơi, hãy xác nhận với đơn vị vận hành trước khi thanh toán; chỉ cung cấp thông tin sức khỏe qua kênh được chỉ định khi thực sự cần thiết.
         </p>
@@ -632,8 +627,8 @@ function ConservationDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="coral-and-marine-protection" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Bảo Vệ Rạn San Hô Và Khu Vực Biển</h2>
+      <section id="coral-and-marine-protection" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Bảo vệ rạn san hô và khu vực biển</h2>
         <p>
           2.1 Quan sát sinh vật biển từ khoảng cách phù hợp; không chạm, đứng, giẫm đạp hoặc lấy san hô và sinh vật biển. Thu gom rác cá nhân, tránh làm rơi vật dụng xuống biển và bỏ rác đúng nơi quy định trên bờ.
         </p>
@@ -651,13 +646,13 @@ function ConservationDocument({ isEn }: { isEn: boolean }) {
 function BookingGuideDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
+      <div className={documentStyle}>
         <p>
           Follow the booking, safety waiver, payment, and check-in guidelines below to make sure your reservation details match current system status.
         </p>
 
-        <section id="select-and-hold" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Select an Experience &amp; Hold Places</h2>
+        <section id="select-and-hold" className={stepStyle}>
+          <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 1.</span>{' '}Select an Experience &amp; Hold Places</h2>
           <p>
             1.1 Check the activity, service option, guest count, date, departure time, and meeting point. Review the operator, participation requirements, inclusions, price, and cancellation terms before paying.
           </p>
@@ -666,8 +661,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="group-and-waiver" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Booking for a Group &amp; Accepting a Waiver</h2>
+        <section id="group-and-waiver" className={stepStyle}>
+          <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 2.</span>{' '}Booking for a Group &amp; Accepting a Waiver</h2>
           <p>
             2.1 A single booking can contain multiple items (sub-orders). Open each item to verify location, time, headcount, and safety waiver requirements. Where a waiver is required, the booking holder completes the waiver acceptance flow on that item in the displayed version and language before checkout.
           </p>
@@ -676,8 +671,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="payment-and-qr" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">3. Payment &amp; Check-In QR</h2>
+        <section id="payment-and-qr" className={stepStyle}>
+          <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 3.</span>{' '}Payment &amp; Check-In QR</h2>
           <p>
             3.1 Complete payment using an active payment method displayed at checkout. Always verify the order and total amount before confirming, and check existing order status before starting a duplicate payment if processing is still pending.
           </p>
@@ -686,8 +681,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="shared-and-private" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">4. Shared &amp; Private Options</h2>
+        <section id="shared-and-private" className={stepStyle}>
+          <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 4.</span>{' '}Shared &amp; Private Options</h2>
           <p>
             4.1 For shared departures, follow the arrival time and check-in deadline shown on your order. Under current platform policy, standard arrival is 30 minutes before slot start and the hard check-in deadline is 15 minutes before slot start (Vietnam local time).
           </p>
@@ -696,8 +691,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="before-departure" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">5. Before Leaving for the Meeting Point</h2>
+        <section id="before-departure" className={stepStyle}>
+          <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 5.</span>{' '}Before Leaving for the Meeting Point</h2>
           <p>
             5.1 Double-check your confirmed order, meeting point, arrival window, check-in QR, required items/documents, and latest weather or operator notifications. Notify the operator in advance if any guest needs special assistance, follow the onsite briefing, and verify slot status if conditions change.
           </p>
@@ -707,13 +702,13 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
+    <div className={documentStyle}>
       <p>
         Thực hiện đúng các bước đặt chỗ, xác nhận cam kết an toàn, thanh toán và check-in dưới đây để thông tin đơn hàng của bạn luôn khớp với trạng thái hệ thống.
       </p>
 
-      <section id="select-and-hold" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Chọn Dịch Vụ Và Giữ Chỗ</h2>
+      <section id="select-and-hold" className={stepStyle}>
+        <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 1.</span>{' '}Chọn dịch vụ và giữ chỗ</h2>
         <p>
           1.1 Chọn đúng hoạt động, gói dịch vụ, số lượng khách, ngày, giờ khởi hành và điểm tập trung. Kiểm tra tên đơn vị vận hành, điều kiện tham gia, phần bao gồm, giá theo đơn và điều kiện hủy trước khi thanh toán.
         </p>
@@ -722,8 +717,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="group-and-waiver" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Đặt Cho Cả Nhóm Và Ký Cam Kết</h2>
+      <section id="group-and-waiver" className={stepStyle}>
+        <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 2.</span>{' '}Đặt cho cả nhóm và ký cam kết</h2>
         <p>
           2.1 Một lần đặt có thể gồm nhiều hạng mục (đơn con). Mở từng hạng mục để kiểm tra địa điểm, giờ, số người và yêu cầu cam kết an toàn. Nếu đơn yêu cầu cam kết, người đặt hoàn thành luồng xác nhận theo đúng phiên bản và ngôn ngữ hiển thị trên từng hạng mục trước khi thanh toán.
         </p>
@@ -732,8 +727,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="payment-and-qr" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">3. Thanh Toán Và Lấy Mã QR</h2>
+      <section id="payment-and-qr" className={stepStyle}>
+        <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 3.</span>{' '}Thanh toán và lấy mã QR</h2>
         <p>
           3.1 Sử dụng phương thức thanh toán đang bật và hiển thị tại bước thanh toán. Kiểm tra kỹ mã đơn và tổng tiền trước khi xác nhận; nếu giao dịch đang xử lý, kiểm tra trạng thái đơn trước khi tạo giao dịch mới.
         </p>
@@ -742,8 +737,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="shared-and-private" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">4. Ghép Đoàn, Thuê Riêng Và Đến Muộn</h2>
+      <section id="shared-and-private" className={stepStyle}>
+        <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 4.</span>{' '}Ghép đoàn, thuê riêng và đến muộn</h2>
         <p>
           4.1 Với ca ghép đoàn, tuân thủ giờ có mặt và hạn check-in trên đơn: mốc có mặt chuẩn trong hệ thống là trước giờ ca 30 phút và mốc chót của cửa sổ check-in chuẩn là trước giờ ca 15 phút (giờ Việt Nam). Liên hệ đơn vị vận hành trước nếu có nguy cơ đến sát giờ.
         </p>
@@ -752,8 +747,8 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="before-departure" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">5. Chuẩn Bị Trước Khi Tới Bến</h2>
+      <section id="before-departure" className={stepStyle}>
+        <h2 className={headingStyle}><span className="text-sky-800">{isEn ? 'Step' : 'Bước'} 5.</span>{' '}Chuẩn bị trước khi tới bến</h2>
         <p>
           5.1 Kiểm tra lại đơn đã xác nhận, điểm hẹn, giờ có mặt, mã QR, yêu cầu giấy tờ và thông báo mới nhất. Báo trước cho đơn vị vận hành nếu cần hỗ trợ đặc biệt, lắng nghe hướng dẫn an toàn tại chỗ và xác nhận lại trạng thái ca nếu thời tiết có thay đổi.
         </p>
@@ -768,9 +763,9 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
 function AboutDocument({ isEn }: { isEn: boolean }) {
   if (isEn) {
     return (
-      <div className="space-y-8 text-slate-700 leading-relaxed">
-        <section id="platform-overview" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">1. Platform Mission &amp; Scope</h2>
+      <div className={documentStyle}>
+        <section id="platform-overview" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Platform Mission &amp; Scope</h2>
           <p>
             DANASEA is a marine experience marketplace application for Da Nang, connecting guests with water-sport and coastal experience operators across activities such as SUP, kayaking, snorkeling, diving, jetski, parasailing, and boat trips.
           </p>
@@ -779,8 +774,8 @@ function AboutDocument({ isEn }: { isEn: boolean }) {
           </p>
         </section>
 
-        <section id="verification-and-support" className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900 uppercase">2. Operator Information, Payments &amp; Coverage Details</h2>
+        <section id="verification-and-support" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Operator Information, Payments &amp; Coverage Details</h2>
           <p>
             2.1 Operator details, inclusions, participation limits, and active payment providers are displayed directly on each service page and checkout session according to live platform configuration.
           </p>
@@ -793,9 +788,9 @@ function AboutDocument({ isEn }: { isEn: boolean }) {
   }
 
   return (
-    <div className="space-y-8 text-slate-700 leading-relaxed">
-      <section id="platform-overview" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">1. Giới Thiệu Và Phạm Vi Nền Tảng DANASEA</h2>
+    <div className={documentStyle}>
+      <section id="platform-overview" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Giới thiệu và phạm vi nền tảng DANASEA</h2>
         <p>
           DANASEA là nền tảng đặt trải nghiệm du lịch biển tại Đà Nẵng, kết nối du khách với các đơn vị cung cấp dịch vụ như chèo SUP, kayak, lặn ngắm san hô, lặn bình khí, mô tô nước, dù bay và du thuyền/cano.
         </p>
@@ -804,8 +799,8 @@ function AboutDocument({ isEn }: { isEn: boolean }) {
         </p>
       </section>
 
-      <section id="verification-and-support" className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900 uppercase">2. Thông Tin Đối Tác, Thanh Toán Và Phạm Vi Công Bố</h2>
+      <section id="verification-and-support" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Thông tin đối tác, thanh toán và phạm vi công bố</h2>
         <p>
           2.1 Thông tin đơn vị vận hành, phần bao gồm, yêu cầu tham gia và các phương thức thanh toán đang bật được hiển thị trực tiếp trên trang dịch vụ và bước thanh toán theo cấu hình hiện hành của hệ thống.
         </p>
