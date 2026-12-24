@@ -558,6 +558,9 @@ public class FlashSaleService implements FlashSaleBookingPort {
         }
         FlashSalePricing.money(t.unitSubsidy()); FlashSalePricing.money(t.budget());
         if(t.unitSubsidy().signum()<=0 || t.budget().signum()<=0) throw new FlashSaleException("INVALID_FLASH_SALE_TERMS");
+        if (t.unitSubsidy().stripTrailingZeros().scale() > 0 || t.budget().stripTrailingZeros().scale() > 0) {
+            throw new FlashSaleException("INVALID_MONEY_PRECISION");
+        }
         if(t.budget().compareTo(t.unitSubsidy())<0) throw new FlashSaleException("BUDGET_BELOW_ONE_UNIT");
     }
     private static void key(String key) { if(key==null || key.isBlank() || key.length()>120) throw new FlashSaleException("FLASH_SALE_IDEMPOTENCY_KEY_REQUIRED"); }

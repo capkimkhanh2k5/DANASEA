@@ -113,7 +113,7 @@ export function AdminPromotions() {
       categoryId: '',
       discountType: 'FIXED',
       discountValue: 50000,
-      minOrderAmount: '',
+      minOrderAmount: '100000',
       maxDiscountAmount: '',
       maxUses: 500,
       maxUsesPerUser: '1',
@@ -229,7 +229,7 @@ export function AdminPromotions() {
       categoryId: activeCategories[0]?.id || '',
       discountType: 'FIXED',
       discountValue: 50000,
-      minOrderAmount: '',
+      minOrderAmount: '100000',
       maxDiscountAmount: '',
       maxUses: 500,
       maxUsesPerUser: '1',
@@ -282,7 +282,7 @@ export function AdminPromotions() {
     if (editingPromo || newType === formData.discountType) return;
     let newValue = formData.discountValue;
     if (newType === 'PERCENTAGE') {
-      if (newValue > 100) newValue = 15;
+      if (newValue > 90) newValue = 15;
     } else {
       if (newValue <= 100) newValue = 50000;
     }
@@ -290,6 +290,7 @@ export function AdminPromotions() {
       ...prev,
       discountType: newType,
       discountValue: newValue,
+      minOrderAmount: newType === 'FIXED' && !prev.minOrderAmount.trim() ? '100000' : prev.minOrderAmount,
       maxDiscountAmount: newType === 'PERCENTAGE' ? prev.maxDiscountAmount : '',
     }));
   };
@@ -869,7 +870,7 @@ export function AdminPromotions() {
             <label className="admin-promotions__form-label">
               MỨC GIẢM ({formData.discountType === 'FIXED' ? 'VNĐ' : '%'}) *
               <span className="admin-promotions__form-hint">
-                {formData.discountType === 'PERCENTAGE' ? 'Khoảng từ 1% - 100%' : 'Tối thiểu 1.000 VNĐ'}
+                {formData.discountType === 'PERCENTAGE' ? 'Khoảng từ 1% - 90%' : 'Số nguyên từ 1.000 VNĐ'}
               </span>
             </label>
             <input
@@ -878,12 +879,12 @@ export function AdminPromotions() {
               value={formData.discountValue}
               onChange={(e) => {
                 let val = Number(e.target.value);
-                if (formData.discountType === 'PERCENTAGE' && val > 100) val = 100;
+                if (formData.discountType === 'PERCENTAGE' && val > 90) val = 90;
                 setFormData(prev => ({ ...prev, discountValue: val }));
               }}
-              min={1}
-              max={formData.discountType === 'PERCENTAGE' ? 100 : undefined}
-              step={formData.discountType === 'PERCENTAGE' ? 1 : 1000}
+              min={formData.discountType === 'PERCENTAGE' ? 1 : 1000}
+              max={formData.discountType === 'PERCENTAGE' ? 90 : undefined}
+              step={formData.discountType === 'PERCENTAGE' ? 1 : 1}
               required
             />
 
@@ -922,14 +923,15 @@ export function AdminPromotions() {
           <div className="admin-promotions__date-grid">
             <div className="admin-promotions__form-group">
               <label className="admin-promotions__form-label">
-                ĐƠN TỐI THIỂU (VNĐ)
+                ĐƠN TỐI THIỂU (VNĐ){formData.discountType === 'FIXED' ? ' *' : ''}
               </label>
               <input
                 type="number"
                 className="admin-promotions__input"
-                placeholder="Không giới hạn"
+                placeholder={formData.discountType === 'FIXED' ? 'Lớn hơn mức giảm' : 'Không giới hạn'}
                 min={0}
-                step={10000}
+                step={1}
+                required={formData.discountType === 'FIXED'}
                 value={formData.minOrderAmount}
                 onChange={(e) => setFormData(prev => ({ ...prev, minOrderAmount: e.target.value }))}
               />
@@ -945,7 +947,7 @@ export function AdminPromotions() {
                   className="admin-promotions__input"
                   placeholder="Không trần giảm"
                   min={1000}
-                  step={10000}
+                  step={1}
                   value={formData.maxDiscountAmount}
                   onChange={(e) => setFormData(prev => ({ ...prev, maxDiscountAmount: e.target.value }))}
                 />

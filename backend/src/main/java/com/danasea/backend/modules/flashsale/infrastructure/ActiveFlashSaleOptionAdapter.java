@@ -24,4 +24,26 @@ public class ActiveFlashSaleOptionAdapter implements ActiveFlashSaleOptionPort {
                 Boolean.class,
                 optionId));
     }
+
+    @Override
+    public boolean hasActiveEnabledFlashSaleForService(UUID serviceId) {
+        if (serviceId == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM flash_sales WHERE service_id = ? AND status = 'ENABLED' AND ends_at > CURRENT_TIMESTAMP)",
+                Boolean.class,
+                serviceId));
+    }
+
+    @Override
+    public boolean hasActiveEnabledCategoryFlashSaleForService(UUID serviceId) {
+        if (serviceId == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM flash_sales fs JOIN flash_sale_campaigns c ON c.id = fs.campaign_id WHERE fs.service_id = ? AND fs.status = 'ENABLED' AND fs.ends_at > CURRENT_TIMESTAMP AND c.scope_type = 'CATEGORY')",
+                Boolean.class,
+                serviceId));
+    }
 }

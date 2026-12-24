@@ -76,7 +76,7 @@ public class ServiceExceptionHandler extends LocalizedExceptionHandlerSupport {
     @ExceptionHandler(ActiveFlashSaleOptionLockedException.class)
     public ResponseEntity<ErrorResponse> handleActiveFlashSaleOptionLocked(ActiveFlashSaleOptionLockedException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(error("FLASH_SALE_ACTIVE_OPTION_LOCKED"));
+                .body(error(ex.getErrorCode()));
     }
 
     @ExceptionHandler(ServiceImagesRequiredException.class)

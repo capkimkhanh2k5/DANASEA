@@ -192,7 +192,7 @@ public class DiscountPreviewUseCase {
                 var promotion = flashSale.snapshot(alloc.itemId()).orElse(null);
                 if (promotion == null) continue;
                 BigDecimal stackedVendorPayout = promotion.vendorReceivable().subtract(alloc.vendorDiscountAmount());
-                if (stackedVendorPayout.signum() < 0) {
+                if (stackedVendorPayout.signum() <= 0) {
                     return DiscountPreviewResponse.invalid(
                             "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE",
                             messages.get("error.discount_exceeds_vendor_receivable"),

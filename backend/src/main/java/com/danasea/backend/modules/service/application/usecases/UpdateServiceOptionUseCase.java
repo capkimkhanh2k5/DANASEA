@@ -84,6 +84,9 @@ public class UpdateServiceOptionUseCase {
         }
 
         if (request.price() != null) {
+            if (request.price().stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("Option price must be a whole VND amount.");
+            }
             option.setPrice(request.price());
         }
 

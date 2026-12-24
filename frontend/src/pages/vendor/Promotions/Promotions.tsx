@@ -191,7 +191,11 @@ export function Promotions() {
       value,
       validFrom,
       validTo,
-      maxDiscountAmount,
+      minOrderAmount,
+      maxDiscountAmount: type === "PERCENTAGE" ? maxDiscountAmount : undefined,
+      maxUses,
+      maxUsesPerUser,
+      isActive,
     });
     if (validationError) {
       setSaveError(validationError);
@@ -206,8 +210,10 @@ export function Promotions() {
           discountValue: value,
           minOrderAmount,
           clearMinOrderAmount: minOrderAmount === undefined && editing.minOrderAmount != null,
-          maxDiscountAmount,
-          clearMaxDiscountAmount: maxDiscountAmount === undefined && editing.maxDiscountAmount != null,
+          maxDiscountAmount: type === "PERCENTAGE" ? maxDiscountAmount : undefined,
+          clearMaxDiscountAmount: type === "PERCENTAGE"
+            ? (maxDiscountAmount === undefined && editing.maxDiscountAmount != null)
+            : editing.maxDiscountAmount != null,
           maxUsesPerUser,
           clearMaxUsesPerUser: maxUsesPerUser === undefined && editing.maxUsesPerUser != null,
           maxUses: maxUses || undefined,
@@ -240,7 +246,7 @@ export function Promotions() {
           discountType: type,
           discountValue: value,
           minOrderAmount,
-          maxDiscountAmount,
+          maxDiscountAmount: type === "PERCENTAGE" ? maxDiscountAmount : undefined,
           maxUses: maxUses || undefined,
           maxUsesPerUser,
           validFrom: validFrom ? toVietnamStartOfDayIso(validFrom) : undefined,
@@ -657,12 +663,12 @@ export function Promotions() {
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
                     Giá trị giảm ({type === "PERCENTAGE" ? "%" : "VNĐ"}) *
                   </label>
-                  <input
+                    <input
                     type="number"
                     required
-                    min={0.01}
-                    step="0.01"
-                    max={type === "PERCENTAGE" ? 100 : undefined}
+                    min={1}
+                    step={1}
+                    max={type === "PERCENTAGE" ? 80 : undefined}
                     value={value}
                     onChange={(e) => setValue(Number(e.target.value))}
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
@@ -686,20 +692,23 @@ export function Promotions() {
               </div>
 
               <div className="grid grid-cols-3 gap-3">
-                {optionalLimits.map(({ name, label, min, step }) => (
-                  <label key={name} className="text-xs text-slate-700 font-semibold">
-                    {label}
-                    <input
-                      type="number"
-                      name={name}
-                      min={min}
-                      step={step}
-                      defaultValue={editing?.[name] ?? ""}
-                      placeholder="Không giới hạn"
-                      className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
-                    />
-                  </label>
-                ))}
+                {optionalLimits
+                  .filter(({ name }) => type === "PERCENTAGE" || name !== "maxDiscountAmount")
+                  .map(({ name, label, min, step }) => (
+                    <label key={name} className="text-xs text-slate-700 font-semibold">
+                      {name === "minOrderAmount" && type === "FIXED" ? `${label} *` : label}
+                      <input
+                        type="number"
+                        name={name}
+                        min={min}
+                        step={step}
+                        required={name === "minOrderAmount" && type === "FIXED"}
+                        defaultValue={editing?.[name] ?? ""}
+                        placeholder={name === "minOrderAmount" && type === "FIXED" ? "Lớn hơn mức giảm" : "Không giới hạn"}
+                        className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
+                      />
+                    </label>
+                  ))}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

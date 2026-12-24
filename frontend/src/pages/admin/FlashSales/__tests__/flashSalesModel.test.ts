@@ -301,6 +301,8 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
     assert.equal(validateFlashSaleForm({ ...validForm, startsAtLocal: '2026-12-12T10:00' }, now).valid, false);
     assert.equal(validateFlashSaleForm({ ...validForm, quota: '1.5' }, now).valid, false);
     assert.equal(validateFlashSaleForm({ ...validForm, unitSubsidy: '1000.123' }, now).valid, false);
+    assert.equal(validateFlashSaleForm({ ...validForm, unitSubsidy: '10000.5' }, now).valid, false);
+    assert.equal(validateFlashSaleForm({ ...validForm, budget: '500000.25' }, now).valid, false);
   });
 
   test('detects preview fingerprint changes and rejects blank subsidy', () => {
@@ -915,5 +917,30 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
     });
     assert.equal(bulkGood.valid, true);
     assert.equal(bulkGood.items[0]?.payload.maxPerUser, 2);
+
+    const fractionalBulkSubsidy = buildBulkFlashSalePayloads({
+      selectedOptions: [opt],
+      previewsByKey: previewMap,
+      discountMode: 'FIXED',
+      discountValue: '10000.5',
+      quotaRaw: '5',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      nowMs,
+    });
+    assert.equal(fractionalBulkSubsidy.valid, false);
+
+    const fractionalBulkBudget = buildBulkFlashSalePayloads({
+      selectedOptions: [opt],
+      previewsByKey: previewMap,
+      discountMode: 'FIXED',
+      discountValue: '50000',
+      quotaRaw: '5',
+      singleBudgetOverrideRaw: '250000.5',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      nowMs,
+    });
+    assert.equal(fractionalBulkBudget.valid, false);
   });
 });

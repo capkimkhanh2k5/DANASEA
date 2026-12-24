@@ -71,7 +71,7 @@ class CreateServiceOptionUseCaseTest {
         PricingUnit pricing = type == OptionType.PRIVATE ? PricingUnit.PER_PACKAGE : PricingUnit.PER_PERSON;
         Integer maxPax = type == OptionType.PRIVATE ? 6 : null;
         var request = new CreateServiceOptionRequest("  Diving lesson  ", type, pricing,
-                new BigDecimal("750000.25"), maxPax, "  Equipment and guide included  ");
+                new BigDecimal("750000"), maxPax, "  Equipment and guide included  ");
 
         var response = useCase.execute(userId, serviceId, request);
 
@@ -105,15 +105,26 @@ class CreateServiceOptionUseCaseTest {
         authorize();
         when(options.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var request = new CreateServiceOptionRequest("One person private", OptionType.PRIVATE, PricingUnit.PER_PACKAGE,
-                new BigDecimal("0.01"), 1, null);
+                BigDecimal.ONE, 1, null);
         var response = useCase.execute(userId, serviceId, request);
         assertThat(response.benefits()).isNull();
         assertThat(response.maxPaxPerPackage()).isEqualTo(1);
-        assertThat(response.price()).isEqualByComparingTo("0.01");
+        assertThat(response.price()).isEqualByComparingTo("1");
         assertThat(response.status()).isEqualTo(OptionStatus.ACTIVE);
         var captor = ArgumentCaptor.forClass(ServiceOption.class);
         verify(options).save(captor.capture());
         assertThat(captor.getValue().getBenefits()).isNull();
+    }
+
+    @Test
+    void fractionalPriceIsRejectedAsNonWholeVnd() {
+        authorize();
+        var request = new CreateServiceOptionRequest("Fractional price", OptionType.SHARED, PricingUnit.PER_PERSON,
+                new BigDecimal("100.50"), null, null);
+        assertThatThrownBy(() -> useCase.execute(userId, serviceId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Option price must be a whole VND amount.");
+        verify(options, never()).save(any());
     }
 
     @Test

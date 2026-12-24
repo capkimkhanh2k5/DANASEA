@@ -451,6 +451,29 @@ class UpdateServiceOptionUseCaseTest {
         assertThat(unlocked.status()).isEqualTo(OptionStatus.INACTIVE);
     }
 
+    @Test
+    @DisplayName("fractional option price is rejected as non-whole VND")
+    void fractionalPriceIsRejectedAsNonWholeVnd() {
+        authorize();
+        ServiceOption existingOption = ServiceOption.builder()
+                .id(optionId)
+                .serviceId(serviceId)
+                .name("Kayak Shared")
+                .optionType(OptionType.SHARED)
+                .pricingUnit(PricingUnit.PER_PERSON)
+                .price(new BigDecimal("200000.00"))
+                .status(OptionStatus.ACTIVE)
+                .build();
+        when(serviceOptionRepository.findById(optionId)).thenReturn(Optional.of(existingOption));
+
+        UpdateServiceOptionRequest fractionalReq = new UpdateServiceOptionRequest(
+                null, new BigDecimal("250000.50"), null, null, null);
+        assertThatThrownBy(() -> useCase.execute(userId, serviceId, optionId, fractionalReq))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Option price must be a whole VND amount.");
+        verify(serviceOptionRepository, never()).save(any());
+    }
+
     private void vendor() {
         Vendor vendor = new Vendor();
         vendor.setId(vendorId);

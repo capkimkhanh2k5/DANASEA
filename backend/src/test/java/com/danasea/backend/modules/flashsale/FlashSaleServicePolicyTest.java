@@ -294,4 +294,26 @@ class FlashSaleServicePolicyTest {
         assertThat(ok.quantity()).isEqualTo(1);
         verify(store).allocate(saleId, bookingId, itemId, customerId, "PER_PACKAGE", ok);
     }
+
+    @Test
+    void createFlashSaleRejectsFractionalVndSubsidyAndBudget() {
+        UUID actorId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID optionId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-24T02:00:00Z");
+        service.setClock(Clock.fixed(now, ZoneOffset.UTC));
+
+        OffsetDateTime start = OffsetDateTime.ofInstant(now.minusSeconds(60), ZoneOffset.UTC);
+        OffsetDateTime end = OffsetDateTime.ofInstant(now.plusSeconds(3600), ZoneOffset.UTC);
+
+        Terms fractionalSubsidy = new Terms(serviceId, optionId, new BigDecimal("25000.50"), start, end, 10, new BigDecimal("250000"), null);
+        assertThatThrownBy(() -> service.create(fractionalSubsidy, actorId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("INVALID_MONEY_PRECISION");
+
+        Terms fractionalBudget = new Terms(serviceId, optionId, new BigDecimal("25000"), start, end, 10, new BigDecimal("250000.25"), null);
+        assertThatThrownBy(() -> service.create(fractionalBudget, actorId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("INVALID_MONEY_PRECISION");
+    }
 }

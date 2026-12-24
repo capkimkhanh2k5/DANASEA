@@ -762,6 +762,56 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         assertThat(afterRedeemPublic.path("content").get(0).path("userUsedCount").asInt()).isEqualTo(1);
         assertThat(afterRedeemPublic.path("content").get(0).path("remainingUserUses").asInt()).isZero();
     }
+
+    @Test
+    void activeFlashSaleLocksServicePauseAndCategoryChangeUntilCancelled() throws Exception {
+        UUID currentCategory = db.queryForObject(
+                "SELECT category_id FROM services WHERE id = ?", UUID.class, service);
+        UUID otherCategory = UUID.randomUUID();
+        db.update("""
+                INSERT INTO categories(id, name, slug, is_active, requires_safety_cert, created_at, updated_at)
+                VALUES (?, 'Alternate Cat', 'alt-cat', true, false, now(), now())
+                """, otherCategory);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Object> campaignBody = new LinkedHashMap<>();
+        campaignBody.put("name", "Category Lock Campaign");
+        campaignBody.put("scopeType", "CATEGORY");
+        campaignBody.put("scopeTargetId", currentCategory);
+        campaignBody.put("startsAt", now.minusMinutes(1));
+        campaignBody.put("endsAt", now.plusHours(4));
+        campaignBody.put("items", List.of(Map.of(
+                "serviceId", service,
+                "optionId", shared,
+                "unitSubsidy", 30000,
+                "quota", 5,
+                "budget", 150000
+        )));
+
+        UUID campaignId = UUID.fromString(
+                body(call("POST", "/api/admin/flash-sales/campaigns", adminToken, campaignBody, null), 201)
+                        .path("campaign").path("id").asText());
+        body(call("POST", "/api/admin/flash-sales/campaigns/" + campaignId + "/activate", adminToken, null, null), 200);
+
+        var blockedPause = call("PATCH", "/api/vendor/services/" + service + "/pause", vendorToken, null, null);
+        assertThat(blockedPause.statusCode()).isEqualTo(409);
+        assertThat(blockedPause.body()).contains("FLASH_SALE_ACTIVE_SERVICE_LOCKED");
+
+        var blockedCategoryChange = call("PATCH", "/api/vendor/services/" + service, vendorToken,
+                Map.of("categoryId", otherCategory), null);
+        assertThat(blockedCategoryChange.statusCode()).isEqualTo(409);
+        assertThat(blockedCategoryChange.body()).contains("FLASH_SALE_ACTIVE_SERVICE_LOCKED");
+
+        body(call("POST", "/api/admin/flash-sales/campaigns/" + campaignId + "/cancel", adminToken, null, null), 200);
+
+        var unlockedPause = call("PATCH", "/api/vendor/services/" + service + "/pause", vendorToken, null, null);
+        assertThat(unlockedPause.statusCode()).isEqualTo(200);
+
+        var unlockedCategoryChange = call("PATCH", "/api/vendor/services/" + service, vendorToken,
+                Map.of("categoryId", otherCategory), null);
+        assertThat(unlockedCategoryChange.statusCode()).isEqualTo(200);
+    }
+
     private void resetTestDatabase() {
         assertThat(db.queryForObject("SELECT current_database()",String.class)).isEqualTo("danasea_flashsale_test");
         // The legacy schema has intentionally nullable/missing FKs. Do not assume

@@ -47,6 +47,9 @@ public class CreateServiceOptionUseCase {
                 || request.price().signum() <= 0) {
             throw new IllegalArgumentException("A valid option type, pricing unit and positive price are required");
         }
+        if (request.price().stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Option price must be a whole VND amount.");
+        }
         if ((OptionType.PRIVATE.equals(request.optionType())
                 && request.pricingUnit() != PricingUnit.PER_PACKAGE)
                 || (OptionType.SHARED.equals(request.optionType())

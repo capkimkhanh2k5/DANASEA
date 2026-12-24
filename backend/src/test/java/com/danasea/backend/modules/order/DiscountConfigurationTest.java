@@ -25,6 +25,7 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.Dis
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeRequest;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
+import com.danasea.backend.modules.service.domain.models.ServiceStatus;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 
@@ -54,17 +55,33 @@ class DiscountConfigurationTest {
         UUID serviceId = UUID.randomUUID();
         var service = new ServiceJpaEntity();
         service.setVendorId(UUID.randomUUID());
+        service.setStatus(ServiceStatus.PUBLISHED);
         when(services.findById(serviceId)).thenReturn(Optional.of(service));
         var request = new CreateDiscountCodeRequest("FOREIGN", DiscountScope.VENDOR, DiscountSponsorType.VENDOR,
-                vendor, serviceId, DiscountType.FIXED, new BigDecimal("20000"), null, null, null, null, null, null, true);
+                vendor, serviceId, DiscountType.FIXED, new BigDecimal("20000"), new BigDecimal("100000"), null, null, null, null, null, true);
         assertInvalid("DISCOUNT_SERVICE_INVALID", () -> new VendorDiscountCodeUseCase(codes, services)
                 .createVendorDiscountCode(vendor, request));
     }
 
     @Test
-    void percentageGreaterThanOneHundredIsRejected() {
+    void vendorCannotCreateVoucherForDraftService() {
+        var services = mock(JpaServiceRepository.class);
+        UUID vendor = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        var service = new ServiceJpaEntity();
+        service.setVendorId(vendor);
+        service.setStatus(ServiceStatus.DRAFT);
+        when(services.findById(serviceId)).thenReturn(Optional.of(service));
+        var request = new CreateDiscountCodeRequest("DRAFT", DiscountScope.VENDOR, DiscountSponsorType.VENDOR,
+                vendor, serviceId, DiscountType.FIXED, new BigDecimal("20000"), new BigDecimal("100000"), null, null, null, null, null, true);
+        assertInvalid("DISCOUNT_SERVICE_NOT_PUBLISHED", () -> new VendorDiscountCodeUseCase(codes, services)
+                .createVendorDiscountCode(vendor, request));
+    }
+
+    @Test
+    void percentageGreaterThanNinetyIsRejectedForPlatform() {
         assertInvalid("DISCOUNT_PERCENTAGE_INVALID", () -> admin.createDiscountCode(
-                platformRequest(DiscountType.PERCENTAGE, "101", null, null)));
+                platformRequest(DiscountType.PERCENTAGE, "91", null, null)));
     }
 
     @Test
@@ -94,14 +111,15 @@ class DiscountConfigurationTest {
     @Test
     void vendorFundingCannotChargeItemsAcrossPlatformScope() {
         var request = new CreateDiscountCodeRequest("INVALIDSPONSOR", DiscountScope.PLATFORM, DiscountSponsorType.VENDOR,
-                null, null, DiscountType.FIXED, new BigDecimal("20000"), null, null, null, null, null, null, true);
+                null, null, DiscountType.FIXED, new BigDecimal("20000"), new BigDecimal("100000"), null, null, null, null, null, true);
         assertInvalid("DISCOUNT_SPONSOR_SCOPE_INVALID", () -> admin.createDiscountCode(request));
     }
 
     private CreateDiscountCodeRequest platformRequest(DiscountType type, String value,
             OffsetDateTime from, OffsetDateTime to) {
+        BigDecimal minOrder = type == DiscountType.FIXED ? new BigDecimal("100000") : null;
         return new CreateDiscountCodeRequest("CONFIG", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM,
-                null, null, type, new BigDecimal(value), null, null, null, null, from, to, true);
+                null, null, type, new BigDecimal(value), minOrder, null, null, null, from, to, true);
     }
 
     private void assertInvalid(String errorCode, Runnable action) {

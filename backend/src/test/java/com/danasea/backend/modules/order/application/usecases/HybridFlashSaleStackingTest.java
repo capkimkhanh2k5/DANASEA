@@ -297,6 +297,25 @@ class HybridFlashSaleStackingTest {
     }
 
     @Test
+    void flashSaleStackedWithVendorVoucherEqualToReceivable_blocksZeroVendorPayout() {
+        Snapshot snapshot = sampleFlashSaleSnapshot(); // vendorReceivable = 585k, customerPayable = 600k
+        stubBooking("600000.00", true, snapshot);
+
+        DiscountCodeJpaEntity exactZeroPayoutCode = vendorCode("ZERO585K", DiscountType.FIXED, "585000", "600000");
+        when(discountRepo.findByCodeIgnoreCase("ZERO585K")).thenReturn(Optional.of(exactZeroPayoutCode));
+        when(discountRepo.findByCodeForUpdate("ZERO585K")).thenReturn(Optional.of(exactZeroPayoutCode));
+
+        var preview = discountPreviewUseCase.execute(customerId, new DiscountPreviewRequest(bookingId, "ZERO585K"));
+        assertThat(preview.valid()).isFalse();
+        assertThat(preview.errorCode()).isEqualTo("DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
+
+        assertThatThrownBy(() -> createOrderUseCase.execute(
+                new CreateOrderCommand(customerId, bookingId, "zero-payout-key", "ZERO585K")))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
+    }
+
+    @Test
     void mixedCartWithFlashSaleAndNormalItem_allowsPlatformVoucherOnNormalItemOnly() {
         UUID fsItemId = bookingItemId;
         UUID normalItemId = UUID.randomUUID();
