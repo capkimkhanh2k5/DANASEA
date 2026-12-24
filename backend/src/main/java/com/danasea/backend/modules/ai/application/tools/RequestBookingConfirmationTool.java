@@ -3,28 +3,37 @@ package com.danasea.backend.modules.ai.application.tools;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
+import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.models.ParticipantGrouping;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
+import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
+import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Slot;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
 import com.danasea.backend.modules.service.application.usecases.GetPublicServiceDetailUseCase;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
 import com.danasea.backend.modules.service.domain.ports.ServiceAvailabilityPort;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.ObjectMapper;
 
+@Slf4j
 @Component
 public class RequestBookingConfirmationTool implements ConversationAwareToolExecutor {
 
@@ -36,7 +45,13 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
     private final GetPublicServiceDetailUseCase serviceDetailUseCase;
     private final ServiceAvailabilityPort serviceAvailabilityPort;
     private final AiCatalogReadApi catalog;
+    private TravelWeatherPort travelWeatherPort;
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    public void setTravelWeatherPort(TravelWeatherPort travelWeatherPort) {
+        this.travelWeatherPort = travelWeatherPort;
+    }
 
     @Autowired
     void setLocalizedMessageService(LocalizedMessageService messages) {
@@ -180,14 +195,43 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         UUID slotId = UUID.fromString(requiredText(args, "slot_id", 36));
         if (requestedDate.length() < 10) throw new IllegalArgumentException("date must contain an ISO travel date");
         LocalDate from = LocalDate.parse(requestedDate.substring(0, 10));
-        if (from.isBefore(LocalDate.now(TravelContext.ZONE))) throw new IllegalArgumentException("date cannot be in the past");
+        LocalDate today = LocalDate.now(TravelContext.ZONE);
+        if (from.isBefore(today)) throw new IllegalArgumentException("date cannot be in the past");
+        if (from.isAfter(today.plusDays(TravelContext.BOOKING_HORIZON_DAYS))) {
+            return error("DATE_OUT_OF_BOOKING_HORIZON",
+                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)");
+        }
         var service = catalog.find(serviceId, new AiCatalogReadApi.Query(null, null, from, from, participants,
                 null, null, null, 1, language));
         var option = service.options().stream().filter(item -> item.id().equals(optionId)).findFirst().orElse(null);
         if (option == null) return error("OPTION_UNAVAILABLE", "The selected option is not active for this service");
         var slot = option.slots().stream().filter(item -> item.id().equals(slotId)).findFirst().orElse(null);
         if (slot == null) return error("SLOT_UNAVAILABLE", "The selected slot is not currently bookable for the party");
-        String canonicalDate = LocalDateTime.of(slot.date(), slot.start()).toString();
+        LocalDate slotDate = slot.date() != null ? slot.date() : from;
+        if (slotDate.isBefore(today)) {
+            throw new IllegalArgumentException("date cannot be in the past");
+        }
+        if (slotDate.isAfter(today.plusDays(TravelContext.BOOKING_HORIZON_DAYS))) {
+            return error("DATE_OUT_OF_BOOKING_HORIZON",
+                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)");
+        }
+        String canonicalDate = LocalDateTime.of(slotDate, slot.start()).toString();
+        long daysAhead = ChronoUnit.DAYS.between(today, slotDate);
+        String forecastTier = TravelContext.resolveWeatherForecastTier(slotDate);
+        Map<String, Object> weatherAssessment = buildWeatherAssessment(service, slot, daysAhead, forecastTier);
+        if (isWeatherUnsafe(weatherAssessment)) {
+            Map<String, Object> unsafePayload = new LinkedHashMap<>();
+            unsafePayload.put("error", "SLOT_WEATHER_UNSAFE");
+            unsafePayload.put("message", messages.get("ai.booking.weather_unsafe", language));
+            unsafePayload.put("serviceId", serviceId);
+            unsafePayload.put("slotId", slotId);
+            unsafePayload.put("date", canonicalDate);
+            unsafePayload.put("weatherForecastTier", forecastTier);
+            unsafePayload.put("weatherAssessment", weatherAssessment);
+            unsafePayload.put("alternativeSlots", findSafeAlternativeSlots(service, option, slotId, today));
+            return objectMapper.writeValueAsString(unsafePayload);
+        }
+
         List<Integer> grouping = "PER_PACKAGE".equals(option.pricingUnit())
                 ? ParticipantGrouping.propose(participants, option.maxPaxPerPackage(), option.quantity()) : List.of();
         ConfirmationCard card = ConfirmationCard.builder().id(UUID.randomUUID().toString()).conversationId(conversationId).ownerId(ownerId)
@@ -195,14 +239,106 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
                 .price(option.unitPrice()).quantity(option.quantity()).participantsPerPackage(grouping).date(canonicalDate)
                 .status(ConfirmationCard.STATUS_PENDING).createdAt(LocalDateTime.now()).locale(language.code()).build();
         cardStorePort.save(card);
-        return objectMapper.writeValueAsString(Map.ofEntries(
-                Map.entry("status", STATUS_CONFIRMATION_PENDING), Map.entry("cardId", card.getId()),
-                Map.entry("serviceId", serviceId), Map.entry("optionId", optionId), Map.entry("slotId", slotId),
-                Map.entry("date", canonicalDate), Map.entry("participants", participants), Map.entry("quantity", option.quantity()),
-                Map.entry("participantsPerPackage", grouping), Map.entry("groupingRequiresConfirmation", !grouping.isEmpty()),
-                Map.entry("unitPrice", option.unitPrice()), Map.entry("price", option.unitPrice()),
-                Map.entry("partyTotal", option.partyTotal()), Map.entry("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds()),
-                Map.entry("message", messages.get("ai.booking.confirmation", language))));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("status", STATUS_CONFIRMATION_PENDING);
+        payload.put("cardId", card.getId());
+        payload.put("serviceId", serviceId);
+        payload.put("optionId", optionId);
+        payload.put("slotId", slotId);
+        payload.put("date", canonicalDate);
+        payload.put("participants", participants);
+        payload.put("quantity", option.quantity());
+        payload.put("participantsPerPackage", grouping);
+        payload.put("groupingRequiresConfirmation", !grouping.isEmpty());
+        payload.put("unitPrice", option.unitPrice());
+        payload.put("price", option.unitPrice());
+        payload.put("partyTotal", option.partyTotal());
+        payload.put("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds());
+        payload.put("message", messages.get("ai.booking.confirmation", language));
+        payload.put("weatherForecastTier", forecastTier);
+        payload.put("weatherAssessment", weatherAssessment);
+        return objectMapper.writeValueAsString(payload);
+    }
+
+    private static boolean isWeatherUnsafe(Map<String, Object> weatherAssessment) {
+        if (weatherAssessment == null) {
+            return false;
+        }
+        Object status = weatherAssessment.get("status");
+        Object alertLevel = weatherAssessment.get("alertLevel");
+        return "UNSAFE".equalsIgnoreCase(status == null ? null : status.toString())
+                || "RED".equalsIgnoreCase(alertLevel == null ? null : alertLevel.toString());
+    }
+
+    private List<Map<String, Object>> findSafeAlternativeSlots(
+            PublishedService service, AiCatalogReadApi.Option option, UUID excludedSlotId, LocalDate today) {
+        if (travelWeatherPort == null || option == null || option.slots() == null) {
+            return List.of();
+        }
+        LocalDate horizonEnd = today.plusDays(TravelContext.BOOKING_HORIZON_DAYS);
+        List<Map<String, Object>> alternatives = new ArrayList<>();
+        int checked = 0;
+        for (Slot candidate : option.slots()) {
+            if (candidate == null || candidate.id() == null || candidate.id().equals(excludedSlotId)) continue;
+            if (candidate.date() == null || candidate.date().isBefore(today) || candidate.date().isAfter(horizonEnd)) continue;
+            if (checked++ >= 6 || alternatives.size() >= 3) break;
+            try {
+                TravelWeatherPort.Assessment alt = travelWeatherPort.assess(service, candidate);
+                if (alt != null && alt.acceptable()) {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("slotId", candidate.id());
+                    entry.put("slotCode", DisplayCodeFormatter.format(candidate.id(), DisplayCodeFormatter.PREFIX_SLOT));
+                    entry.put("date", candidate.date().toString());
+                    if (candidate.start() != null) entry.put("start", candidate.start().toString());
+                    if (candidate.end() != null) entry.put("end", candidate.end().toString());
+                    entry.put("availableQuantity", candidate.availableQuantity());
+                    if (alt.assessmentColour() != null) entry.put("alertLevel", alt.assessmentColour());
+                    alternatives.add(entry);
+                }
+            } catch (RuntimeException exception) {
+                log.warn("Failed to evaluate alternative slot {} for service {}: {}",
+                        candidate.id(), service.id(), exception.getMessage());
+            }
+        }
+        return List.copyOf(alternatives);
+    }
+
+    private Map<String, Object> buildWeatherAssessment(
+            PublishedService service, Slot slot, long daysAhead, String forecastTier) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("daysAhead", daysAhead);
+        summary.put("forecastTier", forecastTier);
+        boolean beyondHorizon = daysAhead > TravelContext.WEATHER_FORECAST_HORIZON_DAYS;
+        boolean provisionalWindow = daysAhead >= TravelContext.PROVISIONAL_WEATHER_START_DAYS
+                && !beyondHorizon;
+        if (travelWeatherPort != null) {
+            try {
+                TravelWeatherPort.Assessment assessment = travelWeatherPort.assess(service, slot);
+                if (assessment != null) {
+                    if (assessment.status() != null) summary.put("status", assessment.status());
+                    String alertLevel = assessment.assessmentColour();
+                    if (alertLevel != null) summary.put("alertLevel", alertLevel);
+                    summary.put("acceptable", assessment.acceptable());
+                    summary.put("provisional", assessment.provisional());
+                    if (assessment.message() != null) summary.put("warningMessage", assessment.message());
+                    if (assessment.dataCoverage() != null) summary.put("dataCoverage", assessment.dataCoverage());
+                    return summary;
+                }
+            } catch (RuntimeException exception) {
+                log.warn("Weather assessment failed for booking confirmation service={} slot={}: {}",
+                        service.id(), slot.id(), exception.getMessage());
+            }
+            summary.put("status", beyondHorizon ? "WAITING_FOR_FORECAST" : "UNKNOWN");
+            summary.put("provisional", provisionalWindow);
+            return summary;
+        }
+        String status = beyondHorizon
+                ? "WAITING_FOR_FORECAST"
+                : (provisionalWindow ? "PROVISIONAL" : "UNVERIFIED");
+        summary.put("status", status);
+        summary.put("provisional", provisionalWindow);
+        return summary;
     }
 
     private UUID parseServiceId(JsonNode arguments) {

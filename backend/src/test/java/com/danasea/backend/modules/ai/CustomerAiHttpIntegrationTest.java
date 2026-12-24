@@ -402,4 +402,36 @@ class CustomerAiHttpIntegrationTest extends BaseSecurityIntegrationTest {
                                 containsString("600,000")))));
     }
 
+    @Test void postgresHistoryQueryFiltersInternalRowsPreservesEmptyToolCallsAndHasV70Index() throws Exception {
+        Integer indexCount = jdbc.queryForObject(
+                "select count(*) from pg_indexes where schemaname = current_schema() and tablename = 'ai_messages' and indexname = 'idx_ai_messages_conversation_created_at'",
+                Integer.class);
+        assertThat(indexCount).isEqualTo(1);
+
+        var ownedConv = chatHistory.getOrCreateConversation(null, owner, SupportedLanguage.VI);
+        UUID convId = ownedConv.getId();
+        jdbc.update("insert into ai_messages(id, conversation_id, role, content, tool_calls, response_payload, created_at, updated_at) "
+                        + "values (?, ?, 'USER', 'Tìm tour SUP sáng mai', null, null, now() - interval '60 seconds', now())",
+                UUID.randomUUID(), convId);
+        jdbc.update("insert into ai_messages(id, conversation_id, role, content, tool_calls, response_payload, created_at, updated_at) "
+                        + "values (?, ?, 'ASSISTANT', null, '[{\"id\":\"c1\",\"name\":\"ai_smart_search\"}]', null, now() - interval '50 seconds', now())",
+                UUID.randomUUID(), convId);
+        jdbc.update("insert into ai_messages(id, conversation_id, role, content, tool_calls, response_payload, created_at, updated_at) "
+                        + "values (?, ?, 'TOOL', '{\"status\":\"AVAILABLE\"}', null, null, now() - interval '40 seconds', now())",
+                UUID.randomUUID(), convId);
+        jdbc.update("insert into ai_messages(id, conversation_id, role, content, tool_calls, response_payload, created_at, updated_at) "
+                        + "values (?, ?, 'ASSISTANT', '   ', null, '{\"responseStatus\":\"ANSWERED\",\"cards\":[]}', now() - interval '30 seconds', now())",
+                UUID.randomUUID(), convId);
+        jdbc.update("insert into ai_messages(id, conversation_id, role, content, tool_calls, response_payload, created_at, updated_at) "
+                        + "values (?, ?, 'ASSISTANT', 'Chào bạn, có nhiều lịch chèo SUP phù hợp.', '[]', null, now() - interval '20 seconds', now())",
+                UUID.randomUUID(), convId);
+
+        mvc.perform(get("/api/assistant/conversations/" + convId + "/history?limit=20")
+                        .with(user(owner.toString()).roles("CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].content").value("Chào bạn, có nhiều lịch chèo SUP phù hợp."))
+                .andExpect(jsonPath("$[1].content").value("Tìm tour SUP sáng mai"));
+    }
+
 }

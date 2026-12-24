@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V69",
+  "reviewedMigrations": "V1-V70",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",

@@ -893,7 +893,7 @@ export function Auth() {
         className="hidden lg:flex relative flex-col justify-between p-12 bg-slate-900 text-white overflow-hidden"
       >
         <img
-          src="/images/scenes/mykhe-danang-1.jpg"
+          src="/images/scenes/mykhe-danang-1.webp"
           alt="Bãi biển Mỹ Khê và bán đảo Sơn Trà, Đà Nẵng"
           className="absolute inset-0 w-full h-full object-cover"
         />

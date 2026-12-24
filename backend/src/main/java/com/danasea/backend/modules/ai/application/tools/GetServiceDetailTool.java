@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.ai.application.dtos.TravelRequest;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
+import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.services.SanitizationService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi;
 import com.danasea.backend.modules.service.application.dtos.ServiceDetailResult;
@@ -71,6 +72,7 @@ public class GetServiceDetailTool implements ToolExecutor {
                 result.put("averageRating", service.averageRating()); result.put("reviewCount", service.reviewCount());
                 result.put("options", service.options()); result.put("priceBasis", "ACTIVE_OPTION_PARTY_TOTAL");
                 result.put("partySize", context.partySize()); result.put("from", context.from()); result.put("to", context.to());
+                result.put("weatherForecastTier", TravelContext.resolveWeatherForecastTier(context.from(), context.to()));
                 result.put("defaultedFields", context.criteria().defaultedFields());
                 result.put("price", service.options().stream().map(AiCatalogReadApi.Option::partyTotal).min(BigDecimal::compareTo).orElse(null));
                 result.put("availableSlots", service.options().stream().flatMap(option -> option.slots().stream()).toList());

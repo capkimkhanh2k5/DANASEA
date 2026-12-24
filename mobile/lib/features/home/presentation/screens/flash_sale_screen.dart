@@ -1,11 +1,12 @@
-import 'dart:async';
 import '../widgets/flash_sale_rating.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/catalog_repository.dart';
+import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/flash_sale_countdown.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 
 class FlashSaleScreen extends StatefulWidget {
@@ -24,45 +25,76 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
   List<FlashSaleModel> _items = [];
   bool _loading = false;
   String? _error;
-  Timer? _countdownTimer;
-  Duration _remaining = const Duration(hours: 3, minutes: 45, seconds: 20);
+  VoidCallback? _unsubscribeTick;
+  VoidCallback? _unsubscribeClockSync;
+  FlashSaleCountdown _countdown = FlashSaleCountdown.fromDuration(Duration.zero);
+  DateTime? _activeTargetEnd;
+  DateTime? _lastNotifiedTargetEnd;
+  DateTime? _lastExpiredCallAt;
 
   @override
   void initState() {
     super.initState();
+    _unsubscribeClockSync = FlashSaleCountdown.subscribeClockSync(_onTick);
     if (widget.initialItems != null && widget.initialItems!.isNotEmpty) {
       _items = widget.initialItems!;
-      _calculateRemaining();
+      _syncFromItems(allowNotify: false);
     } else {
       _loadFlashSales();
     }
-
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        _calculateRemaining();
-      }
-    });
   }
 
-  void _calculateRemaining() {
-    if (_items.isEmpty) return;
-    final now = DateTime.now();
-    DateTime? minEnd;
-    for (final it in _items) {
-      if (it.endsAt.isAfter(now)) {
-        if (minEnd == null || it.endsAt.isBefore(minEnd)) {
-          minEnd = it.endsAt;
-        }
+  void _syncTickSubscription() {
+    if (_activeTargetEnd == null || _items.isEmpty) {
+      _unsubscribeTick?.call();
+      _unsubscribeTick = null;
+      return;
+    }
+    _unsubscribeTick ??= FlashSaleCountdown.subscribeTick(_onTick);
+  }
+
+  void _syncFromItems({required bool allowNotify}) {
+    final now = FlashSaleCountdown.serverNow();
+    if (allowNotify &&
+        !_loading &&
+        _activeTargetEnd != null &&
+        !now.isBefore(_activeTargetEnd!)) {
+      final expiredTarget = _activeTargetEnd!;
+      final cooldownPassed =
+          _lastExpiredCallAt == null ||
+          DateTime.now().difference(_lastExpiredCallAt!) >=
+              const Duration(seconds: 3);
+      if (_lastNotifiedTargetEnd != expiredTarget && cooldownPassed) {
+        _lastNotifiedTargetEnd = expiredTarget;
+        _lastExpiredCallAt = DateTime.now();
+        _loadFlashSales();
       }
     }
-    if (minEnd != null) {
-      final diff = minEnd.difference(now);
-      if (mounted) {
-        setState(() {
-          _remaining = diff.isNegative ? Duration.zero : diff;
-        });
-      }
+
+    final nextTarget = _items.isEmpty
+        ? null
+        : FlashSaleCountdown.resolveEarliestFutureEndTime(
+            _items.map((e) => e.endsAt),
+            now: now,
+          );
+    _activeTargetEnd = nextTarget;
+    final next = nextTarget == null
+        ? FlashSaleCountdown.fromDuration(Duration.zero)
+        : FlashSaleCountdown.fromDuration(nextTarget.difference(now));
+
+    if (mounted && !_countdown.sameDisplayAs(next)) {
+      setState(() {
+        _countdown = next;
+      });
+    } else {
+      _countdown = next;
     }
+    _syncTickSubscription();
+  }
+
+  void _onTick() {
+    if (!mounted) return;
+    _syncFromItems(allowNotify: true);
   }
 
   Future<void> _loadFlashSales() async {
@@ -76,7 +108,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
       setState(() {
         _items = items;
       });
-      _calculateRemaining();
+      _syncFromItems(allowNotify: false);
     } catch (e) {
       if (mounted) {
         setState(() => _error = 'Không thể tải danh sách ưu đãi. Vui lòng thử lại.');
@@ -90,7 +122,10 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
 
   @override
   void dispose() {
-    _countdownTimer?.cancel();
+    _unsubscribeClockSync?.call();
+    _unsubscribeClockSync = null;
+    _unsubscribeTick?.call();
+    _unsubscribeTick = null;
     super.dispose();
   }
 
@@ -109,7 +144,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
     return '${buffer.toString().split('').reversed.join()} đ';
   }
 
-  Widget _buildBigTimeBox(String value, String unit) {
+  Widget _buildBigTimeBox(String value, String unit, {bool padZero = true}) {
     return Column(
       children: [
         Container(
@@ -130,7 +165,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
             ],
           ),
           child: Text(
-            value.padLeft(2, '0'),
+            padZero ? value.padLeft(2, '0') : value,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 18,
@@ -152,11 +187,116 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
     );
   }
 
+  Widget _buildHeroCountdown() {
+    final isEn = AppLanguage.instance.code == 'en';
+    switch (_countdown.mode) {
+      case FlashSaleCountdownMode.daysOnly:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.2),
+              width: 0.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.3),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.schedule_rounded,
+                color: Color(0xFFFFD54F),
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                isEn
+                    ? '${_countdown.days} days left'
+                    : 'Còn ${_countdown.days} ngày',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        );
+      case FlashSaleCountdownMode.daysHoursMinutes:
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _buildBigTimeBox('${_countdown.days}', isEn ? 'DAYS' : 'NGÀY', padZero: false),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _buildBigTimeBox('${_countdown.hours}', isEn ? 'HRS' : 'GIỜ'),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _buildBigTimeBox('${_countdown.minutes}', isEn ? 'MIN' : 'PHÚT'),
+          ],
+        );
+      case FlashSaleCountdownMode.hoursMinutesSeconds:
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _buildBigTimeBox('${_countdown.hours}', isEn ? 'HRS' : 'GIỜ'),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _buildBigTimeBox('${_countdown.minutes}', isEn ? 'MIN' : 'PHÚT'),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                ':',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _buildBigTimeBox('${_countdown.seconds}', isEn ? 'SEC' : 'GIÂY'),
+          ],
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hours = _remaining.inHours;
-    final minutes = _remaining.inMinutes % 60;
-    final seconds = _remaining.inSeconds % 60;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -322,36 +462,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                         const SizedBox(height: 18),
 
                         // Countdown Timer Boxes
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildBigTimeBox('$hours', 'GIỜ'),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                              child: Text(
-                                ':',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            _buildBigTimeBox('$minutes', 'PHÚT'),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                              child: Text(
-                                ':',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            _buildBigTimeBox('$seconds', 'GIÂY'),
-                          ],
-                        ),
+                        if (!(_items.isEmpty && !_loading)) _buildHeroCountdown(),
                       ],
                     ),
                   ),

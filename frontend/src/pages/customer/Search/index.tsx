@@ -22,6 +22,7 @@ import {
   Gift,
   Copy,
   Check,
+  X,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -37,10 +38,22 @@ import type { CategoryDto } from '../../../types/category';
 import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../../../utils/badgeTier';
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
+import { FlashSaleThumbnailBadge } from '../../../components/common/FlashSaleThumbnailBadge';
+import { isFlashSaleActive } from '../../../utils/flashSaleCountdown';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getTourUrl } from '../../../utils/seo';
+import {
+  canonicalizeAreaName,
+  formatLocalDateIso,
+  normalizeCategorySlug,
+  normalizeSearchText,
+  normalizeTimeSlotParam,
+  parseAreaListParam,
+  parseCategoryListParam,
+  SEARCH_TIME_OPTIONS,
+} from '../../../utils/searchQuery';
 import {
   getServiceDurationMinutes,
   formatServiceDuration,
@@ -59,6 +72,7 @@ interface DisplayExperience {
   strikethroughPrice: number | null;
   hasFlashSale: boolean;
   flashSalePercent: number;
+  flashSaleEndTime: string | null;
   bestVendorVoucher: ResolvedVendorVoucher | null;
   hasAnyPromotion: boolean;
   rating: number;
@@ -143,25 +157,6 @@ function formatAreaLocation(area: string, isEn: boolean): string {
   return isEn ? 'My Khe Beach' : 'Bãi biển Mỹ Khê';
 }
 
-function normalizeSearchText(str: string): string {
-  return str
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .trim();
-}
-
-function canonicalizeAreaName(input: string): 'Sơn Trà' | 'Mỹ Khê' | 'Bãi Rạng' | 'Non Nước' | null {
-  const norm = normalizeSearchText(input);
-  if (norm.includes('son tra') || norm.includes('ban dao')) return 'Sơn Trà';
-  if (norm.includes('my khe') || norm.includes('vo nguyen giap')) return 'Mỹ Khê';
-  if (norm.includes('bai rang') || norm.includes('man thai')) return 'Bãi Rạng';
-  if (norm.includes('non nuoc') || norm.includes('ngu hanh son')) return 'Non Nước';
-  return null;
-}
-
 const BEACH_OPTIONS = [
   {
     id: 'Mỹ Khê' as const,
@@ -240,21 +235,24 @@ export function Search() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { toggleWishlist, isInWishlist } = useWishlistStore();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const { language } = useLanguageStore();
   const t = TRANSLATIONS[language].searchPage;
+  const heroSearch = TRANSLATIONS[language].hero.search;
   const isEn = language === 'en';
 
-  const categoryParam = searchParams.get('category');
+  const categoryParam = searchParams.get('category') || '';
   const locationParam = searchParams.get('location') || searchParams.get('area') || '';
   const keywordParam = searchParams.get('q') || '';
   const dateParam = searchParams.get('date') || '';
+  const timeParam = normalizeTimeSlotParam(searchParams.get('time') || searchParams.get('timeSlot'));
   const rawGuestsParam = searchParams.get('guests') || searchParams.get('adults');
   const parsedGuestsParam = rawGuestsParam ? parseInt(rawGuestsParam, 10) : NaN;
   const normalizedGuestsParam =
     !isNaN(parsedGuestsParam) && parsedGuestsParam > 0 ? Math.min(20, parsedGuestsParam) : null;
   const badgeTierParam = searchParams.get('badgeTier');
   const onSaleParam = searchParams.get('onSale');
+  const normalizedOnSaleParam = onSaleParam === 'true' || onSaleParam === '1';
 
   // Data states
   const [categories, setCategories] = useState<CategoryDto[]>([]);
@@ -263,10 +261,18 @@ export function Search() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Search input state
+  // Search input state (keyword is buffered until submit; other filters are URL-driven)
   const [keyword, setKeyword] = useState<string>(keywordParam);
-  const [selectedDate, setSelectedDate] = useState<string>(dateParam);
-  const [guests, setGuests] = useState<number | null>(normalizedGuestsParam);
+  const selectedDate = dateParam;
+  const selectedTime = timeParam;
+  const guests = normalizedGuestsParam;
+
+  // Active Filter States (derived cleanly from URL search params)
+  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
+  const onlyOnSale = normalizedOnSaleParam;
+
+  const selectedAreas = useMemo(() => parseAreaListParam(locationParam), [locationParam]);
+  const selectedCategorySlugs = useMemo(() => parseCategoryListParam(categoryParam), [categoryParam]);
 
   const handleSearchSubmit = () => {
     setSearchParams((current) => {
@@ -276,6 +282,11 @@ export function Search() {
 
       if (selectedDate) nextParams.set('date', selectedDate);
       else nextParams.delete('date');
+
+      const normalizedTime = normalizeTimeSlotParam(selectedTime);
+      if (normalizedTime) nextParams.set('time', normalizedTime);
+      else nextParams.delete('time');
+      nextParams.delete('timeSlot');
 
       if (guests !== null && guests > 0) nextParams.set('guests', String(guests));
       else nextParams.delete('guests');
@@ -287,13 +298,13 @@ export function Search() {
 
       if (selectedAreas.length > 0) nextParams.set('location', selectedAreas.join(','));
       else nextParams.delete('location');
+      nextParams.delete('area');
 
       return nextParams;
     });
   };
 
   const handleDateChange = (nextDate: string) => {
-    setSelectedDate(nextDate);
     setSearchParams((current) => {
       const nextParams = new URLSearchParams(current);
       if (nextDate) nextParams.set('date', nextDate);
@@ -302,9 +313,19 @@ export function Search() {
     });
   };
 
+  const handleTimeChange = (nextTime: string) => {
+    const normalized = normalizeTimeSlotParam(nextTime);
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (normalized) nextParams.set('time', normalized);
+      else nextParams.delete('time');
+      nextParams.delete('timeSlot');
+      return nextParams;
+    });
+  };
+
   const handleGuestsChange = (nextGuests: number | null) => {
     const clamped = nextGuests !== null && nextGuests > 0 ? Math.min(20, nextGuests) : null;
-    setGuests(clamped);
     setSearchParams((current) => {
       const nextParams = new URLSearchParams(current);
       if (clamped !== null) nextParams.set('guests', String(clamped));
@@ -314,39 +335,6 @@ export function Search() {
       return nextParams;
     });
   };
-
-  // Active Filter States
-  const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
-  const [onlyOnSale, setOnlyOnSale] = useState<boolean>(
-    onSaleParam === 'true' || onSaleParam === '1'
-  );
-
-  // Area / Vùng biển Đà Nẵng (Hỗ trợ chuẩn hóa song ngữ cả EN và VI)
-  const [selectedAreas, setSelectedAreas] = useState<string[]>(() => {
-    if (!locationParam) return [];
-    return locationParam
-      .split(',')
-      .map((a) => a.trim())
-      .filter(Boolean)
-      .map((a) => canonicalizeAreaName(a) || a);
-  });
-
-  useEffect(() => {
-    if (locationParam) {
-      setSelectedAreas(
-        locationParam
-          .split(',')
-          .map((a) => a.trim())
-          .filter(Boolean)
-          .map((a) => canonicalizeAreaName(a) || a)
-      );
-    }
-  }, [locationParam]);
-
-  // Category / Thể loại
-  const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>(
-    categoryParam ? categoryParam.split(',').filter(Boolean) : []
-  );
 
   // Price Slider
   const [priceMax, setPriceMax] = useState<number>(2500000);
@@ -360,7 +348,7 @@ export function Search() {
   const sortDropdownRef = useRef<HTMLDivElement>(null);
 
   // Hero Search Capsule Dropdowns
-  const [activeHeroDropdown, setActiveHeroDropdown] = useState<'region' | 'date' | 'guests' | null>(null);
+  const [activeHeroDropdown, setActiveHeroDropdown] = useState<'region' | 'date' | 'time' | 'guests' | null>(null);
   const heroSearchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -405,9 +393,10 @@ export function Search() {
   }, [
     keyword,
     selectedDate,
+    selectedTime,
     guests,
-    selectedAreas,
-    selectedCategorySlugs,
+    locationParam,
+    categoryParam,
     categories,
     priceMax,
     minRating,
@@ -435,7 +424,7 @@ export function Search() {
 
   // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || user?.role?.toUpperCase() !== 'CUSTOMER') {
       setPersonalVouchers([]);
       return;
     }
@@ -458,7 +447,7 @@ export function Search() {
         if (isMounted) setPersonalVouchers([]);
       });
     return () => { isMounted = false; };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.role]);
 
   const handleCopyCode = (code: string, e?: React.MouseEvent) => {
     if (e) {
@@ -474,29 +463,11 @@ export function Search() {
     }, 2200);
   };
 
-  // Reset category selection when navigation changes the URL category.
-  const [previousCategoryParam, setPreviousCategoryParam] = useState(categoryParam);
-  if (previousCategoryParam !== categoryParam) {
-    setPreviousCategoryParam(categoryParam);
-    setSelectedCategorySlugs(categoryParam ? categoryParam.split(',').filter(Boolean) : []);
-  }
-
-  const [previousLocationParam, setPreviousLocationParam] = useState(locationParam);
-  if (previousLocationParam !== locationParam) {
-    setPreviousLocationParam(locationParam);
-    setSelectedAreas(locationParam ? locationParam.split(',').filter(Boolean) : []);
-  }
-
-  const [previousDateParam, setPreviousDateParam] = useState(dateParam);
-  if (previousDateParam !== dateParam) {
-    setPreviousDateParam(dateParam);
-    setSelectedDate(dateParam);
-  }
-
-  const [previousGuestsParam, setPreviousGuestsParam] = useState(normalizedGuestsParam);
-  if (previousGuestsParam !== normalizedGuestsParam) {
-    setPreviousGuestsParam(normalizedGuestsParam);
-    setGuests(normalizedGuestsParam);
+  // Synchronize keyword input when URL q param changes via navigation (Home, Header, Explore).
+  const [previousKeywordParam, setPreviousKeywordParam] = useState(keywordParam);
+  if (previousKeywordParam !== keywordParam) {
+    setPreviousKeywordParam(keywordParam);
+    setKeyword(keywordParam);
   }
 
   // Active human-readable category name (avoids dumping raw slugs into UI/SEO)
@@ -511,7 +482,7 @@ export function Search() {
       'cano-du-bay': isEn ? 'Speedboat & Parasailing' : 'Cano lướt sóng & Dù bay',
       'mo-to-nuoc-jetski': isEn ? 'Jetski Rental' : 'Mô tô nước Jetski',
       'truot-phao-chuoi': isEn ? 'Banana Boat Ride' : 'Phao chuối cảm giác mạnh',
-      'du-thuyen-hoang-hon': isEn ? 'Sunset Yacht Cruise' : 'Du thuyền ngắm hoàng hôn',
+      'du-thuyen-ngam-hoang-hon': isEn ? 'Sunset Yacht Cruise' : 'Du thuyền ngắm hoàng hôn',
     };
     return fallbackMap[firstSlug] || firstSlug;
   }, [selectedCategorySlugs, categories, isEn]);
@@ -529,6 +500,7 @@ export function Search() {
           ...(onlyOnSale ? { onSale: true } : {}),
           ...(sortBy === 'newest' || sortBy === 'price_asc' || sortBy === 'price_desc' || sortBy === 'rating_desc' ? { sortBy } : {}),
           ...(selectedDate ? { date: selectedDate } : {}),
+          ...(selectedTime ? { timeSlot: selectedTime } : {}),
           ...(guests !== null && guests > 0 ? { guests } : {}),
         };
 
@@ -554,9 +526,12 @@ export function Search() {
                 determinedArea = areaOptions[idx % 4];
               }
 
+              const activeServiceFlashSales = (item.flashSales ?? []).filter((fs) =>
+                isFlashSaleActive(fs.endsAt),
+              );
               const promo = resolveServicePromotion({
                 price: Number(item.price) || 0,
-                flashSales: item.flashSales,
+                flashSales: activeServiceFlashSales,
                 vendorPromotions: item.vendorPromotions,
               });
 
@@ -578,6 +553,7 @@ export function Search() {
                 strikethroughPrice: promo.strikethroughPrice,
                 hasFlashSale: promo.hasFlashSale,
                 flashSalePercent: promo.flashSalePercent,
+                flashSaleEndTime: promo.flashSale?.endsAt ?? null,
                 bestVendorVoucher: promo.bestVendorVoucher,
                 hasAnyPromotion: promo.hasAnyPromotion,
                 rating: item.averageRating || 0,
@@ -588,7 +564,18 @@ export function Search() {
                 videoUrl: item.videoUrl || undefined,
                 duration: formatServiceDuration(getServiceDurationMinutes(item.id, 'duration' in item && typeof item.duration === 'number' ? item.duration : null), language === 'en'),
                 vendorBadgeTier: item.vendorBadgeTier ? normalizeBadgeTier(item.vendorBadgeTier) : undefined,
-                categoryId: ('categoryId' in item && typeof item.categoryId === 'string' ? item.categoryId : undefined) || (item.name.toLowerCase().includes('sup') ? 'cheo-sup-kayak' : item.name.toLowerCase().includes('lặn') || item.name.toLowerCase().includes('san hô') ? 'lan-ngam-san-ho' : item.name.toLowerCase().includes('cano') || item.name.toLowerCase().includes('dù') ? 'cano-du-bay' : 'mo-to-nuoc-jetski'),
+                categoryId: (() => {
+                  if ('categoryId' in item && typeof item.categoryId === 'string' && item.categoryId) {
+                    return item.categoryId;
+                  }
+                  const lowerName = item.name.toLowerCase();
+                  if (lowerName.includes('du thuyền') || lowerName.includes('hoàng hôn')) return 'du-thuyen-ngam-hoang-hon';
+                  if (lowerName.includes('phao chuối')) return 'truot-phao-chuoi';
+                  if (lowerName.includes('sup') || lowerName.includes('kayak')) return 'cheo-sup-kayak';
+                  if (lowerName.includes('lặn') || lowerName.includes('san hô')) return 'lan-ngam-san-ho';
+                  if (lowerName.includes('cano') || lowerName.includes('dù')) return 'cano-du-bay';
+                  return 'mo-to-nuoc-jetski';
+                })(),
                 hasPhotos,
                 lifeVestLabel: amenities.lifeVestLabel,
                 secondaryAmenity: amenities.secondaryAmenity,
@@ -619,32 +606,33 @@ export function Search() {
 
     fetchServices();
     return () => { isMounted = false; };
-  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, guests]);
+  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, selectedTime, guests]);
 
   // Toggle helpers for Traveloka Multi-Checkboxes
   const toggleArea = (area: string) => {
-    setSelectedAreas((prev) => {
-      const next = prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area];
-      setSearchParams((current) => {
-        const nextParams = new URLSearchParams(current);
-        if (next.length > 0) nextParams.set('location', next.join(','));
-        else nextParams.delete('location');
-        return nextParams;
-      });
-      return next;
+    const canonical = canonicalizeAreaName(area) || area;
+    const next = selectedAreas.some((a) => a === canonical)
+      ? selectedAreas.filter((a) => a !== canonical)
+      : [...selectedAreas, canonical];
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (next.length > 0) nextParams.set('location', next.join(','));
+      else nextParams.delete('location');
+      nextParams.delete('area');
+      return nextParams;
     });
   };
 
   const toggleCategorySlug = (slug: string) => {
-    setSelectedCategorySlugs((prev) => {
-      const next = prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug];
-      setSearchParams((current) => {
-        const nextParams = new URLSearchParams(current);
-        if (next.length > 0) nextParams.set('category', next.join(','));
-        else nextParams.delete('category');
-        return nextParams;
-      });
-      return next;
+    const normalized = normalizeCategorySlug(slug);
+    const next = selectedCategorySlugs.includes(normalized)
+      ? selectedCategorySlugs.filter((s) => s !== normalized)
+      : [...selectedCategorySlugs, normalized];
+    setSearchParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (next.length > 0) nextParams.set('category', next.join(','));
+      else nextParams.delete('category');
+      return nextParams;
     });
   };
 
@@ -754,12 +742,7 @@ export function Search() {
 
   const handleResetFilters = () => {
     setSortBy('popular');
-    setOnlyOnSale(false);
-    setSelectedAreas([]);
-    setSelectedCategorySlugs([]);
     setKeyword('');
-    setSelectedDate('');
-    setGuests(null);
     setPriceMax(2500000);
     setMinRating(0);
     setSearchParams({});
@@ -776,6 +759,7 @@ export function Search() {
     selectedCategorySlugs.length > 0 ||
     keyword ||
     selectedDate ||
+    selectedTime ||
     guests !== null ||
     priceMax < 2500000 ||
     minRating > 0
@@ -819,15 +803,15 @@ export function Search() {
           <div className="absolute inset-0 bg-slate-900/15" />
         </div>
 
-        <div className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 text-center">
+        <div className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 text-center">
           {/* DESKTOP CAPSULE SEARCH BAR (Solid White Standard Deck) */}
           <div
             ref={heroSearchRef}
-            className="hidden sm:block w-full max-w-4xl mx-auto bg-white rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-2xl border border-slate-200/90 transition-all relative z-30"
+            className="hidden md:block w-full max-w-4xl mx-auto bg-white rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-2xl border border-slate-200/90 transition-all relative z-30"
           >
             <div className="flex items-center relative">
               {/* 1. Destination / Area Popover */}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'region' ? null : 'region')}
@@ -837,13 +821,13 @@ export function Search() {
                       : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-slate-500 block">
-                    {isEn ? 'Destination' : 'Điểm đến'}
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
+                    {heroSearch.destination}
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5">
                     {selectedAreas.length > 0
                       ? selectedAreas.join(', ')
-                      : (isEn ? 'All coastal bays' : 'Tất cả vịnh biển')}
+                      : heroSearch.destinationEmpty}
                   </span>
                 </button>
 
@@ -899,28 +883,8 @@ export function Search() {
               {/* Divider */}
               <div className="h-8 w-px bg-slate-200" />
 
-              {/* 2. Keyword Input */}
-              <div className="relative flex-1 px-3 py-1.5 flex flex-col justify-center hover:bg-slate-50 rounded-xl transition-colors">
-                <span className="text-[11px] font-bold text-slate-500 block text-left">
-                  {isEn ? 'Experience' : 'Hoạt động'}
-                </span>
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSearchSubmit();
-                  }}
-                  placeholder={isEn ? 'SUP, Jetski, Diving...' : 'Chèo SUP, cano, lặn biển...'}
-                  className="w-full bg-transparent text-slate-900 placeholder:text-slate-400 placeholder:font-normal text-xs sm:text-sm font-bold focus:outline-none truncate mt-0.5"
-                />
-              </div>
-
-              {/* Divider */}
-              <div className="h-8 w-px bg-slate-200" />
-
-              {/* 3. Departure Date Popover */}
-              <div className="relative flex-1">
+              {/* 2. Experience Date Popover */}
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'date' ? null : 'date')}
@@ -930,26 +894,109 @@ export function Search() {
                       : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-slate-500 block">
-                    {isEn ? 'Departure date' : 'Ngày khởi hành'}
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
+                    {heroSearch.date}
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
-                    {selectedDate || (isEn ? 'Any date' : 'Bất kỳ ngày nào')}
+                    {selectedDate || heroSearch.dateEmpty}
                   </span>
                 </button>
 
                 {activeHeroDropdown === 'date' && (
                   <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full left-0 mt-3 w-[340px] z-50">
-                    <CalendarDatePicker
-                      value={selectedDate || undefined}
-                      language={isEn ? 'en' : 'vi'}
-                      onChange={(d) => {
-                        handleDateChange(d);
-                        setActiveHeroDropdown(null);
-                      }}
-                      onClose={() => setActiveHeroDropdown(null)}
-                      className="w-full shadow-2xl"
-                    />
+                    <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden">
+                      <CalendarDatePicker
+                        value={selectedDate || undefined}
+                        language={isEn ? 'en' : 'vi'}
+                        onChange={(d) => {
+                          handleDateChange(d);
+                          setActiveHeroDropdown(null);
+                        }}
+                        onClose={() => setActiveHeroDropdown(null)}
+                        className="w-full border-0 shadow-none rounded-none"
+                      />
+                      {selectedDate && (
+                        <div className="px-3 pb-3 pt-1 border-t border-slate-100 flex justify-end bg-white">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleDateChange('');
+                              setActiveHeroDropdown(null);
+                            }}
+                            className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer px-2 py-1"
+                          >
+                            {isEn ? 'Clear date (Any date)' : 'Xóa ngày (Bất kỳ ngày nào)'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Divider */}
+              <div className="h-8 w-px bg-slate-200" />
+
+              {/* 3. Time Window / Khung giờ */}
+              <div className="relative flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'time' ? null : 'time')}
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-all text-left cursor-pointer ${
+                    activeHeroDropdown === 'time'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
+                    {heroSearch.time}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
+                    {selectedTime || heroSearch.timeEmpty}
+                  </span>
+                </button>
+
+                {activeHeroDropdown === 'time' && (
+                  <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-3 w-56 p-3 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 text-left">
+                    <span className="text-xs font-bold text-slate-800 block mb-2 pb-1.5 border-b border-slate-100">
+                      {isEn ? 'Select Time' : 'Chọn khung giờ'}
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleTimeChange('');
+                          setActiveHeroDropdown(null);
+                        }}
+                        className={`col-span-2 flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                          selectedTime === ''
+                            ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                            : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                        }`}
+                      >
+                        <span>{heroSearch.timeEmpty}</span>
+                      </button>
+                      {SEARCH_TIME_OPTIONS.map((slot) => {
+                        const isSelected = selectedTime === slot.val;
+                        return (
+                          <button
+                            key={slot.val}
+                            type="button"
+                            onClick={() => {
+                              handleTimeChange(slot.val);
+                              setActiveHeroDropdown(null);
+                            }}
+                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                            }`}
+                          >
+                            <span className="tabular-nums font-semibold">{slot.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -958,7 +1005,7 @@ export function Search() {
               <div className="h-8 w-px bg-slate-200" />
 
               {/* 4. Guests Selector */}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => setActiveHeroDropdown(activeHeroDropdown === 'guests' ? null : 'guests')}
@@ -968,11 +1015,11 @@ export function Search() {
                       : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-[11px] font-bold text-slate-500 block">
-                    {isEn ? 'Guests' : 'Số khách'}
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
+                    {heroSearch.guests}
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
-                    {guests !== null ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}` : (isEn ? 'Any number' : 'Bất kỳ')}
+                    {guests !== null ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}` : heroSearch.guestsEmpty}
                   </span>
                 </button>
 
@@ -1021,7 +1068,7 @@ export function Search() {
           </div>
 
           {/* MOBILE SEARCH BAR */}
-          <div className="sm:hidden w-full flex items-center gap-2 bg-white rounded-2xl p-2 border border-slate-200/90 shadow-lg">
+          <div className="md:hidden w-full flex items-center gap-2 bg-white rounded-2xl p-2 border border-slate-200/90 shadow-lg">
             <SearchIcon className="w-4 h-4 text-slate-400 ml-2 shrink-0" />
             <input
               type="text"
@@ -1040,6 +1087,71 @@ export function Search() {
             >
               {isEn ? 'Search' : 'Tìm'}
             </button>
+          </div>
+
+          {/* MOBILE QUICK SCHEDULE / GUESTS PILLS (< md) */}
+          <div className="md:hidden mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {selectedDate || heroSearch.dateEmpty}
+              </button>
+              {selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => handleDateChange('')}
+                  aria-label={isEn ? 'Clear date filter' : 'Xóa lọc ngày'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {selectedTime || heroSearch.timeEmpty}
+              </button>
+              {selectedTime && (
+                <button
+                  type="button"
+                  onClick={() => handleTimeChange('')}
+                  aria-label={isEn ? 'Clear time filter' : 'Xóa lọc khung giờ'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center rounded-full bg-white/95 border border-white/70 shadow-sm text-xs font-semibold text-slate-800">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="px-3 py-1.5 cursor-pointer tabular-nums"
+              >
+                {guests !== null
+                  ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}`
+                  : heroSearch.guestsEmpty}
+              </button>
+              {guests !== null && (
+                <button
+                  type="button"
+                  onClick={() => handleGuestsChange(null)}
+                  aria-label={isEn ? 'Clear guests filter' : 'Xóa lọc số khách'}
+                  className="pr-2.5 pl-0.5 py-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
@@ -1088,6 +1200,163 @@ export function Search() {
                 )}
               </div>
 
+              {/* KEYWORD SEARCH INPUT (Sidebar) */}
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 focus-within:bg-white focus-within:border-sky-400 transition-colors">
+                <SearchIcon className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  id="search-sidebar-keyword"
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSearchSubmit();
+                  }}
+                  placeholder={isEn ? 'Search tour or provider...' : 'Tìm tên tour, nhà cung cấp...'}
+                  className="w-full bg-transparent text-[13px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                />
+                {keyword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKeyword('');
+                      setSearchParams((current) => {
+                        const next = new URLSearchParams(current);
+                        next.delete('q');
+                        return next;
+                      });
+                    }}
+                    aria-label={isEn ? 'Clear search' : 'Xóa từ khóa'}
+                    className="p-0.5 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* MOBILE SCHEDULE & GUESTS FILTERS (< md) */}
+              <div className="md:hidden space-y-4 pb-4 border-b border-slate-100">
+                <div className="text-[13px] sm:text-sm font-bold text-slate-900">
+                  {isEn ? 'Schedule & Guests' : 'Lịch trình & Số khách'}
+                </div>
+
+                {/* Experience Date */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <label htmlFor="search-mobile-date" className="font-bold text-slate-800">
+                      {heroSearch.date}
+                    </label>
+                    {selectedDate && (
+                      <button
+                        type="button"
+                        onClick={() => handleDateChange('')}
+                        className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                      >
+                        {isEn ? 'Any date' : 'Bất kỳ ngày nào'}
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="search-mobile-date"
+                    type="date"
+                    min={formatLocalDateIso()}
+                    value={selectedDate}
+                    onChange={(e) => handleDateChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[13px] font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+
+                {/* Time Window */}
+                <div className="space-y-1.5">
+                  <span className="block text-[13px] font-bold text-slate-800">
+                    {heroSearch.time}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleTimeChange('')}
+                      className={`col-span-2 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                        selectedTime === ''
+                          ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                          : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80'
+                      }`}
+                    >
+                      {heroSearch.timeEmpty}
+                    </button>
+                    {SEARCH_TIME_OPTIONS.map((slot) => {
+                      const isSelected = selectedTime === slot.val;
+                      return (
+                        <button
+                          key={slot.val}
+                          type="button"
+                          onClick={() => handleTimeChange(slot.val)}
+                          className={`py-2 px-3 rounded-xl text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
+                              : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80'
+                          }`}
+                        >
+                          {slot.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Guests Stepper */}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div>
+                    <span className="block text-[13px] font-bold text-slate-800">
+                      {heroSearch.guests}
+                    </span>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {guests !== null
+                        ? `${guests} ${isEn ? (guests === 1 ? 'guest' : 'guests') : 'khách'}`
+                        : heroSearch.guestsEmpty}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {guests !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleGuestsChange(null)}
+                        className="text-xs font-semibold text-sky-700 hover:text-sky-900 px-1.5 py-1 cursor-pointer"
+                      >
+                        {heroSearch.guestsEmpty}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests !== null && guests > 1 ? guests - 1 : null)}
+                      disabled={guests === null}
+                      aria-label={isEn ? 'Decrease guests' : 'Giảm số khách'}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-sm transition-colors ${
+                        guests === null
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      -
+                    </button>
+                    <span className="w-6 text-center text-xs font-bold text-slate-900 tabular-nums">
+                      {guests ?? '—'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleGuestsChange(guests === null ? 1 : Math.min(20, guests + 1))}
+                      disabled={guests !== null && guests >= 20}
+                      aria-label={isEn ? 'Increase guests' : 'Tăng số khách'}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-sm transition-colors ${
+                        guests !== null && guests >= 20
+                          ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                          : 'border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                      }`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* SPECIAL FILTER: DEALS & FLASH SALE (Standout filter row with orange accent & commercial tag icon) */}
               <label
                 className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors duration-150 cursor-pointer select-none ${
@@ -1102,7 +1371,6 @@ export function Search() {
                     checked={onlyOnSale}
                     onChange={(e) => {
                       const next = e.target.checked;
-                      setOnlyOnSale(next);
                       setSearchParams((current) => {
                         const nextParams = new URLSearchParams(current);
                         if (next) nextParams.set('onSale', 'true');
@@ -1450,13 +1718,13 @@ export function Search() {
                           />
                         )}
                         
-                        {/* Status / Discount Badge (Klook Orange Style) */}
+                        {/* Flash Sale discount + countdown badge */}
                         {service.hasFlashSale && (
-                          <div className="absolute bottom-2.5 right-2.5 z-10">
-                            <span className="px-2 py-0.5 rounded-md bg-orange-700 text-white text-[12px] font-bold shadow-sm tracking-tight">
-                              {isEn ? `Save ${service.flashSalePercent}%` : `Giảm ${service.flashSalePercent}%`}
-                            </span>
-                          </div>
+                          <FlashSaleThumbnailBadge
+                            discountPercent={service.flashSalePercent}
+                            endTime={service.flashSaleEndTime}
+                            className="absolute top-2.5 left-2.5 z-10 max-w-[calc(100%-3.25rem)]"
+                          />
                         )}
                         {/* Wishlist Heart */}
                         <button

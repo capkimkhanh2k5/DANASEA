@@ -44,9 +44,19 @@ export interface SavedGuestAiThread {
 export interface BackendAiMessageRecord {
   id: string;
   role: string;
-  content: string;
+  content?: string | null;
+  toolCalls?: string | unknown[] | null;
   createdAt?: string;
   responsePayload?: string | null;
+}
+
+function hasToolCalls(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 && trimmed !== '[]';
+  }
+  return false;
 }
 
 const defaultStorage = (): StorageLike | null => {
@@ -144,35 +154,45 @@ export function mapHistoryMessagesToChatMessages(
 ): PersistedChatMessage[] {
   if (!Array.isArray(history) || history.length === 0) return [];
   const chronological = [...history].reverse();
-  return chronological
-    .filter((entry) => entry && (entry.role === 'USER' || entry.role === 'ASSISTANT'))
-    .map((entry, idx) => {
-      let cards: PersistedChatMessage['cards'];
-      let responseStatus: string | undefined;
-      if (entry.responsePayload && typeof entry.responsePayload === 'string') {
-        try {
-          const payload = JSON.parse(entry.responsePayload) as {
-            cards?: PersistedChatMessage['cards'];
-            responseStatus?: string;
-          };
-          if (Array.isArray(payload.cards) && payload.cards.length > 0) {
-            cards = payload.cards;
-          }
-          if (typeof payload.responseStatus === 'string') {
-            responseStatus = payload.responseStatus;
-          }
-        } catch {
-          // Non-JSON payload fallback
+  const mapped: PersistedChatMessage[] = [];
+  for (let idx = 0; idx < chronological.length; idx++) {
+    const entry = chronological[idx];
+    if (!entry || (entry.role !== 'USER' && entry.role !== 'ASSISTANT')) continue;
+    // Skip intermediate LLM tool-call rows stored as ASSISTANT with toolCalls and empty content.
+    if (entry.role === 'ASSISTANT' && hasToolCalls(entry.toolCalls)) {
+      continue;
+    }
+    let cards: PersistedChatMessage['cards'];
+    let responseStatus: string | undefined;
+    if (entry.responsePayload && typeof entry.responsePayload === 'string') {
+      try {
+        const payload = JSON.parse(entry.responsePayload) as {
+          cards?: PersistedChatMessage['cards'];
+          responseStatus?: string;
+        };
+        if (Array.isArray(payload.cards) && payload.cards.length > 0) {
+          cards = payload.cards;
         }
+        if (typeof payload.responseStatus === 'string') {
+          responseStatus = payload.responseStatus;
+        }
+      } catch {
+        // Non-JSON payload fallback
       }
-      const parsedTime = entry.createdAt ? Date.parse(entry.createdAt) : Number.NaN;
-      return {
-        id: entry.id || `hist-${idx}`,
-        role: entry.role === 'USER' ? 'user' : 'ai',
-        content: entry.content || '',
-        timestamp: Number.isFinite(parsedTime) ? parsedTime : Date.now() + idx,
-        ...(cards ? { cards } : {}),
-        ...(responseStatus ? { responseStatus } : {}),
-      };
+    }
+    const text = typeof entry.content === 'string' ? entry.content : '';
+    if (entry.role === 'ASSISTANT' && text.trim().length === 0 && (!cards || cards.length === 0)) {
+      continue;
+    }
+    const parsedTime = entry.createdAt ? Date.parse(entry.createdAt) : Number.NaN;
+    mapped.push({
+      id: entry.id || `hist-${idx}`,
+      role: entry.role === 'USER' ? 'user' : 'ai',
+      content: text,
+      timestamp: Number.isFinite(parsedTime) ? parsedTime : Date.now() + idx,
+      ...(cards ? { cards } : {}),
+      ...(responseStatus ? { responseStatus } : {}),
     });
+  }
+  return mapped;
 }

@@ -76,7 +76,7 @@ export const TOP_RATED_DESTINATIONS: TopDestination[] = [
     rating: 4.90,
     reviewCount: 540,
     imageUrl: 'https://images.unsplash.com/photo-1569263979104-865ab7cd8d13?auto=format&fit=crop&w=600&q=80',
-    link: '/search?category=du-thuyen-hoang-hon'
+    link: '/search?category=du-thuyen-ngam-hoang-hon'
   },
   {
     id: 'dest-hon-sup',
@@ -171,7 +171,7 @@ export const TOP_VISITED_EXPERIENCES: VisitedExperience[] = [
     rating: 4.9,
     price: '1.200.000 ₫',
     imageUrl: 'https://images.unsplash.com/photo-1569263979104-865ab7cd8d13?auto=format&fit=crop&w=600&q=80',
-    searchFilter: 'du-thuyen-hoang-hon'
+    searchFilter: 'du-thuyen-ngam-hoang-hon'
   },
   {
     name: 'Lặn Bình Khí Scuba Diving Bãi Bụt Sơn Trà',
@@ -265,7 +265,7 @@ export const WEATHER_RECOMMENDED_EXPERIENCES: WeatherExperience[] = [
     rating: 4.9,
     price: '1.200.000 ₫',
     imageUrl: 'https://images.unsplash.com/photo-1569263979104-865ab7cd8d13?auto=format&fit=crop&w=600&q=80',
-    searchFilter: 'du-thuyen-hoang-hon'
+    searchFilter: 'du-thuyen-ngam-hoang-hon'
   },
   {
     name: 'Mô Tô Nước Jetski Yamaha 150HP Lướt Sóng',

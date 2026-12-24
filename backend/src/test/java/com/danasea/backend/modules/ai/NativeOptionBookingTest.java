@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
+import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.application.tools.RequestBookingConfirmationTool;
 import com.danasea.backend.modules.ai.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
@@ -102,5 +103,139 @@ class NativeOptionBookingTest {
         stored(); card.setOptionId(null);
         assertThat(confirm.execute("card", user, "session", conversation).get("status")).isEqualTo("refresh_required");
         verifyNoInteractions(holds); verify(catalog, never()).find(any(), any());
+    }
+    @Test void confirmationToolAttachesWeatherTierAndAssessmentAcross90DayHorizon() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+        LocalDate today = LocalDate.now(TravelContext.ZONE);
+
+        // Day 1 -> FULL_FORECAST + GREEN
+        LocalDate day1 = today.plusDays(1);
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL"));
+        var outDay1 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":3}
+                """.formatted(serviceId, optionId, slotId, day1), conversation));
+        assertThat(outDay1.path("weatherForecastTier").asText()).isEqualTo("FULL_FORECAST");
+        assertThat(outDay1.path("weatherAssessment").path("alertLevel").asText()).isEqualTo("GREEN");
+        assertThat(outDay1.path("weatherAssessment").path("provisional").asBoolean()).isFalse();
+
+        // Day 12 -> PROVISIONAL_9_TO_16_DAYS + provisional=true
+        LocalDate day12 = today.plusDays(12);
+        UUID slot12 = UUID.randomUUID();
+        var opt12 = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(new Slot(slot12, day12, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt12)));
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("PROVISIONAL", true, true, "GREEN", "Estimated", "ESTIMATED"));
+        var outDay12 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slot12, day12), conversation));
+        assertThat(outDay12.path("weatherForecastTier").asText()).isEqualTo("PROVISIONAL_9_TO_16_DAYS");
+        assertThat(outDay12.path("weatherAssessment").path("provisional").asBoolean()).isTrue();
+
+        // Day 30 -> WAITING_FOR_FORECAST_BEYOND_16_DAYS, still creates card
+        LocalDate day30 = today.plusDays(30);
+        UUID slot30 = UUID.randomUUID();
+        var opt30 = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(new Slot(slot30, day30, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt30)));
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("WAITING_FOR_FORECAST", false, false, null, "Out of range", null));
+        var outDay30 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slot30, day30), conversation));
+        assertThat(outDay30.path("status").asText()).isEqualTo("CONFIRMATION_PENDING");
+        assertThat(outDay30.path("weatherForecastTier").asText()).isEqualTo("WAITING_FOR_FORECAST_BEYOND_16_DAYS");
+        assertThat(outDay30.path("weatherAssessment").path("status").asText()).isEqualTo("WAITING_FOR_FORECAST");
+
+        // Day 91 -> rejected with DATE_OUT_OF_BOOKING_HORIZON
+        LocalDate day91 = today.plusDays(91);
+        var outDay91 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slot30, day91), conversation));
+        assertThat(outDay91.path("error").asText()).isEqualTo("DATE_OUT_OF_BOOKING_HORIZON");
+    }
+
+    @Test void confirmationToolRejectsRedUnsafeSlotWithAlternativesWithoutSavingCard() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+        LocalDate day1 = LocalDate.now(TravelContext.ZONE).plusDays(1);
+        LocalDate day2 = LocalDate.now(TravelContext.ZONE).plusDays(2);
+        UUID altSlotId = UUID.randomUUID();
+        var opt = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(
+                        new Slot(slotId, day1, LocalTime.of(9, 0), LocalTime.of(10, 0), 10),
+                        new Slot(altSlotId, day2, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)),
+                2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt)));
+        when(weatherPort.assess(any(), any())).thenAnswer(invocation -> {
+            Slot assessed = invocation.getArgument(1);
+            if (assessed != null && assessed.id().equals(slotId)) {
+                return new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Sóng lớn nguy hiểm", "FULL");
+            }
+            return new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL");
+        });
+
+        var out = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slotId, day1), conversation));
+
+        assertThat(out.path("error").asText()).isEqualTo("SLOT_WEATHER_UNSAFE");
+        assertThat(out.path("weatherForecastTier").asText()).isEqualTo("FULL_FORECAST");
+        assertThat(out.path("weatherAssessment").path("alertLevel").asText()).isEqualTo("RED");
+        assertThat(out.path("alternativeSlots").size()).isEqualTo(1);
+        assertThat(out.path("alternativeSlots").get(0).path("slotId").asText()).isEqualTo(altSlotId.toString());
+        verify(store, never()).save(any());
+    }
+
+    @Test void confirmBookingUseCaseBlocksRedUnsafeSlotBeforeCreatingHold() {
+        stored();
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var opt = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 2, new BigDecimal("1000000"), "Guide",
+                List.of(new Slot(slotId, date, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt)));
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Biển động mạnh", "FULL"));
+        confirm.setTravelWeatherPort(weatherPort);
+
+        var result = confirm.execute("card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("weather_unsafe");
+        assertThat(result.get("reason")).isEqualTo("SLOT_WEATHER_UNSAFE");
+        assertThat(card.getStatus()).isEqualTo(ConfirmationCard.STATUS_CANCELLED);
+        verifyNoInteractions(holds);
+    }
+
+    @Test void confirmationToolFallsBackToWaitingForForecastWhenWeatherThrowsBeyond16Days() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+        LocalDate day30 = LocalDate.now(TravelContext.ZONE).plusDays(30);
+        UUID slot30 = UUID.randomUUID();
+        var opt30 = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 1, unitPrice, "Guide",
+                List.of(new Slot(slot30, day30, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt30)));
+        when(weatherPort.assess(any(), any())).thenThrow(new RuntimeException("weather upstream timeout"));
+
+        var outDay30 = JsonMapper.builder().build().readTree(tool.execute("""
+                {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":2}
+                """.formatted(serviceId, optionId, slot30, day30), conversation));
+
+        assertThat(outDay30.path("status").asText()).isEqualTo("CONFIRMATION_PENDING");
+        assertThat(outDay30.path("weatherForecastTier").asText()).isEqualTo("WAITING_FOR_FORECAST_BEYOND_16_DAYS");
+        assertThat(outDay30.path("weatherAssessment").path("status").asText()).isEqualTo("WAITING_FOR_FORECAST");
     }
 }

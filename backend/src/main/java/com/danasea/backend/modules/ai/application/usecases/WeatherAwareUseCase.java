@@ -62,6 +62,10 @@ public class WeatherAwareUseCase {
         var slot = option.slots().stream().filter(candidate -> candidate.id().equals(slotId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("The slot is not currently bookable for the party and date range"));
         var assessment = weather.assess(service, slot);
+        if (slot.date() != null && slot.date().isAfter(LocalDate.now(TravelContext.ZONE).plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
+            return new Result(serviceId, optionId, slotId, assessment, false, List.of(),
+                    List.of("OUT_OF_FORECAST_HORIZON_16D", "REVALIDATE_WEATHER_AND_INVENTORY_BEFORE_BOOKING"));
+        }
         List<Alternative> alternatives = new ArrayList<>();
         if (!assessment.acceptable() || assessment.provisional() || "CAUTION".equalsIgnoreCase(assessment.status())) {
             int checked = 0;
@@ -103,7 +107,7 @@ public class WeatherAwareUseCase {
                     List.of("STALE_OR_PAST_SLOT", "REVALIDATE_WEATHER_AND_INVENTORY_BEFORE_BOOKING"));
         }
 
-        if (slotDate.isAfter(today.plusDays(16))) {
+        if (slotDate.isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
             TravelWeatherPort.Assessment assessment;
             if (travelData != null && resolvedServiceId != null) {
                 assessment = weather.assess(travelData.metadata(resolvedServiceId, effectiveLang), rawSlot);
@@ -116,7 +120,7 @@ public class WeatherAwareUseCase {
                     List.of("OUT_OF_FORECAST_HORIZON_16D", "REVALIDATE_WEATHER_AND_INVENTORY_BEFORE_BOOKING"));
         }
 
-        if (!slotDate.isAfter(today.plusDays(14)) && resolvedServiceId != null) {
+        if (!slotDate.isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS)) && resolvedServiceId != null) {
             try {
                 int party = optionalContext != null ? optionalContext.partySize() : 1;
                 TravelContext slotContext = new TravelContext(

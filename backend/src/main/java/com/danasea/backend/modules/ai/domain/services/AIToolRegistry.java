@@ -47,7 +47,16 @@ public class AIToolRegistry {
                 "parameters", Map.of(
                     "type", "object",
                     "properties", Map.of(
-                        "service_id", Map.of("type", "string", "description", "Service UUID or #SRV-XXXXXXXX display code")
+                        "service_id", Map.of("type", "string", "description", "Service UUID or #SRV-XXXXXXXX display code"),
+                        "criteria", Map.of(
+                            "type", "object",
+                            "description", "Optional travel criteria such as date range (YYYY-MM-DD) and partySize",
+                            "properties", Map.of(
+                                "from", Map.of("type", "string", "description", "Start travel date YYYY-MM-DD"),
+                                "to", Map.of("type", "string", "description", "End travel date YYYY-MM-DD"),
+                                "partySize", Map.of("type", "integer", "description", "Number of participants")
+                            )
+                        )
                     ),
                     "required", List.of("service_id")
                 )

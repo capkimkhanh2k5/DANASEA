@@ -316,7 +316,7 @@ public class CheckAdvanceBookingSafetyUseCase {
                     ? String.format("For this booking %d days ahead, wave data is model-estimated. The system will reassess at T-24h and T-2h.", daysInAdvance)
                     : String.format("Lưu ý đặt trước %d ngày: Dữ liệu sóng biển là ước tính mô hình khí tượng. Hệ thống sẽ tự động đối soát hải văn thực tế tại mốc T-24h và T-2h.", daysInAdvance));
         }
-        if (daysInAdvance >= 7 && daysInAdvance <= 14) {
+        if (daysInAdvance >= 7 && daysInAdvance <= 16) {
             details.add(language == SupportedLanguage.EN
                     ? String.format("This booking is %d days ahead. Review updated forecasts before departure.", daysInAdvance)
                     : String.format("Khung thời gian đặt trước %d ngày: Khuyến nghị theo dõi diễn biến thời tiết cập nhật định kỳ trước ngày khởi hành.", daysInAdvance));
@@ -325,8 +325,8 @@ public class CheckAdvanceBookingSafetyUseCase {
         List<String> advisoryNotes = new ArrayList<>();
         if (marineCutoffExceeded) {
             advisoryNotes.add(language == SupportedLanguage.EN
-                    ? "LONG-RANGE NOTICE (9-14 days): the safety assessment uses weather data; detailed waves and currents are unavailable beyond the 8-day marine forecast window."
-                    : "LƯU Ý DỰ BÁO DÀI HẠN (9-14 ngày): Đánh giá an toàn dựa trên mô hình khí tượng (gió, dông bão, tầm nhìn). Dữ liệu sóng biển và dòng hải lưu chưa khả dụng do mô hình hải văn quốc tế giới hạn 8 ngày.");
+                    ? "LONG-RANGE NOTICE (9-16 days): the safety assessment uses weather data; detailed waves and currents are unavailable beyond the 8-day marine forecast window."
+                    : "LƯU Ý DỰ BÁO DÀI HẠN (9-16 ngày): Đánh giá an toàn dựa trên mô hình khí tượng (gió, dông bão, tầm nhìn). Dữ liệu sóng biển và dòng hải lưu chưa khả dụng do mô hình hải văn quốc tế giới hạn 8 ngày.");
             advisoryNotes.add(language == SupportedLanguage.EN
                     ? "Detailed wave forecasting will begin automatically 8 days before departure."
                     : "Dự báo sóng biển chi tiết sẽ được tự động kích hoạt 8 ngày trước giờ khởi hành.");
