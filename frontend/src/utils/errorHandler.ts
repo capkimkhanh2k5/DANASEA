@@ -1,5 +1,15 @@
 import axios from 'axios';
+import { checkinFallback } from './checkinFallback';
 import { useLanguageStore } from '../store/useLanguageStore';
+
+export function checkinErrorMessage(error: unknown, en = useLanguageStore.getState().language === 'en') {
+  const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+  const message = typeof data?.message === 'string' ? data.message.trim() : '';
+  const code = data?.code ?? data?.errorCode;
+  const fallback = checkinFallback(code, en);
+  if (fallback) return message || fallback;
+  return extractErrorMessage(error);
+}
 
 function isEnglishContext(): boolean {
   const isBackoffice =

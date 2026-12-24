@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.checkin.application.usecases;
 
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException;
+import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException.Reason;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidSubOrderStateException;
 import com.danasea.backend.modules.checkin.domain.exceptions.UnauthorizedCheckinAccessException;
 import com.danasea.backend.modules.checkin.domain.services.QrTokenSigner;
@@ -179,7 +180,7 @@ public class GenerateCheckinQrUseCase {
 
                     // Kiểm tra khung giờ dịch vụ đã kết thúc trong quá khứ hay chưa
                     if (slotEnd.isBefore(now)) {
-                        throw new InvalidCheckinStateException(
+                        throw new InvalidCheckinStateException(Reason.SLOT_ALREADY_CONCLUDED,
                                 String.format("The service slot ended at %s (current time: %s). A QR code cannot be generated.",
                                         slotEnd, now));
                     }

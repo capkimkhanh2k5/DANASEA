@@ -1,6 +1,15 @@
+import { checkinFallback } from '../checkinFallback.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { activeDispute, contactErrors, disputeBlock, holdState } from '../customerRules.ts';
+
+test('vendor check-in fallback separates opening, deadline, ended and unrelated states', () => {
+  assert.equal(checkinFallback('CHECKIN_NOT_OPEN', false), 'Chưa đến giờ check-in cho ca này.');
+  assert.equal(checkinFallback('CHECKIN_CLOSED', false), 'Đã quá hạn check-in cho ca này.');
+  assert.equal(checkinFallback('SLOT_ALREADY_CONCLUDED', true), 'The service slot has already ended.');
+  assert.equal(checkinFallback('INVALID_CHECKIN_STATE', true), 'The current state does not allow check-in.');
+  assert.equal(checkinFallback('UNKNOWN', false), undefined);
+});
 
 const now = Date.parse('2026-12-01T03:00:00Z');
 test('checkout requires an identified, active hold with a future deadline', () => {
