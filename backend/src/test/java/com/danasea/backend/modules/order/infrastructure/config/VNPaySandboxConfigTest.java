@@ -2,6 +2,7 @@ package com.danasea.backend.modules.order.infrastructure.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doThrow;
@@ -20,10 +21,12 @@ import org.springframework.mock.env.MockEnvironment;
 
 import com.danasea.backend.configs.properties.VNPayProperties;
 import com.danasea.backend.modules.booking.application.usecases.ExpireBookingHoldUseCase;
+import com.danasea.backend.modules.order.application.OrderPaymentService;
 import com.danasea.backend.modules.order.application.VNPaySandboxVerifier;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.models.PaymentStatus;
+import com.danasea.backend.modules.order.infrastructure.adapters.VNPayPaymentAdapter;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
@@ -70,6 +73,45 @@ class VNPaySandboxConfigTest {
 
         var nonProdDisabled = env(PAY, API).withProperty("APP_VNPAY_SANDBOX_RETURN_ENABLED", "false");
         assertFalse(VNPaySandboxConfig.enabled(nonProdDisabled, config));
+    }
+
+    @Test
+    void disabledReasonReportsSafeDiagnosticReasonCodes() {
+        var config = new VNPayProperties("TEST", "unused", PAY, RETURN, API);
+        assertNull(VNPaySandboxConfig.disabledReason(env(PAY, API), config));
+
+        var prodEnv = env(PAY, API);
+        prodEnv.setActiveProfiles("prod");
+        assertEquals("prod_profile_requires_explicit_flag", VNPaySandboxConfig.disabledReason(prodEnv, config));
+
+        prodEnv.setProperty("APP_VNPAY_SANDBOX_RETURN_ENABLED", "false");
+        assertEquals("explicitly_disabled", VNPaySandboxConfig.disabledReason(prodEnv, config));
+
+        var invalidFlag = env(PAY, API).withProperty("APP_VNPAY_SANDBOX_RETURN_ENABLED", "yes");
+        assertEquals("invalid_flag_value", VNPaySandboxConfig.disabledReason(invalidFlag, config));
+
+        assertEquals("sandbox_endpoints_not_matched",
+                VNPaySandboxConfig.disabledReason(env(PAY, ALT_API), config));
+
+        assertEquals("invalid_return_url",
+                VNPaySandboxConfig.disabledReason(env(PAY, API),
+                        new VNPayProperties("TEST", "unused", PAY, RETURN + "?bad", API)));
+    }
+
+    @Test
+    void sandboxVerifierFactoryBuildsEnabledAndDisabledBeans() {
+        var config = new VNPayProperties("TEST", "unused", PAY, RETURN, API);
+        var subject = new VNPaySandboxConfig();
+        var adapter = mock(VNPayPaymentAdapter.class);
+        var payments = mock(JpaPaymentRepository.class);
+        var orders = mock(JpaMasterOrderRepository.class);
+        var service = mock(OrderPaymentService.class);
+
+        assertTrue(subject.sandboxVerifier(env(PAY, API), config, adapter, payments, orders, service).isEnabled());
+
+        var prodEnv = env(PAY, API);
+        prodEnv.setActiveProfiles("prod");
+        assertFalse(subject.sandboxVerifier(prodEnv, config, adapter, payments, orders, service).isEnabled());
     }
 
     @Test

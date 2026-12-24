@@ -204,23 +204,27 @@ class DeploymentGuardTest(unittest.TestCase):
                                 'AI_QUYET_BASE_URL=http://quyet:8091\n')
             envfile.write_text(text)
             environment = {key: value for key, value in os.environ.items()
-                           if key not in ['AI_QUYET_ENABLED', 'AI_QUYET_BASE_URL']}
+                           if key not in ['AI_QUYET_ENABLED', 'AI_QUYET_BASE_URL', 'APP_VNPAY_SANDBOX_RETURN_ENABLED']}
             command = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / 'docker-compose.prod.yml'), 'config', '--format', 'json']
             result = subprocess.run(command, env=environment, capture_output=True, text=True, check=True)
             config = json.loads(result.stdout)
             # Explicit .env values must remain configurable, including disabling backend calls.
             envfile.write_text(text.replace('AI_QUYET_ENABLED=true\n', 'AI_QUYET_ENABLED=false\n')
                               .replace('AI_QUYET_BASE_URL=http://quyet:8091\n',
-                                       'AI_QUYET_BASE_URL=http://external-worker:8091\n'))
+                                       'AI_QUYET_BASE_URL=http://external-worker:8091\n')
+                              .replace('APP_VNPAY_SANDBOX_RETURN_ENABLED=\n',
+                                       'APP_VNPAY_SANDBOX_RETURN_ENABLED=false\n'))
             override = subprocess.run(command, env=environment, capture_output=True, text=True, check=True)
             overridden = json.loads(override.stdout)['services']['backend']['environment']
             self.assertEqual(overridden['AI_QUYET_ENABLED'], 'false')
             self.assertEqual(overridden['AI_QUYET_BASE_URL'], 'http://external-worker:8091')
+            self.assertEqual(overridden['APP_VNPAY_SANDBOX_RETURN_ENABLED'], 'false')
         worker = config['services']['quyet']
         backend = config['services']['backend']
         self.assertEqual(backend['environment']['AI_QUYET_ENABLED'], 'true')
         self.assertEqual(backend['environment']['AI_QUYET_BASE_URL'], 'http://quyet:8091')
         self.assertEqual(backend['environment']['AI_QUYET_API_KEY'], worker['environment']['AI_QUYET_API_KEY'])
+        self.assertEqual(backend['environment']['APP_VNPAY_SANDBOX_RETURN_ENABLED'], 'true')
         self.assertEqual(backend['depends_on']['quyet']['condition'], 'service_healthy')
         self.assertNotIn('ports', worker)
         self.assertTrue(worker['volumes'][0]['read_only'])
