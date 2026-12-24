@@ -145,18 +145,22 @@ export function Revenue() {
       }
 
       if (settleRes.status === 'fulfilled' && settleRes.value?.content) {
-        const mapped: SettlementPeriod[] = settleRes.value.content.map((s) => ({
-          id: s.id,
-          code: `#SET-${s.periodStart.replace(/-/g, '').substring(0, 6)}-${s.id.substring(0, 4)}`,
-          dateRange: `${s.periodStart} – ${s.periodEnd}`,
-          grossAmount: Number(s.grossAmount) || 0,
-          commissionRate: 0.1,
-          commissionAmount: Number(s.commissionAmount) || 0,
-          netAmount: Number(s.netPayableAmount) || 0,
-          payoutDate: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'Đã thanh toán ngân hàng' : 'Đang xử lý đối soát',
-          status: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'PAID' : 'PENDING',
-          itemsCount: 0,
-        }));
+        const mapped: SettlementPeriod[] = settleRes.value.content.map((s) => {
+          const grossAmt = Number(s.grossAmount) || 0;
+          const commAmt = Number(s.commissionAmount) || 0;
+          return {
+            id: s.id,
+            code: `#SET-${s.periodStart.replace(/-/g, '').substring(0, 6)}-${s.id.substring(0, 4)}`,
+            dateRange: `${s.periodStart} – ${s.periodEnd}`,
+            grossAmount: grossAmt,
+            commissionRate: grossAmt > 0 ? commAmt / grossAmt : 0,
+            commissionAmount: commAmt,
+            netAmount: Number(s.netPayableAmount) || 0,
+            payoutDate: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'Đã thanh toán ngân hàng' : 'Đang xử lý đối soát',
+            status: (s.status === 'PAID' || s.status === 'FINALIZED') ? 'PAID' : 'PENDING',
+            itemsCount: 0,
+          };
+        });
         setSettlementPeriods(mapped);
       } else {
         setSettlementPeriods([]);
@@ -196,8 +200,10 @@ export function Revenue() {
       })
       .map((o) => {
         const gross = Number(o.finalAmount ?? o.subtotalAmount ?? (o.unitPrice * (o.quantity || 1))) || 0;
-        const rate = o.commissionRate != null ? Number(o.commissionRate) / 100 : 0.1;
-        const commission = o.commissionAmount != null ? Number(o.commissionAmount) : Math.round(gross * rate);
+        const commission = Number(o.commissionAmount) || 0;
+        const rawRate = o.commissionRate != null ? Number(o.commissionRate) : 0;
+        const basis = Number(o.subtotalAmount) || gross;
+        const rate = rawRate > 0 ? (rawRate > 1 ? rawRate / 100 : rawRate) : (basis > 0 ? commission / basis : 0);
         const net = o.vendorPayoutAmount != null ? Number(o.vendorPayoutAmount) : gross - commission;
         const dateSource = o.createdAt || o.checkedInAt || o.bookingDate;
         const createdDate = dateSource ? new Date(dateSource) : new Date();
@@ -699,7 +705,7 @@ export function Revenue() {
                 quantity: r.quantity,
                 unitPrice: r.grossAmount,
                 gross: r.grossAmount,
-                rate: '10%',
+                rate: `${Math.round(r.commissionRate * 1000) / 10}%`,
                 commission: r.commissionAmount,
                 net: r.netAmount,
               }))}

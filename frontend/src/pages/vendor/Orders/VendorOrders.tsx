@@ -117,11 +117,15 @@ export interface OrderItem {
   dateStr: string;
   guestCount: number;
   unitPrice: number;
+  subtotalAmount: number;
+  platformDiscountAmount: number;
+  vendorDiscountAmount: number;
   totalAmount: number;
-  commissionRate: number; // e.g. 10 or 12
+  commissionRate: number; // e.g. 5, 10 or 12 (%)
   commissionAmount: number;
   payoutAmount: number;
   status: SubOrderStatus;
+  paymentStatus?: string;
   checked_in_at: string | null;
   departurePoint: string;
   image: string;
@@ -131,6 +135,13 @@ export interface OrderItem {
   originalTimeSlot?: string;
 }
 
+
+const normalizeCommissionPct = (rawRate?: number | null, commission = 0, basis = 0): number => {
+  const r = Number(rawRate) || 0;
+  if (r > 0) return r <= 1 ? Math.round(r * 1000) / 10 : Math.round(r * 10) / 10;
+  if (commission > 0 && basis > 0) return Math.round((commission / basis) * 1000) / 10;
+  return 0;
+};
 
 export function VendorOrders() {
   const [activeFilter, setActiveFilter] = useState<"ALL" | SubOrderStatus>("ALL");
@@ -264,10 +275,16 @@ export function VendorOrders() {
         }
 
         const srv = serviceMap.get(so.serviceId);
-        const total = Number(so.finalAmount ?? so.subtotalAmount ?? linkedBooking?.subtotal ?? 0);
-        const rate = so.commissionRate != null ? Number(so.commissionRate) : 0;
-        const commission = so.commissionAmount != null ? Number(so.commissionAmount) : 0;
-        const payout = so.vendorPayoutAmount != null ? Number(so.vendorPayoutAmount) : 0;
+        const subtotal = Number(so.subtotalAmount ?? linkedBooking?.subtotal ?? so.finalAmount ?? 0);
+        const total = Number(so.finalAmount ?? subtotal);
+        const platformDiscount = Number(so.platformDiscountAmount) || 0;
+        const vendorDiscount = Number(so.vendorDiscountAmount) || 0;
+        const commission = Number(so.commissionAmount) || 0;
+        const rate = normalizeCommissionPct(so.commissionRate, commission, subtotal || total);
+        const payout =
+          so.vendorPayoutAmount != null
+            ? Number(so.vendorPayoutAmount)
+            : Math.max(0, subtotal - vendorDiscount - commission);
 
         const bTime = so.bookingTime || linkedBooking?.bookingTime;
         const slotTime = bTime && so.endTime
@@ -292,12 +309,16 @@ export function VendorOrders() {
           timeSlot: slotTime,
           dateStr: so.bookingDate || linkedBooking?.bookingDate || "Chưa cập nhật",
           guestCount: so.quantity || linkedBooking?.quantity || 1,
-          unitPrice: Number(so.unitPrice || linkedBooking?.price || (total / Math.max(1, so.quantity || 1))),
+          unitPrice: Number(so.unitPrice || linkedBooking?.price || (subtotal / Math.max(1, so.quantity || 1))),
+          subtotalAmount: subtotal,
+          platformDiscountAmount: platformDiscount,
+          vendorDiscountAmount: vendorDiscount,
           totalAmount: total,
           commissionRate: rate,
           commissionAmount: commission,
           payoutAmount: payout,
           status: so.status,
+          paymentStatus: so.paymentStatus,
           checked_in_at: so.checkedInAt || null,
           departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
           image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
@@ -312,8 +333,6 @@ export function VendorOrders() {
 
         const srv = serviceMap.get(b.serviceId);
         const total = Number(b.subtotal || b.price * b.quantity || 0);
-        const commission = 0;
-        const payout = 0;
         const mappedStatus = mapBookingStatusToOrderStatus(b.bookingStatus);
         const slotTime = b.bookingTime ? b.bookingTime.slice(0, 5) : "Chưa cập nhật";
 
@@ -331,11 +350,15 @@ export function VendorOrders() {
           dateStr: b.bookingDate || "Chưa cập nhật",
           guestCount: b.quantity || 1,
           unitPrice: b.price || total / Math.max(1, b.quantity || 1),
+          subtotalAmount: total,
+          platformDiscountAmount: 0,
+          vendorDiscountAmount: 0,
           totalAmount: total,
           commissionRate: 0,
-          commissionAmount: commission,
-          payoutAmount: payout,
+          commissionAmount: 0,
+          payoutAmount: 0,
           status: mappedStatus,
+          paymentStatus: mappedStatus === "PENDING_PAYMENT" ? "UNPAID" : undefined,
           checked_in_at: null,
           departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
           image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
@@ -634,23 +657,41 @@ export function VendorOrders() {
       .then((detail) => {
         if (detail && detail.status) {
           setOrders((prev) =>
-            prev.map((o) =>
-              o.id === drawerOrderId
-                ? {
-                    ...o,
-                    status: (detail.status as OrderItem['status']) || o.status,
-                    totalAmount: detail.finalAmount ?? detail.subtotalAmount ?? o.totalAmount,
-                    commissionAmount: detail.commissionAmount ?? o.commissionAmount,
-                    payoutAmount: detail.vendorPayoutAmount ?? o.payoutAmount,
-                    customerName: detail.customerName || o.customerName,
-                    customerPhone: detail.customerPhone || o.customerPhone,
-                    customerEmail: detail.customerEmail || o.customerEmail,
-                    customerNotes: detail.customerNotes,
-                    checked_in_at: detail.checkedInAt || o.checked_in_at,
-                    paymentMethod: resolvePaymentDisplay(detail.paymentProvider, detail.paymentStatus),
-                  }
-                : o
-            )
+            prev.map((o) => {
+              if (o.id !== drawerOrderId) return o;
+              const subtotal = Number(detail.subtotalAmount ?? o.subtotalAmount);
+              const total = Number(detail.finalAmount ?? o.totalAmount);
+              const platformDiscount = Number(detail.platformDiscountAmount ?? o.platformDiscountAmount) || 0;
+              const vendorDiscount = Number(detail.vendorDiscountAmount ?? o.vendorDiscountAmount) || 0;
+              const commission = Number(detail.commissionAmount ?? o.commissionAmount) || 0;
+              const rate = normalizeCommissionPct(
+                detail.commissionRate ?? o.commissionRate,
+                commission,
+                subtotal || total
+              );
+              const payout =
+                detail.vendorPayoutAmount != null
+                  ? Number(detail.vendorPayoutAmount)
+                  : o.payoutAmount;
+              return {
+                ...o,
+                status: (detail.status as OrderItem['status']) || o.status,
+                subtotalAmount: subtotal,
+                platformDiscountAmount: platformDiscount,
+                vendorDiscountAmount: vendorDiscount,
+                totalAmount: total,
+                commissionRate: rate,
+                commissionAmount: commission,
+                payoutAmount: payout,
+                paymentStatus: detail.paymentStatus || o.paymentStatus,
+                customerName: detail.customerName || o.customerName,
+                customerPhone: detail.customerPhone || o.customerPhone,
+                customerEmail: detail.customerEmail || o.customerEmail,
+                customerNotes: detail.customerNotes,
+                checked_in_at: detail.checkedInAt || o.checked_in_at,
+                paymentMethod: resolvePaymentDisplay(detail.paymentProvider, detail.paymentStatus),
+              };
+            })
           );
         }
       })
@@ -1230,21 +1271,58 @@ export function VendorOrders() {
                     {drawerOrder.guestCount} vé × {drawerOrder.unitPrice.toLocaleString("vi-VN")} đ
                   </strong>
                 </div>
+                {(drawerOrder.platformDiscountAmount > 0 ||
+                  drawerOrder.vendorDiscountAmount > 0 ||
+                  drawerOrder.subtotalAmount !== drawerOrder.totalAmount) && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Giá trị đơn gốc (Subtotal):</span>
+                    <span className="font-mono font-medium tabular-nums text-slate-900">
+                      {drawerOrder.subtotalAmount.toLocaleString("vi-VN")} đ
+                    </span>
+                  </div>
+                )}
+                {drawerOrder.vendorDiscountAmount > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Mã giảm giá đối tác:</span>
+                    <span className="text-rose-600 font-medium font-mono tabular-nums">
+                      -{drawerOrder.vendorDiscountAmount.toLocaleString("vi-VN")} đ
+                    </span>
+                  </div>
+                )}
+                {drawerOrder.platformDiscountAmount > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Trợ giá từ sàn (Flash Sale / Voucher sàn):</span>
+                    <span className="text-slate-700 font-medium font-mono tabular-nums">
+                      -{drawerOrder.platformDiscountAmount.toLocaleString("vi-VN")} đ
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600">
-                  <span>Tổng tiền thanh toán (Gross):</span>
-                  <strong className="font-mono text-sm text-slate-900">
+                  <span>Khách hàng thanh toán:</span>
+                  <strong className="font-mono text-sm text-slate-900 tabular-nums">
                     {drawerOrder.totalAmount.toLocaleString("vi-VN")} đ
                   </strong>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>Khấu trừ hoa hồng sàn:</span>
+                  <span>
+                    Khấu trừ hoa hồng sàn
+                    {drawerOrder.commissionRate > 0 ? ` (${drawerOrder.commissionRate}%)` : ""}:
+                  </span>
                   <span className="text-rose-600 font-medium font-mono tabular-nums">
                     -{drawerOrder.commissionAmount.toLocaleString("vi-VN")} đ
                   </span>
                 </div>
+                {drawerOrder.platformDiscountAmount > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Sàn hoàn bù trợ giá:</span>
+                    <span className="text-emerald-700 font-medium font-mono tabular-nums">
+                      +{drawerOrder.platformDiscountAmount.toLocaleString("vi-VN")} đ
+                    </span>
+                  </div>
+                )}
                 <div className="pt-2 border-t border-slate-100 flex justify-between items-baseline">
                   <span className="font-semibold text-slate-800 text-xs">Thực nhận về đối tác (Net):</span>
-                  <strong className="font-mono text-base font-bold text-slate-900">
+                  <strong className="font-mono text-base font-bold text-slate-900 tabular-nums">
                     {drawerOrder.payoutAmount.toLocaleString("vi-VN")} đ
                   </strong>
                 </div>
@@ -1273,7 +1351,9 @@ export function VendorOrders() {
               {(drawerOrder.status === "PENDING" || drawerOrder.status === "PENDING_PAYMENT") && (
                 <div className="space-y-2">
                   <p className="text-xs text-slate-600">
-                    Đơn đang chờ khách hoàn tất thanh toán để hệ thống tự động xác nhận.
+                    {(drawerOrder.paymentStatus || "").toUpperCase() === "PAID"
+                      ? "Khách đã hoàn tất thanh toán. Đơn đang chờ xác nhận."
+                      : "Đơn đang chờ khách hoàn tất thanh toán để hệ thống tự động xác nhận."}
                   </p>
                   <button
                     type="button"

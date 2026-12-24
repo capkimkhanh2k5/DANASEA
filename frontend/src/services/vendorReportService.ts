@@ -1,9 +1,14 @@
 import { apiClient } from './apiClient';
 
 export interface ReportAlertDto {
-  level: string;
+  level?: string;
+  severity?: string;
+  issueType?: string;
+  vendorId?: string;
+  businessName?: string;
   message: string;
-  count: number;
+  count?: number;
+  metricValue?: number;
 }
 
 export interface VendorDashboardResponse {
@@ -38,6 +43,9 @@ export interface BookingReportItemDto {
   completedOrders: number;
   cancelledOrders: number;
   cancellationReasonBreakdown: Record<string, number>;
+  unknownCancellationCount?: number;
+  cancellationRate?: number;
+  completionRate?: number;
 }
 
 export interface BookingReportResponseDto {

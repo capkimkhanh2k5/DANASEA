@@ -954,7 +954,10 @@ export function Auth() {
         {/* Center Main Form Content */}
         <div className="w-full max-w-[400px] mx-auto my-auto py-8 space-y-6">
           {/* Authoritative Single H1 Title (Rule 8: Zero Redundant Subtitles) */}
-          <div>
+          <div
+            key={activeTab === "forgot_password" ? `title-forgot-${forgotStep}` : `title-${activeTab}`}
+            className="animate-fade-in-up"
+          >
             <h1 className="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
               {activeTab === "login"
                 ? "Đăng nhập tài khoản"
@@ -1054,7 +1057,7 @@ export function Auth() {
 
           {/* TAB 1: LOGIN */}
           {activeTab === "login" && (
-            <div className="space-y-4 block">
+            <div className="space-y-4 block animate-slide-in-left">
               <form className="space-y-3.5" onSubmit={handleLoginSubmit}>
                 <div className="space-y-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">
@@ -1067,7 +1070,7 @@ export function Auth() {
                       onChange={e => setEmail(e.target.value)} 
                       disabled={isLoading}
                       className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                      placeholder="ban@email.com" 
+                      placeholder="example@gmail.com" 
                       required 
                       type="email" 
                     />
@@ -1173,7 +1176,7 @@ export function Auth() {
 
           {/* TAB 2: REGISTER */}
           {activeTab === "register" && (
-            <div className="space-y-3">
+            <div key={regStep} className="space-y-3 animate-slide-in-right">
               {/* SUB-STEP 1: Registration Form */}
               {regStep === "form" && (
                 <>
@@ -1188,7 +1191,7 @@ export function Auth() {
                         disabled={isLoading}
                         required
                         className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                        placeholder="Ví dụ: Nguyễn Hải Đăng" 
+                        placeholder="Nguyen Van A" 
                         type="text" 
                       />
                     </div>
@@ -1202,7 +1205,7 @@ export function Auth() {
                         onChange={e => setRegEmail(e.target.value)}
                         disabled={isLoading}
                         className="w-full h-11 px-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                        placeholder="ban@email.com" 
+                        placeholder="example@gmail.com" 
                         required 
                         type="email" 
                       />
@@ -1417,7 +1420,7 @@ export function Auth() {
 
           {/* TAB 3: IN-PLACE FORGOT PASSWORD (Facebook Pattern) */}
           {activeTab === "forgot_password" && (
-            <div className="space-y-3.5 block">
+            <div key={forgotStep} className="space-y-3.5 block animate-fade-in-up">
               {/* SUB-STEP 1: Enter Email to Find Account */}
               {forgotStep === "email" && (
                 <form className="space-y-3" onSubmit={handleForgotRequestSubmit}>
@@ -1432,7 +1435,7 @@ export function Auth() {
                         onChange={e => setForgotEmail(e.target.value)}
                         disabled={isLoading}
                         className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
-                        placeholder="ban@email.com"
+                        placeholder="example@gmail.com"
                         required
                         type="email"
                         autoFocus
