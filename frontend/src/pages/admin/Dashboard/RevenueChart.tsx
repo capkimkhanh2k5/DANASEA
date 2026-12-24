@@ -23,7 +23,8 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
   const { min, max } = chartDomain(values);
   const left = 55;
   const top = 18;
-  const width = 485;
+  const [viewWidth, setViewWidth] = useState(560);
+  const width = viewWidth - left - 20;
   const height = 138;
   const step = width / (points.length || 1);
   const y = (value: number) => top + height - ((value - min) / (max - min || 1)) * height;
@@ -43,6 +44,16 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
     if (Math.abs(value) >= 1000) return `${formatNumber(value / 1000)}k`;
     return formatNumber(value);
   };
+
+  useEffect(() => {
+    const plot = svgRef.current?.parentElement;
+    if (!plot || loading || error || empty) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setViewWidth(Math.max(360, Math.round(entry.contentRect.width / 1.35)));
+    });
+    observer.observe(plot);
+    return () => observer.disconnect();
+  }, [loading, error, empty]);
 
   useEffect(() => {
     if (loading || error || empty || !svgRef.current) return;
@@ -91,7 +102,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
     }, svgRef);
 
     return () => ctx.revert();
-  }, [points, loading, error, empty]);
+  }, [points, loading, error, empty, viewWidth]);
 
   return (
     <section className="admin-card admin-dashboard-chart-block" aria-label="Biểu đồ xu hướng doanh thu">
@@ -134,7 +145,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
             <div
               className="admin-chart-tooltip"
               role="tooltip"
-              style={{ left: `${Math.max(18, Math.min(82, (active.x / 560) * 100))}%` }}
+              style={{ left: `${Math.max(18, Math.min(82, (active.x / viewWidth) * 100))}%` }}
             >
               <div className="admin-chart-tooltip-date">
                 Ngày {shortDate(active.point.date)}/{active.point.date.slice(0, 4)}
@@ -146,7 +157,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
           )}
           <svg
             ref={svgRef}
-            viewBox="0 0 560 190"
+            viewBox={`0 0 ${viewWidth} 190`}
             role="group"
             aria-label={`Biểu đồ xu hướng doanh thu ${points.length} ngày`}
           >

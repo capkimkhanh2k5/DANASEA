@@ -1,5 +1,5 @@
 /* =========================================================================
-   DANASEA Admin Dashboard - Wireframe-Accurate Redesign (6 Blocks)
+   DANASEA Admin Dashboard
    ========================================================================= */
 
 .admin-dashboard-container {
@@ -255,16 +255,9 @@
 /* -------------------------------------------------------------------------
    2 Rows Layout Grid
    ------------------------------------------------------------------------- */
-.admin-dashboard-row-1 {
-  display: grid;
-  grid-template-columns: minmax(360px, 38%) minmax(0, 62%);
-  gap: 16px;
-  align-items: stretch;
-}
-
 .admin-dashboard-row-2 {
   display: grid;
-  grid-template-columns: minmax(0, 58%) minmax(360px, 42%);
+  grid-template-columns: minmax(0, 58fr) minmax(360px, 42fr);
   gap: 16px;
   align-items: stretch;
 }
@@ -293,87 +286,12 @@
 }
 
 /* -------------------------------------------------------------------------
-   BLOCK 1: KPI Overview (2x2 Compact Grid)
-   ------------------------------------------------------------------------- */
-.admin-dashboard-kpi-block {
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-}
-
-.admin-dashboard-kpi-block .admin-dashboard-block-header {
-  margin-bottom: 8px;
-}
-
-.admin-kpi-grid-2x2 {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-  flex: 1;
-}
-
-.admin-kpi-compact {
-  background-color: #fafbfb;
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  padding: 11px 13px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  transition: all 0.15s ease;
-}
-
-.admin-kpi-compact:hover {
-  background-color: #ffffff;
-  border-color: #99ced6;
-  box-shadow: 0 2px 8px rgba(11, 93, 111, 0.06);
-}
-
-.admin-kpi-compact-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.admin-kpi-compact-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
-}
-
-.admin-kpi-compact-value {
-  font-size: clamp(18px, 1.4vw, 22px);
-  font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.5px;
-  line-height: 1.25;
-  margin: 6px 0 4px;
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-kpi-compact-foot {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: #64748b;
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.admin-kpi-compact-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-/* -------------------------------------------------------------------------
    BLOCKS 2 & 3: Chart Blocks (Revenue & Order Outcome)
    ------------------------------------------------------------------------- */
+.admin-dashboard-chart-block .admin-chart-header {
+  flex-wrap: wrap;
+}
+
 .admin-dashboard-chart-block {
   padding: 16px 18px 14px;
   display: flex;
@@ -937,9 +855,7 @@
    ------------------------------------------------------------------------- */
 @media (max-width: 1200px) {
 
-  .admin-dashboard-row-1,
-  .admin-dashboard-row-2,
-  .admin-dashboard-row-3 {
+  .admin-dashboard-row-2 {
     grid-template-columns: 1fr;
   }
 
@@ -952,6 +868,10 @@
   .admin-dashboard-container {
     padding: 12px 14px 16px;
     gap: 14px;
+  }
+
+  .admin-dashboard-chart-block .admin-chart-total-highlight {
+    align-items: flex-start;
   }
 
   .admin-dashboard-header-bar {
@@ -973,7 +893,4 @@
     width: 100%;
   }
 
-  .admin-kpi-grid-2x2 {
-    grid-template-columns: 1fr;
-  }
 }
