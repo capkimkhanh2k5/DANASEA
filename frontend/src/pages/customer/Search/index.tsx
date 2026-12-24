@@ -55,7 +55,6 @@ import {
   SEARCH_TIME_OPTIONS,
 } from '../../../utils/searchQuery';
 import {
-  getServiceDurationMinutes,
   formatServiceDuration,
   cleanServiceDescription,
 } from '../../../data/serviceDurations';
@@ -562,7 +561,8 @@ export function Search() {
                 area: determinedArea,
                 imageUrl: getCardThumbnailUrl(item.primaryImageUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?auto=format&fit=crop&w=800&q=80'),
                 videoUrl: item.videoUrl || undefined,
-                duration: formatServiceDuration(getServiceDurationMinutes(item.id, 'duration' in item && typeof item.duration === 'number' ? item.duration : null), language === 'en'),
+                duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0
+                  ? formatServiceDuration(item.duration, language === 'en') : undefined,
                 vendorBadgeTier: item.vendorBadgeTier ? normalizeBadgeTier(item.vendorBadgeTier) : undefined,
                 categoryId: (() => {
                   if ('categoryId' in item && typeof item.categoryId === 'string' && item.categoryId) {
@@ -1795,11 +1795,13 @@ export function Search() {
                                 </span>
                               </>
                             )}
-                            <span>•</span>
-                            <span className="flex items-center gap-1 text-slate-500">
-                              <Clock className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{service.duration ? (isEn ? service.duration.replace('phút', 'mins') : service.duration) : t.durationDefault}</span>
-                            </span>
+                            {service.duration && <>
+                              <span>•</span>
+                              <span className="flex items-center gap-1 text-slate-500">
+                                <Clock className="w-3.5 h-3.5 text-slate-500" />
+                                {service.duration}
+                              </span>
+                            </>}
                           </div>
 
                           {/* Short Description (Cleaned of internal dev audit notes) */}

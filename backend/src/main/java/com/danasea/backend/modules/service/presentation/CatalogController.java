@@ -152,6 +152,7 @@ public class CatalogController {
                 .vendorPromotions(matchingVendorPromotions(r.getVendorId(), r.getId(), activeVendorCodes))
                 .id(r.getId())
                 .categoryId(r.getCategoryId())
+                .duration(r.getDuration())
                 .vendorId(r.getVendorId())
                 .vendorBadgeTier(r.getVendorBadgeTier())
                 .name(r.getName())

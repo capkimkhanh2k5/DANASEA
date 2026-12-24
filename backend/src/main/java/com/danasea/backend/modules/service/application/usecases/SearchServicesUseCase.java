@@ -95,6 +95,7 @@ public class SearchServicesUseCase {
         return ServiceSummaryResult.builder()
                 .id(service.getId())
                 .categoryId(service.getCategoryId())
+                .duration(service.getDurationMinutes())
                 .vendorId(service.getVendorId())
                 .vendorBadgeTier(vendorBadgeTier)
                 .name(localize(service.getName(), service.getNameEn()))
