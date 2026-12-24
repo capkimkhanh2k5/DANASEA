@@ -232,6 +232,24 @@ const SORT_OPTIONS: {
 export function Search() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const priceSlider = useRef<HTMLInputElement>(null);
+
+  const revealResults = () => {
+    requestAnimationFrame(() => {
+      const heading = resultsHeading.current;
+      if (!heading) return;
+      const { top, bottom } = heading.getBoundingClientRect();
+      const headerBottom = document.querySelector('[data-ui="navbar"]')?.getBoundingClientRect().bottom ?? 0;
+      if (top >= headerBottom && bottom <= window.innerHeight) return;
+      window.scrollBy({ top: top - headerBottom - 16, behavior: 'smooth' });
+    });
+  };
+
+  const applyFilters = (next: Parameters<typeof setSearchParams>[0]) => {
+    setSearchParams(next, { state: { revealSearchResults: true } });
+    revealResults();
+  };
 
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const { isAuthenticated, user } = useAuthStore();
@@ -274,7 +292,7 @@ export function Search() {
   const selectedCategorySlugs = useMemo(() => parseCategoryListParam(categoryParam), [categoryParam]);
 
   const handleSearchSubmit = () => {
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (keyword.trim()) nextParams.set('q', keyword.trim());
       else nextParams.delete('q');
@@ -304,7 +322,7 @@ export function Search() {
   };
 
   const handleDateChange = (nextDate: string) => {
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (nextDate) nextParams.set('date', nextDate);
       else nextParams.delete('date');
@@ -314,7 +332,7 @@ export function Search() {
 
   const handleTimeChange = (nextTime: string) => {
     const normalized = normalizeTimeSlotParam(nextTime);
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (normalized) nextParams.set('time', normalized);
       else nextParams.delete('time');
@@ -325,7 +343,7 @@ export function Search() {
 
   const handleGuestsChange = (nextGuests: number | null) => {
     const clamped = nextGuests !== null && nextGuests > 0 ? Math.min(20, nextGuests) : null;
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (clamped !== null) nextParams.set('guests', String(clamped));
       else nextParams.delete('guests');
@@ -385,6 +403,13 @@ export function Search() {
   // Pagination state (strictly 10 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
   const pageSize = 10;
+
+  useEffect(() => {
+    // Native change fires when the slider value is committed, not on every drag step.
+    const slider = priceSlider.current;
+    slider?.addEventListener('change', revealResults);
+    return () => slider?.removeEventListener('change', revealResults);
+  }, [collapsePrice]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -614,7 +639,7 @@ export function Search() {
     const next = selectedAreas.some((a) => a === canonical)
       ? selectedAreas.filter((a) => a !== canonical)
       : [...selectedAreas, canonical];
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (next.length > 0) nextParams.set('location', next.join(','));
       else nextParams.delete('location');
@@ -628,7 +653,7 @@ export function Search() {
     const next = selectedCategorySlugs.includes(normalized)
       ? selectedCategorySlugs.filter((s) => s !== normalized)
       : [...selectedCategorySlugs, normalized];
-    setSearchParams((current) => {
+    applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
       if (next.length > 0) nextParams.set('category', next.join(','));
       else nextParams.delete('category');
@@ -745,7 +770,7 @@ export function Search() {
     setKeyword('');
     setPriceMax(2500000);
     setMinRating(0);
-    setSearchParams({});
+    applyFilters({});
   };
 
   const currentSortOption = SORT_OPTIONS.find((opt) => opt.value === sortBy) || SORT_OPTIONS[0];
@@ -1219,7 +1244,7 @@ export function Search() {
                     type="button"
                     onClick={() => {
                       setKeyword('');
-                      setSearchParams((current) => {
+                      applyFilters((current) => {
                         const next = new URLSearchParams(current);
                         next.delete('q');
                         return next;
@@ -1371,7 +1396,7 @@ export function Search() {
                     checked={onlyOnSale}
                     onChange={(e) => {
                       const next = e.target.checked;
-                      setSearchParams((current) => {
+                      applyFilters((current) => {
                         const nextParams = new URLSearchParams(current);
                         if (next) nextParams.set('onSale', 'true');
                         else nextParams.delete('onSale');
@@ -1450,6 +1475,7 @@ export function Search() {
                       </span>
                     </div>
                     <input
+                      ref={priceSlider}
                       type="range"
                       min="200000"
                       max="2500000"
@@ -1526,7 +1552,7 @@ export function Search() {
                       <button
                         key={r.label}
                         type="button"
-                        onClick={() => setMinRating(r.val)}
+                        onClick={() => { setMinRating(r.val); revealResults(); }}
                         className={`py-1.5 px-2 rounded-lg font-bold border transition-colors cursor-pointer ${
                           minRating === r.val
                             ? 'bg-sky-700 text-white border-sky-700'
@@ -1603,7 +1629,7 @@ export function Search() {
             <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                  <h1 ref={resultsHeading} className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                     {selectedAreas.length > 0
                       ? `${t.pageTitleAreaPrefix} ${selectedAreas.map((a) => ({
                           'Sơn Trà': t.areas.sonTra,
@@ -1644,6 +1670,7 @@ export function Search() {
                               role="option"
                               aria-selected={isSelected}
                               onClick={() => {
+                                if (sortBy !== opt.value) revealResults();
                                 setSortBy(opt.value);
                                 setIsSortOpen(false);
                               }}

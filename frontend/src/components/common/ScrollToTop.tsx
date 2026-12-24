@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import { useEffect, useEffectEvent } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import { scrollToHashAnchor } from "./scrollAnchor";
 
 /**
@@ -7,7 +7,12 @@ import { scrollToHashAnchor } from "./scrollAnchor";
  * Resets scroll position on route transitions, or observes lazy-loaded routes to scroll to a valid #hash anchor.
  */
 export function ScrollToTop() {
-  const { pathname, search, hash } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const navigation = useNavigationType();
+  // Only the filter action owns scrolling, never a later Back/Forward visit.
+  const isFilterUpdate = useEffectEvent(() =>
+    pathname === "/search" && navigation === "PUSH" && state?.revealSearchResults === true
+  );
 
   // Filters update the URL in place. Pagination handles its own scroll.
   const scrollSearch = pathname === "/search" && !hash
@@ -18,6 +23,7 @@ export function ScrollToTop() {
     if (hash) {
       return scrollToHashAnchor(hash);
     }
+    if (isFilterUpdate()) return;
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     return undefined;
   }, [pathname, scrollSearch, hash]);
