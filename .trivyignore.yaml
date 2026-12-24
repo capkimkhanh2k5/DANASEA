@@ -1,0 +1,10 @@
+vulnerabilities:
+  - id: CVE-2026-142242
+    purls:
+      - "pkg:maven/io.jsonwebtoken/jjwt-impl@0.13.0"
+    expired_at: 2027-03-31
+    statement: >-
+      Unpatched upstream in jjwt 0.13.0 (tracking jwtk/jjwt#1093).
+      Backend only verifies symmetric HMAC-SHA JWS tokens via parseSignedClaims
+      and does not use JWE/asymmetric decryption or JWT compression.
+      Remove this waiver once a patched jjwt release is adopted.
