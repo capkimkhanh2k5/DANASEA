@@ -5,9 +5,10 @@ import { useLanguageStore } from '../../store/useLanguageStore';
 
 export interface BookingStepperProps {
   currentStep: 1 | 2 | 3;
+  completedAll?: boolean;
 }
 
-export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) => {
+export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep, completedAll = false }) => {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
 
@@ -40,20 +41,9 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
             stroke-dashoffset: 0;
           }
         }
-        @keyframes stepPulseGlow {
-          0%, 100% {
-            box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.45);
-          }
-          50% {
-            box-shadow: 0 0 0 8px rgba(2, 132, 199, 0);
-          }
-        }
         .animate-circle-draw {
           stroke-dasharray: 145;
           animation: stepCircleDraw 0.65s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-        }
-        .active-step-glow {
-          animation: stepPulseGlow 2.4s infinite cubic-bezier(0.4, 0, 0.6, 1);
         }
       `}</style>
 
@@ -66,7 +56,7 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
           className="absolute top-5 sm:top-6 left-[16.666%] right-[16.666%] h-1 sm:h-1.5 -z-0 overflow-hidden rounded-full pointer-events-none"
         >
           <div
-            className="h-full bg-sky-600 rounded-full transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] shadow-[0_0_10px_rgba(2,132,199,0.5)]"
+            className="h-full bg-sky-600 rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.25,1,0.5,1)]"
             style={{
               width: currentStep === 1 ? '0%' : currentStep === 2 ? '50%' : '100%',
             }}
@@ -75,8 +65,8 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
 
         {/* 3 Step Nodes */}
         {steps.map((step) => {
-          const isCompleted = step.number < currentStep;
-          const isActive = step.number === currentStep;
+          const isCompleted = completedAll ? step.number <= currentStep : step.number < currentStep;
+          const isActive = !completedAll && step.number === currentStep;
 
           return (
             <div
@@ -94,13 +84,13 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
               <div className="relative flex items-center justify-center">
                 {isCompleted ? (
                   <div
-                    title={language === 'en' ? `Back to ${step.label}` : `Quay lại ${step.label}`}
-                    className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-md shadow-sky-600/30 transition-all duration-300 group-hover:scale-110 group-active:scale-95"
+                    aria-label={language === 'en' ? `Back to ${step.label}` : `Quay lại ${step.label}`}
+                    className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-sky-600 text-white flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95"
                   >
-                    <Check className="w-5 h-5 sm:w-6 sm:h-6 stroke-[3] animate-in zoom-in-50 duration-300" />
+                    <Check className="w-5 h-5 sm:w-6 sm:h-6 stroke-[3]" />
                   </div>
                 ) : isActive ? (
-                  <div className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center active-step-glow transition-all duration-300">
+                  <div className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center">
                     {/* Dynamic SVG Circular Stroke Drawing Animation */}
                     <svg
                       className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] -rotate-90 pointer-events-none"
@@ -117,13 +107,13 @@ export const BookingStepper: React.FC<BookingStepperProps> = ({ currentStep }) =
                         className="animate-circle-draw"
                       />
                     </svg>
-                    <span className="font-mono tabular-nums text-sky-700 font-black text-base sm:text-lg">
+                    <span className="tabular-nums text-sky-700 font-black text-base sm:text-lg">
                       {step.number}
                     </span>
                   </div>
                 ) : (
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-200 border-2 border-white text-slate-700 font-bold text-sm sm:text-base flex items-center justify-center transition-all duration-300">
-                    <span className="font-mono tabular-nums">{step.number}</span>
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-200 border-2 border-white text-slate-700 font-bold text-sm sm:text-base flex items-center justify-center">
+                    <span className="tabular-nums">{step.number}</span>
                   </div>
                 )}
               </div>

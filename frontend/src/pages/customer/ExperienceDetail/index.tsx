@@ -125,7 +125,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [participantsCount, setParticipantsCount] = useState<number>(1);
   const [isWaiverChecked, setIsWaiverChecked] = useState<boolean>(false);
   const [isAdding, setIsAdding] = useState<boolean>(false);
-  const [showAddSuccess, setShowAddSuccess] = useState<boolean>(false);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -643,10 +642,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         selectedDate: activeSlot.date,
       });
       setIsAdding(false);
-      setShowAddSuccess(true);
       setQty(1);
       setParticipantsCount(1);
-      setTimeout(() => setShowAddSuccess(false), 3500);
     }, 400);
   };
 
@@ -1721,24 +1718,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           <span>{language === 'en' ? 'View Cart' : 'Xem giỏ'}</span>
                         </button>
                       )}
-                    </div>
-                  )}
-
-                  {showAddSuccess && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[13px] font-semibold flex items-center justify-between gap-1.5 animate-fade-in">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span className="truncate">
-                          {language === 'en' ? 'Added to cart successfully!' : 'Đã thêm vào giỏ thành công!'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/cart')}
-                        className="text-emerald-800 underline hover:text-emerald-950 font-bold text-xs cursor-pointer ml-auto shrink-0"
-                      >
-                        {language === 'en' ? 'View Cart' : 'Xem giỏ hàng'}
-                      </button>
                     </div>
                   )}
                 </div>

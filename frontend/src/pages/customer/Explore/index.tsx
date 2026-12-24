@@ -433,14 +433,15 @@ export function Explore() {
 
   const currentHero = heroSpots[activeHeroIndex] || heroSpots[0];
 
-  // Auto-advance coverflow carousel
+  // Auto-advance coverflow carousel (2.5s, resets on manual navigation, respects reduced-motion)
   useEffect(() => {
     if (isCarouselPaused || allExperiences.length === 0) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const timer = setInterval(() => {
       setCarouselIndex((prev) => (prev + 1) % allExperiences.length);
-    }, 4500);
+    }, 2500);
     return () => clearInterval(timer);
-  }, [isCarouselPaused, allExperiences.length]);
+  }, [isCarouselPaused, allExperiences.length, carouselIndex]);
 
   const handlePrevExperience = () => {
     if (allExperiences.length === 0) return;
@@ -643,30 +644,10 @@ export function Explore() {
       {/* 2. Single-Row 3D Stage Coverflow Carousel */}
       <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-20 select-none">
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 text-balance">
-              {language === 'en' ? 'Featured Marine Catalog' : 'Danh Mục Trải Nghiệm Biển'}
-            </h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrevExperience}
-              aria-label="Xem hoạt động trước"
-              className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleNextExperience}
-              aria-label="Xem hoạt động tiếp theo"
-              className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
+        <div className="mb-8">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 text-balance">
+            {language === 'en' ? 'Featured marine catalog' : 'Danh mục trải nghiệm biển'}
+          </h2>
         </div>
 
         {/* 3D Coverflow Stage with 50% Overlap */}
