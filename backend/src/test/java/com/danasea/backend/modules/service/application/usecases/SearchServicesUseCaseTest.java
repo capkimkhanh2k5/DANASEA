@@ -35,6 +35,7 @@ class SearchServicesUseCaseTest {
     void setUp() {
         service = new Service();
         service.setId(UUID.randomUUID());
+        service.setCategoryId(UUID.randomUUID());
         service.setName("Test Service");
         service.setPrice(BigDecimal.valueOf(100));
         service.setDescription("A concise public description");
@@ -50,6 +51,7 @@ class SearchServicesUseCaseTest {
         List<ServiceSummaryResult> results = searchServicesUseCase.execute(criteria);
 
         assertThat(results).hasSize(1);
+        assertThat(results.get(0).getCategoryId()).isEqualTo(service.getCategoryId());
         assertThat(results.get(0).getName()).isEqualTo("Test Service");
         assertThat(results.get(0).getShortDescription()).isEqualTo("A concise public description");
     }

@@ -1,7 +1,8 @@
 import { checkinFallback } from '../checkinFallback.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeDispute, contactErrors, disputeBlock, holdState } from '../customerRules.ts';
+import { activeDispute, contactErrors, disputeBlock, holdState, wishlistPrice } from '../customerRules.ts';
+import type { ServiceSummaryDto } from '../../types/service';
 
 test('vendor check-in fallback separates opening, deadline, ended and unrelated states', () => {
   assert.equal(checkinFallback('CHECKIN_NOT_OPEN', false), 'Chưa đến giờ check-in cho ca này.');
@@ -30,7 +31,14 @@ test('checkout accepts Vietnamese mobiles and international numbers with a count
   for (const phone of ["0312345678", "0512345678", "0712345678", "0812345678", "0912345678", "+84 912 345 678", "+1 (202) 555-0123", "+44 20 7946 0958"]) assert.equal(error(phone), '', phone);
   for (const phone of ["0212345678", "091234567", "09123456789", "+840912345678", "+84212345678", "+849123456789", "84912345678", "12025550123", "+012345678", "+1234567", "+1234567890123456"]) assert.ok(error(phone), phone);
 });
-
+test('wishlist displays only real discounts within the offer window', () => {
+  const service = { price: 100, flashSales: [{ originalPrice: 100, salePrice: 80, remainingQuota: 1,
+    availability: 'AVAILABLE', startsAt: '2026-12-01T02:00Z', endsAt: '2026-12-01T04:00Z' }] } as ServiceSummaryDto;
+  assert.deepEqual(wishlistPrice(service, now), { price: 80, originalPrice: 100 });
+  assert.deepEqual(wishlistPrice(service, now + 3600000), { price: 100, originalPrice: undefined });
+  assert.deepEqual(wishlistPrice(undefined, now), {});
+  assert.deepEqual(wishlistPrice({ ...service, price: 0 }, now), { price: 0 });
+});
 test('disputes follow Vietnam departure time and end after D+7', () => {
   for (const status of ['PENDING', 'CANCELLED', 'REFUNDED']) assert.equal(disputeBlock(status), 'status');
   const check = (instant: number) => disputeBlock('CONFIRMED', '2026-12-01', '10:00', instant);

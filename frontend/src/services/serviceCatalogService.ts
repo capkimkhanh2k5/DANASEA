@@ -4,6 +4,7 @@ import type { ServicePageResponse, ServiceDetailDto, StructuredSlotDto } from '.
 import { flowLogger } from '../utils/flowLogger';
 
 export interface ServiceQueryParams {
+  ids?: string[];
   page?: number;
   size?: number;
   categoryId?: string;
@@ -41,6 +42,7 @@ export const serviceCatalogService = {
    */
   async getServices(params: ServiceQueryParams = {}): Promise<ServicePageResponse> {
     const query = {
+      ...(params.ids?.length ? { ids: params.ids.join(',') } : {}),
       page: params.page ?? 0,
       size: params.size ?? 12,
       ...(params.categoryId ? { categoryId: params.categoryId } : {}),

@@ -1,3 +1,15 @@
+import type { ServiceSummaryDto } from '../types/service';
+import { resolveServicePromotion } from './servicePromotion';
+
+export function wishlistPrice(service: ServiceSummaryDto | undefined, now: number) {
+  if (!service || !Number.isFinite(service.price) || service.price < 0) return {};
+  if (service.price === 0) return { price: 0 };
+  const flashSales = service.flashSales?.filter(sale =>
+    Date.parse(sale.startsAt) <= now && now < Date.parse(sale.endsAt) && sale.salePrice < service.price);
+  const promo = resolveServicePromotion({ price: service.price, flashSales });
+  return { price: promo.effectivePrice, originalPrice: promo.strikethroughPrice ?? undefined };
+}
+
 export function contactErrors(name: string, phone: string, email: string, en: boolean) {
   const number = phone.trim().replace(/[ ().-]/g, '');
   return {

@@ -83,6 +83,7 @@ public class CatalogController {
     @GetMapping
     public ResponseEntity<PageResponse<ServiceSummaryResponse>> searchServices(
             @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) List<UUID> ids,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
@@ -114,9 +115,13 @@ public class CatalogController {
             guests = participantCount;
         }
 
+        if (ids != null && (ids.isEmpty() || ids.size() > 100)) {
+            throw new IllegalArgumentException("ids must contain between 1 and 100 service IDs");
+        }
         validateSearchParameters(keyword, minPrice, maxPrice, lat, lng, radiusKm, guests, minRating, page, size);
         SearchServicesCriteria criteria = SearchServicesCriteria.builder()
                 .categoryId(categoryId)
+                .ids(ids)
                 .keyword(keyword)
                 .minPrice(minPrice)
                 .maxPrice(maxPrice)
@@ -146,6 +151,7 @@ public class CatalogController {
                 .flashSales(offers.stream().filter(o -> o.serviceId().equals(r.getId())).toList())
                 .vendorPromotions(matchingVendorPromotions(r.getVendorId(), r.getId(), activeVendorCodes))
                 .id(r.getId())
+                .categoryId(r.getCategoryId())
                 .vendorId(r.getVendorId())
                 .vendorBadgeTier(r.getVendorBadgeTier())
                 .name(r.getName())
