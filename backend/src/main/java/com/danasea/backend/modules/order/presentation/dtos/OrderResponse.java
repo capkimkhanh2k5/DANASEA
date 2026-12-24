@@ -19,7 +19,11 @@ public record OrderResponse(
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         OffsetDateTime paymentDeadline,
-        String orderCode
+        String orderCode,
+        String contactName,
+        String contactPhone,
+        String contactEmail,
+        String customerNotes
 ) {
     public OrderResponse {
         if ((orderCode == null || orderCode.isBlank()) && id != null) {
@@ -40,5 +44,12 @@ public record OrderResponse(
             OffsetDateTime paymentDeadline
     ) {
         this(id, bookingId, customerId, status, totalAmount, discountAmount, items, createdAt, updatedAt, paymentDeadline, null);
+    }
+
+    public OrderResponse(UUID id, UUID bookingId, UUID customerId, MasterOrderStatus status,
+            BigDecimal totalAmount, BigDecimal discountAmount, List<SubOrderResponse> items,
+            OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime paymentDeadline, String orderCode) {
+        this(id, bookingId, customerId, status, totalAmount, discountAmount, items, createdAt, updatedAt,
+                paymentDeadline, orderCode, null, null, null, null);
     }
 }

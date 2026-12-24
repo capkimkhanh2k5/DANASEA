@@ -111,12 +111,16 @@ class CreateOrderUseCaseTest {
             when(subOrderRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
             // When
-            CreateOrderCommand command = new CreateOrderCommand(customerId, bookingId, idempotencyKey);
+            CreateOrderCommand command = new CreateOrderCommand(customerId, bookingId, idempotencyKey, null,
+                    "Đặng An", "0912345678", "guest@example.test", "Áo phao");
             MasterOrderDetailResult result = useCase.execute(command);
 
             // Then
             assertThat(result).isNotNull();
             assertThat(result.customerId()).isEqualTo(customerId);
+            assertThat(result.contactName()).isEqualTo("Đặng An");
+            assertThat(result.contactEmail()).isEqualTo("guest@example.test");
+            assertThat(result.customerNotes()).isEqualTo("Áo phao");
             assertThat(result.bookingId()).isEqualTo(bookingId);
             assertThat(result.totalAmount()).isEqualByComparingTo("500.00");
             assertThat(result.status()).isEqualTo(MasterOrderStatus.PENDING_PAYMENT);
@@ -139,16 +143,19 @@ class CreateOrderUseCaseTest {
             MasterOrder existing = MasterOrder.createFromBooking(
                     customerId, bookingId, new BigDecimal("500.00"), OffsetDateTime.now().plusMinutes(10), idempotencyKey);
             existing.setId(UUID.randomUUID());
+            existing.setContactEmail("first@example.test");
 
             when(masterOrderRepository.findByBookingId(bookingId)).thenReturn(Optional.of(existing));
             when(subOrderRepository.findByMasterOrderId(existing.getId())).thenReturn(List.of());
 
             // When
-            CreateOrderCommand command = new CreateOrderCommand(customerId, bookingId, idempotencyKey);
+            CreateOrderCommand command = new CreateOrderCommand(customerId, bookingId, idempotencyKey, null,
+                    "New", "0912345678", "new@example.test", null);
             MasterOrderDetailResult result = useCase.execute(command);
 
             // Then
             assertThat(result.id()).isEqualTo(existing.getId());
+            assertThat(result.contactEmail()).isEqualTo("first@example.test");
             verify(bookingLookupPort, never()).findBookingForOrderForUpdate(any());
             verify(masterOrderRepository, never()).save(any());
         }

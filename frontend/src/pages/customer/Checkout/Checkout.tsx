@@ -458,6 +458,10 @@ function CheckoutSession() {
           }
           orderRes = await orderService.createOrder({
             bookingId: bookingHold.bookingId,
+            contactName: fullName.trim(),
+            contactPhone: phone.trim().replace(/[ ().-]/g, ''),
+            contactEmail: email.trim(),
+            customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
         }
@@ -677,7 +681,7 @@ function CheckoutSession() {
                 {!pendingOrderId && !resumeUnavailable && <fieldset disabled={isProcessingPayment} className="flex flex-col gap-4">
                   <div className="border-b pb-2 border-slate-100">
                     <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                      {isEn ? "1. Lead Traveler Information" : "1. Thông tin người đặt vé"}
+                      {isEn ? "1. Contact information" : "1. Thông tin người liên hệ"}
                     </h2>
                   </div>
 
@@ -732,16 +736,12 @@ function CheckoutSession() {
                       {editedEmail !== undefined && errors.email && <span id="contact-email-error" className="text-xs text-rose-700">{errors.email}</span>}
                     </div>
 
-                    <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Special Requests (optional)" : "Ghi chú đặc biệt (tùy chọn)"}</label>
-                      <input 
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
-                        type="text" 
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
+                    <label className="flex flex-col gap-1.5 sm:col-span-2 text-xs font-semibold text-slate-700">
+                      {isEn ? "Special Requests (optional)" : "Ghi chú đặc biệt (tùy chọn)"}
+                      <input type="text" maxLength={500} value={notes} onChange={e => setNotes(e.target.value)}
                         placeholder={isEn ? "Life jacket sizing, photography requests..." : "Yêu cầu kích thước áo phao, hỗ trợ quay chụp..."}
-                      />
-                    </div>
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-normal text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" />
+                    </label>
                   </div>
                 </fieldset>}
 

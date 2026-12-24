@@ -18,6 +18,10 @@ public class MasterOrderMapper {
         domain.setId(entity.getId());
         domain.setBookingId(entity.getBookingId());
         domain.setCustomerId(entity.getCustomerId());
+        domain.setContactName(entity.getContactName());
+        domain.setContactPhone(entity.getContactPhone());
+        domain.setContactEmail(entity.getContactEmail());
+        domain.setCustomerNotes(entity.getCustomerNotes());
         domain.setOrderCode(entity.getOrderCode() != null && !entity.getOrderCode().isBlank()
                 ? entity.getOrderCode()
                 : DisplayCodeFormatter.format(entity.getId(), "ORD"));
@@ -43,6 +47,10 @@ public class MasterOrderMapper {
         }
         entity.setBookingId(domain.getBookingId());
         entity.setCustomerId(domain.getCustomerId());
+        entity.setContactName(domain.getContactName());
+        entity.setContactPhone(domain.getContactPhone());
+        entity.setContactEmail(domain.getContactEmail());
+        entity.setCustomerNotes(domain.getCustomerNotes());
         if (domain.getOrderCode() != null && !domain.getOrderCode().isBlank()) {
             entity.setOrderCode(domain.getOrderCode());
         } else if (domain.getId() != null) {

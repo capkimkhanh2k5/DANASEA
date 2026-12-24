@@ -16,7 +16,14 @@ export type SubOrderStatus =
   | 'CHECKED_IN'
   | 'IN_PROGRESS';
 
-export interface CreateOrderRequest {
+interface OrderContact {
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  customerNotes?: string | null;
+}
+
+export interface CreateOrderRequest extends OrderContact {
   bookingId: string;
   discountCode?: string;
 }
@@ -52,7 +59,7 @@ export interface SubOrderResponse {
   slotTime?: string;
 }
 
-export interface OrderResponse {
+export interface OrderResponse extends OrderContact {
   id: string;
   customerId?: string;
   bookingId?: string;

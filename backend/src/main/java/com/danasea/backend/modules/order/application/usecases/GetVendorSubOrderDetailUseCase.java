@@ -108,10 +108,14 @@ public class GetVendorSubOrderDetailUseCase {
                 .bookingDate(bookingDate)
                 .bookingTime(bookingTime)
                 .endTime(endTime)
+                .customerNotes(masterOrder != null ? masterOrder.getCustomerNotes() : null)
                 .customerId(customer != null ? customer.getId() : (masterOrder != null ? masterOrder.getCustomerId() : null))
-                .customerName(customer != null ? customer.getFullName() : null)
-                .customerPhone(customer != null ? customer.getPhone() : null)
-                .customerEmail(customer != null ? customer.getEmail() : null)
+                .customerName(masterOrder != null && masterOrder.getContactName() != null
+                        ? masterOrder.getContactName() : customer != null ? customer.getFullName() : null)
+                .customerPhone(masterOrder != null && masterOrder.getContactPhone() != null
+                        ? masterOrder.getContactPhone() : customer != null ? customer.getPhone() : null)
+                .customerEmail(masterOrder != null && masterOrder.getContactEmail() != null
+                        ? masterOrder.getContactEmail() : customer != null ? customer.getEmail() : null)
                 .quantity(subOrder.getQuantity())
                 .unitPrice(subOrder.getUnitPrice())
                 .subtotalAmount(subOrder.getSubtotalAmount())

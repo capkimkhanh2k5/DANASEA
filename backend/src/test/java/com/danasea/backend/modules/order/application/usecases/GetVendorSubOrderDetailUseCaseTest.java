@@ -189,6 +189,17 @@ class GetVendorSubOrderDetailUseCaseTest {
         assertThat(response.getCustomerPhone()).isEqualTo("0901234567");
         assertThat(response.getCustomerEmail()).isEqualTo("customer@example.com");
 
+        masterOrder.setContactName("Hà Anh");
+        masterOrder.setContactEmail("contact@example.test");
+        masterOrder.setContactPhone("+84912345678");
+        masterOrder.setCustomerNotes("Ghi chú chung");
+        var guest = useCase.execute(userId, subOrderId);
+        assertThat(guest.getCustomerId()).isEqualTo(customerId);
+        assertThat(guest.getCustomerName()).isEqualTo("Hà Anh");
+        assertThat(guest.getCustomerEmail()).isEqualTo("contact@example.test");
+        assertThat(guest.getCustomerPhone()).isEqualTo("+84912345678");
+        assertThat(guest.getCustomerNotes()).isEqualTo("Ghi chú chung");
+
         // Financials
         assertThat(response.getQuantity()).isEqualTo(2);
         assertThat(response.getUnitPrice()).isEqualByComparingTo("500000");

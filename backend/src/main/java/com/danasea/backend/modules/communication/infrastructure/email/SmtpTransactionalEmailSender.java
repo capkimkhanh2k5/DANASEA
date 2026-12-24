@@ -52,28 +52,28 @@ public class SmtpTransactionalEmailSender implements TransactionalEmailSender {
             }
 
             mailSender.send(mimeMessage);
-            log.info("Transactional email successfully sent to {}", email.to());
+            log.info("Transactional email successfully sent");
             return EmailSendResult.accepted();
         } catch (MailAuthenticationException e) {
-            log.error("Permanent authentication failure sending email to {}", email.to(), e);
+            log.error("Permanent authentication failure sending email");
             return EmailSendResult.permanentRejection("AUTH_FAILURE", e.getMessage());
         } catch (MailException | MessagingException e) {
-            return classifyException(e, email.to());
+            return classifyException(e);
         } catch (Exception e) {
-            log.error("Unexpected error sending email to {}", email.to(), e);
+            log.error("Unexpected error sending email");
             return EmailSendResult.unknown("UNEXPECTED_ERROR", e.getMessage());
         }
     }
 
-    private EmailSendResult classifyException(Exception e, String recipient) {
+    private EmailSendResult classifyException(Exception e) {
         Throwable cause = e;
         while (cause != null) {
             if (cause instanceof SocketTimeoutException) {
-                log.error("Socket timeout sending email to {}: outcome uncertain", recipient, e);
+                log.error("Socket timeout sending email");
                 return EmailSendResult.unknown("SMTP_TIMEOUT_UNCERTAIN", cause.getMessage());
             }
             if (cause instanceof ConnectException) {
-                log.warn("Connection refused/failed sending email to {}: retryable", recipient, e);
+                log.warn("Connection refused/failed sending email");
                 return EmailSendResult.retryableRejection("CONNECT_FAILED", cause.getMessage());
             }
             cause = cause.getCause();
@@ -81,11 +81,11 @@ public class SmtpTransactionalEmailSender implements TransactionalEmailSender {
 
         String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
         if (msg.contains("timeout") || msg.contains("timed out")) {
-            log.error("Timeout occurred sending email to {}: outcome uncertain", recipient, e);
+            log.error("Timeout occurred sending email");
             return EmailSendResult.unknown("SMTP_TIMEOUT_UNCERTAIN", e.getMessage());
         }
 
-        log.warn("Temporary SMTP error sending email to {}: retryable", recipient, e);
+        log.warn("Temporary SMTP error sending email");
         return EmailSendResult.retryableRejection("SMTP_TEMPORARY_ERROR", e.getMessage());
     }
 }

@@ -33,34 +33,8 @@ public class TransactionalEmailOutboxWriter implements TransactionalEmailPort {
             return;
         }
 
+        if (!properties.allows(request)) return;
         EmailDeliveryMode mode = properties.getDeliveryMode();
-        if (mode == EmailDeliveryMode.OFF) {
-            log.debug("Transactional email is OFF; skipping enqueue for type={}, businessKey={}",
-                    request.type(), request.businessKey());
-            return;
-        }
-
-        // Live mode filters applied at producer
-        if (mode == EmailDeliveryMode.LIVE) {
-            if (!properties.isFamilyEnabled(request.family())) {
-                log.debug("Family {} is not enabled in LIVE mode; skipping enqueue for {}",
-                        request.family(), request.businessKey());
-                return;
-            }
-
-            OffsetDateTime liveFrom = properties.getLiveFrom(request.family());
-            if (liveFrom != null && request.occurredAt().isBefore(liveFrom)) {
-                log.debug("occurredAt {} is before liveFrom {} for family {}; skipping enqueue",
-                        request.occurredAt(), liveFrom, request.family());
-                return;
-            }
-
-            var pilots = properties.getPilotRecipients();
-            if (!pilots.isEmpty() && !pilots.contains(request.recipientKey())) {
-                log.debug("recipientKey {} is not in pilot recipients; skipping enqueue", request.recipientKey());
-                return;
-            }
-        }
 
         String payloadJson = "{}";
         try {

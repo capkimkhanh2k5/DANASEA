@@ -1275,6 +1275,13 @@ export function Orders() {
                       </div>
                     </div>
 
+                    <details className="text-sm text-slate-700 [overflow-wrap:anywhere]">
+                      <summary className="cursor-pointer font-semibold">{isEn ? "Contact information" : "Thông tin người liên hệ"}</summary>
+                      <p>{masterOrder.contactName ?? user.fullName} · {masterOrder.contactPhone ?? user.phone}</p>
+                      <p>{isEn ? "Ticket email" : "Email nhận vé"}: {masterOrder.contactEmail ?? user.email}</p>
+                      <p className="whitespace-pre-wrap">{isEn ? "Customer notes" : "Ghi chú của khách"}: {masterOrder.customerNotes || (isEn ? "None" : "Không có")}</p>
+                    </details>
+
                     {/* Sub-Orders List */}
                     <div className="flex flex-col gap-3">
                       <div className="flex items-center justify-between flex-wrap gap-2">

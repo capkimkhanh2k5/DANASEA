@@ -127,7 +127,8 @@ public class OrderController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         UUID userId = currentUserId();
         MasterOrderDetailResult result = createOrderUseCase.execute(
-                new CreateOrderCommand(userId, request.bookingId(), idempotencyKey, request.discountCode()));
+                new CreateOrderCommand(userId, request.bookingId(), idempotencyKey, request.discountCode(),
+                        request.contactName(), request.contactPhone(), request.contactEmail(), request.customerNotes()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(toOrderResponse(result));
     }
@@ -258,7 +259,8 @@ public class OrderController {
                 items,
                 r.createdAt(),
                 r.createdAt(),
-                r.paymentDeadline()
+                r.paymentDeadline(), r.orderCode(),
+                r.contactName(), r.contactPhone(), r.contactEmail(), r.customerNotes()
         );
     }
 
