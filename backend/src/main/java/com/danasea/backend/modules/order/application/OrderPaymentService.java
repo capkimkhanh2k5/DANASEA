@@ -761,14 +761,17 @@ public class OrderPaymentService {
     @Transactional
     public Map<String, String> processVNPayIpn(Map<String, String> params) {
         if (params == null || params.isEmpty()) {
+            log.warn("VNPay IPN rejected: empty parameters (rspCode=99)");
             return Map.of("RspCode", "99", "Message", "Unknown error");
         }
 
+        String safeTxnRef = sanitizeLogToken(params.get("vnp_TxnRef"));
         String secureHash = params.get("vnp_SecureHash");
         PaymentGatewayPort vnpayAdapter = paymentGatewayPort != null
                 ? paymentGatewayPort
                 : (paymentGatewayRegistry != null ? paymentGatewayRegistry.getAdapter(PaymentProvider.VNPAY) : null);
         if (vnpayAdapter == null || !vnpayAdapter.verifyWebhookSignature(params, secureHash)) {
+            log.warn("VNPay IPN rejected: invalid checksum (rspCode=97, txnRef={})", safeTxnRef);
             return Map.of("RspCode", "97", "Message", "Invalid Checksum");
         }
 
@@ -777,16 +780,19 @@ public class OrderPaymentService {
         try {
             paymentId = UUID.fromString(txnRef);
         } catch (Exception e) {
+            log.warn("VNPay IPN rejected: order not found (rspCode=01, txnRef={})", safeTxnRef);
             return Map.of("RspCode", "01", "Message", "Order not found");
         }
 
         PaymentJpaEntity payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
         if (payment == null || payment.getProvider() != PaymentProvider.VNPAY) {
+            log.warn("VNPay IPN rejected: order not found (rspCode=01, txnRef={})", safeTxnRef);
             return Map.of("RspCode", "01", "Message", "Order not found");
         }
 
         MasterOrderJpaEntity masterOrder = masterOrderRepository.findByIdForUpdate(payment.getMasterOrderId()).orElse(null);
         if (masterOrder == null) {
+            log.warn("VNPay IPN rejected: order not found (rspCode=01, txnRef={})", safeTxnRef);
             return Map.of("RspCode", "01", "Message", "Order not found");
         }
 
@@ -794,45 +800,74 @@ public class OrderPaymentService {
             BigDecimal receivedAmount = new BigDecimal(params.get("vnp_Amount"));
             if (payment.getAmount() == null || payment.getAmount().multiply(BigDecimal.valueOf(100)).compareTo(receivedAmount) != 0
                     || masterOrder.getTotalAmount().compareTo(payment.getAmount()) != 0) {
+                log.warn("VNPay IPN rejected: invalid amount (rspCode=04, paymentId={})", paymentId);
                 return Map.of("RspCode", "04", "Message", "Invalid Amount");
             }
         } catch (IllegalArgumentException | NullPointerException ex) {
+            log.warn("VNPay IPN rejected: invalid amount (rspCode=04, paymentId={})", paymentId);
             return Map.of("RspCode", "04", "Message", "Invalid Amount");
         }
 
         if (payment.getStatus() != PaymentStatus.PENDING) {
+            log.info("VNPay IPN ignored: payment already confirmed/terminal (rspCode=02, paymentId={}, status={})",
+                    paymentId, payment.getStatus());
             return Map.of("RspCode", "02", "Message", "Order already confirmed");
         }
 
         String responseCode = params.get("vnp_ResponseCode");
+        String transactionStatus = params.get("vnp_TransactionStatus");
+        String safeResponseCode = sanitizeLogCode(responseCode);
+        String safeTxStatus = sanitizeLogCode(transactionStatus);
         String transactionNo = params.get("vnp_TransactionNo");
 
-        if ("00".equals(responseCode) && "00".equals(params.get("vnp_TransactionStatus"))) {
+        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
             if (transactionNo == null || transactionNo.isBlank()) {
+                log.warn("VNPay IPN deferred: missing transaction number (rspCode=99, paymentId={})", paymentId);
                 return Map.of("RspCode", "99", "Message", "Payment requires reconciliation");
             }
             payment.setPaidAt(VNPayPaymentAdapter.parsePaymentTime(params.getOrDefault("vnp_PayDate", "")));
             applyPaymentSuccess(payment, masterOrder, transactionNo, transactionNo, params.toString());
+            log.info("VNPay IPN confirmed payment (rspCode=00, paymentId={}, orderId={})", paymentId, masterOrder.getId());
             return Map.of("RspCode", "00", "Message", "Confirm Success");
         } else {
             if (transactionNo != null && !transactionNo.isBlank() && !"0".equals(transactionNo)) {
                 payment.setProviderTransactionId(transactionNo);
             }
             payment.setRawWebhookPayload(params.toString());
-            if ("02".equals(params.get("vnp_TransactionStatus"))) {
+            if ("02".equals(transactionStatus)) {
                 payment.setStatus(PaymentStatus.FAILED);
                 payment.setIsActive(false);
                 payment.setAttemptState(PaymentAttemptState.FAILED);
                 payment.setLastError("GATEWAY_PAYMENT_FAILED: " + responseCode);
                 payment.setReconciliationNextAttemptAt(null);
                 paymentRepository.save(payment);
+                log.info("VNPay IPN marked payment failed (rspCode=00, paymentId={}, responseCode={})",
+                        paymentId, safeResponseCode);
                 return Map.of("RspCode", "00", "Message", "Confirm Success");
             }
             payment.setLastError("GATEWAY_QUERY_AWAITING_VERIFICATION: VNPay transaction status "
-                    + params.get("vnp_TransactionStatus"));
+                    + transactionStatus);
             paymentRepository.save(payment);
+            log.warn("VNPay IPN requires reconciliation (rspCode=99, paymentId={}, responseCode={}, txStatus={})",
+                    paymentId, safeResponseCode, safeTxStatus);
             return Map.of("RspCode", "99", "Message", "Payment requires reconciliation");
         }
+    }
+
+    private static String sanitizeLogToken(String value) {
+        if (value == null || value.isBlank()) {
+            return "none";
+        }
+        String trimmed = value.trim();
+        return trimmed.matches("[A-Za-z0-9_-]{1,64}") ? trimmed : "invalid";
+    }
+
+    private static String sanitizeLogCode(String value) {
+        if (value == null || value.isBlank()) {
+            return "none";
+        }
+        String trimmed = value.trim();
+        return trimmed.matches("[A-Za-z0-9]{1,8}") ? trimmed : "invalid";
     }
 
     public boolean reconcilePaymentWithGateway(UUID orderId) {

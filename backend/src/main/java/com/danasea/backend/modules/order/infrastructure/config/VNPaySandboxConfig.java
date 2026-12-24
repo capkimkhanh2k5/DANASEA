@@ -45,7 +45,7 @@ public class VNPaySandboxConfig {
             new Endpoints("https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
                     "https://sandbox.vnpaytest.vn/merchant_webapi/api/transaction"));
 
-    static boolean enabled(Environment env, VNPayProperties gateway) {
+    static String disabledReason(Environment env, VNPayProperties gateway) {
         String flag = env.getProperty("APP_VNPAY_SANDBOX_RETURN_ENABLED");
         if (flag == null) {
             flag = env.getProperty("app.payment.vnpay.sandbox-return-enabled");
@@ -53,29 +53,36 @@ public class VNPaySandboxConfig {
         String normalizedFlag = flag == null ? "" : flag.trim();
         boolean prodProfile = Arrays.asList(env.getActiveProfiles()).contains("prod");
         if ("false".equalsIgnoreCase(normalizedFlag)) {
-            return false;
+            return "explicitly_disabled";
         }
         if (prodProfile) {
             if (!"true".equalsIgnoreCase(normalizedFlag)) {
-                return false;
+                return "prod_profile_requires_explicit_flag";
             }
         } else if (!normalizedFlag.isEmpty() && !"true".equalsIgnoreCase(normalizedFlag)) {
-            return false;
+            return "invalid_flag_value";
         }
 
         var configured = new Endpoints(env.getProperty("VNPAY_PAY_URL"), env.getProperty("APP_VNPAY_API_URL"));
         // Do not allow a missing variable, a property default or a conflicting override to enable Return.
         if (!SANDBOX.contains(configured)
-                || !configured.equals(new Endpoints(gateway.payUrl(), gateway.apiUrl()))) return false;
+                || !configured.equals(new Endpoints(gateway.payUrl(), gateway.apiUrl()))) {
+            return "sandbox_endpoints_not_matched";
+        }
         try {
             URI redirect = URI.create(gateway.returnUrl());
-            return redirect.getHost() != null && redirect.getUserInfo() == null
+            boolean validRedirect = redirect.getHost() != null && redirect.getUserInfo() == null
                     && redirect.getQuery() == null && redirect.getFragment() == null
                     && ("https".equals(redirect.getScheme()) || "http".equals(redirect.getScheme()))
                     && "/payment/vnpay-return".equals(redirect.getRawPath());
+            return validRedirect ? null : "invalid_return_url";
         } catch (IllegalArgumentException ex) {
-            return false;
+            return "invalid_return_url";
         }
+    }
+
+    static boolean enabled(Environment env, VNPayProperties gateway) {
+        return disabledReason(env, gateway) == null;
     }
 
     static OffsetDateTime resolveSandboxSince(Environment env, OffsetDateTime fallback) {
@@ -132,7 +139,16 @@ public class VNPaySandboxConfig {
     @Bean
     VNPaySandboxVerifier sandboxVerifier(Environment env, VNPayProperties gateway, VNPayPaymentAdapter adapter,
             JpaPaymentRepository payments, JpaMasterOrderRepository orders, OrderPaymentService service) {
-        return new VNPaySandboxVerifier(enabled(env, gateway),
+        String reason = disabledReason(env, gateway);
+        boolean active = reason == null;
+        if (active) {
+            log.info("VNPay sandbox return verification is ENABLED (payUrl={}, returnPath=/payment/vnpay-return)",
+                    gateway.payUrl());
+        } else {
+            log.warn("VNPay sandbox return verification is DISABLED (reason={}, activeProfiles={})",
+                    reason, Arrays.toString(env.getActiveProfiles()));
+        }
+        return new VNPaySandboxVerifier(active,
                 gateway, adapter, payments, orders, service);
     }
 
