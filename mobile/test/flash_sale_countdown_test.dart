@@ -43,6 +43,43 @@ SaleRatings _seededRatings(String serviceId) {
 
 void main() {
   group('FlashSaleCountdown unit tests', () {
+    test('formats 189 days 5 hours as monthsDays with 6 months and 9 remaining days', () {
+      final result = FlashSaleCountdown.fromDuration(
+        const Duration(days: 189, hours: 5),
+      );
+
+      expect(result.mode, FlashSaleCountdownMode.monthsDays);
+      expect(result.months, 6);
+      expect(result.remainingDays, 9);
+      expect(result.days, 189);
+      expect(result.hours, 5);
+    });
+
+    test('uses monthsDays at exact 30-day and 60-day boundaries', () {
+      final m1 = FlashSaleCountdown.fromDuration(const Duration(days: 30));
+      expect(m1.mode, FlashSaleCountdownMode.monthsDays);
+      expect(m1.months, 1);
+      expect(m1.remainingDays, 0);
+      expect(m1.days, 30);
+
+      final m2 = FlashSaleCountdown.fromDuration(const Duration(days: 60));
+      expect(m2.mode, FlashSaleCountdownMode.monthsDays);
+      expect(m2.months, 2);
+      expect(m2.remainingDays, 0);
+      expect(m2.days, 60);
+    });
+
+    test('uses daysOnly below 30 days at 29d 23h 59m 59s', () {
+      final result = FlashSaleCountdown.fromDuration(
+        const Duration(days: 29, hours: 23, minutes: 59, seconds: 59),
+      );
+
+      expect(result.mode, FlashSaleCountdownMode.daysOnly);
+      expect(result.months, 0);
+      expect(result.remainingDays, 29);
+      expect(result.days, 29);
+    });
+
     test('formats 352 hours (14d 16h) as daysOnly with 14 days', () {
       final result = FlashSaleCountdown.fromDuration(const Duration(hours: 352));
 
@@ -121,6 +158,23 @@ void main() {
     });
 
     test('sameDisplayAs compares only visible fields per mode', () {
+      final m6a = FlashSaleCountdown.fromDuration(
+        const Duration(days: 189, hours: 5, seconds: 15),
+      );
+      final m6b = FlashSaleCountdown.fromDuration(
+        const Duration(days: 189, hours: 1, seconds: 2),
+      );
+      final m6c = FlashSaleCountdown.fromDuration(
+        const Duration(days: 188, hours: 23),
+      );
+      final m1 = FlashSaleCountdown.fromDuration(const Duration(days: 30));
+      final d29 = FlashSaleCountdown.fromDuration(
+        const Duration(days: 29, hours: 23),
+      );
+      expect(m6a.sameDisplayAs(m6b), isTrue);
+      expect(m6a.sameDisplayAs(m6c), isFalse);
+      expect(m1.sameDisplayAs(d29), isFalse);
+
       final d14a = FlashSaleCountdown.fromDuration(
         const Duration(days: 14, hours: 16, seconds: 20),
       );
@@ -202,7 +256,39 @@ void main() {
       FlashSaleCountdown.resetServerClock();
     });
 
-    test('isExpired, totalSeconds, and formatCompactLabel work in VI and EN across all modes', () {
+    test('isExpired, totalSeconds, and formatCompactLabel/formatHeaderLabel work in VI and EN across all modes', () {
+      final monthsDays = FlashSaleCountdown.fromDuration(
+        const Duration(days: 189, hours: 5),
+      );
+      expect(monthsDays.isExpired, isFalse);
+      expect(monthsDays.formatCompactLabel(), '6 tháng 9 ngày');
+      expect(monthsDays.formatCompactLabel(languageCode: 'en'), '6mo 9d left');
+      expect(monthsDays.formatHeaderLabel(), 'Còn 6 tháng 9 ngày');
+      expect(
+        monthsDays.formatHeaderLabel(languageCode: 'en'),
+        '6 months 9 days left',
+      );
+
+      final oneMonth = FlashSaleCountdown.fromDuration(const Duration(days: 30));
+      expect(oneMonth.formatCompactLabel(), 'Còn 1 tháng');
+      expect(oneMonth.formatCompactLabel(languageCode: 'en'), '1 month left');
+      expect(oneMonth.formatHeaderLabel(languageCode: 'en'), '1 month left');
+
+      final oneMonthOneDay = FlashSaleCountdown.fromDuration(
+        const Duration(days: 31),
+      );
+      expect(
+        oneMonthOneDay.formatHeaderLabel(languageCode: 'en'),
+        '1 month 1 day left',
+      );
+
+      final twoMonths = FlashSaleCountdown.fromDuration(
+        const Duration(days: 60, hours: 2),
+      );
+      expect(twoMonths.formatCompactLabel(), 'Còn 2 tháng');
+      expect(twoMonths.formatCompactLabel(languageCode: 'en'), '2 months left');
+      expect(twoMonths.formatHeaderLabel(languageCode: 'en'), '2 months left');
+
       final daysOnly = FlashSaleCountdown.fromDuration(
         const Duration(days: 14, hours: 3),
       );
@@ -233,6 +319,30 @@ void main() {
   });
 
   group('FlashSaleSection widget tests', () {
+    testWidgets('shows "6 tháng 9 ngày" when 189 days remain', (
+      tester,
+    ) async {
+      final item = _makeFlashSale(
+        id: 'months-189',
+        endsAt: DateTime.now().add(const Duration(days: 189, hours: 5)),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FlashSaleSection(
+              items: [item],
+              ratings: _seededRatings(item.serviceId),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('6 tháng 9 ngày'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('shows "Còn 14 ngày" and hides 352h when >= 7 days remain', (
       tester,
     ) async {
@@ -415,6 +525,40 @@ void main() {
   });
 
   group('FlashSaleThumbnailBadge widget tests', () {
+    testWidgets('renders discount + monthsDays countdown', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FlashSaleThumbnailBadge(
+              endsAt: DateTime.now().add(const Duration(days: 189, hours: 5)),
+              discountPercent: 23,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('-23%'), findsOneWidget);
+      expect(find.text('6 tháng 9 ngày'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FlashSaleThumbnailBadge(
+              endsAt: DateTime.now().add(const Duration(days: 60, hours: 2)),
+              discountPercent: 20,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('-20%'), findsOneWidget);
+      expect(find.text('Còn 2 tháng'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('renders discount + daysOnly countdown', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

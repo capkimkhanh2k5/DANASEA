@@ -1,0 +1,2 @@
+# Load structured YAML waivers (.trivyignore.yaml) by default across CI/CD Trivy scans.
+ignorefile: .trivyignore.yaml

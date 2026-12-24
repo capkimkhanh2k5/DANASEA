@@ -171,6 +171,7 @@ app:
     public-base-url: ${APP_TRANSACTIONAL_EMAIL_PUBLIC_BASE_URL:https://danasea.tailfc3563.ts.net/}
     capture-sink-email: ${APP_TRANSACTIONAL_EMAIL_CAPTURE_SINK_EMAIL:capture@danasea.vn}
     ops-emails:
+      default: ${APP_TRANSACTIONAL_EMAIL_OPS_DEFAULT:}
       operations: ${APP_TRANSACTIONAL_EMAIL_OPS_OPERATIONS:}
       finance: ${APP_TRANSACTIONAL_EMAIL_OPS_FINANCE:}
       support: ${APP_TRANSACTIONAL_EMAIL_OPS_SUPPORT:}

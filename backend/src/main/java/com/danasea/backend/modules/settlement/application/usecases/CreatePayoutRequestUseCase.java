@@ -1,5 +1,8 @@
 package com.danasea.backend.modules.settlement.application.usecases;
 
+import com.danasea.backend.modules.communication.application.email.EmailRequest;
+import com.danasea.backend.modules.communication.application.email.TransactionalEmailPort;
+import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.operation.domain.models.PayoutRequestStatus;
 import com.danasea.backend.modules.operation.infrastructure.persistence.entities.PayoutRequestJpaEntity;
 import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaPayoutRequestRepository;
@@ -21,7 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -31,6 +36,13 @@ public class CreatePayoutRequestUseCase {
     private final JpaPayoutRequestRepository payoutRequestRepository;
     private final JpaSettlementRepository settlementRepository;
     private final PayoutRequestMapper mapper;
+
+    @Autowired(required = false)
+    private TransactionalEmailPort transactionalEmailPort;
+
+    public void setTransactionalEmailPort(TransactionalEmailPort transactionalEmailPort) {
+        this.transactionalEmailPort = transactionalEmailPort;
+    }
 
     @Autowired
     public CreatePayoutRequestUseCase(
@@ -108,6 +120,32 @@ public class CreatePayoutRequestUseCase {
         entity.setUpdatedAt(now);
 
         PayoutRequestJpaEntity saved = payoutRequestRepository.save(entity);
+
+        if (transactionalEmailPort != null && saved.getId() != null) {
+            BigDecimal amount = saved.getAmount() != null ? saved.getAmount() : BigDecimal.ZERO;
+            BigDecimal remainingAfter = remainingBalance.subtract(amount);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("alertKind", "PAYOUT_REQUESTED");
+            payload.put("payoutRequestId", saved.getId().toString());
+            payload.put("settlementId", settlement.getId().toString());
+            payload.put("vendorId", vendorId.toString());
+            payload.put("amount", amount.doubleValue());
+            payload.put("remainingBalanceAfter", remainingAfter.doubleValue());
+            payload.put("vendorNote", vNote != null ? vNote : "");
+            payload.put("occurredAt", now.toString());
+
+            transactionalEmailPort.enqueue(new EmailRequest(
+                    TransactionalEmailType.OPS_FINANCIAL_ALERT,
+                    "payout:" + saved.getId() + ":requested",
+                    "OPS:FINANCE",
+                    now,
+                    now,
+                    null,
+                    1,
+                    payload
+            ));
+        }
+
         log.info("Vendor {} created payout request #{} for {} VND from settlement #{}",
                 vendorId, saved.getId(), saved.getAmount(), settlement.getId());
 

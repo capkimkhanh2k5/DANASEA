@@ -1,6 +1,9 @@
 package com.danasea.backend.modules.dispute.application.usecases;
 
 import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
+import com.danasea.backend.modules.communication.application.email.EmailRequest;
+import com.danasea.backend.modules.communication.application.email.TransactionalEmailPort;
+import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.dispute.application.services.DisputeWindowService;
 import com.danasea.backend.modules.dispute.application.services.DisputeWindowService.DisputeWindow;
 import com.danasea.backend.modules.dispute.domain.exceptions.DisputePeriodExpiredException;
@@ -24,7 +27,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -39,6 +45,13 @@ public class CreateDisputeUseCase {
 
     @Autowired(required = false)
     private AuditLogInternalApi auditLogInternalApi;
+
+    @Autowired(required = false)
+    private TransactionalEmailPort transactionalEmailPort;
+
+    public void setTransactionalEmailPort(TransactionalEmailPort transactionalEmailPort) {
+        this.transactionalEmailPort = transactionalEmailPort;
+    }
 
     @Transactional
     public DisputeResponse execute(UUID orderId, CreateDisputeRequest request) {
@@ -108,6 +121,34 @@ public class CreateDisputeUseCase {
         entity.setStatus(DisputeStatus.OPEN);
 
         DisputeJpaEntity saved = disputeRepository.save(entity);
+
+        if (transactionalEmailPort != null && saved.getId() != null) {
+            OffsetDateTime now = OffsetDateTime.now();
+            String description = request.description() != null ? request.description().trim() : "";
+            if (description.length() > 400) {
+                description = description.substring(0, 397) + "...";
+            }
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("disputeId", saved.getId().toString());
+            payload.put("orderId", orderId.toString());
+            payload.put("subOrderId", request.subOrderId().toString());
+            payload.put("customerId", customerId.toString());
+            payload.put("reason", request.reason() != null ? request.reason().name() : "");
+            payload.put("description", description);
+            payload.put("evidenceCount", saved.getEvidenceUrls() != null ? saved.getEvidenceUrls().size() : 0);
+            payload.put("occurredAt", now.toString());
+
+            transactionalEmailPort.enqueue(new EmailRequest(
+                    TransactionalEmailType.OPS_DISPUTE_OPENED,
+                    "dispute:" + saved.getId() + ":opened",
+                    "OPS:SUPPORT",
+                    now,
+                    now,
+                    null,
+                    1,
+                    payload
+            ));
+        }
 
         // 10. Ghi Audit Log.
         if (auditLogInternalApi != null) {
