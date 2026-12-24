@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contactErrors, holdState } from '../customerRules.ts';
+import { activeDispute, contactErrors, disputeBlock, holdState } from '../customerRules.ts';
 
 const now = Date.parse('2026-12-01T03:00:00Z');
 test('checkout requires an identified, active hold with a future deadline', () => {
@@ -20,4 +20,19 @@ test('checkout accepts Vietnamese mobiles and international numbers with a count
   const error = (phone: string) => contactErrors('An', phone, 'an@example.org', false).phone;
   for (const phone of ["0312345678", "0512345678", "0712345678", "0812345678", "0912345678", "+84 912 345 678", "+1 (202) 555-0123", "+44 20 7946 0958"]) assert.equal(error(phone), '', phone);
   for (const phone of ["0212345678", "091234567", "09123456789", "+840912345678", "+84212345678", "+849123456789", "84912345678", "12025550123", "+012345678", "+1234567", "+1234567890123456"]) assert.ok(error(phone), phone);
+});
+
+test('disputes follow Vietnam departure time and end after D+7', () => {
+  for (const status of ['PENDING', 'CANCELLED', 'REFUNDED']) assert.equal(disputeBlock(status), 'status');
+  const check = (instant: number) => disputeBlock('CONFIRMED', '2026-12-01', '10:00', instant);
+  assert.equal(check(now - 1), 'early');
+  assert.equal(check(now), undefined);
+  const end = Date.parse('2026-12-09T00:00+07:00');
+  assert.equal(check(end - 1), undefined);
+  assert.equal(check(end), 'expired');
+  assert.equal(disputeBlock('CHECKED_IN', '2026-12-01', '11:00', now), undefined);
+  assert.equal(disputeBlock('COMPLETED'), undefined);
+  assert.equal(activeDispute('OPEN'), true);
+  assert.equal(activeDispute('UNDER_REVIEW'), true);
+  assert.equal(activeDispute('RESOLVED_REJECTED'), false);
 });

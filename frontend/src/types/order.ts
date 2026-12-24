@@ -34,6 +34,7 @@ export interface SubOrderResponse {
   vendorId?: string;
   serviceId: string;
   slotId?: string;
+  departure?: { slotId: string; date: string; startTime: string; endTime: string } | null;
   quantity: number;
   unitPrice: number;
   subtotalAmount: number;

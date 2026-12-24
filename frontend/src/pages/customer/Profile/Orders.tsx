@@ -1,3 +1,5 @@
+import { bookingService } from "../../../services/bookingService";
+import { activeDispute, disputeBlock } from "../../../utils/customerRules";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams, useLocation, Navigate, Link } from "react-router-dom";
@@ -50,6 +52,8 @@ import type {
 } from "../../../types/order";
 import type { ServiceDetailDto } from "../../../types/service";
 import { formatDisplayCode, matchesDisplayCodeOrId } from "../../../utils/displayCode";
+
+import { formatDeparture } from "../../../utils/orderDeparture";
 
 type OrderFilter = "all" | "upcoming" | "pending" | "completed" | "cancelled";
 
@@ -235,17 +239,24 @@ export function Orders() {
         });
       });
 
-      // Load existing customer disputes from backend
-      disputeService.getCustomerDisputes(0, 50).then((pageRes) => {
-        if (pageRes && pageRes.content) {
-          const map: Record<string, DisputeResponse> = {};
-          pageRes.content.forEach((d) => {
-            if (d.subOrderId) map[d.subOrderId] = d;
-          });
-          setSubmittedDisputes((prev) => ({ ...prev, ...map }));
+      // Prefer an active dispute even if an older resolution appears on another page.
+      void (async () => {
+        const map: Record<string, DisputeResponse> = {};
+        let page = 0;
+        let totalPages = 1;
+        while (page < totalPages) {
+          const result = await disputeService.getCustomerDisputes(page, 50);
+          for (const dispute of result.content) {
+            const id = dispute.subOrderId;
+            if (id && (!map[id] || activeDispute(dispute.status))) map[id] = dispute;
+          }
+          page++;
+          if (!result.content.length) break;
+          totalPages = result.totalPages ?? 1;
         }
-      }).catch(() => {
-        // Non-critical, ignore
+        setSubmittedDisputes(map);
+      })().catch(() => {
+        // An incomplete list is not proof of eligibility. The server rechecks on submission.
       });
 
       // Load existing customer reviews from backend
@@ -711,15 +722,51 @@ export function Orders() {
     }
   };
 
-  // Dispute handler
-  const handleOpenDispute = (subOrder: SubOrderResponse) => {
-    setDisputingSubOrder(subOrder);
+  const sendingDispute = useRef(false);
+  const [disputeClock, setDisputeClock] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setDisputeClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function disputeMessage(sub: SubOrderResponse, now?: number) {
+    if (activeDispute(submittedDisputes[sub.id]?.status)) {
+      return isEn ? "A dispute is already under review." : "Khiếu nại đang được xử lý.";
+    }
+    const slot = serviceDetails[sub.serviceId]?.slots?.find(s => s.slotId === sub.slotId);
+    switch (disputeBlock(sub.status, slot?.date ?? sub.slotDate, slot ? slot.startTime : sub.slotTime, now)) {
+      case 'status': return isEn ? "This service status does not allow disputes." : "Trạng thái dịch vụ hiện tại chưa cho phép khiếu nại, kể cả sự cố thanh toán.";
+      case 'early': return isEn ? "Disputes open at departure." : "Bạn có thể khiếu nại từ giờ bắt đầu trải nghiệm.";
+      case 'expired': return isEn ? "The 7-day dispute window has closed." : "Đã quá hạn khiếu nại 7 ngày sau ngày trải nghiệm.";
+    }
+  }
+  const checkingDispute = useRef(false);
+  const handleOpenDispute = async (subOrder: SubOrderResponse, bookingId?: string) => {
+    if (checkingDispute.current) return;
+    let selected = subOrder;
+    if (bookingId && subOrder.slotId && !subOrder.slotDate && !disputeMessage(subOrder)) {
+      checkingDispute.current = true;
+      try {
+        const booking = await bookingService.getBookingDetail(bookingId);
+        const item = booking.items.find(i => i.slotId === subOrder.slotId && i.serviceId === subOrder.serviceId);
+        if (item) selected = { ...subOrder, slotDate: item.bookingDate, slotTime: item.bookingTime };
+      } catch {
+        // Missing booking details do not disqualify the customer. The API checks the actual slot.
+      } finally {
+        checkingDispute.current = false;
+      }
+    }
+    const message = disputeMessage(selected);
+    if (message) return toast.error(message);
+    setDisputingSubOrder(selected);
     setDisputeReason("");
     setDisputeReasonType("SERVICE_NOT_AS_DESCRIBED");
   };
 
   const handleSubmitDispute = async () => {
-    if (!disputingSubOrder || !disputeReason.trim()) return;
+    if (!disputingSubOrder || !disputeReason.trim() || sendingDispute.current) return;
+    const message = disputeMessage(disputingSubOrder);
+    if (message) return toast.error(message);
 
     const parentOrder = orders.find((o) =>
       (o.items || o.subOrders || []).some((sub) => sub.id === disputingSubOrder.id)
@@ -730,6 +777,7 @@ export function Orders() {
     }
 
     try {
+      sendingDispute.current = true;
       setIsSubmittingDispute(true);
       const createdDispute = await disputeService.createDispute(parentOrder.id, {
         subOrderId: disputingSubOrder.id,
@@ -770,6 +818,7 @@ export function Orders() {
       }
       toast.error((isEn ? "Error: " : "Lỗi: ") + msg);
     } finally {
+      sendingDispute.current = false;
       setIsSubmittingDispute(false);
     }
   };
@@ -1311,8 +1360,8 @@ export function Orders() {
                             ? serviceDetail.nameEn
                             : (serviceDetail?.name || subOrder.serviceName || `Dịch vụ #${formatDisplayCode(subOrder.serviceId, 'SRV')}`);
                           const serviceImage = serviceDetail?.imageUrls?.[0] || subOrder.serviceThumbnail || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80";
-                          const matchedSlot = serviceDetail?.slots?.find((s) => s.slotId === subOrder.slotId);
-                          const displaySlotTime = subOrder.slotTime || (matchedSlot ? `${matchedSlot.startTime.slice(0, 5)} - ${matchedSlot.endTime.slice(0, 5)} • ${matchedSlot.date}` : undefined);
+                          const displaySlotTime = formatDeparture(subOrder, isEn);
+                          const blocked = disputeMessage(subOrder, disputeClock);
                           const subOrderStatus = (subOrder.status || "").toUpperCase();
                           const isConfirmed = subOrderStatus === "CONFIRMED";
                           const isCheckedIn = subOrderStatus === "CHECKED_IN";
@@ -1369,17 +1418,10 @@ export function Orders() {
                                         </div>
                                       )}
 
-                                      {displaySlotTime ? (
-                                        <div className="flex items-center gap-1.5 mt-1 text-xs text-sky-700 font-semibold">
-                                          <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                                          <span>{isEn ? "Departure:" : "Khởi hành:"} {displaySlotTime}</span>
-                                        </div>
-                                      ) : subOrder.slotId ? (
-                                        <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-500">
-                                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                          <span>{isEn ? "Departure slot:" : "Ca khởi hành:"} #{formatDisplayCode(subOrder.slotId, 'SLOT')}</span>
-                                        </div>
-                                      ) : null}
+                                      <div className="flex items-center gap-1.5 mt-1 text-xs text-sky-700 font-semibold">
+                                        <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                        <span>{isEn ? "Departure slot:" : "Ca khởi hành:"} {displaySlotTime}</span>
+                                      </div>
                                     </div>
 
                                     <div className="flex flex-col items-end">
@@ -1408,7 +1450,9 @@ export function Orders() {
                                         </span>
                                       ) : (
                                         <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
-                                          {isEn ? "Dispute in progress" : "Đang khiếu nại"}
+                                          {activeDispute(submittedDisputes[subOrder.id].status)
+                                            ? (isEn ? "Dispute in progress" : "Đang khiếu nại")
+                                            : (isEn ? "Dispute resolved" : "Khiếu nại đã xử lý")}
                                         </span>
                                       )
                                     )}
@@ -1452,7 +1496,7 @@ export function Orders() {
                                     )}
 
                                     {/* Support / Dispute action */}
-                                    {submittedDisputes[subOrder.id] ? (
+                                    {submittedDisputes[subOrder.id] && (
                                       submittedDisputes[subOrder.id].status === "RESOLVED_REJECTED" ? (
                                         <span
                                           className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium flex items-center gap-1.5 max-w-md"
@@ -1470,15 +1514,15 @@ export function Orders() {
                                             Đã hoàn {submittedDisputes[subOrder.id].refundPercentage ? `${submittedDisputes[subOrder.id].refundPercentage}%` : ''} tiền dịch vụ
                                           </span>
                                         </span>
-                                      ) : (
-                                        <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1.5">
-                                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                          <span>Đang khiếu nại: {submittedDisputes[subOrder.id].description}</span>
-                                        </span>
-                                      )
+                                      ) : activeDispute(submittedDisputes[subOrder.id].status) ? (
+                                        <span className="text-amber-800 text-xs">{submittedDisputes[subOrder.id].description}</span>
+                                      ) : <span>{isEn ? "Dispute resolved" : "Khiếu nại đã xử lý"}</span>
+                                    )}
+                                    {blocked ? (
+                                      <span className="text-xs text-slate-600">{blocked}</span>
                                     ) : (
                                       <button
-                                        onClick={() => handleOpenDispute(subOrder)}
+                                        onClick={() => handleOpenDispute(subOrder, masterOrder.bookingId)}
                                         className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
                                         type="button"
                                       >
@@ -1608,7 +1652,7 @@ export function Orders() {
                                               Đối tác đề xuất đổi ca
                                             </span>
                                             <span className="text-xs font-bold text-slate-900">
-                                              Ca mới: {vendorOption.bookingDate} ({vendorOption.startTime.slice(0, 5)} - {vendorOption.endTime.slice(0, 5)})
+                                              {isEn ? "New slot:" : "Ca mới:"} {formatDeparture({ slotId: vendorOption.slotId, departure: { ...vendorOption, date: vendorOption.bookingDate } }, isEn)}
                                             </span>
                                           </div>
                                           <p className="text-xs text-slate-700">
@@ -1803,8 +1847,7 @@ export function Orders() {
                         ? itemDetail.nameEn
                         : (itemDetail?.name || item.serviceName || `Dịch vụ #${formatDisplayCode(item.serviceId, 'SRV')}`);
                       const st = (item.status || "").toUpperCase();
-                      const matchedSlot = itemDetail?.slots?.find((s) => s.slotId === item.slotId);
-                      const slotDisplay = item.slotTime || (matchedSlot ? `${matchedSlot.startTime.slice(0, 5)} - ${matchedSlot.endTime.slice(0, 5)} • ${matchedSlot.date}` : undefined);
+                      const slotDisplay = formatDeparture(item, isEn);
 
                       return (
                         <div
@@ -1894,16 +1937,10 @@ export function Orders() {
                       ? serviceDetails[selectedSubOrder.serviceId]?.nameEn
                       : (serviceDetails[selectedSubOrder.serviceId]?.name || selectedSubOrder.serviceName || "Trải nghiệm biển Đà Nẵng")}
                   </h3>
-                  {(() => {
-                    const modalMatchedSlot = serviceDetails[selectedSubOrder.serviceId]?.slots?.find((s) => s.slotId === selectedSubOrder.slotId);
-                    const modalSlotTime = selectedSubOrder.slotTime || (modalMatchedSlot ? `${modalMatchedSlot.startTime.slice(0, 5)} - ${modalMatchedSlot.endTime.slice(0, 5)} • ${modalMatchedSlot.date}` : undefined);
-                    return modalSlotTime ? (
-                      <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-                        <Clock className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                        <span>Ca khởi hành: <strong className="text-slate-900">{modalSlotTime}</strong></span>
-                      </div>
-                    ) : null;
-                  })()}
+                  <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
+                    <Clock className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                    <span>{isEn ? "Departure slot:" : "Ca khởi hành:"} <strong className="text-slate-900">{formatDeparture(selectedSubOrder, isEn)}</strong></span>
+                  </div>
                 </div>
 
                 <button
@@ -2371,6 +2408,7 @@ export function Orders() {
                   {isEn ? "Detailed Description" : "Mô tả chi tiết"}
                 </label>
                 <textarea
+                  maxLength={2000}
                   rows={4}
                   value={disputeReason}
                   onChange={(e) => setDisputeReason(e.target.value)}

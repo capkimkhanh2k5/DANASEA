@@ -13,3 +13,19 @@ export function holdState(hold: { bookingId: string; status: string; holdExpires
   if (hold.status !== 'HOLD' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(hold.bookingId) || !Number.isFinite(deadline)) return 'failed';
   return deadline <= now ? 'expired' : 'ready';
 }
+
+export function activeDispute(status?: string) {
+  return status === 'OPEN' || status === 'UNDER_REVIEW';
+}
+
+export function disputeBlock(status: string, date?: string, time?: string, now = Date.now()) {
+  if (!['CONFIRMED', 'COMPLETED', 'CHECKED_IN', 'NO_SHOW'].includes(status)) return 'status';
+  // PBL6 runs the dispute clock in Asia/Ho_Chi_Minh. Never infer a date from a missing public slot.
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+  const midnight = Date.parse(date + 'T00:00:00+07:00');
+  if (now >= midnight + 8 * 86400000) return 'expired';
+  if (status === 'CHECKED_IN' || status === 'NO_SHOW') return;
+  const start = time && /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(time)
+    ? Date.parse(date + 'T' + time + '+07:00') : midnight;
+  if (now < start) return 'early';
+}
