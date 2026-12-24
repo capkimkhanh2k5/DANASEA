@@ -1,5 +1,7 @@
 package com.danasea.backend.modules.systemconfig.infrastructure.persistence.repositories;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface JpaSystemConfigRepository extends JpaRepository<SystemConfigJpaEntity, UUID> {
     Optional<SystemConfigJpaEntity> findByKey(String key);
+    List<SystemConfigJpaEntity> findByKeyIn(Collection<String> keys);
 
     // A row lock cannot protect an absent key. Serialize writes through commit while allowing ordinary reads.
     @Modifying

@@ -719,16 +719,24 @@ Chính sách hiện tại: khách sửa review trong 7 ngày; chưa cung cấp A
 - [x] POST /api/admin/flash-sales/{id}/activate
 - [x] POST /api/admin/flash-sales/{id}/cancel
 - [x] DELETE /api/admin/flash-sales/{id}
+- [x] GET /api/admin/flash-sales/campaigns
+- [x] POST /api/admin/flash-sales/campaigns
+- [x] GET /api/admin/flash-sales/campaigns/{id}
+- [x] POST /api/admin/flash-sales/campaigns/{id}/activate
+- [x] POST /api/admin/flash-sales/campaigns/{id}/cancel
+- [x] DELETE /api/admin/flash-sales/campaigns/{id}
 
 ### System Configs & Settings — API
 - [x] GET /api/admin/system-configs
 - [x] GET /api/admin/system-configs/{key}
 - [x] PUT /api/admin/system-configs/{key}
+- [x] PUT /api/admin/system-configs/flash-sale-subsidy-policy (lưu cấu hình trợ giá toàn sàn trong một giao dịch)
 - [x] GET /api/admin/system-configs/commission-rules (danh sách quy tắc hoa hồng động theo thứ tự ưu tiên)
 - [x] PUT /api/admin/system-configs/commission-rules/{id} (cập nhật tỷ lệ hoa hồng, thời hạn ưu đãi, trạng thái quy tắc)
 - [x] GET /api/admin/settings
 - [x] GET /api/admin/settings/{key}
 - [x] PUT /api/admin/settings/{key}
+- [x] PUT /api/admin/settings/flash-sale-subsidy-policy
 - [x] GET /api/admin/settings/commission-rules (alias danh sách quy tắc hoa hồng động cho trang Admin Settings)
 - [x] PUT /api/admin/settings/commission-rules/{id} (alias cập nhật quy tắc hoa hồng động cho trang Admin Settings)
 

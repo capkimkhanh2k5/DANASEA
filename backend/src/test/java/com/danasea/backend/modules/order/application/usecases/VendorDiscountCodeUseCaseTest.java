@@ -466,6 +466,78 @@ class VendorDiscountCodeUseCaseTest {
         verify(discountCodeRepository).save(entity);
     }
 
+    @Test
+    @DisplayName("updateVendorDiscountCode clears optional limits when clear flags are true")
+    void updateVendorDiscountCodeClearsOptionalLimits() {
+        DiscountCodeJpaEntity entity = createValidVendorEntity();
+        entity.setMinOrderAmount(new BigDecimal("100000.00"));
+        entity.setMaxDiscountAmount(new BigDecimal("50000.00"));
+        entity.setMaxUsesPerUser(2);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest clearReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, true, true, true);
+        DiscountCodeResponse res = useCase.updateVendorDiscountCode(vendorId, discountId, clearReq);
+
+        assertThat(res.minOrderAmount()).isNull();
+        assertThat(res.maxDiscountAmount()).isNull();
+        assertThat(res.maxUsesPerUser()).isNull();
+    }
+
+    @Test
+    @DisplayName("createVendorDiscountCode succeeds when serviceId belongs to the vendor and preserves isActive=false")
+    void createVendorDiscountCodeAllowsOwnedServiceAndInactiveFlag() {
+        ServiceJpaEntity ownedService = new ServiceJpaEntity();
+        ownedService.setId(serviceId);
+        ownedService.setVendorId(vendorId);
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("OWNEDSVC")).thenReturn(false);
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(ownedService));
+        when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            e.setId(discountId);
+            return e;
+        });
+
+        CreateDiscountCodeRequest req = new CreateDiscountCodeRequest(
+                "OWNEDSVC", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, null, serviceId,
+                DiscountType.FIXED, new BigDecimal("25000.00"), BigDecimal.ZERO, null, 20, 1, null, null, false
+        );
+
+        DiscountCodeResponse res = useCase.createVendorDiscountCode(vendorId, req);
+        assertThat(res.serviceId()).isEqualTo(serviceId);
+        assertThat(res.vendorId()).isEqualTo(vendorId);
+        assertThat(res.isActive()).isFalse();
+    }
+
+    @Test
+    @DisplayName("updateVendorDiscountCode revalidates serviceId on existing vendor discount code")
+    void updateVendorDiscountCodeRevalidatesServiceId() {
+        DiscountCodeJpaEntity entity = createValidVendorEntity();
+        entity.setServiceId(serviceId);
+
+        ServiceJpaEntity ownedService = new ServiceJpaEntity();
+        ownedService.setId(serviceId);
+        ownedService.setVendorId(vendorId);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(ownedService));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest updateReq = new UpdateDiscountCodeRequest(
+                new BigDecimal("15.00"), null, null, null, null, null, null, true
+        );
+        DiscountCodeResponse updated = useCase.updateVendorDiscountCode(vendorId, discountId, updateReq);
+        assertThat(updated.discountValue()).isEqualByComparingTo("15.00");
+
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> useCase.updateVendorDiscountCode(vendorId, discountId, updateReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_SERVICE_INVALID");
+    }
+
     private DiscountCodeJpaEntity createValidVendorEntity() {
         DiscountCodeJpaEntity entity = new DiscountCodeJpaEntity();
         entity.setId(discountId);

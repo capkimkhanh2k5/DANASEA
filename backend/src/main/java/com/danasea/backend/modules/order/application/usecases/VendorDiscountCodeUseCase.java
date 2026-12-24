@@ -107,33 +107,7 @@ public class VendorDiscountCodeUseCase {
             throw new AccessDeniedException("Vendor cannot edit this discount code.");
         }
 
-        if (request.discountValue() != null) {
-            entity.setDiscountValue(request.discountValue());
-        }
-        if (request.minOrderAmount() != null) {
-            entity.setMinOrderAmount(request.minOrderAmount());
-        }
-        if (request.maxDiscountAmount() != null) {
-            entity.setMaxDiscountAmount(request.maxDiscountAmount());
-        }
-        if (request.maxUses() != null) {
-            if (entity.getUsedCount() != null && request.maxUses() < entity.getUsedCount()) {
-                throw new InvalidDiscountException("MAX_USES_LESS_THAN_USED", "Maximum uses cannot be less than reserved or consumed uses.");
-            }
-            entity.setMaxUses(request.maxUses());
-        }
-        if (request.maxUsesPerUser() != null) {
-            entity.setMaxUsesPerUser(request.maxUsesPerUser());
-        }
-        if (request.validFrom() != null) {
-            entity.setValidFrom(request.validFrom());
-        }
-        if (request.validTo() != null) {
-            entity.setValidTo(request.validTo());
-        }
-        if (request.isActive() != null) {
-            entity.setIsActive(request.isActive());
-        }
+        DiscountCodeRules.applyUpdates(entity, request);
 
         validateConfiguration(entity);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);

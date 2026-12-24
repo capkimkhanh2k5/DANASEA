@@ -17,6 +17,7 @@ export interface FlashSaleRecord {
   originalUnitPrice: number | null;
   policyId: string | null;
   createdBy: string;
+  campaignId?: string | null;
   flashSaleCode?: string | null;
   serviceCode?: string | null;
   optionCode?: string | null;
@@ -117,4 +118,46 @@ export interface CreateFlashSalePolicyPayload {
   unitCost: number;
   minimumMargin: number;
   provenance: string;
+}
+
+export interface FlashSaleCampaign {
+  id: string;
+  name: string;
+  scopeType: 'SPECIFIC' | 'CATEGORY' | 'VENDOR' | string;
+  scopeTargetId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface FlashSaleCampaignItemPayload {
+  serviceId: string;
+  optionId: string;
+  unitSubsidy: number;
+  quota: number;
+  budget: number;
+}
+
+export interface CreateFlashSaleCampaignPayload {
+  name: string;
+  scopeType: 'SPECIFIC' | 'CATEGORY' | 'VENDOR';
+  scopeTargetId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  items: FlashSaleCampaignItemPayload[];
+}
+
+export interface AdminFlashSaleCampaignDetail {
+  campaign: FlashSaleCampaign;
+  status: FlashSaleStatus;
+  itemCount: number;
+  enabledCount: number;
+  draftCount: number;
+  cancelledCount: number;
+  totalQuota: number;
+  usedQuota: number;
+  totalBudget: number;
+  consumedBudget: number;
+  items: AdminFlashSaleDetail[];
 }

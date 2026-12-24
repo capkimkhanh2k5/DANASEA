@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Outlet, useLocation, Navigate, Link, useNavigate } from 'react-router-dom';
-import { FlaskConical, Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
+import { Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useAuthHydrated } from '../hooks/useAuthHydrated';
 import { buildUnauthenticatedAuthState } from '../services/sessionEvents';
@@ -335,7 +335,7 @@ export function AdminLayout() {
               </div>
 
               <div className="admin-main-header-right">
-                {demo ? (
+                {demo && (
                   <div className="admin-demo-toggle-cluster">
                     <span
                       className="admin-demo-pill"
@@ -353,17 +353,6 @@ export function AdminLayout() {
                       Tắt
                     </Link>
                   </div>
-                ) : (
-                  isDev && (
-                    <Link
-                      to={`${location.pathname}?demo=1`}
-                      className="admin-demo-toggle-btn admin-demo-toggle-btn--on"
-                      title="Bật chế độ xem trước với dữ liệu mẫu độc lập"
-                    >
-                      <FlaskConical size={14} aria-hidden="true" />
-                      Bật dữ liệu mẫu
-                    </Link>
-                  )
                 )}
 
                 {(location.pathname === '/admin' || location.pathname === '/admin/') && (

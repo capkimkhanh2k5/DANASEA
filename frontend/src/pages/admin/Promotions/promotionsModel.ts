@@ -1,7 +1,21 @@
 import type { DiscountCode, DiscountType } from '../../../types';
+import {
+  getVietnamTodayString,
+  toVietnamDateString,
+  toVietnamEndOfDayIso,
+  toVietnamStartOfDayIso,
+} from '../../../utils/vietnamTime';
+
+export {
+  getVietnamTodayString,
+  toVietnamDateString,
+  toVietnamEndOfDayIso,
+  toVietnamStartOfDayIso,
+};
 
 export type PromotionStatusFilter = 'all' | 'active' | 'inactive' | 'expired' | 'depleted';
 export type PromotionTypeFilter = 'all' | DiscountType;
+export type PromotionTargetScope = 'ALL' | 'CATEGORY';
 
 export function isPromotionExpired(promo: DiscountCode): boolean {
   if (!promo.validTo) return false;
@@ -12,11 +26,26 @@ export function isPromotionDepleted(promo: DiscountCode): boolean {
   return promo.maxUses > 0 && promo.usedCount >= promo.maxUses;
 }
 
+export function isCompensationOrPersonalVoucher(promo: DiscountCode): boolean {
+  return Boolean(
+    promo.compensationDisruptionId || promo.replacementSubOrderId || promo.recipientCustomerId
+  );
+}
+
+export function canAdminEditPromotion(promo: DiscountCode): boolean {
+  return promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
+}
+
+export function canAdminTogglePromotion(promo: DiscountCode): boolean {
+  return !isCompensationOrPersonalVoucher(promo);
+}
+
 export function filterPromotions(
   promotions: DiscountCode[],
   query: string,
   status: PromotionStatusFilter,
-  type: PromotionTypeFilter
+  type: PromotionTypeFilter,
+  categoryFilter: string = 'all'
 ): DiscountCode[] {
   const search = query.trim().toUpperCase();
   return promotions.filter(promo => {
@@ -26,6 +55,19 @@ export function filterPromotions(
       promo.id.toUpperCase().includes(search);
 
     const matchesType = type === 'all' || promo.discountType === type;
+
+    let matchesScope = true;
+    if (categoryFilter === 'global') {
+      matchesScope = !promo.categoryId && promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
+    } else if (categoryFilter === 'category') {
+      matchesScope = Boolean(promo.categoryId);
+    } else if (categoryFilter === 'vendor') {
+      matchesScope = promo.scope === 'VENDOR';
+    } else if (categoryFilter === 'compensation') {
+      matchesScope = isCompensationOrPersonalVoucher(promo);
+    } else if (categoryFilter !== 'all') {
+      matchesScope = promo.categoryId === categoryFilter;
+    }
 
     let matchesStatus = true;
     if (status === 'active') {
@@ -38,36 +80,42 @@ export function filterPromotions(
       matchesStatus = isPromotionDepleted(promo);
     }
 
-    return matchesSearch && matchesType && matchesStatus;
+    return matchesSearch && matchesType && matchesScope && matchesStatus;
   });
 }
 
 export type PromotionFormData = {
   code: string;
+  targetScope: PromotionTargetScope;
+  categoryId: string;
   discountType: DiscountType;
   discountValue: number;
+  minOrderAmount: string;
+  maxDiscountAmount: string;
   maxUses: number;
+  maxUsesPerUser?: string;
   validFrom: string;
   validTo: string;
   isActive: boolean;
 };
 
-/**
- * Lấy ngày hiện tại theo giờ Việt Nam (UTC+7) định dạng YYYY-MM-DD.
- */
-export function getVietnamTodayString(): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return formatter.format(new Date());
+export function parseOptionalMoneyAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+export function parseOptionalPositiveInt(raw?: string | null): number | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isInteger(num) ? num : NaN;
 }
 
 /**
  * Trả về ngày cuối cùng của tháng cho một ngày YYYY-MM-DD bất kỳ.
- * Xử lý chính xác tháng 2 năm nhuận (29 ngày), năm thường (28 ngày), tháng 30 và 31 ngày.
+ * Dùng làm gợi ý mặc định hợp lý khi tạo mới, không khóa chọn ngày ngắn hơn.
  */
 export function getLastDayOfMonth(dateStr: string): string {
   if (!dateStr || !dateStr.includes('-')) return '';
@@ -77,7 +125,6 @@ export function getLastDayOfMonth(dateStr: string): string {
   const month = parseInt(parts[1], 10);
   if (isNaN(year) || isNaN(month) || month < 1 || month > 12) return '';
 
-  // Ngày 0 của tháng kế tiếp trong UTC chính là ngày cuối cùng của tháng hiện tại
   const lastDate = new Date(Date.UTC(year, month, 0));
   const lastDay = lastDate.getUTCDate();
   const monthPadded = String(month).padStart(2, '0');
@@ -87,16 +134,13 @@ export function getLastDayOfMonth(dateStr: string): string {
 
 /**
  * Khi người dùng thay đổi ngày bắt đầu:
- * - Tính lại ngày kết thúc tối thiểu (ngày cuối tháng bắt đầu mới).
- * - Nếu ngày kết thúc hiện tại < ngày tối thiểu, cập nhật thành ngày tối thiểu.
- * - Nếu ngày kết thúc hiện tại đã >= ngày tối thiểu, giữ nguyên giá trị đã chọn.
+ * - Nếu ngày kết thúc hiện tại chưa đặt hoặc nhỏ hơn ngày bắt đầu mới, cập nhật bằng ngày bắt đầu mới.
+ * - Cho phép chọn chương trình ngắn ngày (kể cả trong ngày hoặc cuối tuần 2-3 ngày).
  */
 export function computeNextValidToOnStartChange(newValidFrom: string, currentValidTo: string): string {
   if (!newValidFrom) return currentValidTo;
-  const minEnd = getLastDayOfMonth(newValidFrom);
-  if (!minEnd) return currentValidTo;
-  if (!currentValidTo || currentValidTo < minEnd) {
-    return minEnd;
+  if (!currentValidTo || currentValidTo < newValidFrom) {
+    return newValidFrom;
   }
   return currentValidTo;
 }
@@ -108,26 +152,34 @@ export function validatePromotionForm(data: PromotionFormData): { valid: boolean
   if (!/^[A-Z0-9_-]+$/.test(data.code.trim().toUpperCase())) {
     return { valid: false, error: 'Mã ưu đãi chỉ được chứa chữ hoa, số, dấu gạch ngang hoặc gạch dưới' };
   }
+  if (data.targetScope === 'CATEGORY' && !data.categoryId.trim()) {
+    return { valid: false, error: 'Vui lòng chọn danh mục dịch vụ áp dụng mã ưu đãi' };
+  }
   if (data.discountType === 'PERCENTAGE' && (data.discountValue < 1 || data.discountValue > 100)) {
     return { valid: false, error: 'Mức giảm theo phần trăm phải nằm trong khoảng từ 1% đến 100%' };
   }
   if (data.discountType === 'FIXED' && data.discountValue < 1000) {
     return { valid: false, error: 'Mức giảm cố định tối thiểu là 1.000 VNĐ' };
   }
+  const minOrder = parseOptionalMoneyAmount(data.minOrderAmount);
+  if (minOrder !== null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+    return { valid: false, error: 'Đơn tối thiểu không hợp lệ (phải từ 0 VNĐ trở lên)' };
+  }
+  if (data.discountType === 'PERCENTAGE') {
+    const maxCap = parseOptionalMoneyAmount(data.maxDiscountAmount);
+    if (maxCap !== null && (!Number.isFinite(maxCap) || maxCap < 1000)) {
+      return { valid: false, error: 'Mức giảm tối đa phải từ 1.000 VNĐ trở lên' };
+    }
+  }
   if (data.maxUses < 1) {
     return { valid: false, error: 'Số lượt sử dụng tối đa phải từ 1 lượt trở lên' };
   }
-  if (data.validFrom && data.validTo) {
-    const minEndDate = getLastDayOfMonth(data.validFrom);
-    if (minEndDate && data.validTo < minEndDate) {
-      return {
-        valid: false,
-        error: `Ngày kết thúc tối thiểu phải là ngày cuối cùng của tháng bắt đầu (${minEndDate})`,
-      };
-    }
-    if (new Date(data.validFrom) > new Date(data.validTo)) {
-      return { valid: false, error: 'Thời gian kết thúc phải sau thời gian bắt đầu' };
-    }
+  const perUser = parseOptionalPositiveInt(data.maxUsesPerUser);
+  if (perUser !== null && (!Number.isInteger(perUser) || perUser < 1)) {
+    return { valid: false, error: 'Giới hạn lượt mỗi khách phải là số nguyên từ 1 trở lên' };
+  }
+  if (data.validFrom && data.validTo && data.validTo < data.validFrom) {
+    return { valid: false, error: 'Ngày kết thúc phải từ ngày bắt đầu trở đi' };
   }
   return { valid: true };
 }
@@ -140,6 +192,12 @@ export function savePromotion(
 ): { updatedList: DiscountCode[]; savedItem: DiscountCode | null } {
   if (!demo) return { updatedList: promotions, savedItem: null };
 
+  const minOrderAmount = parseOptionalMoneyAmount(data.minOrderAmount);
+  const maxDiscountAmount =
+    data.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(data.maxDiscountAmount) : null;
+  const maxUsesPerUser = parseOptionalPositiveInt(data.maxUsesPerUser);
+  const resolvedCategoryId = data.targetScope === 'CATEGORY' && data.categoryId.trim() ? data.categoryId.trim() : null;
+
   const now = new Date().toISOString();
   if (editingId) {
     const existing = promotions.find(p => p.id === editingId);
@@ -150,9 +208,12 @@ export function savePromotion(
       code: data.code.trim().toUpperCase(),
       discountType: data.discountType,
       discountValue: Number(data.discountValue),
+      minOrderAmount: minOrderAmount !== null && Number.isFinite(minOrderAmount) ? minOrderAmount : null,
+      maxDiscountAmount: maxDiscountAmount !== null && Number.isFinite(maxDiscountAmount) ? maxDiscountAmount : null,
       maxUses: Number(data.maxUses),
-      validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : existing.validFrom,
-      validTo: data.validTo ? new Date(data.validTo).toISOString() : existing.validTo,
+      maxUsesPerUser: maxUsesPerUser !== null && Number.isInteger(maxUsesPerUser) ? maxUsesPerUser : null,
+      validFrom: data.validFrom ? toVietnamStartOfDayIso(data.validFrom) : existing.validFrom,
+      validTo: data.validTo ? toVietnamEndOfDayIso(data.validTo) : existing.validTo,
       isActive: data.isActive,
       updatedAt: now,
     };
@@ -168,12 +229,16 @@ export function savePromotion(
     code: data.code.trim().toUpperCase(),
     scope: 'GLOBAL',
     vendorId: '',
+    categoryId: resolvedCategoryId,
     discountType: data.discountType,
     discountValue: Number(data.discountValue),
+    minOrderAmount: minOrderAmount !== null && Number.isFinite(minOrderAmount) ? minOrderAmount : null,
+    maxDiscountAmount: maxDiscountAmount !== null && Number.isFinite(maxDiscountAmount) ? maxDiscountAmount : null,
     maxUses: Number(data.maxUses),
     usedCount: 0,
-    validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : now,
-    validTo: data.validTo ? new Date(data.validTo).toISOString() : now,
+    maxUsesPerUser: maxUsesPerUser !== null && Number.isInteger(maxUsesPerUser) ? maxUsesPerUser : null,
+    validFrom: data.validFrom ? toVietnamStartOfDayIso(data.validFrom) : now,
+    validTo: data.validTo ? toVietnamEndOfDayIso(data.validTo) : now,
     isActive: data.isActive,
     createdAt: now,
     updatedAt: now,

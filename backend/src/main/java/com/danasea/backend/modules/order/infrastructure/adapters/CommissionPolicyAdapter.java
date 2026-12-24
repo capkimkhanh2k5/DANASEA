@@ -3,7 +3,11 @@ package com.danasea.backend.modules.order.infrastructure.adapters;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -132,61 +136,60 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
     public FlashSalePricing.Policy resolveFlashSalePolicy(UUID vendorId, UUID serviceId, UUID categoryId) {
         BigDecimal commissionRate = resolveCommissionRate(vendorId, serviceId, categoryId);
 
-        BigDecimal maxSubsidyRatio = null;
-        BigDecimal unitCost = BigDecimal.ZERO;
-        BigDecimal minMargin = BigDecimal.ZERO;
-        UUID policyId = null;
-
-        if (systemConfigRepository != null) {
-            var configOpt = systemConfigRepository.findByKey(PLATFORM_COMMISSION_KEY);
-            if (configOpt.isPresent()) {
-                policyId = configOpt.get().getId();
-            }
-
-            var maxRatioOpt = systemConfigRepository.findByKey(FLASH_SALE_MAX_SUBSIDY_RATIO_KEY);
-            if (maxRatioOpt.isPresent() && maxRatioOpt.get().getValue() != null && !maxRatioOpt.get().getValue().isBlank()) {
-                maxSubsidyRatio = parseRatio(maxRatioOpt.get().getValue().trim());
-            }
-
-            var costOpt = systemConfigRepository.findByKey(FLASH_SALE_UNIT_COST_KEY);
-            if (costOpt.isPresent() && costOpt.get().getValue() != null && !costOpt.get().getValue().isBlank()) {
-                unitCost = parseMoney(costOpt.get().getValue().trim());
-            }
-
-            var marginOpt = systemConfigRepository.findByKey(FLASH_SALE_MIN_MARGIN_KEY);
-            if (marginOpt.isPresent() && marginOpt.get().getValue() != null && !marginOpt.get().getValue().isBlank()) {
-                minMargin = parseMoney(marginOpt.get().getValue().trim());
-            }
-        }
-
-        // Nếu system_configs chưa có FLASH_SALE_MAX_SUBSIDY_RATIO, kiểm tra safety constraints từ policy đã cấu hình
-        if (maxSubsidyRatio == null && policies != null && vendorId != null) {
+        // 1. Ưu tiên chính sách trợ giá riêng cho đối tác nếu đã thiết lập (giữ nguyên commissionRate thống nhất)
+        if (policies != null && vendorId != null) {
             try {
-                var legacyPolicy = policies.latestPolicy(vendorId);
-                if (legacyPolicy != null && legacyPolicy.maximumRatio() != null) {
-                    maxSubsidyRatio = legacyPolicy.maximumRatio();
-                    if (legacyPolicy.unitCost() != null) unitCost = legacyPolicy.unitCost();
-                    if (legacyPolicy.minimumMargin() != null) minMargin = legacyPolicy.minimumMargin();
+                var vendorPolicy = policies.latestPolicy(vendorId);
+                if (vendorPolicy != null && vendorPolicy.maximumRatio() != null) {
+                    String provenance = (vendorPolicy.provenance() != null && !vendorPolicy.provenance().isBlank())
+                            ? vendorPolicy.provenance()
+                            : "VENDOR_POLICY";
+                    return new FlashSalePricing.Policy(
+                            vendorPolicy.id(),
+                            vendorId,
+                            vendorPolicy.version() > 0 ? vendorPolicy.version() : 1,
+                            commissionRate,
+                            vendorPolicy.maximumRatio(),
+                            vendorPolicy.unitCost() != null ? vendorPolicy.unitCost() : BigDecimal.ZERO,
+                            vendorPolicy.minimumMargin() != null ? vendorPolicy.minimumMargin() : BigDecimal.ZERO,
+                            provenance
+                    );
                 }
-            } catch (Exception ignored) {
-                // Policy not configured
+            } catch (FlashSaleException ex) {
+                if (!"COMMISSION_POLICY_MISSING".equals(ex.code())) {
+                    throw ex;
+                }
             }
         }
+
+        Map<String, SystemConfigJpaEntity> configs = systemConfigRepository == null
+                ? Map.of()
+                : systemConfigRepository.findByKeyIn(List.of(
+                        FLASH_SALE_MAX_SUBSIDY_RATIO_KEY, FLASH_SALE_UNIT_COST_KEY, FLASH_SALE_MIN_MARGIN_KEY))
+                        .stream().collect(Collectors.toMap(SystemConfigJpaEntity::getKey, Function.identity()));
+        BigDecimal maxSubsidyRatio = parseRatio(configValue(configs, FLASH_SALE_MAX_SUBSIDY_RATIO_KEY));
+        BigDecimal unitCost = parseMoney(configValue(configs, FLASH_SALE_UNIT_COST_KEY));
+        BigDecimal minMargin = parseMoney(configValue(configs, FLASH_SALE_MIN_MARGIN_KEY));
 
         if (maxSubsidyRatio == null) {
             throw new FlashSaleException("COMMISSION_POLICY_MISSING");
         }
 
         return new FlashSalePricing.Policy(
-                policyId,
+                null,
                 vendorId,
                 1,
                 commissionRate,
                 maxSubsidyRatio,
-                unitCost != null ? unitCost : BigDecimal.ZERO,
-                minMargin != null ? minMargin : BigDecimal.ZERO,
+                unitCost,
+                minMargin,
                 "PLATFORM_CONFIG"
         );
+    }
+
+    private static String configValue(Map<String, SystemConfigJpaEntity> configs, String key) {
+        var config = configs.get(key);
+        return config == null || config.getValue() == null ? "" : config.getValue().trim();
     }
 
     private BigDecimal parseRate(String val) {

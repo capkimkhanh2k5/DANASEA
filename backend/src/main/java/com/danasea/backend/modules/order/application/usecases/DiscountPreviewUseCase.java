@@ -18,6 +18,8 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.presentation.dtos.DiscountPreviewRequest;
 import com.danasea.backend.modules.order.presentation.dtos.DiscountPreviewResponse;
 import com.danasea.backend.modules.order.presentation.dtos.ItemDiscountPreviewResponse;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,8 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,6 +41,12 @@ public class DiscountPreviewUseCase {
     private FlashSaleBookingPort flashSale;
     @Autowired
     public void setFlashSale(FlashSaleBookingPort flashSale) { this.flashSale=flashSale; }
+
+    private JpaServiceRepository serviceRepository;
+    @Autowired(required = false)
+    public void setServiceRepository(JpaServiceRepository serviceRepository) {
+        this.serviceRepository = serviceRepository;
+    }
 
     private final BookingLookupPort bookingLookupPort;
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
@@ -109,19 +119,12 @@ public class DiscountPreviewUseCase {
         DiscountCodeJpaEntity codeEntity = codeOpt.get();
         DiscountCode discountCode = discountCodeMapper.toDomain(codeEntity);
 
-        if (hasFlashSale && !discountCode.isStackableWithFlashSale()) {
-            return DiscountPreviewResponse.invalid(
-                    "FLASH_SALE_VOUCHER_STACKING_NOT_ALLOWED",
-                    messages.get("error.flash_sale_voucher_stacking_not_allowed"),
-                    cleanCode
-            );
-        }
-
         // 3. Đếm số lần user đã sử dụng mã này
         long userUsageCount = discountRedemptionRepository.countByDiscountCodeIdAndCustomerId(codeEntity.getId(), customerId);
 
         // 4. Chuẩn bị danh sách CandidateItem
         List<CandidateItem> candidateItems = new ArrayList<>();
+        Map<UUID, UUID> serviceCategoryCache = new HashMap<>();
         for (BookingOrderView.BookingItemOrderView item : booking.items()) {
             var promotion = flashSale != null ? flashSale.snapshot(item.bookingItemId()).orElse(null) : null;
             BigDecimal rate = promotion != null
@@ -133,13 +136,26 @@ public class DiscountPreviewUseCase {
             if (rate == null) {
                 throw new FlashSaleException("COMMISSION_POLICY_MISSING");
             }
+            UUID categoryId = null;
+            if (serviceRepository != null && item.serviceId() != null) {
+                if (serviceCategoryCache.containsKey(item.serviceId())) {
+                    categoryId = serviceCategoryCache.get(item.serviceId());
+                } else {
+                    categoryId = serviceRepository.findById(item.serviceId())
+                            .map(ServiceJpaEntity::getCategoryId)
+                            .orElse(null);
+                    serviceCategoryCache.put(item.serviceId(), categoryId);
+                }
+            }
             BigDecimal subtotal = item.price().multiply(BigDecimal.valueOf(item.quantity()));
             candidateItems.add(new CandidateItem(
                     item.bookingItemId(),
                     item.vendorId(),
                     item.serviceId(),
                     subtotal,
-                    rate
+                    rate,
+                    categoryId,
+                    promotion != null
             ));
         }
 

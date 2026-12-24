@@ -41,6 +41,9 @@ public class DiscountCodeJpaEntity extends BaseJpaEntity {
     @Column(name = "service_id")
     private UUID serviceId;
 
+    @Column(name = "category_id")
+    private UUID categoryId;
+
     @Column(name = "recipient_customer_id")
     private UUID recipientCustomerId;
 

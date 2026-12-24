@@ -3,6 +3,8 @@ package com.danasea.backend.modules.order.application.usecases;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,12 +14,22 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
+
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -38,6 +50,7 @@ import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeReq
 import com.danasea.backend.modules.order.presentation.dtos.DiscountCodeResponse;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import org.mockito.ArgumentMatcher;
 import org.mockito.ArgumentMatchers;
@@ -51,6 +64,9 @@ class AdminDiscountCodeUseCaseTest {
     @Mock
     private JpaServiceRepository serviceRepository;
 
+    @Mock
+    private JpaCategoryRepository categoryRepository;
+
     private AdminDiscountCodeUseCase useCase;
 
     private UUID discountId;
@@ -59,7 +75,7 @@ class AdminDiscountCodeUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new AdminDiscountCodeUseCase(discountCodeRepository, serviceRepository);
+        useCase = new AdminDiscountCodeUseCase(discountCodeRepository, serviceRepository, categoryRepository);
         discountId = UUID.randomUUID();
         vendorId = UUID.randomUUID();
         serviceId = UUID.randomUUID();
@@ -456,7 +472,7 @@ class AdminDiscountCodeUseCaseTest {
     }
 
     @Test
-    @DisplayName("updateDiscountCode preserves replacement voucher invariants (must remain personal, single-use, PLATFORM FIXED)")
+    @DisplayName("updateDiscountCode blocks editing replacement and personal recipient vouchers completely")
     void updateDiscountCodePreservesReplacementVoucherInvariants() {
         DiscountCodeJpaEntity replacementVoucher = createValidPlatformEntity();
         replacementVoucher.setReplacementSubOrderId(UUID.randomUUID());
@@ -469,14 +485,369 @@ class AdminDiscountCodeUseCaseTest {
 
         when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(replacementVoucher));
 
-        // Attempting to change maxUses to 2 on replacement voucher must fail
         UpdateDiscountCodeRequest reqIncreaseUses = new UpdateDiscountCodeRequest(null, null, null, 2, null, null, null, null);
         assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, reqIncreaseUses))
                 .isInstanceOf(InvalidDiscountException.class)
                 .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT")
-                .hasMessageContaining("Replacement vouchers must remain personal, single-use platform fixed discounts.");
+                .hasMessageContaining("Personal and compensation vouchers cannot be edited.");
+
+        // Also blocks toggling isActive on a personal recipient voucher
+        DiscountCodeJpaEntity personalVoucher = createValidPlatformEntity();
+        personalVoucher.setRecipientCustomerId(UUID.randomUUID());
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(personalVoucher));
+        UpdateDiscountCodeRequest reqToggle = new UpdateDiscountCodeRequest(null, null, null, null, null, null, null, false);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, reqToggle))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT");
 
         verify(discountCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateDiscountCode blocks Admin from editing VENDOR voucher fields, while allowing isActive toggle")
+    void updateDiscountCodeGuardsVendorVoucherEditsAndAllowsToggle() {
+        DiscountCodeJpaEntity vendorVoucher = createValidPlatformEntity();
+        vendorVoucher.setScope(DiscountScope.VENDOR);
+        vendorVoucher.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorVoucher.setVendorId(vendorId);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(vendorVoucher));
+
+        UpdateDiscountCodeRequest editValue = new UpdateDiscountCodeRequest(
+                new BigDecimal("99000.00"), null, null, null, null, null, null, false);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, editValue))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "VENDOR_DISCOUNT_MODIFICATION_FORBIDDEN");
+        verify(discountCodeRepository, never()).save(any());
+
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        UpdateDiscountCodeRequest toggleOnly = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, false);
+        DiscountCodeResponse toggled = useCase.updateDiscountCode(discountId, toggleOnly);
+        assertThat(toggled.isActive()).isFalse();
+        verify(discountCodeRepository).save(vendorVoucher);
+    }
+
+    @Test
+    @DisplayName("updateDiscountCode clears optional limits when clear flags are true")
+    void updateDiscountCodeClearsOptionalLimits() {
+        DiscountCodeJpaEntity entity = createValidPlatformEntity();
+        entity.setMinOrderAmount(new BigDecimal("200000.00"));
+        entity.setMaxDiscountAmount(new BigDecimal("100000.00"));
+        entity.setMaxUsesPerUser(2);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest clearReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, true, true, true);
+        DiscountCodeResponse res = useCase.updateDiscountCode(discountId, clearReq);
+
+        assertThat(res.minOrderAmount()).isNull();
+        assertThat(res.maxDiscountAmount()).isNull();
+        assertThat(res.maxUsesPerUser()).isNull();
+    }
+
+    @Test
+    @DisplayName("createDiscountCode supports PLATFORM categoryId and rejects missing category, category+service conflict, or VENDOR+category")
+    void createDiscountCodeValidatesCategoryScopeRules() {
+        UUID categoryId = UUID.randomUUID();
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("CATBIEN10")).thenReturn(false);
+        when(categoryRepository.existsById(categoryId)).thenReturn(true);
+        when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            e.setId(discountId);
+            return e;
+        });
+
+        CreateDiscountCodeRequest validCatReq = new CreateDiscountCodeRequest(
+                "CATBIEN10",
+                DiscountScope.PLATFORM,
+                DiscountSponsorType.PLATFORM,
+                null,
+                null,
+                DiscountType.PERCENTAGE,
+                new BigDecimal("10.00"),
+                new BigDecimal("300000.00"),
+                new BigDecimal("100000.00"),
+                200,
+                1,
+                null,
+                null,
+                true,
+                categoryId
+        );
+        DiscountCodeResponse created = useCase.createDiscountCode(validCatReq);
+        assertThat(created.categoryId()).isEqualTo(categoryId);
+        assertThat(created.scope()).isEqualTo(DiscountScope.PLATFORM);
+
+        // Missing category in DB -> DISCOUNT_CATEGORY_INVALID
+        UUID missingCatId = UUID.randomUUID();
+        when(discountCodeRepository.existsByCodeIgnoreCase("CATMISSING")).thenReturn(false);
+        when(categoryRepository.existsById(missingCatId)).thenReturn(false);
+        CreateDiscountCodeRequest missingCatReq = new CreateDiscountCodeRequest(
+                "CATMISSING", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, missingCatId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(missingCatReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_INVALID");
+
+        // Both categoryId and serviceId -> DISCOUNT_SCOPE_CONFLICT
+        when(discountCodeRepository.existsByCodeIgnoreCase("CONFLICT1")).thenReturn(false);
+        CreateDiscountCodeRequest conflictReq = new CreateDiscountCodeRequest(
+                "CONFLICT1", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(conflictReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_SCOPE_CONFLICT");
+
+        // VENDOR scope with categoryId -> DISCOUNT_CATEGORY_SCOPE_INVALID
+        when(discountCodeRepository.existsByCodeIgnoreCase("VENDORCAT")).thenReturn(false);
+        CreateDiscountCodeRequest vendorCatReq = new CreateDiscountCodeRequest(
+                "VENDORCAT", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, null,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(vendorCatReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_SCOPE_INVALID");
+    }
+
+    @Test
+    @DisplayName("two-argument constructor succeeds with categoryId when categoryRepository is null and validates serviceId")
+    void twoArgConstructorSkipsCategoryLookupAndValidatesService() {
+        AdminDiscountCodeUseCase twoArgUseCase = new AdminDiscountCodeUseCase(discountCodeRepository, serviceRepository);
+        UUID categoryId = UUID.randomUUID();
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("TWOARG_CAT")).thenReturn(false);
+        when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            e.setId(discountId);
+            return e;
+        });
+
+        CreateDiscountCodeRequest catReq = new CreateDiscountCodeRequest(
+                "TWOARG_CAT", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("25000.00"), BigDecimal.ZERO, null, 100, 1, null, null, false, categoryId
+        );
+        DiscountCodeResponse catRes = twoArgUseCase.createDiscountCode(catReq);
+        assertThat(catRes.categoryId()).isEqualTo(categoryId);
+        assertThat(catRes.isActive()).isFalse();
+
+        ServiceJpaEntity serviceEntity = new ServiceJpaEntity();
+        serviceEntity.setId(serviceId);
+        serviceEntity.setVendorId(vendorId);
+        when(discountCodeRepository.existsByCodeIgnoreCase("TWOARG_SVC")).thenReturn(false);
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+
+        CreateDiscountCodeRequest svcReq = new CreateDiscountCodeRequest(
+                "TWOARG_SVC", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, serviceId,
+                DiscountType.FIXED, new BigDecimal("25000.00"), BigDecimal.ZERO, null, 100, 1, null, null, true
+        );
+        DiscountCodeResponse svcRes = twoArgUseCase.createDiscountCode(svcReq);
+        assertThat(svcRes.serviceId()).isEqualTo(serviceId);
+    }
+
+    @Test
+    @DisplayName("createDiscountCode succeeds with serviceId for PLATFORM scope and owned VENDOR scope")
+    void createDiscountCodeAllowsValidServiceForPlatformAndMatchingVendor() {
+        UUID anotherVendorId = UUID.randomUUID();
+        ServiceJpaEntity serviceEntity = new ServiceJpaEntity();
+        serviceEntity.setId(serviceId);
+        serviceEntity.setVendorId(anotherVendorId);
+
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+        when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            e.setId(discountId);
+            return e;
+        });
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("PLAT_SVC")).thenReturn(false);
+        CreateDiscountCodeRequest platformReq = new CreateDiscountCodeRequest(
+                "PLAT_SVC", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
+                DiscountType.FIXED, new BigDecimal("30000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true
+        );
+        DiscountCodeResponse platformRes = useCase.createDiscountCode(platformReq);
+        assertThat(platformRes.serviceId()).isEqualTo(serviceId);
+        assertThat(platformRes.scope()).isEqualTo(DiscountScope.PLATFORM);
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("VEND_SVC")).thenReturn(false);
+        CreateDiscountCodeRequest vendorReq = new CreateDiscountCodeRequest(
+                "VEND_SVC", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, anotherVendorId, serviceId,
+                DiscountType.FIXED, new BigDecimal("30000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true
+        );
+        DiscountCodeResponse vendorRes = useCase.createDiscountCode(vendorReq);
+        assertThat(vendorRes.serviceId()).isEqualTo(serviceId);
+        assertThat(vendorRes.vendorId()).isEqualTo(anotherVendorId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-5000"})
+    @DisplayName("createDiscountCode rejects non-positive maxDiscountAmount")
+    void createDiscountCodeRejectsNonPositiveMaxDiscountAmount(String invalidCap) {
+        when(discountCodeRepository.existsByCodeIgnoreCase("BADCAP")).thenReturn(false);
+        CreateDiscountCodeRequest req = new CreateDiscountCodeRequest(
+                "BADCAP", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.PERCENTAGE, new BigDecimal("10.00"), BigDecimal.ZERO, new BigDecimal(invalidCap),
+                100, 1, null, null, true
+        );
+
+        assertThatThrownBy(() -> useCase.createDiscountCode(req))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT");
+        verify(discountCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("getDiscountCodes specification builds predicates for all filters and ignores blank or null code")
+    @SuppressWarnings("unchecked")
+    void getDiscountCodesSpecificationBuildsAndOmitsPredicates() {
+        Pageable pageable = PageRequest.of(0, 10);
+        UUID categoryId = UUID.randomUUID();
+        when(discountCodeRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(Page.empty(pageable));
+
+        useCase.getDiscountCodes("  danasea  ", DiscountScope.PLATFORM, vendorId, categoryId, true, pageable);
+        useCase.getDiscountCodes("   ", null, null, null, null, pageable);
+        useCase.getDiscountCodes(null, null, null, null, null, pageable);
+
+        ArgumentCaptor<Specification<DiscountCodeJpaEntity>> specCaptor = ArgumentCaptor.forClass(Specification.class);
+        verify(discountCodeRepository, org.mockito.Mockito.times(3)).findAll(specCaptor.capture(), any(Pageable.class));
+
+        List<Specification<DiscountCodeJpaEntity>> specs = specCaptor.getAllValues();
+
+        // Case 1: all 5 filters present
+        Root<DiscountCodeJpaEntity> rootAll = mock(Root.class);
+        CriteriaQuery<?> queryAll = mock(CriteriaQuery.class);
+        CriteriaBuilder cbAll = mock(CriteriaBuilder.class);
+        Path<String> codePath = mock(Path.class);
+        Path<Object> scopePath = mock(Path.class);
+        Path<Object> vendorPath = mock(Path.class);
+        Path<Object> categoryPath = mock(Path.class);
+        Path<Object> activePath = mock(Path.class);
+        Expression<String> upperExpr = mock(Expression.class);
+        Predicate pLike = mock(Predicate.class);
+        Predicate pScope = mock(Predicate.class);
+        Predicate pVendor = mock(Predicate.class);
+        Predicate pCategory = mock(Predicate.class);
+        Predicate pActive = mock(Predicate.class);
+        Predicate pCombined = mock(Predicate.class);
+
+        doReturn(codePath).when(rootAll).get("code");
+        doReturn(scopePath).when(rootAll).get("scope");
+        doReturn(vendorPath).when(rootAll).get("vendorId");
+        doReturn(categoryPath).when(rootAll).get("categoryId");
+        doReturn(activePath).when(rootAll).get("isActive");
+        when(cbAll.upper(codePath)).thenReturn(upperExpr);
+        when(cbAll.like(upperExpr, "%DANASEA%")).thenReturn(pLike);
+        when(cbAll.equal(scopePath, DiscountScope.PLATFORM)).thenReturn(pScope);
+        when(cbAll.equal(vendorPath, vendorId)).thenReturn(pVendor);
+        when(cbAll.equal(categoryPath, categoryId)).thenReturn(pCategory);
+        when(cbAll.equal(activePath, true)).thenReturn(pActive);
+        when(cbAll.and(any(Predicate[].class))).thenReturn(pCombined);
+
+        Predicate resultAll = specs.get(0).toPredicate(rootAll, queryAll, cbAll);
+        assertThat(resultAll).isSameAs(pCombined);
+        verify(cbAll).and(new Predicate[]{pLike, pScope, pVendor, pCategory, pActive});
+
+        // Case 2: blank code ("   ") and null filters -> 0 predicates
+        Root<DiscountCodeJpaEntity> rootBlank = mock(Root.class);
+        CriteriaQuery<?> queryBlank = mock(CriteriaQuery.class);
+        CriteriaBuilder cbBlank = mock(CriteriaBuilder.class);
+        Predicate pEmptyBlank = mock(Predicate.class);
+        when(cbBlank.and(any(Predicate[].class))).thenReturn(pEmptyBlank);
+
+        Predicate resultBlank = specs.get(1).toPredicate(rootBlank, queryBlank, cbBlank);
+        assertThat(resultBlank).isSameAs(pEmptyBlank);
+        verify(cbBlank).and(new Predicate[0]);
+        verify(cbBlank, never()).like(any(), any(String.class));
+
+        // Case 3: null code and null filters -> 0 predicates
+        Root<DiscountCodeJpaEntity> rootNull = mock(Root.class);
+        CriteriaQuery<?> queryNull = mock(CriteriaQuery.class);
+        CriteriaBuilder cbNull = mock(CriteriaBuilder.class);
+        Predicate pEmptyNull = mock(Predicate.class);
+        when(cbNull.and(any(Predicate[].class))).thenReturn(pEmptyNull);
+
+        Predicate resultNull = specs.get(2).toPredicate(rootNull, queryNull, cbNull);
+        assertThat(resultNull).isSameAs(pEmptyNull);
+        verify(cbNull).and(new Predicate[0]);
+    }
+
+    @ParameterizedTest(name = "updateDiscountCode forbids admin editing {0} on VENDOR voucher")
+    @MethodSource("vendorForbiddenFieldEdits")
+    @DisplayName("updateDiscountCode blocks Admin from editing any forbidden field on VENDOR voucher")
+    void updateDiscountCodeBlocksAllForbiddenVendorFieldEdits(String fieldName, UpdateDiscountCodeRequest forbiddenReq) {
+        DiscountCodeJpaEntity vendorVoucher = createValidPlatformEntity();
+        vendorVoucher.setScope(DiscountScope.VENDOR);
+        vendorVoucher.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorVoucher.setVendorId(vendorId);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(vendorVoucher));
+
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, forbiddenReq))
+                .as("Editing %s on VENDOR voucher should be forbidden", fieldName)
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "VENDOR_DISCOUNT_MODIFICATION_FORBIDDEN");
+        verify(discountCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateDiscountCode allows VENDOR toggle when clear flags are explicitly false and blocks standalone replacement voucher")
+    void updateDiscountCodeAllowsVendorToggleWithFalseClearFlagsAndBlocksReplacementAlone() {
+        DiscountCodeJpaEntity vendorVoucher = createValidPlatformEntity();
+        vendorVoucher.setScope(DiscountScope.VENDOR);
+        vendorVoucher.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorVoucher.setVendorId(vendorId);
+
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(vendorVoucher));
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateDiscountCodeRequest toggleWithFalseFlags = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, false, false, false, false
+        );
+        DiscountCodeResponse res = useCase.updateDiscountCode(discountId, toggleWithFalseFlags);
+        assertThat(res.isActive()).isFalse();
+
+        DiscountCodeJpaEntity replacementOnly = createValidPlatformEntity();
+        replacementOnly.setCompensationDisruptionId(null);
+        replacementOnly.setRecipientCustomerId(null);
+        replacementOnly.setReplacementSubOrderId(UUID.randomUUID());
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(replacementOnly));
+
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, toggleWithFalseFlags))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT")
+                .hasMessageContaining("Personal and compensation vouchers cannot be edited.");
+    }
+
+    private static Stream<Arguments> vendorForbiddenFieldEdits() {
+        OffsetDateTime now = OffsetDateTime.now();
+        return Stream.of(
+                Arguments.of("discountValue", new UpdateDiscountCodeRequest(
+                        new BigDecimal("99000.00"), null, null, null, null, null, null, null, null, null, null)),
+                Arguments.of("minOrderAmount", new UpdateDiscountCodeRequest(
+                        null, new BigDecimal("100000.00"), null, null, null, null, null, null, null, null, null)),
+                Arguments.of("maxDiscountAmount", new UpdateDiscountCodeRequest(
+                        null, null, new BigDecimal("50000.00"), null, null, null, null, null, null, null, null)),
+                Arguments.of("maxUses", new UpdateDiscountCodeRequest(
+                        null, null, null, 200, null, null, null, null, null, null, null)),
+                Arguments.of("maxUsesPerUser", new UpdateDiscountCodeRequest(
+                        null, null, null, null, 3, null, null, null, null, null, null)),
+                Arguments.of("validFrom", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, now.plusDays(1), null, null, null, null, null)),
+                Arguments.of("validTo", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, now.plusDays(10), null, null, null, null)),
+                Arguments.of("clearMinOrderAmount", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, null, null, true, false, false)),
+                Arguments.of("clearMaxDiscountAmount", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, null, null, false, true, false)),
+                Arguments.of("clearMaxUsesPerUser", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, null, null, false, false, true))
+        );
     }
 
     private DiscountCodeJpaEntity createValidPlatformEntity() {

@@ -2,15 +2,23 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { AxiosError, AxiosHeaders } from 'axios';
 import {
+  buildBulkFlashSalePayloads,
   buildDefaultFlashSaleForm,
+  buildEmptyGlobalPolicyForm,
   buildEmptyPolicyForm,
   buildFormFromDetail,
+  computeOptionUnitSubsidy,
   countActionableMissingPolicyCampaigns,
+  enrichEligibleOptions,
+  evaluateBulkOptionCreateStatus,
   evaluateDraftSubmissionGate,
+  filterCampaignDetails,
+  filterEligibleOptionsByScope,
   filterFlashSaleItems,
   formatPackageLabel,
   formatPriceWithUnit,
   getCampaignDisplayCode,
+  getCampaignScopeLabel,
   getEnabledTimeWindowStatus,
   getFinancialUnavailableReason,
   getLifecycleCapabilities,
@@ -23,17 +31,29 @@ import {
   getServiceDisplayCode,
   getTimeWindowMeta,
   groupEligibleOptionsByService,
+  hasEnabledTimeOverlap,
   isoToVnDateTimeLocal,
+  parseGlobalRatioPercent,
+  suggestCampaignName,
+  toGlobalRatioPayload,
+  validateCampaignName,
   validateFlashSaleForm,
+  validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
   vnDateTimeLocalToIso,
+  type BulkOptionPreviewResult,
   type FlashSaleDisplayItem,
 } from '../flashSalesModel.ts';
 import {
   getAdminFlashSaleError,
   translateFlashSaleIssueCode,
 } from '../../../../services/adminFlashSaleService.ts';
-import type { AdminFlashSaleDetail, FlashSaleEligibleOption } from '../../../../types/adminFlashSale.ts';
+import type {
+  AdminFlashSaleCampaignDetail,
+  AdminFlashSaleDetail,
+  FlashSaleEligibleOption,
+  FlashSalePreviewResponse,
+} from '../../../../types/adminFlashSale.ts';
 
 function makeDetail(
   overrides: Partial<AdminFlashSaleDetail['flashSale']> = {},
@@ -258,8 +278,8 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
     const emptyPolicy = buildEmptyPolicyForm('ven-1', null);
     assert.equal(emptyPolicy.ratePercent, '');
     assert.equal(emptyPolicy.maxRatioPercent, '');
-    assert.equal(emptyPolicy.unitCost, '');
-    assert.equal(emptyPolicy.minimumMargin, '');
+    assert.equal(emptyPolicy.unitCost, '0');
+    assert.equal(emptyPolicy.minimumMargin, '0');
     assert.equal(emptyPolicy.provenance, '');
   });
 
@@ -291,7 +311,7 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
     assert.equal(getPreviewFingerprint('srv-1', 'opt-1', '0'), null);
   });
 
-  test('validates vendor policy fields explicitly without hidden defaults', () => {
+  test('validates vendor policy fields without requiring manual reference rate or advanced fields', () => {
     assert.equal(validatePolicyForm(buildEmptyPolicyForm('ven-1', '11.5')).valid, false);
 
     const res = validatePolicyForm({
@@ -305,6 +325,94 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
     assert.equal(res.valid, true);
     assert.equal(res.payload?.rate, 0.115);
     assert.equal(res.payload?.maximumRatio, 0.8);
+
+    const withoutOptional = validatePolicyForm({
+      vendorId: 'ven-1',
+      ratePercent: '',
+      maxRatioPercent: '75',
+      unitCost: '',
+      minimumMargin: '',
+      provenance: 'Thỏa thuận đối tác mới',
+    });
+    assert.equal(withoutOptional.valid, true);
+    assert.equal(withoutOptional.payload?.rate, 0);
+    assert.equal(withoutOptional.payload?.maximumRatio, 0.75);
+    assert.equal(withoutOptional.payload?.unitCost, 0);
+    assert.equal(withoutOptional.payload?.minimumMargin, 0);
+
+    assert.equal(
+      validatePolicyForm({
+        vendorId: 'ven-1',
+        ratePercent: '',
+        maxRatioPercent: '75',
+        unitCost: '',
+        minimumMargin: '',
+        provenance: '',
+      }).valid,
+      false
+    );
+  });
+
+  test('parses, formats as decimal fraction, and validates global subsidy policy config', () => {
+    const emptyGlobal = buildEmptyGlobalPolicyForm();
+    assert.equal(emptyGlobal.maxRatioPercent, '');
+    assert.equal(emptyGlobal.unitCost, '0');
+    assert.equal(emptyGlobal.minimumMargin, '0');
+    assert.equal(validateGlobalSubsidyPolicyForm(emptyGlobal).valid, false);
+
+    const globalDefaultAdvanced = validateGlobalSubsidyPolicyForm({
+      maxRatioPercent: '80',
+      unitCost: '',
+      minimumMargin: '',
+    });
+    assert.equal(globalDefaultAdvanced.valid, true);
+    assert.deepEqual(globalDefaultAdvanced.payload, {
+      maxSubsidyRatio: '0.8000',
+      unitCost: '0',
+      minimumMargin: '0',
+    });
+
+    // parseGlobalRatioPercent handles decimal fraction [0, 1] and percent (1, 100]
+    assert.equal(parseGlobalRatioPercent('0.80'), '80');
+    assert.equal(parseGlobalRatioPercent('0.29'), '29');
+    assert.equal(parseGlobalRatioPercent('1'), '100');
+    assert.equal(parseGlobalRatioPercent('75'), '75');
+    assert.equal(parseGlobalRatioPercent(''), '');
+    assert.equal(parseGlobalRatioPercent('-5'), '');
+
+    // toGlobalRatioPayload always sends decimal fraction so "1%" does not turn into 100% ("1")
+    assert.equal(toGlobalRatioPayload('1'), '0.0100');
+    assert.equal(toGlobalRatioPayload('80'), '0.8000');
+    assert.equal(toGlobalRatioPayload('100'), '1.0000');
+
+    const validGlobal = validateGlobalSubsidyPolicyForm({
+      maxRatioPercent: '1',
+      unitCost: '5000',
+      minimumMargin: '10000',
+    });
+    assert.equal(validGlobal.valid, true);
+    assert.deepEqual(validGlobal.payload, {
+      maxSubsidyRatio: '0.0100',
+      unitCost: '5000',
+      minimumMargin: '10000',
+    });
+
+    assert.equal(
+      validateGlobalSubsidyPolicyForm({
+        maxRatioPercent: '101',
+        unitCost: '0',
+        minimumMargin: '0',
+      }).valid,
+      false
+    );
+    assert.equal(
+      validateGlobalSubsidyPolicyForm({
+        maxRatioPercent: '80',
+        unitCost: '100.123',
+        minimumMargin: '0',
+      }).valid,
+      false
+    );
   });
 });
 
@@ -393,5 +501,315 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
     assert.equal(blockedPolicyRule.canSubmit, false);
 
     assert.ok(getFinancialUnavailableReason('COMMISSION_POLICY_MISSING').includes('chính sách trợ giá'));
+  });
+
+  test('enriches eligible options and filters cleanly across SPECIFIC, CATEGORY, and VENDOR scopes', () => {
+    const rawOptions: FlashSaleEligibleOption[] = [
+      {
+        serviceId: 'srv-1',
+        optionId: 'opt-1',
+        vendorId: 'ven-1',
+        price: 500000,
+        pricingUnit: 'PER_PACKAGE',
+        name: 'Dù lượn Sơn Trà',
+        eligible: true,
+        optionType: 'PRIVATE',
+        optionName: 'Gói tiêu chuẩn',
+      },
+      {
+        serviceId: 'srv-2',
+        optionId: 'opt-2',
+        vendorId: 'ven-2',
+        price: 1200000,
+        pricingUnit: 'PER_PERSON',
+        name: 'Lặn biển Cù Lao Chàm',
+        eligible: true,
+        optionType: 'SHARED',
+        optionName: 'Tour nửa ngày',
+      },
+    ];
+    const serviceInfoMap = new Map([
+      ['srv-1', { name: 'Dù lượn Sơn Trà', vendorId: 'ven-1', categoryId: 'cat-air' }],
+      ['srv-2', { name: 'Lặn biển Cù Lao Chàm', vendorId: 'ven-2', categoryId: 'cat-sea' }],
+    ]);
+    const vendorMap = new Map([
+      ['ven-1', 'Sơn Trà Adventure'],
+      ['ven-2', 'Đà NẵngSea'],
+    ]);
+    const categoryMap = new Map([
+      ['cat-air', 'Trải nghiệm bay'],
+      ['cat-sea', 'Tour biển đảo'],
+    ]);
+
+    const enriched = enrichEligibleOptions(rawOptions, serviceInfoMap, vendorMap, categoryMap);
+    assert.equal(enriched.length, 2);
+    assert.equal(enriched[0].vendorName, 'Sơn Trà Adventure');
+    assert.equal(enriched[0].categoryId, 'cat-air');
+    assert.equal(enriched[0].categoryName, 'Trải nghiệm bay');
+
+    const bySpecific = filterEligibleOptionsByScope(enriched, {
+      scopeMode: 'SPECIFIC',
+      categoryId: '',
+      vendorId: '',
+      query: 'sơn trà',
+    });
+    assert.equal(bySpecific.length, 1);
+    assert.equal(bySpecific[0].optionId, 'opt-1');
+
+    const byCategoryEmpty = filterEligibleOptionsByScope(enriched, {
+      scopeMode: 'CATEGORY',
+      categoryId: '',
+      vendorId: '',
+      query: '',
+    });
+    assert.equal(byCategoryEmpty.length, 0);
+
+    const byCategory = filterEligibleOptionsByScope(enriched, {
+      scopeMode: 'CATEGORY',
+      categoryId: 'cat-sea',
+      vendorId: '',
+      query: '',
+    });
+    assert.equal(byCategory.length, 1);
+    assert.equal(byCategory[0].optionId, 'opt-2');
+
+    const byVendor = filterEligibleOptionsByScope(enriched, {
+      scopeMode: 'VENDOR',
+      categoryId: '',
+      vendorId: 'ven-1',
+      query: '',
+    });
+    assert.equal(byVendor.length, 1);
+    assert.equal(byVendor[0].optionId, 'opt-1');
+  });
+
+  test('computes unit subsidy, detects enabled time overlap, evaluates statuses, and builds bulk payloads', () => {
+    assert.equal(computeOptionUnitSubsidy(500000, 'FIXED', '100000'), 100000);
+    assert.equal(computeOptionUnitSubsidy(500000, 'FIXED', '500000'), null);
+    assert.equal(computeOptionUnitSubsidy(500000, 'PERCENT', '10'), 50000);
+    assert.equal(computeOptionUnitSubsidy(500000, 'PERCENT', '100'), null);
+    assert.equal(computeOptionUnitSubsidy(500000, 'PERCENT', '0'), null);
+
+    const enabledCampaign = makeDetail({
+      id: 'fs-enabled',
+      optionId: 'opt-overlap',
+      status: 'ENABLED',
+      startsAt: '2026-12-01T00:00:00Z',
+      endsAt: '2026-12-05T00:00:00Z',
+    });
+    const draftCampaign = makeDetail({
+      id: 'fs-draft',
+      optionId: 'opt-draft-only',
+      status: 'DRAFT',
+      startsAt: '2026-12-01T00:00:00Z',
+      endsAt: '2026-12-05T00:00:00Z',
+    });
+
+    assert.equal(
+      hasEnabledTimeOverlap('opt-overlap', '2026-12-04T12:00:00Z', '2026-12-06T00:00:00Z', [enabledCampaign]),
+      true
+    );
+    assert.equal(
+      hasEnabledTimeOverlap('opt-overlap', '2026-12-05T00:00:00Z', '2026-12-06T00:00:00Z', [enabledCampaign]),
+      false
+    );
+    assert.equal(
+      hasEnabledTimeOverlap('opt-draft-only', '2026-12-02T00:00:00Z', '2026-12-03T00:00:00Z', [draftCampaign]),
+      false
+    );
+
+    const enriched = enrichEligibleOptions(
+      [
+        {
+          serviceId: 'srv-1',
+          optionId: 'opt-1',
+          vendorId: 'ven-1',
+          price: 500000,
+          pricingUnit: 'PER_PACKAGE',
+          name: 'Dù lượn Sơn Trà',
+          eligible: true,
+        },
+        {
+          serviceId: 'srv-2',
+          optionId: 'opt-2',
+          vendorId: 'ven-2',
+          price: 1000000,
+          pricingUnit: 'PER_PERSON',
+          name: 'Lặn biển',
+          eligible: true,
+        },
+      ],
+      new Map([
+        ['srv-1', { name: 'Dù lượn Sơn Trà', vendorId: 'ven-1', categoryId: 'cat-1' }],
+        ['srv-2', { name: 'Lặn biển', vendorId: 'ven-2', categoryId: 'cat-1' }],
+      ]),
+      new Map([
+        ['ven-1', 'V1'],
+        ['ven-2', 'V2'],
+      ]),
+      new Map([['cat-1', 'Tour']])
+    );
+
+    const validResponse: FlashSalePreviewResponse = {
+      option: enriched[0],
+      estimatedPlatformCost: 0,
+      minimumRetainedMargin: 0,
+      eligible: true,
+      policyProvenance: 'V1',
+      warnings: [],
+      financial: {
+        originalUnitPrice: 500000,
+        quantity: 1,
+        originalAmount: 500000,
+        policyId: 'pol-1',
+        policyVersion: 1,
+        commissionRate: 0.15,
+        commissionAmount: 75000,
+        unitSubsidy: 50000,
+        subsidyAmount: 50000,
+        customerPayable: 450000,
+        vendorReceivable: 425000,
+        platformContribution: 50000,
+        maximumUnitSubsidy: 60000,
+      },
+    };
+
+    const okPreview: BulkOptionPreviewResult = {
+      optionKey: enriched[0].optionKey,
+      unitSubsidy: 50000,
+      budget: 500000,
+      response: validResponse,
+      hasTimeOverlap: false,
+    };
+    const missingPolicyPreview: BulkOptionPreviewResult = {
+      optionKey: enriched[1].optionKey,
+      unitSubsidy: 100000,
+      budget: 1000000,
+      response: null,
+      errorCode: 'COMMISSION_POLICY_MISSING',
+      hasTimeOverlap: false,
+    };
+    const overlapPreview: BulkOptionPreviewResult = {
+      ...okPreview,
+      hasTimeOverlap: true,
+    };
+
+    assert.equal(evaluateBulkOptionCreateStatus(okPreview).canCreate, true);
+    assert.equal(evaluateBulkOptionCreateStatus(okPreview).tone, 'teal');
+    assert.equal(evaluateBulkOptionCreateStatus(missingPolicyPreview).canCreate, true);
+    assert.equal(evaluateBulkOptionCreateStatus(missingPolicyPreview).tone, 'amber');
+    assert.equal(evaluateBulkOptionCreateStatus(overlapPreview).canCreate, false);
+    assert.equal(evaluateBulkOptionCreateStatus(overlapPreview).tone, 'rose');
+
+    const previewMap = new Map<string, BulkOptionPreviewResult>([
+      [enriched[0].optionKey, okPreview],
+      [enriched[1].optionKey, missingPolicyPreview],
+    ]);
+
+    const bulkValid = buildBulkFlashSalePayloads({
+      selectedOptions: enriched,
+      previewsByKey: previewMap,
+      discountMode: 'PERCENT',
+      discountValue: '10',
+      quotaRaw: '10',
+      startsAtLocal: '2026-12-01T08:00',
+      endsAtLocal: '2026-12-05T17:00',
+      nowMs: Date.parse('2026-11-29T12:00:00Z'),
+    });
+    assert.equal(bulkValid.valid, true);
+    assert.equal(bulkValid.items.length, 2);
+    assert.equal(bulkValid.items[0].payload.unitSubsidy, 50000);
+    assert.equal(bulkValid.items[0].payload.budget, 500000);
+    assert.equal(bulkValid.items[1].payload.unitSubsidy, 100000);
+    assert.equal(bulkValid.items[1].payload.budget, 1000000);
+
+    const singleOverride = buildBulkFlashSalePayloads({
+      selectedOptions: [enriched[0]],
+      previewsByKey: previewMap,
+      discountMode: 'PERCENT',
+      discountValue: '10',
+      quotaRaw: '10',
+      startsAtLocal: '2026-12-01T08:00',
+      endsAtLocal: '2026-12-05T17:00',
+      singleBudgetOverrideRaw: '700000',
+      nowMs: Date.parse('2026-11-29T12:00:00Z'),
+    });
+    assert.equal(singleOverride.valid, true);
+    assert.equal(singleOverride.items[0].payload.budget, 700000);
+
+    const blockedOverlap = buildBulkFlashSalePayloads({
+      selectedOptions: [enriched[0]],
+      previewsByKey: new Map([[enriched[0].optionKey, overlapPreview]]),
+      discountMode: 'PERCENT',
+      discountValue: '10',
+      quotaRaw: '10',
+      startsAtLocal: '2026-12-01T08:00',
+      endsAtLocal: '2026-12-05T17:00',
+      nowMs: Date.parse('2026-11-29T12:00:00Z'),
+    });
+    assert.equal(blockedOverlap.valid, false);
+  });
+
+  test('validates, suggests, labels, and filters 2-tier Flash Sale campaigns cleanly', () => {
+    assert.equal(suggestCampaignName('CATEGORY', 'Lặn ngắm san hô', ''), 'Flash Sale Lặn ngắm san hô');
+    assert.equal(suggestCampaignName('VENDOR', '', 'Loca Travel'), 'Flash Sale Loca Travel');
+    assert.equal(suggestCampaignName('SPECIFIC'), 'Flash Sale Đặc Biệt');
+
+    assert.equal(validateCampaignName('   ').valid, false);
+    assert.equal(validateCampaignName('A'.repeat(161)).valid, false);
+    assert.equal(validateCampaignName('Flash Sale Lễ 30/4').valid, true);
+
+    const catMap = new Map([['cat-1', 'Thể thao nước']]);
+    const venMap = new Map([['ven-1', 'Kajin Vina']]);
+
+    const c1: AdminFlashSaleCampaignDetail = {
+      campaign: {
+        id: 'camp-1',
+        name: 'Siêu Sale Cuối Tuần',
+        scopeType: 'CATEGORY',
+        scopeTargetId: 'cat-1',
+        startsAt: '2026-12-26T02:00:00Z',
+        endsAt: '2026-12-29T14:00:00Z',
+        createdBy: 'admin-1',
+        createdAt: '2026-12-24T00:00:00Z',
+      },
+      status: 'DRAFT',
+      itemCount: 1,
+      enabledCount: 0,
+      draftCount: 1,
+      cancelledCount: 0,
+      totalQuota: 10,
+      usedQuota: 0,
+      totalBudget: 250000,
+      consumedBudget: 0,
+      items: [makeDetail({ id: 'fs-1', serviceId: 'srv-1', campaignId: 'camp-1', status: 'DRAFT' })],
+    };
+    const c2: AdminFlashSaleCampaignDetail = {
+      ...c1,
+      campaign: {
+        ...c1.campaign,
+        id: 'camp-2',
+        name: 'Ưu đãi Đối tác Kajin',
+        scopeType: 'VENDOR',
+        scopeTargetId: 'ven-1',
+      },
+      status: 'ENABLED',
+      enabledCount: 1,
+      draftCount: 0,
+      items: [makeDetail({ id: 'fs-2', serviceId: 'srv-2', campaignId: 'camp-2', status: 'ENABLED' })],
+    };
+
+    assert.equal(getCampaignScopeLabel(c1.campaign, catMap, venMap), 'Danh mục: Thể thao nước');
+    assert.equal(getCampaignScopeLabel(c2.campaign, catMap, venMap), 'Đối tác: Kajin Vina');
+
+    assert.equal(filterCampaignDetails([c1, c2], '', 'all', catMap, venMap).length, 2);
+    assert.deepEqual(
+      filterCampaignDetails([c1, c2], '', 'ENABLED', catMap, venMap).map(c => c.campaign.id),
+      ['camp-2']
+    );
+    assert.deepEqual(
+      filterCampaignDetails([c1, c2], 'Thể thao nước', 'all', catMap, venMap).map(c => c.campaign.id),
+      ['camp-1']
+    );
   });
 });

@@ -19,6 +19,7 @@ public class DiscountCodeMapper {
         domain.setSponsorType(entity.getSponsorType());
         domain.setVendorId(entity.getVendorId());
         domain.setServiceId(entity.getServiceId());
+        domain.setCategoryId(entity.getCategoryId());
         domain.setRecipientCustomerId(entity.getRecipientCustomerId());
         domain.setReplacementSubOrderId(entity.getReplacementSubOrderId());
         domain.setCompensationDisruptionId(entity.getCompensationDisruptionId());
@@ -50,6 +51,7 @@ public class DiscountCodeMapper {
         entity.setSponsorType(domain.getSponsorType());
         entity.setVendorId(domain.getVendorId());
         entity.setServiceId(domain.getServiceId());
+        entity.setCategoryId(domain.getCategoryId());
         entity.setRecipientCustomerId(domain.getRecipientCustomerId());
         entity.setReplacementSubOrderId(domain.getReplacementSubOrderId());
         entity.setCompensationDisruptionId(domain.getCompensationDisruptionId());

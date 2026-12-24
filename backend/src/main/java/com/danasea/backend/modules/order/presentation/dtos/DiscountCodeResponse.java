@@ -31,8 +31,37 @@ public record DiscountCodeResponse(
         OffsetDateTime updatedAt,
         UUID recipientCustomerId,
         UUID replacementSubOrderId,
-        UUID compensationDisruptionId
+        UUID compensationDisruptionId,
+        UUID categoryId
 ) {
+    public DiscountCodeResponse(
+            UUID id,
+            String code,
+            DiscountScope scope,
+            DiscountSponsorType sponsorType,
+            UUID vendorId,
+            UUID serviceId,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            BigDecimal minOrderAmount,
+            BigDecimal maxDiscountAmount,
+            Integer maxUses,
+            Integer usedCount,
+            Integer maxUsesPerUser,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            Boolean isActive,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            UUID recipientCustomerId,
+            UUID replacementSubOrderId,
+            UUID compensationDisruptionId
+    ) {
+        this(id, code, scope, sponsorType, vendorId, serviceId, discountType, discountValue,
+                minOrderAmount, maxDiscountAmount, maxUses, usedCount, maxUsesPerUser,
+                validFrom, validTo, isActive, createdAt, updatedAt,
+                recipientCustomerId, replacementSubOrderId, compensationDisruptionId, null);
+    }
     public static DiscountCodeResponse fromEntity(DiscountCodeJpaEntity entity) {
         if (entity == null) {
             return null;
@@ -58,7 +87,8 @@ public record DiscountCodeResponse(
                 entity.getUpdatedAt(),
                 entity.getRecipientCustomerId(),
                 entity.getReplacementSubOrderId(),
-                entity.getCompensationDisruptionId()
+                entity.getCompensationDisruptionId(),
+                entity.getCategoryId()
         );
     }
 
@@ -87,7 +117,8 @@ public record DiscountCodeResponse(
                 domain.getUpdatedAt(),
                 domain.getRecipientCustomerId(),
                 domain.getReplacementSubOrderId(),
-                domain.getCompensationDisruptionId()
+                domain.getCompensationDisruptionId(),
+                domain.getCategoryId()
         );
     }
 }

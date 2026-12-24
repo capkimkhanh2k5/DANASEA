@@ -17,6 +17,7 @@ public class DiscountCode extends BaseDomainModel {
     private DiscountSponsorType sponsorType = DiscountSponsorType.PLATFORM;
     private UUID vendorId;
     private UUID serviceId;
+    private UUID categoryId;
     private UUID recipientCustomerId;
     private UUID replacementSubOrderId;
     private UUID compensationDisruptionId;

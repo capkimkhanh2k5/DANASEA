@@ -1,5 +1,9 @@
 package com.danasea.backend.modules.admin.presentation;
 
+import static com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolicyAdapter.FLASH_SALE_MAX_SUBSIDY_RATIO_KEY;
+import static com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolicyAdapter.FLASH_SALE_MIN_MARGIN_KEY;
+import static com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolicyAdapter.FLASH_SALE_UNIT_COST_KEY;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
@@ -80,6 +84,7 @@ public class AdminSystemConfigController {
     }
 
     public record UpdateConfigRequest(String value, String description) {}
+    public record FlashSaleSubsidyPolicyRequest(String maxSubsidyRatio, String unitCost, String minimumMargin) {}
 
     public record CommissionRuleDto(
             UUID id,
@@ -161,8 +166,28 @@ public class AdminSystemConfigController {
                 .orElseThrow(() -> new AccessDeniedException("Admin identity required"));
 
         boolean auditValues = validateKnownConfig(key, request.value());
+        repository.lockWrites();
+        return ResponseEntity.ok(saveConfig(key, request, auditValues, actorId));
+    }
+
+    @PutMapping("/flash-sale-subsidy-policy")
+    @Transactional
+    public ResponseEntity<List<ConfigDto>> updateFlashSaleSubsidyPolicy(
+            @RequestBody FlashSaleSubsidyPolicyRequest request) {
+        UUID actorId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("Admin identity required"));
+        validateRatio(request.maxSubsidyRatio());
+        validateMoney(request.unitCost());
+        validateMoney(request.minimumMargin());
 
         repository.lockWrites();
+        return ResponseEntity.ok(List.of(
+                saveConfig(FLASH_SALE_MAX_SUBSIDY_RATIO_KEY, new UpdateConfigRequest(request.maxSubsidyRatio(), null), true, actorId),
+                saveConfig(FLASH_SALE_UNIT_COST_KEY, new UpdateConfigRequest(request.unitCost(), null), true, actorId),
+                saveConfig(FLASH_SALE_MIN_MARGIN_KEY, new UpdateConfigRequest(request.minimumMargin(), null), true, actorId)));
+    }
+
+    private ConfigDto saveConfig(String key, UpdateConfigRequest request, boolean auditValues, UUID actorId) {
         Optional<SystemConfigJpaEntity> existingOpt = repository.findByKey(key);
         String previousValue = existingOpt.map(SystemConfigJpaEntity::getValue).orElse(null);
 
@@ -192,7 +217,7 @@ public class AdminSystemConfigController {
             );
         }
 
-        return ResponseEntity.ok(ConfigDto.fromEntity(saved));
+        return ConfigDto.fromEntity(saved);
     }
 
     @GetMapping("/commission-rules")
@@ -413,8 +438,9 @@ public class AdminSystemConfigController {
         }
         try {
             BigDecimal amount = new BigDecimal(val.trim());
-            if (amount.compareTo(BigDecimal.ZERO) < 0) {
-                throw new IllegalArgumentException("Amount must be non-negative");
+            if (amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2
+                    || amount.compareTo(new BigDecimal("99999999999999999.99")) > 0) {
+                throw new IllegalArgumentException("Amount must fit a non-negative value with up to two decimal places");
             }
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid money amount format");

@@ -290,6 +290,57 @@ class HybridFlashSaleStackingTest {
                 .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
     }
 
+    @Test
+    void mixedCartWithFlashSaleAndNormalItem_allowsPlatformVoucherOnNormalItemOnly() {
+        UUID fsItemId = bookingItemId;
+        UUID normalItemId = UUID.randomUUID();
+        UUID normalVendorId = UUID.randomUUID();
+        UUID normalServiceId = UUID.randomUUID();
+        UUID normalSlotId = UUID.randomUUID();
+
+        Snapshot fsSnapshot = sampleFlashSaleSnapshot(); // 650k orig - 50k FS = 600k customerPayable
+        BookingOrderView mixedBooking = new BookingOrderView(
+                bookingId,
+                customerId,
+                "HOLD",
+                new BigDecimal("1000000.00"),
+                OffsetDateTime.now().plusMinutes(15),
+                List.of(
+                        new BookingOrderView.BookingItemOrderView(
+                                fsItemId, vendorId, serviceId, slotId, 1, new BigDecimal("600000.00")),
+                        new BookingOrderView.BookingItemOrderView(
+                                normalItemId, normalVendorId, normalServiceId, normalSlotId, 1, new BigDecimal("400000.00"))
+                )
+        );
+        when(bookingLookup.findBookingForOrder(bookingId)).thenReturn(Optional.of(mixedBooking));
+        when(bookingLookup.findBookingForOrderForUpdate(bookingId)).thenReturn(Optional.of(mixedBooking));
+        when(flashSalePort.hasAllocation(bookingId)).thenReturn(true);
+        when(flashSalePort.snapshot(fsItemId)).thenReturn(Optional.of(fsSnapshot));
+        when(flashSalePort.snapshot(normalItemId)).thenReturn(Optional.empty());
+
+        DiscountCodeJpaEntity platformPromo = new DiscountCodeJpaEntity();
+        platformPromo.setId(UUID.randomUUID());
+        platformPromo.setCode("DANASEA10");
+        platformPromo.setScope(DiscountScope.PLATFORM);
+        platformPromo.setSponsorType(DiscountSponsorType.PLATFORM);
+        platformPromo.setDiscountType(DiscountType.PERCENTAGE);
+        platformPromo.setDiscountValue(new BigDecimal("10"));
+        platformPromo.setIsActive(true);
+        when(discountRepo.findByCodeIgnoreCase("DANASEA10")).thenReturn(Optional.of(platformPromo));
+        when(discountRepo.findByCodeForUpdate("DANASEA10")).thenReturn(Optional.of(platformPromo));
+
+        var preview = discountPreviewUseCase.execute(customerId, new DiscountPreviewRequest(bookingId, "DANASEA10"));
+        assertThat(preview.valid()).isTrue();
+        // 10% applies ONLY to normal 400k item = 40k discount; Flash Sale item stays 600k -> total 960k
+        assertThat(preview.totalDiscountAmount()).isEqualByComparingTo("40000.00");
+        assertThat(preview.finalPayableAmount()).isEqualByComparingTo("960000.00");
+
+        var order = createOrderUseCase.execute(new CreateOrderCommand(customerId, bookingId, "mixed-cart-key", "DANASEA10"));
+        assertThat(order.totalAmount()).isEqualByComparingTo("960000.00");
+        // Total discount = 50k FS subsidy + 40k platform voucher = 90k
+        assertThat(order.discountAmount()).isEqualByComparingTo("90000.00");
+    }
+
     private Snapshot sampleFlashSaleSnapshot() {
         return new Snapshot(
                 new BigDecimal("650000.00"), 1, new BigDecimal("650000.00"),

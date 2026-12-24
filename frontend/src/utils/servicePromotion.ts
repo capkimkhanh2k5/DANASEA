@@ -77,7 +77,7 @@ function evaluateVendorVoucher(
   const isEligibleForSingleUnit = effectivePrice >= minOrder;
   let singleUnitDiscount = 0;
   if (isEligibleForSingleUnit && effectivePrice > 0) {
-    singleUnitDiscount = isPercent ? Math.round((effectivePrice * value) / 100) : value;
+    singleUnitDiscount = isPercent ? (effectivePrice * value) / 100 : value;
     if (maxCap !== null) {
       singleUnitDiscount = Math.min(singleUnitDiscount, maxCap);
     }
@@ -86,7 +86,7 @@ function evaluateVendorVoucher(
 
   const estimatedAfterVoucherPrice =
     isEligibleForSingleUnit && singleUnitDiscount > 0 && effectivePrice - singleUnitDiscount > 0
-      ? Math.round(effectivePrice - singleUnitDiscount)
+      ? Math.ceil(effectivePrice - singleUnitDiscount)
       : null;
 
   const valueTag = isPercent ? `-${Math.round(value)}%` : `-${formatCompactVnd(value)}`;
