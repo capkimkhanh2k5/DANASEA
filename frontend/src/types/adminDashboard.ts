@@ -50,6 +50,13 @@ export interface AdminDashboardResponse {
   completionRate: number;   // Completed rate (%)
   cancellationRate: number; // Cancellation rate (%)
   vendorBadgeDistribution?: Record<string, number>;
+  paymentProviderCounts?: Record<string, number>;
+  paymentProviderAmounts?: Record<string, number>;
+  totalPaymentAttempts?: number;
+  failedPaymentCount?: number;
+  paymentFailureRate?: number;
+  expiredHoldCount?: number;
+  pendingRiskCasesCount?: number;
   alerts: ReportAlertDto[]; // Real-time anomaly alerts
 }
 

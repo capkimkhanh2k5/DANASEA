@@ -7,6 +7,10 @@ import {
   type BookingMetric,
   type RevenueMetric,
 } from '../dashboardModel.ts';
+import {
+  parseAdminDashboardOverview,
+  parseFlashSaleSummary,
+} from '../dashboardData.ts';
 
 describe('Admin Dashboard Calculations — Date Ranges & Zero State (Scenario 1 & 3)', () => {
   test('getDateRange(7) generates exactly 7 days ending at target date', () => {
@@ -506,6 +510,53 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
     assert.equal(data.topVendors?.[0].slotOccupancyRate, 96);
     assert.equal(data.topVendors?.[0].cancellationRate, 30);
     assert.equal(data.topVendors?.[0].severity, 'WARNING');
+  });
+
+  test('Phase 4 parses paymentTelemetry and flashSaleSummary cleanly from Admin APIs', () => {
+    const overview = parseAdminDashboardOverview({
+      collectedCash: 12_000_000,
+      totalRefunds: 500_000,
+      inProgressOrders: 4,
+      activeVendors: 6,
+      activeServices: 20,
+      pendingRefunds: 1,
+      paymentProviderCounts: { VNPAY: 12, PAYPAL: 4, MOMO: 4 },
+      paymentProviderAmounts: { VNPAY: 7_200_000, PAYPAL: 3_600_000, MOMO: 1_200_000 },
+      totalPaymentAttempts: 25,
+      failedPaymentCount: 5,
+      paymentFailureRate: 20.0,
+      expiredHoldCount: 6,
+      pendingRiskCasesCount: 3,
+      alerts: [],
+    });
+
+    assert.equal(overview.paymentTelemetry.totalAttempts, 25);
+    assert.equal(overview.paymentTelemetry.failedCount, 5);
+    assert.equal(overview.paymentTelemetry.failureRate, 20);
+    assert.equal(overview.paymentTelemetry.expiredHoldCount, 6);
+    assert.equal(overview.paymentTelemetry.pendingRiskCasesCount, 3);
+    assert.equal(overview.paymentTelemetry.providerBreakdown.length, 3);
+    assert.equal(overview.paymentTelemetry.providerBreakdown[0].provider, 'VNPAY');
+    assert.equal(overview.paymentTelemetry.providerBreakdown[0].sharePercent, 60);
+
+    const flashSummary = parseFlashSaleSummary([
+      {
+        flashSale: { status: 'ENABLED', quota: 100, budget: 5_000_000 },
+        usage: { consumedQuantity: 70, reservedQuantity: 10, consumedBudget: 3_500_000 },
+      },
+      {
+        flashSale: { status: 'DRAFT', quota: 50, budget: 2_000_000 },
+        usage: { consumedQuantity: 0, reservedQuantity: 0, consumedBudget: 0 },
+      },
+    ]);
+
+    assert.equal(flashSummary.activeCount, 1);
+    assert.equal(flashSummary.draftCount, 1);
+    assert.equal(flashSummary.activeQuota, 100);
+    assert.equal(flashSummary.consumedQuantity, 70);
+    assert.equal(flashSummary.reservedQuantity, 10);
+    assert.equal(flashSummary.sellThroughRate, 70);
+    assert.equal(flashSummary.budgetUtilizationRate, 70);
   });
 });
 

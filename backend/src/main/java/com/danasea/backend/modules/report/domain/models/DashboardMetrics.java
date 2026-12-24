@@ -27,6 +27,13 @@ public final class DashboardMetrics {
     private final long activeVendors;
     private final long activeServices;
     private final long pendingRefunds;
+    private Map<String, Long> paymentProviderCounts = java.util.Collections.emptyMap();
+    private Map<String, BigDecimal> paymentProviderAmounts = java.util.Collections.emptyMap();
+    private long totalPaymentAttempts;
+    private long failedPaymentCount;
+    private double paymentFailureRate;
+    private long expiredHoldCount;
+    private long pendingRiskCasesCount;
 
     public DashboardMetrics(
             BigDecimal totalRevenue,
@@ -232,6 +239,58 @@ public final class DashboardMetrics {
                 activeVendors,
                 activeServices,
                 pendingRefunds);
+    }
+
+    public DashboardMetrics withDomainTelemetry(
+            Map<String, Long> paymentProviderCounts,
+            Map<String, BigDecimal> paymentProviderAmounts,
+            long totalPaymentAttempts,
+            long failedPaymentCount,
+            double paymentFailureRate,
+            long expiredHoldCount,
+            long pendingRiskCasesCount) {
+        this.paymentProviderCounts =
+                paymentProviderCounts == null
+                        ? java.util.Collections.emptyMap()
+                        : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(paymentProviderCounts));
+        this.paymentProviderAmounts =
+                paymentProviderAmounts == null
+                        ? java.util.Collections.emptyMap()
+                        : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(paymentProviderAmounts));
+        this.totalPaymentAttempts = Math.max(0L, totalPaymentAttempts);
+        this.failedPaymentCount = Math.max(0L, failedPaymentCount);
+        this.paymentFailureRate = Math.max(0.0, Math.min(100.0, paymentFailureRate));
+        this.expiredHoldCount = Math.max(0L, expiredHoldCount);
+        this.pendingRiskCasesCount = Math.max(0L, pendingRiskCasesCount);
+        return this;
+    }
+
+    public Map<String, Long> getPaymentProviderCounts() {
+        return paymentProviderCounts;
+    }
+
+    public Map<String, BigDecimal> getPaymentProviderAmounts() {
+        return paymentProviderAmounts;
+    }
+
+    public long getTotalPaymentAttempts() {
+        return totalPaymentAttempts;
+    }
+
+    public long getFailedPaymentCount() {
+        return failedPaymentCount;
+    }
+
+    public double getPaymentFailureRate() {
+        return paymentFailureRate;
+    }
+
+    public long getExpiredHoldCount() {
+        return expiredHoldCount;
+    }
+
+    public long getPendingRiskCasesCount() {
+        return pendingRiskCasesCount;
     }
 
     public Map<String, Long> getVendorBadgeDistribution() {

@@ -328,6 +328,14 @@ public class GetVendorBreakdownReportUseCase {
         BigDecimal totalNetPayout =
                 totalCollectedCash.subtract(totalCommission).subtract(totalRefunds);
 
+        long earlyDispatchedCount =
+                reportDataPort.countEarlyDispatchedSubOrders(vendorId, timeRange);
+        long noShowDenom = checkedInCount + noShowCount;
+        double noShowRate =
+                (noShowDenom <= 0L || noShowCount <= 0L)
+                        ? 0.0
+                        : Math.min(100.0, Math.round((noShowCount * 1000.0) / noShowDenom) / 10.0);
+
         Summary summary =
                 new Summary(
                         totalGmv,
@@ -341,7 +349,9 @@ public class GetVendorBreakdownReportUseCase {
                         checkedInCount,
                         noShowCount,
                         allPaidOrders.size(),
-                        cancelledOrderCount);
+                        cancelledOrderCount,
+                        noShowRate,
+                        earlyDispatchedCount);
 
         return new VendorBreakdownResponse(
                 summary, serviceBreakdown, shiftBuckets, hourlySlots, timeRange);

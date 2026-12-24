@@ -352,3 +352,45 @@ export function buildCashflowWaterfallSummary(
     netAfterDeductions,
   };
 }
+
+/**
+ * Compute coastal tour No-Show rate (%) safely over check-in + no-show finalized departures.
+ */
+export function computeNoShowRate(checkedInCount: number, noShowCount: number): number {
+  const checkedIn = Math.max(0, Number(checkedInCount) || 0);
+  const noShow = Math.max(0, Number(noShowCount) || 0);
+  const denom = checkedIn + noShow;
+  if (denom <= 0 || noShow <= 0) return 0;
+  return Math.min(100, Math.round((noShow / denom) * 1000) / 10);
+}
+
+/**
+ * Verify 0 VND reconciliation diff across Dashboard, /vendor/analytics, and /vendor/revenue.
+ */
+export function reconcileCrossScreenRevenue(input: {
+  revenueReportItems: readonly RevenueReportItemDto[];
+  breakdownCollectedCash: number;
+  breakdownNetPayout: number;
+}): {
+  reportCollectedCash: number;
+  reportNetPayout: number;
+  collectedDiff: number;
+  netDiff: number;
+  isReconciled: boolean;
+} {
+  const reportCollectedCash = Math.round(
+    input.revenueReportItems.reduce((sum, item) => sum + (Number(item.collectedCash) || 0), 0),
+  );
+  const reportNetPayout = Math.round(
+    input.revenueReportItems.reduce((sum, item) => sum + (Number(item.netVendorPayout) || 0), 0),
+  );
+  const collectedDiff = Math.abs(reportCollectedCash - Math.round(Number(input.breakdownCollectedCash) || 0));
+  const netDiff = Math.abs(reportNetPayout - Math.round(Number(input.breakdownNetPayout) || 0));
+  return {
+    reportCollectedCash,
+    reportNetPayout,
+    collectedDiff,
+    netDiff,
+    isReconciled: collectedDiff === 0 && netDiff === 0,
+  };
+}

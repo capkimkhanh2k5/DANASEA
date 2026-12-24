@@ -223,5 +223,120 @@ class GetVendorBreakdownReportUseCaseTest {
         assertThat(breakdown.serviceBreakdown()).hasSize(1);
         assertThat(breakdown.serviceBreakdown().get(0).occupancyRate()).isEqualTo(0.0);
         assertThat(breakdown.serviceBreakdown().get(0).conversionRate()).isEqualTo(0.0);
+        assertThat(breakdown.summary().noShowRate()).isEqualTo(0.0);
+        assertThat(breakdown.summary().earlyDispatchedCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("Tính chính xác tỷ lệ No-Show và số đơn điều phối đi sớm FIFO")
+    void shouldComputeNoShowRateAndEarlyDispatchedCount() {
+        TimeRange range = TimeRange.of(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 7));
+        UUID srv = UUID.randomUUID();
+        UUID slotId = UUID.randomUUID();
+        OffsetDateTime dt =
+                LocalDate.of(2026, 10, 3).atTime(9, 0).atZone(zone).toOffsetDateTime();
+
+        when(reportDataPort.findServicesByVendor(vendorId))
+                .thenReturn(
+                        List.of(
+                                new ServiceRecord(
+                                        srv,
+                                        vendorId,
+                                        "Moto nước",
+                                        ServiceStatus.PUBLISHED,
+                                        10,
+                                        null,
+                                        10)));
+        List<SubOrderRecord> orders =
+                List.of(
+                        new SubOrderRecord(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                vendorId,
+                                srv,
+                                slotId,
+                                1,
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(0.1),
+                                BigDecimal.valueOf(50_000),
+                                BigDecimal.valueOf(450_000),
+                                SubOrderStatus.CHECKED_IN,
+                                dt,
+                                dt),
+                        new SubOrderRecord(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                vendorId,
+                                srv,
+                                slotId,
+                                1,
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(0.1),
+                                BigDecimal.valueOf(50_000),
+                                BigDecimal.valueOf(450_000),
+                                SubOrderStatus.COMPLETED,
+                                dt,
+                                dt),
+                        new SubOrderRecord(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                vendorId,
+                                srv,
+                                slotId,
+                                1,
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(0.1),
+                                BigDecimal.valueOf(50_000),
+                                BigDecimal.valueOf(450_000),
+                                SubOrderStatus.CHECKED_IN,
+                                dt,
+                                dt),
+                        new SubOrderRecord(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                vendorId,
+                                srv,
+                                slotId,
+                                1,
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.valueOf(0.1),
+                                BigDecimal.valueOf(50_000),
+                                BigDecimal.valueOf(450_000),
+                                SubOrderStatus.NO_SHOW,
+                                dt,
+                                dt));
+        when(reportDataPort.findSubOrders(range, vendorId)).thenReturn(orders);
+        ReportFinancialTestFixtures.paidOrders(reportDataPort, orders);
+        lenient()
+                .when(reportDataPort.findRefunds(range, vendorId))
+                .thenReturn(Collections.emptyList());
+        lenient()
+                .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                .thenReturn(Collections.emptyList());
+        when(reportDataPort.findServiceSlots(range, vendorId))
+                .thenReturn(
+                        List.of(
+                                new ServiceSlotRecord(
+                                        slotId,
+                                        srv,
+                                        vendorId,
+                                        LocalDate.of(2026, 10, 3),
+                                        LocalTime.of(9, 0),
+                                        LocalTime.of(10, 0),
+                                        10,
+                                        4,
+                                        SlotStatus.OPEN)));
+        when(reportDataPort.countEarlyDispatchedSubOrders(vendorId, range)).thenReturn(2L);
+
+        VendorBreakdownResponse breakdown = breakdownUseCase.execute(vendorId, range);
+
+        assertThat(breakdown.summary().checkedInCount()).isEqualTo(3L);
+        assertThat(breakdown.summary().noShowCount()).isEqualTo(1L);
+        assertThat(breakdown.summary().noShowRate()).isEqualTo(25.0);
+        assertThat(breakdown.summary().earlyDispatchedCount()).isEqualTo(2L);
     }
 }

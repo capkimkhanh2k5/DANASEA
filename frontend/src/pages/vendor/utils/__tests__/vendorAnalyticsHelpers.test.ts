@@ -6,7 +6,9 @@ import {
   buildContinuousDailyTrend,
   buildRatingDistribution5To1,
   clampOccupancyRate,
+  computeNoShowRate,
   parseTimeToMinutes,
+  reconcileCrossScreenRevenue,
   resolveServiceRevenueChart,
 } from "../vendorAnalyticsHelpers.ts";
 
@@ -171,5 +173,57 @@ describe("vendorAnalyticsHelpers — Phase 3 rating bars, service breakdown mode
     assert.equal(summary.netAfterDeductions, 15_300_000);
     assert.equal(summary.steps[5].barValue, 4_500_000);
     assert.equal(summary.steps[6].barValue, 10_800_000);
+  });
+});
+
+describe("vendorAnalyticsHelpers — Phase 4 No-Show rate & cross-screen 0 VND reconciliation", () => {
+  it("computeNoShowRate calculates accurate clamped [0, 100]% rates and safe zero denominators", () => {
+    assert.equal(computeNoShowRate(0, 0), 0);
+    assert.equal(computeNoShowRate(10, 0), 0);
+    assert.equal(computeNoShowRate(3, 1), 25);
+    assert.equal(computeNoShowRate(9, 1), 10);
+    assert.equal(computeNoShowRate(0, 5), 100);
+  });
+
+  it("reconcileCrossScreenRevenue guarantees 0 VND diff across Revenue report & Breakdown SSOT", () => {
+    const items = [
+      {
+        periodKey: "2026-10-01",
+        gmv: 5_000_000,
+        discountAmount: 200_000,
+        collectedCash: 4_800_000,
+        refunds: 300_000,
+        platformCommission: 450_000,
+        netVendorPayout: 4_050_000,
+        orderCount: 8,
+      },
+      {
+        periodKey: "2026-10-02",
+        gmv: 7_000_000,
+        discountAmount: 0,
+        collectedCash: 7_000_000,
+        refunds: 0,
+        platformCommission: 700_000,
+        netVendorPayout: 6_300_000,
+        orderCount: 12,
+      },
+    ];
+
+    const ok = reconcileCrossScreenRevenue({
+      revenueReportItems: items,
+      breakdownCollectedCash: 11_800_000,
+      breakdownNetPayout: 10_350_000,
+    });
+    assert.equal(ok.collectedDiff, 0);
+    assert.equal(ok.netDiff, 0);
+    assert.equal(ok.isReconciled, true);
+
+    const drift = reconcileCrossScreenRevenue({
+      revenueReportItems: items,
+      breakdownCollectedCash: 11_799_000,
+      breakdownNetPayout: 10_350_000,
+    });
+    assert.equal(drift.collectedDiff, 1_000);
+    assert.equal(drift.isReconciled, false);
   });
 });

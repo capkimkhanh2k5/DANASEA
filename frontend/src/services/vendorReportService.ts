@@ -66,6 +66,8 @@ export interface VendorBreakdownSummaryDto {
   noShowCount: number;
   paidOrderCount: number;
   cancelledOrderCount: number;
+  noShowRate?: number;
+  earlyDispatchedCount?: number;
 }
 
 export interface ServiceBreakdownItemDto {

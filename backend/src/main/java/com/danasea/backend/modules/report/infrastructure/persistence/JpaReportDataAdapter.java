@@ -1,5 +1,8 @@
 package com.danasea.backend.modules.report.infrastructure.persistence;
 
+import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiAssessmentCaseJpaEntity;
+import com.danasea.backend.modules.booking.domain.models.BookingStatus;
+import com.danasea.backend.modules.booking.infrastructure.persistence.entities.BookingJpaEntity;
 import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
@@ -465,6 +468,72 @@ public class JpaReportDataAdapter implements ReportDataPort {
                 entityManager
                         .createQuery(jpql, Long.class)
                         .setParameter("status", RefundStatus.PENDING)
+                        .getSingleResult();
+        return total != null ? total : 0L;
+    }
+
+    @Override
+    public List<PaymentRecord> findAllPayments(TimeRange timeRange) {
+        String jpql =
+                "SELECT p FROM PaymentJpaEntity p "
+                        + "WHERE p.createdAt >= :start AND p.createdAt < :end";
+        List<PaymentJpaEntity> entities =
+                entityManager
+                        .createQuery(jpql, PaymentJpaEntity.class)
+                        .setParameter("start", timeRange.getStartDateTime())
+                        .setParameter("end", timeRange.getEndExclusiveDateTime())
+                        .getResultList();
+        return entities.stream().map(this::toPaymentRecord).toList();
+    }
+
+    @Override
+    public long countExpiredHolds(TimeRange timeRange) {
+        String jpql =
+                "SELECT COUNT(b) FROM BookingJpaEntity b "
+                        + "WHERE b.holdExpiresAt IS NOT NULL "
+                        + "AND b.createdAt >= :start AND b.createdAt < :end "
+                        + "AND ((b.status IN (:holdStatus, :pendingStatus) AND b.holdExpiresAt < :now) "
+                        + "OR (b.status = :cancelledStatus AND b.holdExpiresAt <= b.updatedAt))";
+        Long total =
+                entityManager
+                        .createQuery(jpql, Long.class)
+                        .setParameter("start", timeRange.getStartDateTime())
+                        .setParameter("end", timeRange.getEndExclusiveDateTime())
+                        .setParameter("holdStatus", BookingStatus.HOLD)
+                        .setParameter("pendingStatus", BookingStatus.PENDING_PAYMENT)
+                        .setParameter("cancelledStatus", BookingStatus.CANCELLED)
+                        .setParameter("now", java.time.OffsetDateTime.now())
+                        .getSingleResult();
+        return total != null ? total : 0L;
+    }
+
+    @Override
+    public long countPendingAiRiskCases() {
+        String jpql =
+                "SELECT COUNT(a) FROM AiAssessmentCaseJpaEntity a "
+                        + "WHERE a.status = :status";
+        Long total =
+                entityManager
+                        .createQuery(jpql, Long.class)
+                        .setParameter("status", "NEEDS_REVIEW")
+                        .getSingleResult();
+        return total != null ? total : 0L;
+    }
+
+    @Override
+    public long countEarlyDispatchedSubOrders(UUID vendorId, TimeRange timeRange) {
+        String jpql =
+                "SELECT COUNT(s) FROM SubOrderJpaEntity s "
+                        + "WHERE s.vendorId = :vendorId "
+                        + "AND s.actualSlotId IS NOT NULL "
+                        + "AND s.actualSlotId <> s.slotId "
+                        + "AND s.createdAt >= :start AND s.createdAt < :end";
+        Long total =
+                entityManager
+                        .createQuery(jpql, Long.class)
+                        .setParameter("vendorId", vendorId)
+                        .setParameter("start", timeRange.getStartDateTime())
+                        .setParameter("end", timeRange.getEndExclusiveDateTime())
                         .getSingleResult();
         return total != null ? total : 0L;
     }

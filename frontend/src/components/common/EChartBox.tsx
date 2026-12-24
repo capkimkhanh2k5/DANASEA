@@ -6,6 +6,7 @@ import {
   TooltipComponent,
   LegendComponent,
   MarkLineComponent,
+  GraphicComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { ComposeOption } from "echarts/core";
@@ -19,6 +20,7 @@ import type {
   TooltipComponentOption,
   LegendComponentOption,
   MarkLineComponentOption,
+  GraphicComponentOption,
 } from "echarts/components";
 
 echarts.use([
@@ -29,6 +31,7 @@ echarts.use([
   TooltipComponent,
   LegendComponent,
   MarkLineComponent,
+  GraphicComponent,
   CanvasRenderer,
 ]);
 
@@ -40,6 +43,7 @@ export type EChartsOption = ComposeOption<
   | TooltipComponentOption
   | LegendComponentOption
   | MarkLineComponentOption
+  | GraphicComponentOption
 >;
 
 export interface EChartBoxProps {

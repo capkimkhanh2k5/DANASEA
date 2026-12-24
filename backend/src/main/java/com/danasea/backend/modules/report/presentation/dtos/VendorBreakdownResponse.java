@@ -25,7 +25,48 @@ public record VendorBreakdownResponse(
             long checkedInCount,
             long noShowCount,
             long paidOrderCount,
-            long cancelledOrderCount) {}
+            long cancelledOrderCount,
+            double noShowRate,
+            long earlyDispatchedCount) {
+
+        public Summary(
+                BigDecimal totalGmv,
+                BigDecimal collectedCash,
+                BigDecimal platformCommission,
+                BigDecimal refunds,
+                BigDecimal netPayout,
+                int totalBookedSeats,
+                int totalCapacity,
+                double overallOccupancyRate,
+                long checkedInCount,
+                long noShowCount,
+                long paidOrderCount,
+                long cancelledOrderCount) {
+            this(
+                    totalGmv,
+                    collectedCash,
+                    platformCommission,
+                    refunds,
+                    netPayout,
+                    totalBookedSeats,
+                    totalCapacity,
+                    overallOccupancyRate,
+                    checkedInCount,
+                    noShowCount,
+                    paidOrderCount,
+                    cancelledOrderCount,
+                    computeNoShowRate(checkedInCount, noShowCount),
+                    0L);
+        }
+
+        private static double computeNoShowRate(long checkedInCount, long noShowCount) {
+            long denom = checkedInCount + noShowCount;
+            if (denom <= 0L || noShowCount <= 0L) {
+                return 0.0;
+            }
+            return Math.min(100.0, Math.round((noShowCount * 1000.0) / denom) / 10.0);
+        }
+    }
 
     public record ServiceBreakdownItem(
             UUID serviceId,

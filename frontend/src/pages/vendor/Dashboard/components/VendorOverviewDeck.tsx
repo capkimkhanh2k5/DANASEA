@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { BarChart3, CalendarDays, Plus, QrCode, Star, Users, Wallet } from "lucide-react";
 import type { VendorDashboardResponse } from "../../../../services/vendorReportService";
 import { formatPeriodDelta } from "../../../../utils/analyticsDateRange";
+import { MetricInfoTooltip } from "../../../../components/common/MetricInfoTooltip";
 import type {
   DisputeSummaryStats,
   FleetStats,
@@ -143,15 +144,20 @@ export function VendorOverviewDeck({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 p-2 sm:p-3">
-        <button
-          type="button"
-          onClick={() => navigate("/vendor/revenue")}
-          className="text-left p-3.5 rounded-xl hover:bg-slate-50/70 transition-colors cursor-pointer flex flex-col justify-between group"
-        >
+        <div className="relative text-left p-3.5 rounded-xl hover:bg-slate-50/70 transition-colors flex flex-col justify-between group">
+          <button
+            type="button"
+            aria-label="Mở sổ dòng tiền Doanh thu thực nhận"
+            onClick={() => navigate("/vendor/revenue")}
+            className="absolute inset-0 z-[1] rounded-xl cursor-pointer bg-transparent border-0"
+          />
           <div>
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-semibold text-slate-600">Doanh thu thực nhận</span>
-              <div className="w-7 h-7 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center group-hover:bg-sky-100 transition-colors">
+            <div className="relative z-[2] flex items-center justify-between pb-2">
+              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1">
+                <span>Doanh thu thực nhận</span>
+                <MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />
+              </span>
+              <div className="w-7 h-7 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center group-hover:bg-sky-100 transition-colors pointer-events-none">
                 <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
@@ -179,17 +185,22 @@ export function VendorOverviewDeck({
               },
             ]}
           />
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => navigate("/vendor/orders")}
-          className="text-left p-3.5 rounded-xl hover:bg-slate-50/70 transition-colors cursor-pointer flex flex-col justify-between group"
-        >
+        <div className="relative text-left p-3.5 rounded-xl hover:bg-slate-50/70 transition-colors flex flex-col justify-between group">
+          <button
+            type="button"
+            aria-label="Mở danh sách đơn hàng"
+            onClick={() => navigate("/vendor/orders")}
+            className="absolute inset-0 z-[1] rounded-xl cursor-pointer bg-transparent border-0"
+          />
           <div>
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-semibold text-slate-600">{customerMetrics.title}</span>
-              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
+            <div className="relative z-[2] flex items-center justify-between pb-2">
+              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1">
+                <span>{customerMetrics.title}</span>
+                <MetricInfoTooltip metricKey="LOAD_FACTOR" align="left" />
+              </span>
+              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-100 transition-colors pointer-events-none">
                 <Users className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
@@ -216,7 +227,7 @@ export function VendorOverviewDeck({
               { label: "Chờ soát vé tại bến", value: `${customerMetrics.pending} khách` },
             ]}
           />
-        </button>
+        </div>
 
         <button
           type="button"

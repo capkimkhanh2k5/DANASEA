@@ -2,7 +2,10 @@ import { computePreviousRange, diffDaysInclusive } from '../../../utils/analytic
 import {
   aggregateCancellationReasons,
   numeric,
+  type AdminFlashSaleSummary,
   type AdminOverviewTotals,
+  type AdminPaymentProviderItem,
+  type AdminPaymentTelemetry,
   type BadgeRiskAlert,
   type BookingMetric,
   type DashboardData,
@@ -171,11 +174,12 @@ function parseTopVendors(value: unknown): TopVendorItem[] {
   }));
 }
 
-function parseAdminDashboardOverview(value: unknown): {
+export function parseAdminDashboardOverview(value: unknown): {
   vendorBadgeDistribution: VendorBadgeDistribution | null;
   badgeRiskAlerts: BadgeRiskAlert[];
   allAlerts: BadgeRiskAlert[];
   adminTotals: AdminOverviewTotals;
+  paymentTelemetry: AdminPaymentTelemetry;
 } {
   const payload = record(value);
   let vendorBadgeDistribution: VendorBadgeDistribution | null = null;
@@ -225,7 +229,106 @@ function parseAdminDashboardOverview(value: unknown): {
     pendingRefunds: safeNumber(payload.pendingRefunds),
   };
 
-  return { vendorBadgeDistribution, badgeRiskAlerts, allAlerts, adminTotals };
+  const rawCounts =
+    payload.paymentProviderCounts && typeof payload.paymentProviderCounts === 'object' && !Array.isArray(payload.paymentProviderCounts)
+      ? (payload.paymentProviderCounts as Record<string, unknown>)
+      : {};
+  const rawAmounts =
+    payload.paymentProviderAmounts && typeof payload.paymentProviderAmounts === 'object' && !Array.isArray(payload.paymentProviderAmounts)
+      ? (payload.paymentProviderAmounts as Record<string, unknown>)
+      : {};
+  const providers = Array.from(new Set([...Object.keys(rawAmounts), ...Object.keys(rawCounts)]));
+  const unsortedProviders = providers
+    .map((provider) => ({
+      provider: provider.toUpperCase(),
+      count: Math.max(0, Math.trunc(safeNumber(rawCounts[provider]))),
+      amount: Math.max(0, safeNumber(rawAmounts[provider])),
+    }))
+    .filter((item) => item.count > 0 || item.amount > 0)
+    .sort((a, b) => b.amount - a.amount || b.count - a.count);
+
+  const totalProviderAmount = unsortedProviders.reduce((sum, p) => sum + p.amount, 0);
+  const providerBreakdown: AdminPaymentProviderItem[] = unsortedProviders.map((p) => ({
+    ...p,
+    sharePercent:
+      totalProviderAmount > 0 ? Math.round((p.amount / totalProviderAmount) * 1000) / 10 : 0,
+  }));
+
+  const paymentTelemetry: AdminPaymentTelemetry = {
+    providerBreakdown,
+    totalAttempts: Math.max(0, Math.trunc(safeNumber(payload.totalPaymentAttempts))),
+    failedCount: Math.max(0, Math.trunc(safeNumber(payload.failedPaymentCount))),
+    failureRate: Math.max(0, Math.min(100, safeNumber(payload.paymentFailureRate))),
+    expiredHoldCount: Math.max(0, Math.trunc(safeNumber(payload.expiredHoldCount))),
+    pendingRiskCasesCount: Math.max(0, Math.trunc(safeNumber(payload.pendingRiskCasesCount))),
+  };
+
+  return { vendorBadgeDistribution, badgeRiskAlerts, allAlerts, adminTotals, paymentTelemetry };
+}
+
+export function parseFlashSaleSummary(value: unknown): AdminFlashSaleSummary {
+  const rows = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object' && Array.isArray((value as { content?: unknown }).content)
+      ? (value as { content: unknown[] }).content
+      : [];
+
+  let activeCount = 0;
+  let draftCount = 0;
+  let activeQuota = 0;
+  let consumedQuantity = 0;
+  let reservedQuantity = 0;
+  let activeBudget = 0;
+  let consumedBudget = 0;
+
+  const toNum = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+
+  for (const item of rows) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const flashSale =
+      obj.flashSale && typeof obj.flashSale === 'object'
+        ? (obj.flashSale as Record<string, unknown>)
+        : {};
+    const usage =
+      obj.usage && typeof obj.usage === 'object'
+        ? (obj.usage as Record<string, unknown>)
+        : {};
+    const status = String(flashSale.status ?? '').toUpperCase();
+    if (status === 'DRAFT') {
+      draftCount += 1;
+      continue;
+    }
+    if (status !== 'ENABLED') continue;
+
+    activeCount += 1;
+    activeQuota += toNum(flashSale.quota);
+    activeBudget += toNum(flashSale.budget);
+    consumedQuantity += toNum(usage.consumedQuantity ?? usage.quantity);
+    reservedQuantity += toNum(usage.reservedQuantity);
+    consumedBudget += toNum(usage.consumedBudget ?? usage.budget);
+  }
+
+  return {
+    activeCount,
+    draftCount,
+    activeQuota,
+    consumedQuantity,
+    reservedQuantity,
+    activeBudget,
+    consumedBudget,
+    sellThroughRate:
+      activeQuota > 0
+        ? Math.min(100, Math.round((consumedQuantity / activeQuota) * 1000) / 10)
+        : 0,
+    budgetUtilizationRate:
+      activeBudget > 0
+        ? Math.min(100, Math.round((consumedBudget / activeBudget) * 1000) / 10)
+        : 0,
+  };
 }
 
 export async function loadAdminDashboard(get: DashboardGet, range: DateRange, signal: AbortSignal): Promise<DashboardData> {
@@ -253,7 +356,7 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
   const [
     bookings, revenue, previousRevenue, vendors, services, refunds,
     disputesOpen, disputesReview, settlementDraft, settlementPending, payoutRequested,
-    recentOrders, topVendors, roleApplications, adminOverview
+    recentOrders, topVendors, roleApplications, adminOverview, flashSaleSummary
   ] = await Promise.all([
     read('/admin/reports/bookings', { ...range, groupBy: 'day' }, data => parseBookings(data, range), 'kết quả đơn hàng'),
     read('/admin/reports/revenue', { ...range, groupBy: 'day' }, data => parseRevenue(data, range), 'báo cáo tiền thu'),
@@ -275,6 +378,7 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     }), 'báo cáo đối tác'),
     read('/admin/partner-applications', { ...page, status: 'PENDING' }, count, 'đơn xét duyệt vai trò'),
     readOptional('/admin/dashboard', { from: range.from, to: range.to }, parseAdminDashboardOverview),
+    readOptional('/admin/flash-sales', { page: 0, size: 50 }, parseFlashSaleSummary),
   ]);
   // Khi API payout hoặc settlement trả về null (lỗi mạng hoặc 404), dữ liệu chưa đầy đủ:
   // tuyệt đối không kết luận 0 payout chờ duyệt mà để settlements = null (unknown).
@@ -296,6 +400,8 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     badgeRiskAlerts: adminOverview ? adminOverview.badgeRiskAlerts : null,
     allAlerts: adminOverview ? adminOverview.allAlerts : null,
     adminTotals: adminOverview ? adminOverview.adminTotals : null,
+    paymentTelemetry: adminOverview ? adminOverview.paymentTelemetry : null,
+    flashSaleSummary,
     operations: {
       vendors, services, refunds,
       disputes: disputesOpen === null || disputesReview === null ? null : disputesOpen + disputesReview,

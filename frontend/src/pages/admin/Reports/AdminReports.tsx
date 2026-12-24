@@ -15,6 +15,7 @@ import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
 import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
 import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
+import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { adminDashboardService, getAdminDashboardError } from '../../../services/adminDashboardService';
 import { useAuthStore } from '../../../store/useAuthStore';
 import type {
@@ -711,7 +712,10 @@ export function AdminReports() {
           <section className="admin-digest-cards-grid" aria-label="Tóm tắt kỳ báo cáo">
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
-                <span className="admin-digest-card-title">Tổng GMV kỳ</span>
+                <span className="admin-digest-card-title">
+                  <span>Tổng GMV kỳ</span>
+                  <MetricInfoTooltip metricKey="GMV" align="left" />
+                </span>
               </div>
               <div className="admin-digest-card-value">{formatVND(summary.gmv)}</div>
               <div className="admin-digest-card-sub">
@@ -721,8 +725,14 @@ export function AdminReports() {
 
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
-                <span className="admin-digest-card-title">Hoa hồng sàn</span>
-                <span className="admin-digest-period-pill">Take rate {summary.takeRate}%</span>
+                <span className="admin-digest-card-title">
+                  <span>Hoa hồng sàn</span>
+                  <MetricInfoTooltip metricKey="COMMISSION" align="left" />
+                </span>
+                <span className="admin-digest-period-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <span>Take rate {summary.takeRate}%</span>
+                  <MetricInfoTooltip metricKey="TAKE_RATE" align="right" />
+                </span>
               </div>
               <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
                 {formatVND(summary.commission)}

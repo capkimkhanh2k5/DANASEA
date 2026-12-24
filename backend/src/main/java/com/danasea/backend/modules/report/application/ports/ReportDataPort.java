@@ -90,4 +90,24 @@ public interface ReportDataPort {
     default long countPendingRefunds() {
         return 0L;
     }
+
+    /** Lấy toàn bộ giao dịch thanh toán (mọi trạng thái) phát sinh trong khoảng thời gian. */
+    default List<PaymentRecord> findAllPayments(TimeRange timeRange) {
+        return List.of();
+    }
+
+    /** Đếm số booking giữ chỗ (hold) đã quá hạn thanh toán trong khoảng thời gian. */
+    default long countExpiredHolds(TimeRange timeRange) {
+        return 0L;
+    }
+
+    /** Đếm số hồ sơ rủi ro/kiểm duyệt AI đang chờ xử lý (NEEDS_REVIEW). */
+    default long countPendingAiRiskCases() {
+        return 0L;
+    }
+
+    /** Đếm số sub-order được điều phối đi sớm sang ca khác (actualSlotId != slotId). */
+    default long countEarlyDispatchedSubOrders(UUID vendorId, TimeRange timeRange) {
+        return 0L;
+    }
 }

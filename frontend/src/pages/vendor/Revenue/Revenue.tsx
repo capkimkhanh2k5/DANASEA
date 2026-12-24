@@ -33,6 +33,7 @@ import {
 import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
 import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
 import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
+import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { toast } from '../../../store/useToastStore';
 import { formatDisplayCode } from '../../../utils/displayCode';
 
@@ -510,6 +511,7 @@ export function Revenue() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <AtlasMetricCard
             label="Doanh thu thực nhận (Net)"
+            labelAction={<MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />}
             value={`${metrics.net.toLocaleString('vi-VN')} đ`}
             accent="emerald"
             icon={<Wallet className="w-5 h-5 text-emerald-600" />}
@@ -531,6 +533,7 @@ export function Revenue() {
 
           <AtlasMetricCard
             label="Khấu trừ hoa hồng sàn"
+            labelAction={<MetricInfoTooltip metricKey="COMMISSION" align="right" />}
             value={`-${metrics.commission.toLocaleString('vi-VN')} đ`}
             accent="rose"
             icon={<ArrowUpRight className="w-5 h-5 text-rose-600" />}
@@ -557,7 +560,8 @@ export function Revenue() {
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D6F]" />
-                GMV / Thực thu
+                <span>GMV / Thực thu</span>
+                <MetricInfoTooltip metricKey="GMV" align="right" />
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]" />

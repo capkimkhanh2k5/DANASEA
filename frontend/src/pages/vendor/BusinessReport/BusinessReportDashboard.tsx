@@ -24,6 +24,7 @@ import {
   buildContinuousDailyTrend,
   buildRatingDistribution5To1,
   clampOccupancyRate,
+  computeNoShowRate,
   resolveServiceRevenueChart,
 } from "../utils/vendorAnalyticsHelpers";
 import {
@@ -44,6 +45,7 @@ import {
 import { AtlasDateRangePicker } from "../../../components/common/AtlasDateRangePicker";
 import { EChartBox, type EChartsOption } from "../../../components/common/EChartBox";
 import { DANASEA_CHART_COLORS } from "../../../components/common/chartTheme";
+import { MetricInfoTooltip } from "../../../components/common/MetricInfoTooltip";
 import { ReviewCoachingView } from "../Reviews/ReviewCoachingView";
 
 type ReportPreset = "7d" | "30d" | "90d" | "12m" | "custom";
@@ -291,6 +293,31 @@ export function BusinessReportDashboard() {
     financialTotals.paidOrders > 0
       ? Math.round(totalRevenueCalc / financialTotals.paidOrders)
       : 0;
+
+  const coastalOps = useMemo(() => {
+    const s = breakdown?.summary;
+    const checkedInCount = Math.max(0, Number(s?.checkedInCount) || 0);
+    const noShowCount = Math.max(0, Number(s?.noShowCount) || 0);
+    const paidOrderCount = Math.max(0, Number(s?.paidOrderCount) || 0);
+    const bookedSeats = Math.max(0, Number(s?.totalBookedSeats) || 0);
+    const totalCapacity = Math.max(0, Number(s?.totalCapacity) || 0);
+    const occupancyRate = clampOccupancyRate(bookedSeats, totalCapacity);
+    const noShowRate =
+      s?.noShowRate != null && Number.isFinite(Number(s.noShowRate))
+        ? Math.min(100, Math.max(0, Number(s.noShowRate)))
+        : computeNoShowRate(checkedInCount, noShowCount);
+    const earlyDispatchedCount = Math.max(0, Number(s?.earlyDispatchedCount) || 0);
+    return {
+      occupancyRate,
+      bookedSeats,
+      totalCapacity,
+      checkedInCount,
+      noShowCount,
+      noShowRate,
+      paidOrderCount,
+      earlyDispatchedCount,
+    };
+  }, [breakdown]);
 
   // Continuous daily trend up to 60 days; monthly aggregation for 90d / 12m / long custom windows
   const trendBars = useMemo(() => {
@@ -964,6 +991,7 @@ export function BusinessReportDashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <AtlasMetricCard
           label="Tổng doanh thu"
+          labelAction={<MetricInfoTooltip metricKey="COLLECTED_CASH" align="left" />}
           value={
             isLoading ? (
               <span className="inline-block h-7 w-32 rounded bg-slate-200/80 align-middle" />
@@ -976,6 +1004,7 @@ export function BusinessReportDashboard() {
 
         <AtlasMetricCard
           label="Thực nhận (Net)"
+          labelAction={<MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />}
           value={
             isLoading ? (
               <span className="inline-block h-7 w-32 rounded bg-slate-200/80 align-middle" />
@@ -1025,6 +1054,65 @@ export function BusinessReportDashboard() {
             )
           }
         />
+      </div>
+
+      {/* Coastal Dock Telemetry Strip: Load Factor, Check-in, No-Show Rate & FIFO Early Dispatch */}
+      <div
+        aria-label="Chỉ số vận hành bến biển và điều phối FIFO"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+          <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+            <span>Lấp đầy bến (Load Factor)</span>
+            <MetricInfoTooltip metricKey="LOAD_FACTOR" align="left" />
+          </div>
+          <div className="mt-1.5 text-xl font-bold tabular-nums text-slate-900">
+            {isLoading ? "—" : `${coastalOps.occupancyRate}%`}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {coastalOps.bookedSeats}/{coastalOps.totalCapacity} chỗ đã đặt
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-600">Check-in hoàn tất tại bến</div>
+          <div className="mt-1.5 text-xl font-bold tabular-nums text-emerald-700">
+            {isLoading ? "—" : `${coastalOps.checkedInCount} lượt`}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            Trong {coastalOps.paidOrderCount} đơn thu tiền
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+          <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+            <span>Tỷ lệ vắng mặt (No-Show)</span>
+            <MetricInfoTooltip metricKey="NO_SHOW_RATE" align="right" />
+          </div>
+          <div
+            className={`mt-1.5 text-xl font-bold tabular-nums ${
+              coastalOps.noShowRate >= 10 ? "text-rose-600" : "text-slate-900"
+            }`}
+          >
+            {isLoading ? "—" : `${coastalOps.noShowRate}%`}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {coastalOps.noShowCount} đơn khách không tới
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-xs">
+          <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+            <span>Điều phối đi sớm (FIFO)</span>
+            <MetricInfoTooltip metricKey="FIFO_DISPATCH" align="right" />
+          </div>
+          <div className="mt-1.5 text-xl font-bold tabular-nums text-[#0B5D6F]">
+            {isLoading ? "—" : `${coastalOps.earlyDispatchedCount} đơn`}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Đơn chuyển sang ca khởi hành sớm hơn
+          </p>
+        </div>
       </div>
 
       {/* 3. Tier 2: Combo Trend Chart + Financial Bridge */}
@@ -1125,7 +1213,10 @@ export function BusinessReportDashboard() {
             ) : (
               <dl className="space-y-3 text-sm">
                 <div className="flex items-center justify-between">
-                  <dt className="text-slate-600">Giá trị đơn gốc (GMV)</dt>
+                  <dt className="text-slate-600 inline-flex items-center gap-1">
+                    <span>Giá trị đơn gốc (GMV)</span>
+                    <MetricInfoTooltip metricKey="GMV" align="left" />
+                  </dt>
                   <dd className="font-medium tabular-nums text-slate-900">
                     {Math.round(financialTotals.gmv).toLocaleString("vi-VN")} đ
                   </dd>
@@ -1139,7 +1230,10 @@ export function BusinessReportDashboard() {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                  <dt className="font-medium text-slate-800">Thực thu</dt>
+                  <dt className="font-medium text-slate-800 inline-flex items-center gap-1">
+                    <span>Thực thu</span>
+                    <MetricInfoTooltip metricKey="COLLECTED_CASH" align="left" />
+                  </dt>
                   <dd className="font-semibold tabular-nums text-slate-900">
                     {Math.round(financialTotals.collectedCash).toLocaleString("vi-VN")} đ
                   </dd>
@@ -1153,7 +1247,10 @@ export function BusinessReportDashboard() {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
-                  <dt className="text-slate-600">Hoa hồng sàn</dt>
+                  <dt className="text-slate-600 inline-flex items-center gap-1">
+                    <span>Hoa hồng sàn</span>
+                    <MetricInfoTooltip metricKey="COMMISSION" align="left" />
+                  </dt>
                   <dd className="font-medium tabular-nums text-rose-600">
                     {financialTotals.commission > 0
                       ? `-${Math.round(financialTotals.commission).toLocaleString("vi-VN")} đ`
@@ -1165,7 +1262,10 @@ export function BusinessReportDashboard() {
           </div>
 
           <div className="pt-3.5 border-t border-slate-200 mt-4 flex items-baseline justify-between">
-            <span className="text-sm font-semibold text-slate-900">Thực nhận (Net)</span>
+            <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1">
+              <span>Thực nhận (Net)</span>
+              <MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />
+            </span>
             <span className="text-lg font-bold tabular-nums text-emerald-700">
               {netPayoutCalc.toLocaleString("vi-VN")} đ
             </span>
@@ -1401,7 +1501,12 @@ export function BusinessReportDashboard() {
                 <th className="py-3.5 px-4 text-right">Lượt xem</th>
                 <th className="py-3.5 px-4 text-right">Đơn thu tiền</th>
                 <th className="py-3.5 px-4 text-right">Chuyển đổi</th>
-                <th className="py-3.5 px-4 text-right">Lấp đầy (Load Factor)</th>
+                <th className="py-3.5 px-4 text-right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>Lấp đầy (Load Factor)</span>
+                    <MetricInfoTooltip metricKey="LOAD_FACTOR" align="right" />
+                  </span>
+                </th>
                 <th className="py-3.5 px-4 text-right">Tỷ lệ hủy</th>
                 <th className="py-3.5 px-4 text-right">Đánh giá</th>
                 <th className="py-3.5 px-4 text-right">Doanh thu</th>

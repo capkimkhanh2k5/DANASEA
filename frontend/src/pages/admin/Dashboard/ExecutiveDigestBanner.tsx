@@ -10,6 +10,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatPeriodDelta } from '../../../utils/analyticsDateRange';
+import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import type { AdminOverviewTotals, DateRange, PeriodRevenueTotals } from './dashboardModel';
 import './Dashboard.css';
@@ -93,11 +94,12 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
       className="admin-digest-cards-grid admin-digest-cards-grid--five"
     >
       {/* Box 1: GMV */}
-      <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head">
+      <div className="admin-digest-card admin-digest-card--interactive">
+        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
           <div className="admin-digest-card-title">
             <CircleDollarSign size={15} style={{ color: '#0B5D6F' }} aria-hidden="true" />
             <span>GMV toàn sàn</span>
+            <MetricInfoTooltip metricKey="GMV" align="left" />
           </div>
         </div>
         <div className="admin-digest-card-value">
@@ -113,20 +115,24 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={gmv} previous={previousSummary?.gmv} />
           )}
-          <span className="admin-digest-card-link">Đơn hàng</span>
+          <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+            Đơn hàng
+          </Link>
         </div>
-      </Link>
+      </div>
 
       {/* Box 2: Commission + Take Rate */}
-      <Link to={`/admin/reports${demoQuery}`} className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head">
+      <div className="admin-digest-card admin-digest-card--interactive">
+        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
           <div className="admin-digest-card-title">
             <BadgePercent size={15} style={{ color: '#0284C7' }} aria-hidden="true" />
             <span>Hoa hồng sàn</span>
+            <MetricInfoTooltip metricKey="COMMISSION" align="left" />
           </div>
           {!isFinancialUnavailable && (
-            <span className="admin-digest-period-pill" title="Tỷ lệ hoa hồng / tiền thực thu">
-              Take rate {takeRate}%
+            <span className="admin-digest-period-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <span>Take rate {takeRate}%</span>
+              <MetricInfoTooltip metricKey="TAKE_RATE" align="right" />
             </span>
           )}
         </div>
@@ -143,16 +149,19 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={commission} previous={previousSummary?.commission} />
           )}
-          <span className="admin-digest-card-link">Phân tích</span>
+          <Link to={`/admin/reports${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+            Phân tích
+          </Link>
         </div>
-      </Link>
+      </div>
 
       {/* Box 3: Net Vendor Payout */}
-      <Link to={`/admin/payouts${demoQuery}`} className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head">
+      <div className="admin-digest-card admin-digest-card--interactive">
+        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
           <div className="admin-digest-card-title">
             <Wallet size={15} style={{ color: '#059669' }} aria-hidden="true" />
             <span>Chi trả đối tác</span>
+            <MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />
           </div>
         </div>
         <div className="admin-digest-card-value" style={{ color: payout < 0 ? '#DC2626' : '#0f172a' }}>
@@ -168,12 +177,14 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={payout} previous={previousSummary?.payout} />
           )}
-          <span className="admin-digest-card-link">Đối soát</span>
+          <Link to={`/admin/payouts${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+            Đối soát
+          </Link>
         </div>
-      </Link>
+      </div>
 
       {/* Box 4: Refunds */}
-      <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card admin-digest-card--interactive">
+      <div className="admin-digest-card admin-digest-card--interactive">
         <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <RotateCcw size={15} style={{ color: '#DC2626' }} aria-hidden="true" />
@@ -198,12 +209,14 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={refunds} previous={previousSummary?.refunds} inverse />
           )}
-          <span className="admin-digest-card-link">Chi tiết</span>
+          <Link to={`/admin/orders${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+            Chi tiết
+          </Link>
         </div>
-      </Link>
+      </div>
 
       {/* Box 5: Ecosystem Activity */}
-      <Link to={`/admin/vendor-approval${demoQuery}`} className="admin-digest-card admin-digest-card--interactive">
+      <div className="admin-digest-card admin-digest-card--interactive">
         <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <Store size={15} style={{ color: '#475569' }} aria-hidden="true" />
@@ -237,9 +250,11 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
               ? `Hoàn tất ${completionRate}% · ${adminTotals.inProgressOrders} đơn đang xử lý`
               : `${metrics.completed}/${metrics.bookings} đơn hoàn tất`}
           </span>
-          <span className="admin-digest-card-link">Đối tác</span>
+          <Link to={`/admin/vendor-approval${demoQuery}`} className="admin-digest-card-link admin-digest-card-stretched-link">
+            Đối tác
+          </Link>
         </div>
-      </Link>
+      </div>
     </section>
   );
 };

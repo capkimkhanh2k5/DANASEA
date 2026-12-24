@@ -25,6 +25,7 @@ import { WorkloadDonut } from './WorkloadDonut';
 import { CancellationBreakdownCard } from './CancellationBreakdownCard';
 import { BadgeQualityCard } from './BadgeQualityCard';
 import { TopVendorsCard } from './TopVendorsCard';
+import { PlatformDomainInsightsRow } from './PlatformDomainInsightsRow';
 
 function triggerCsvDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -254,6 +255,14 @@ export function AdminDashboard() {
             vendors={data?.topVendors}
             loading={loading}
             rangeLabel={rangeLabel}
+            demo={demo}
+          />
+
+          {/* Tầng 6: Domain nâng cao — Cổng thanh toán, Hold hết hạn, Flash Sale & AI Risk */}
+          <PlatformDomainInsightsRow
+            paymentTelemetry={data?.paymentTelemetry}
+            flashSaleSummary={data?.flashSaleSummary}
+            loading={loading}
             demo={demo}
           />
         </>

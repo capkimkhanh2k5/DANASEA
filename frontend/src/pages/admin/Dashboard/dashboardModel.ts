@@ -251,6 +251,34 @@ export interface AdminOverviewTotals {
   pendingRefunds: number;
 }
 
+export interface AdminPaymentProviderItem {
+  provider: string;
+  count: number;
+  amount: number;
+  sharePercent: number;
+}
+
+export interface AdminPaymentTelemetry {
+  providerBreakdown: AdminPaymentProviderItem[];
+  totalAttempts: number;
+  failedCount: number;
+  failureRate: number;
+  expiredHoldCount: number;
+  pendingRiskCasesCount: number;
+}
+
+export interface AdminFlashSaleSummary {
+  activeCount: number;
+  draftCount: number;
+  activeQuota: number;
+  consumedQuantity: number;
+  reservedQuantity: number;
+  activeBudget: number;
+  consumedBudget: number;
+  sellThroughRate: number;
+  budgetUtilizationRate: number;
+}
+
 export interface DashboardData {
   bookings: BookingMetric[] | null;
   revenue: RevenueMetric[] | null;
@@ -264,6 +292,8 @@ export interface DashboardData {
   badgeRiskAlerts?: BadgeRiskAlert[] | null;
   allAlerts?: BadgeRiskAlert[] | null;
   adminTotals?: AdminOverviewTotals | null;
+  paymentTelemetry?: AdminPaymentTelemetry | null;
+  flashSaleSummary?: AdminFlashSaleSummary | null;
   recentOrders: RecentOrder[] | null;
   errors: string[];
 }
