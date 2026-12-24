@@ -217,5 +217,52 @@ class DiscountAllocationEngineTest {
             assertThat(result.valid()).isFalse();
             assertThat(result.errorCode()).isEqualTo("DISCOUNT_SCOPE_MISMATCH");
         }
+
+        @Test
+        @DisplayName("Mã toàn sàn theo Danh mục chỉ giảm các dịch vụ thuộc đúng danh mục và tính minOrderAmount trên phần hợp lệ")
+        void testPlatformCategoryScopeMixedCartAndMinAmount() {
+            UUID v1 = UUID.randomUUID();
+            UUID v2 = UUID.randomUUID();
+            UUID catAir = UUID.randomUUID();
+            UUID catSea = UUID.randomUUID();
+
+            CandidateItem airItem = new CandidateItem(UUID.randomUUID(), v1, UUID.randomUUID(), new BigDecimal("500000.00"), new BigDecimal("0.15"), catAir);
+            CandidateItem seaItem = new CandidateItem(UUID.randomUUID(), v2, UUID.randomUUID(), new BigDecimal("400000.00"), new BigDecimal("0.15"), catSea);
+
+            DiscountCode catPromo = new DiscountCode();
+            catPromo.setCode("BAYHE20");
+            catPromo.setScope(DiscountScope.PLATFORM);
+            catPromo.setSponsorType(DiscountSponsorType.PLATFORM);
+            catPromo.setCategoryId(catAir);
+            catPromo.setDiscountType(DiscountType.PERCENTAGE);
+            catPromo.setDiscountValue(new BigDecimal("20.00"));
+            catPromo.setMaxDiscountAmount(new BigDecimal("150000.00"));
+            catPromo.setMinOrderAmount(new BigDecimal("300000.00"));
+            catPromo.setIsActive(true);
+
+            AllocationResult mixedResult = engine.evaluateAndAllocate(catPromo, List.of(airItem, seaItem), OffsetDateTime.now(), 0);
+            assertThat(mixedResult.valid()).isTrue();
+            assertThat(mixedResult.totalEligibleAmount()).isEqualByComparingTo("500000.00");
+            assertThat(mixedResult.totalDiscountAmount()).isEqualByComparingTo("100000.00");
+            assertThat(mixedResult.finalPayableAmount()).isEqualByComparingTo("800000.00");
+
+            ItemAllocation airAlloc = mixedResult.itemAllocations().stream().filter(a -> a.itemId().equals(airItem.itemId())).findFirst().orElseThrow();
+            ItemAllocation seaAlloc = mixedResult.itemAllocations().stream().filter(a -> a.itemId().equals(seaItem.itemId())).findFirst().orElseThrow();
+            assertThat(airAlloc.eligible()).isTrue();
+            assertThat(airAlloc.platformDiscountAmount()).isEqualByComparingTo("100000.00");
+            assertThat(seaAlloc.eligible()).isFalse();
+            assertThat(seaAlloc.totalDiscountAmount()).isEqualByComparingTo("0.00");
+
+            // Giỏ chỉ có dịch vụ khác danh mục -> DISCOUNT_SCOPE_MISMATCH
+            AllocationResult mismatch = engine.evaluateAndAllocate(catPromo, List.of(seaItem), OffsetDateTime.now(), 0);
+            assertThat(mismatch.valid()).isFalse();
+            assertThat(mismatch.errorCode()).isEqualTo("DISCOUNT_SCOPE_MISMATCH");
+
+            // Đạt tổng giỏ hàng 700k nhưng phần hợp lệ theo danh mục (200k) < minOrderAmount (300k) -> DISCOUNT_MIN_AMOUNT_NOT_MET
+            CandidateItem smallAirItem = new CandidateItem(UUID.randomUUID(), v1, UUID.randomUUID(), new BigDecimal("200000.00"), new BigDecimal("0.15"), catAir);
+            AllocationResult minAmountBlocked = engine.evaluateAndAllocate(catPromo, List.of(smallAirItem, seaItem), OffsetDateTime.now(), 0);
+            assertThat(minAmountBlocked.valid()).isFalse();
+            assertThat(minAmountBlocked.errorCode()).isEqualTo("DISCOUNT_MIN_AMOUNT_NOT_MET");
+        }
     }
 }

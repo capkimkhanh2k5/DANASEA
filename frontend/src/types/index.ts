@@ -183,13 +183,19 @@ export interface DiscountCode {
   code: string;
   scope: DiscountScope;
   vendorId: string;
+  categoryId?: string | null;
   discountType: DiscountType;
   discountValue: number;
+  minOrderAmount?: number | null;
+  maxDiscountAmount?: number | null;
   maxUses: number;
   usedCount: number;
   validFrom: string;
   validTo: string;
   isActive: boolean;
+  recipientCustomerId?: string | null;
+  replacementSubOrderId?: string | null;
+  compensationDisruptionId?: string | null;
 }
 
 export interface DiscountRedemption {

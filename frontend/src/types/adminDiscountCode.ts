@@ -9,6 +9,7 @@ export interface DiscountCodeResponse {
   sponsorType?: DiscountSponsorType;
   vendorId?: string | null;
   serviceId?: string | null;
+  categoryId?: string | null;
   discountType: DiscountType;
   discountValue: number;
   minOrderAmount?: number | null;
@@ -23,6 +24,7 @@ export interface DiscountCodeResponse {
   updatedAt?: string;
   recipientCustomerId?: string | null;
   replacementSubOrderId?: string | null;
+  compensationDisruptionId?: string | null;
 }
 
 export interface CreateDiscountCodeRequest {
@@ -31,6 +33,7 @@ export interface CreateDiscountCodeRequest {
   sponsorType?: DiscountSponsorType;
   vendorId?: string | null;
   serviceId?: string | null;
+  categoryId?: string | null;
   discountType: DiscountType;
   discountValue: number;
   minOrderAmount?: number | null;
@@ -57,6 +60,7 @@ export interface GetDiscountCodesParams {
   code?: string;
   scope?: DiscountScope;
   vendorId?: string;
+  categoryId?: string;
   isActive?: boolean;
   page?: number;
   size?: number;

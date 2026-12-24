@@ -2,6 +2,7 @@ import type { DiscountCode, DiscountType } from '../../../types';
 
 export type PromotionStatusFilter = 'all' | 'active' | 'inactive' | 'expired' | 'depleted';
 export type PromotionTypeFilter = 'all' | DiscountType;
+export type PromotionTargetScope = 'ALL' | 'CATEGORY';
 
 export function isPromotionExpired(promo: DiscountCode): boolean {
   if (!promo.validTo) return false;
@@ -12,11 +13,22 @@ export function isPromotionDepleted(promo: DiscountCode): boolean {
   return promo.maxUses > 0 && promo.usedCount >= promo.maxUses;
 }
 
+export function isCompensationOrPersonalVoucher(promo: DiscountCode): boolean {
+  return Boolean(
+    promo.compensationDisruptionId || promo.replacementSubOrderId || promo.recipientCustomerId
+  );
+}
+
+export function canAdminEditPromotion(promo: DiscountCode): boolean {
+  return promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
+}
+
 export function filterPromotions(
   promotions: DiscountCode[],
   query: string,
   status: PromotionStatusFilter,
-  type: PromotionTypeFilter
+  type: PromotionTypeFilter,
+  categoryFilter: string = 'all'
 ): DiscountCode[] {
   const search = query.trim().toUpperCase();
   return promotions.filter(promo => {
@@ -26,6 +38,19 @@ export function filterPromotions(
       promo.id.toUpperCase().includes(search);
 
     const matchesType = type === 'all' || promo.discountType === type;
+
+    let matchesScope = true;
+    if (categoryFilter === 'global') {
+      matchesScope = !promo.categoryId && promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
+    } else if (categoryFilter === 'category') {
+      matchesScope = Boolean(promo.categoryId);
+    } else if (categoryFilter === 'vendor') {
+      matchesScope = promo.scope === 'VENDOR';
+    } else if (categoryFilter === 'compensation') {
+      matchesScope = isCompensationOrPersonalVoucher(promo);
+    } else if (categoryFilter !== 'all') {
+      matchesScope = promo.categoryId === categoryFilter;
+    }
 
     let matchesStatus = true;
     if (status === 'active') {
@@ -38,19 +63,30 @@ export function filterPromotions(
       matchesStatus = isPromotionDepleted(promo);
     }
 
-    return matchesSearch && matchesType && matchesStatus;
+    return matchesSearch && matchesType && matchesScope && matchesStatus;
   });
 }
 
 export type PromotionFormData = {
   code: string;
+  targetScope: PromotionTargetScope;
+  categoryId: string;
   discountType: DiscountType;
   discountValue: number;
+  minOrderAmount: string;
+  maxDiscountAmount: string;
   maxUses: number;
   validFrom: string;
   validTo: string;
   isActive: boolean;
 };
+
+export function parseOptionalMoneyAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : NaN;
+}
 
 /**
  * Lấy ngày hiện tại theo giờ Việt Nam (UTC+7) định dạng YYYY-MM-DD.
@@ -108,11 +144,24 @@ export function validatePromotionForm(data: PromotionFormData): { valid: boolean
   if (!/^[A-Z0-9_-]+$/.test(data.code.trim().toUpperCase())) {
     return { valid: false, error: 'Mã ưu đãi chỉ được chứa chữ hoa, số, dấu gạch ngang hoặc gạch dưới' };
   }
+  if (data.targetScope === 'CATEGORY' && !data.categoryId.trim()) {
+    return { valid: false, error: 'Vui lòng chọn danh mục dịch vụ áp dụng mã ưu đãi' };
+  }
   if (data.discountType === 'PERCENTAGE' && (data.discountValue < 1 || data.discountValue > 100)) {
     return { valid: false, error: 'Mức giảm theo phần trăm phải nằm trong khoảng từ 1% đến 100%' };
   }
   if (data.discountType === 'FIXED' && data.discountValue < 1000) {
     return { valid: false, error: 'Mức giảm cố định tối thiểu là 1.000 VNĐ' };
+  }
+  const minOrder = parseOptionalMoneyAmount(data.minOrderAmount);
+  if (minOrder !== null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+    return { valid: false, error: 'Đơn tối thiểu không hợp lệ (phải từ 0 VNĐ trở lên)' };
+  }
+  if (data.discountType === 'PERCENTAGE') {
+    const maxCap = parseOptionalMoneyAmount(data.maxDiscountAmount);
+    if (maxCap !== null && (!Number.isFinite(maxCap) || maxCap < 1000)) {
+      return { valid: false, error: 'Mức giảm tối đa phải từ 1.000 VNĐ trở lên' };
+    }
   }
   if (data.maxUses < 1) {
     return { valid: false, error: 'Số lượt sử dụng tối đa phải từ 1 lượt trở lên' };
@@ -140,6 +189,11 @@ export function savePromotion(
 ): { updatedList: DiscountCode[]; savedItem: DiscountCode | null } {
   if (!demo) return { updatedList: promotions, savedItem: null };
 
+  const minOrderAmount = parseOptionalMoneyAmount(data.minOrderAmount);
+  const maxDiscountAmount =
+    data.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(data.maxDiscountAmount) : null;
+  const resolvedCategoryId = data.targetScope === 'CATEGORY' && data.categoryId.trim() ? data.categoryId.trim() : null;
+
   const now = new Date().toISOString();
   if (editingId) {
     const existing = promotions.find(p => p.id === editingId);
@@ -150,6 +204,8 @@ export function savePromotion(
       code: data.code.trim().toUpperCase(),
       discountType: data.discountType,
       discountValue: Number(data.discountValue),
+      minOrderAmount: minOrderAmount !== null && Number.isFinite(minOrderAmount) ? minOrderAmount : null,
+      maxDiscountAmount: maxDiscountAmount !== null && Number.isFinite(maxDiscountAmount) ? maxDiscountAmount : null,
       maxUses: Number(data.maxUses),
       validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : existing.validFrom,
       validTo: data.validTo ? new Date(data.validTo).toISOString() : existing.validTo,
@@ -168,8 +224,11 @@ export function savePromotion(
     code: data.code.trim().toUpperCase(),
     scope: 'GLOBAL',
     vendorId: '',
+    categoryId: resolvedCategoryId,
     discountType: data.discountType,
     discountValue: Number(data.discountValue),
+    minOrderAmount: minOrderAmount !== null && Number.isFinite(minOrderAmount) ? minOrderAmount : null,
+    maxDiscountAmount: maxDiscountAmount !== null && Number.isFinite(maxDiscountAmount) ? maxDiscountAmount : null,
     maxUses: Number(data.maxUses),
     usedCount: 0,
     validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : now,

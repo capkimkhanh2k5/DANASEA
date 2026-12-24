@@ -51,5 +51,27 @@ public record CreateDiscountCodeRequest(
 
         OffsetDateTime validTo,
 
-        Boolean isActive
-) {}
+        Boolean isActive,
+
+        UUID categoryId
+) {
+    public CreateDiscountCodeRequest(
+            String code,
+            DiscountScope scope,
+            DiscountSponsorType sponsorType,
+            UUID vendorId,
+            UUID serviceId,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            BigDecimal minOrderAmount,
+            BigDecimal maxDiscountAmount,
+            Integer maxUses,
+            Integer maxUsesPerUser,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            Boolean isActive
+    ) {
+        this(code, scope, sponsorType, vendorId, serviceId, discountType, discountValue,
+                minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser, validFrom, validTo, isActive, null);
+    }
+}

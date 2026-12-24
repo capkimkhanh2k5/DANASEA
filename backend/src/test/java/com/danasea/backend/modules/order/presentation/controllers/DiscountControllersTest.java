@@ -134,9 +134,9 @@ class DiscountControllersTest {
         , null, null, null);
         Page<DiscountCodeResponse> page = new PageImpl<>(List.of(item), pageable, 1);
 
-        when(adminDiscountCodeUseCase.getDiscountCodes(null, null, null, null, pageable)).thenReturn(page);
+        when(adminDiscountCodeUseCase.getDiscountCodes(null, null, null, null, null, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<DiscountCodeResponse>> response = adminController.getDiscountCodes(null, null, null, null, pageable);
+        ResponseEntity<Page<DiscountCodeResponse>> response = adminController.getDiscountCodes(null, null, null, null, null, pageable);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();

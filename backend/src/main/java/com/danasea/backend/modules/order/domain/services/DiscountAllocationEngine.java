@@ -29,8 +29,19 @@ public class DiscountAllocationEngine {
             UUID vendorId,
             UUID serviceId,
             BigDecimal subtotalAmount,
-            BigDecimal commissionRate
-    ) {}
+            BigDecimal commissionRate,
+            UUID categoryId
+    ) {
+        public CandidateItem(
+                UUID itemId,
+                UUID vendorId,
+                UUID serviceId,
+                BigDecimal subtotalAmount,
+                BigDecimal commissionRate
+        ) {
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, null);
+        }
+    }
 
     public record ItemAllocation(
             UUID itemId,
@@ -302,6 +313,11 @@ public class DiscountAllocationEngine {
         }
         if (discountCode.getServiceId() != null) {
             if (!discountCode.getServiceId().equals(item.serviceId())) {
+                return false;
+            }
+        }
+        if (discountCode.getCategoryId() != null) {
+            if (item.categoryId() == null || !discountCode.getCategoryId().equals(item.categoryId())) {
                 return false;
             }
         }

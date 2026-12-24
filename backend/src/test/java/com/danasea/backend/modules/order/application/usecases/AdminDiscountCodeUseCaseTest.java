@@ -38,6 +38,7 @@ import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeReq
 import com.danasea.backend.modules.order.presentation.dtos.DiscountCodeResponse;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import org.mockito.ArgumentMatcher;
 import org.mockito.ArgumentMatchers;
@@ -51,6 +52,9 @@ class AdminDiscountCodeUseCaseTest {
     @Mock
     private JpaServiceRepository serviceRepository;
 
+    @Mock
+    private JpaCategoryRepository categoryRepository;
+
     private AdminDiscountCodeUseCase useCase;
 
     private UUID discountId;
@@ -59,7 +63,7 @@ class AdminDiscountCodeUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new AdminDiscountCodeUseCase(discountCodeRepository, serviceRepository);
+        useCase = new AdminDiscountCodeUseCase(discountCodeRepository, serviceRepository, categoryRepository);
         discountId = UUID.randomUUID();
         vendorId = UUID.randomUUID();
         serviceId = UUID.randomUUID();
@@ -477,6 +481,73 @@ class AdminDiscountCodeUseCaseTest {
                 .hasMessageContaining("Replacement vouchers must remain personal, single-use platform fixed discounts.");
 
         verify(discountCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createDiscountCode supports PLATFORM categoryId and rejects missing category, category+service conflict, or VENDOR+category")
+    void createDiscountCodeValidatesCategoryScopeRules() {
+        UUID categoryId = UUID.randomUUID();
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("CATBIEN10")).thenReturn(false);
+        when(categoryRepository.existsById(categoryId)).thenReturn(true);
+        when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            e.setId(discountId);
+            return e;
+        });
+
+        CreateDiscountCodeRequest validCatReq = new CreateDiscountCodeRequest(
+                "CATBIEN10",
+                DiscountScope.PLATFORM,
+                DiscountSponsorType.PLATFORM,
+                null,
+                null,
+                DiscountType.PERCENTAGE,
+                new BigDecimal("10.00"),
+                new BigDecimal("300000.00"),
+                new BigDecimal("100000.00"),
+                200,
+                1,
+                null,
+                null,
+                true,
+                categoryId
+        );
+        DiscountCodeResponse created = useCase.createDiscountCode(validCatReq);
+        assertThat(created.categoryId()).isEqualTo(categoryId);
+        assertThat(created.scope()).isEqualTo(DiscountScope.PLATFORM);
+
+        // Missing category in DB -> DISCOUNT_CATEGORY_INVALID
+        UUID missingCatId = UUID.randomUUID();
+        when(discountCodeRepository.existsByCodeIgnoreCase("CATMISSING")).thenReturn(false);
+        when(categoryRepository.existsById(missingCatId)).thenReturn(false);
+        CreateDiscountCodeRequest missingCatReq = new CreateDiscountCodeRequest(
+                "CATMISSING", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, missingCatId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(missingCatReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_INVALID");
+
+        // Both categoryId and serviceId -> DISCOUNT_SCOPE_CONFLICT
+        when(discountCodeRepository.existsByCodeIgnoreCase("CONFLICT1")).thenReturn(false);
+        CreateDiscountCodeRequest conflictReq = new CreateDiscountCodeRequest(
+                "CONFLICT1", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(conflictReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_SCOPE_CONFLICT");
+
+        // VENDOR scope with categoryId -> DISCOUNT_CATEGORY_SCOPE_INVALID
+        when(discountCodeRepository.existsByCodeIgnoreCase("VENDORCAT")).thenReturn(false);
+        CreateDiscountCodeRequest vendorCatReq = new CreateDiscountCodeRequest(
+                "VENDORCAT", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, null,
+                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(vendorCatReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_SCOPE_INVALID");
     }
 
     private DiscountCodeJpaEntity createValidPlatformEntity() {

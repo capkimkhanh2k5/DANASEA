@@ -42,10 +42,11 @@ public class AdminDiscountCodeController {
             @RequestParam(required = false) String code,
             @RequestParam(required = false) DiscountScope scope,
             @RequestParam(required = false) UUID vendorId,
+            @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) Boolean isActive,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        Page<DiscountCodeResponse> page = adminDiscountCodeUseCase.getDiscountCodes(code, scope, vendorId, isActive, pageable);
+        Page<DiscountCodeResponse> page = adminDiscountCodeUseCase.getDiscountCodes(code, scope, vendorId, categoryId, isActive, pageable);
         return ResponseEntity.ok(page);
     }
 

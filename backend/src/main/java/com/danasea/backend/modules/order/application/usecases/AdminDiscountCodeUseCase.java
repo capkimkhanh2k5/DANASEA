@@ -23,6 +23,7 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeRequest;
 import com.danasea.backend.modules.order.presentation.dtos.DiscountCodeResponse;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 
 @Service
@@ -30,15 +31,24 @@ public class AdminDiscountCodeUseCase {
 
     private final JpaDiscountCodeRepository discountCodeRepository;
     private final JpaServiceRepository serviceRepository;
+    private final JpaCategoryRepository categoryRepository;
 
     @Autowired
-    public AdminDiscountCodeUseCase(JpaDiscountCodeRepository discountCodeRepository, JpaServiceRepository serviceRepository) {
+    public AdminDiscountCodeUseCase(
+            JpaDiscountCodeRepository discountCodeRepository,
+            JpaServiceRepository serviceRepository,
+            JpaCategoryRepository categoryRepository) {
         this.discountCodeRepository = discountCodeRepository;
         this.serviceRepository = serviceRepository;
+        this.categoryRepository = categoryRepository;
+    }
+
+    public AdminDiscountCodeUseCase(JpaDiscountCodeRepository discountCodeRepository, JpaServiceRepository serviceRepository) {
+        this(discountCodeRepository, serviceRepository, null);
     }
 
     public AdminDiscountCodeUseCase(JpaDiscountCodeRepository discountCodeRepository) {
-        this(discountCodeRepository, null);
+        this(discountCodeRepository, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -46,6 +56,18 @@ public class AdminDiscountCodeUseCase {
             String code,
             DiscountScope scope,
             UUID vendorId,
+            Boolean isActive,
+            Pageable pageable
+    ) {
+        return getDiscountCodes(code, scope, vendorId, null, isActive, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<DiscountCodeResponse> getDiscountCodes(
+            String code,
+            DiscountScope scope,
+            UUID vendorId,
+            UUID categoryId,
             Boolean isActive,
             Pageable pageable
     ) {
@@ -60,6 +82,9 @@ public class AdminDiscountCodeUseCase {
             }
             if (vendorId != null) {
                 predicates.add(cb.equal(root.get("vendorId"), vendorId));
+            }
+            if (categoryId != null) {
+                predicates.add(cb.equal(root.get("categoryId"), categoryId));
             }
             if (isActive != null) {
                 predicates.add(cb.equal(root.get("isActive"), isActive));
@@ -100,6 +125,7 @@ public class AdminDiscountCodeUseCase {
         entity.setSponsorType(sponsor);
         entity.setVendorId(request.vendorId());
         entity.setServiceId(request.serviceId());
+        entity.setCategoryId(request.categoryId());
         entity.setDiscountType(request.discountType());
         entity.setDiscountValue(request.discountValue());
         entity.setMinOrderAmount(request.minOrderAmount());
@@ -159,6 +185,10 @@ public class AdminDiscountCodeUseCase {
     }
     private void validateConfiguration(DiscountCodeJpaEntity entity) {
         DiscountCodeRules.validate(entity);
+        if (entity.getCategoryId() != null && categoryRepository != null
+                && !categoryRepository.existsById(entity.getCategoryId())) {
+            throw new InvalidDiscountException("DISCOUNT_CATEGORY_INVALID", "Discount category was not found.");
+        }
         if (entity.getServiceId() != null) {
             if (serviceRepository == null) {
                 throw new IllegalStateException("Service ownership lookup is not configured.");

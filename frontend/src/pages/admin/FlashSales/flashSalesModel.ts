@@ -43,6 +43,29 @@ export interface GlobalSubsidyPolicyFormState {
   minimumMargin: string;
 }
 
+export type FlashSaleCreateScopeMode = 'SPECIFIC' | 'CATEGORY' | 'VENDOR';
+
+export type FlashSaleDiscountMode = 'FIXED' | 'PERCENT';
+
+export interface EnrichedEligibleOption extends FlashSaleEligibleOption {
+  optionKey: string;
+  vendorName: string;
+  categoryId: string;
+  categoryName: string;
+  serviceCode: string;
+  optionCode: string;
+}
+
+export interface BulkOptionPreviewResult {
+  optionKey: string;
+  unitSubsidy: number | null;
+  budget: number;
+  response: FlashSalePreviewResponse | null;
+  errorCode?: string;
+  errorMessage?: string;
+  hasTimeOverlap: boolean;
+}
+
 export interface EligibleServiceGroup {
   serviceId: string;
   serviceName: string;
@@ -238,8 +261,8 @@ export function buildEmptyPolicyForm(vendorId: string, platformRatePercent: stri
     vendorId,
     ratePercent: platformRatePercent ?? '',
     maxRatioPercent: '',
-    unitCost: '',
-    minimumMargin: '',
+    unitCost: '0',
+    minimumMargin: '0',
     provenance: '',
   };
 }
@@ -247,8 +270,8 @@ export function buildEmptyPolicyForm(vendorId: string, platformRatePercent: stri
 export function buildEmptyGlobalPolicyForm(): GlobalSubsidyPolicyFormState {
   return {
     maxRatioPercent: '',
-    unitCost: '',
-    minimumMargin: '',
+    unitCost: '0',
+    minimumMargin: '0',
   };
 }
 
@@ -440,19 +463,17 @@ export function validatePolicyForm(
   if (!form.vendorId.trim()) {
     return { valid: false, error: 'Vui lòng chọn đối tác áp dụng chính sách.' };
   }
-  if (
-    !form.ratePercent.trim() ||
-    !form.maxRatioPercent.trim() ||
-    !form.unitCost.trim() ||
-    !form.minimumMargin.trim()
-  ) {
-    return { valid: false, error: 'Vui lòng nhập đầy đủ các thông số chính sách bắt buộc.' };
+  if (!form.maxRatioPercent.trim()) {
+    return { valid: false, error: 'Vui lòng nhập trần trợ giá tối đa (% trên hoa hồng).' };
   }
 
-  const ratePercent = Number(form.ratePercent);
+  const rateTrimmed = form.ratePercent.trim();
+  const ratePercent = rateTrimmed ? Number(rateTrimmed) : 0;
   const maxRatioPercent = Number(form.maxRatioPercent);
-  const unitCost = Number(form.unitCost);
-  const minimumMargin = Number(form.minimumMargin);
+  const unitCostTrimmed = form.unitCost.trim() || '0';
+  const minMarginTrimmed = form.minimumMargin.trim() || '0';
+  const unitCost = Number(unitCostTrimmed);
+  const minimumMargin = Number(minMarginTrimmed);
   const provenance = form.provenance.trim();
 
   if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 100) {
@@ -461,11 +482,11 @@ export function validatePolicyForm(
   if (!Number.isFinite(maxRatioPercent) || maxRatioPercent < 0 || maxRatioPercent > 100) {
     return { valid: false, error: 'Trần trợ giá tối đa (% hoa hồng) phải nằm trong khoảng 0 đến 100.' };
   }
-  if (!Number.isFinite(unitCost) || unitCost < 0) {
-    return { valid: false, error: 'Chi phí đơn vị ước tính phải lớn hơn hoặc bằng 0.' };
+  if (!Number.isFinite(unitCost) || unitCost < 0 || !/^\d+(\.\d{1,2})?$/.test(unitCostTrimmed)) {
+    return { valid: false, error: 'Chi phí đơn vị ước tính phải lớn hơn hoặc bằng 0 (tối đa 2 chữ số thập phân).' };
   }
-  if (!Number.isFinite(minimumMargin) || minimumMargin < 0) {
-    return { valid: false, error: 'Biên giữ lại tối thiểu phải lớn hơn hoặc bằng 0.' };
+  if (!Number.isFinite(minimumMargin) || minimumMargin < 0 || !/^\d+(\.\d{1,2})?$/.test(minMarginTrimmed)) {
+    return { valid: false, error: 'Biên giữ lại tối thiểu phải lớn hơn hoặc bằng 0 (tối đa 2 chữ số thập phân).' };
   }
   if (!provenance || provenance.length > 200) {
     return { valid: false, error: 'Vui lòng nhập căn cứ / ghi chú phê duyệt (tối đa 200 ký tự).' };
@@ -491,11 +512,11 @@ export function validateGlobalSubsidyPolicyForm(form: GlobalSubsidyPolicyFormSta
   payload?: { maxSubsidyRatio: string; unitCost: string; minimumMargin: string };
 } {
   const ratioTrimmed = form.maxRatioPercent.trim();
-  const unitCostTrimmed = form.unitCost.trim();
-  const minMarginTrimmed = form.minimumMargin.trim();
+  const unitCostTrimmed = form.unitCost.trim() || '0';
+  const minMarginTrimmed = form.minimumMargin.trim() || '0';
 
-  if (!ratioTrimmed || !unitCostTrimmed || !minMarginTrimmed) {
-    return { valid: false, error: 'Vui lòng nhập đầy đủ các thông số cấu hình toàn sàn bắt buộc.' };
+  if (!ratioTrimmed) {
+    return { valid: false, error: 'Vui lòng nhập trần trợ giá tối đa toàn sàn (% trên hoa hồng).' };
   }
 
   const maxRatioPercent = Number(ratioTrimmed);
@@ -619,4 +640,295 @@ export function getSafeRemainingBudget(detail: AdminFlashSaleDetail): number {
   const budget = Number(detail.flashSale.budget) || 0;
   const used = Number(detail.usage?.budget ?? 0) || 0;
   return Math.max(0, budget - used);
+}
+
+export function enrichEligibleOptions(
+  options: FlashSaleEligibleOption[],
+  serviceInfoMap: Map<string, { name: string; vendorId: string; categoryId: string }>,
+  vendorMap: Map<string, string>,
+  categoryMap: Map<string, string>
+): EnrichedEligibleOption[] {
+  return options
+    .map(opt => {
+      const srvMeta = serviceInfoMap.get(opt.serviceId);
+      const vendorId = opt.vendorId || srvMeta?.vendorId || '';
+      const categoryId = srvMeta?.categoryId || '';
+      const vendorName =
+        vendorMap.get(vendorId) ||
+        (vendorId ? `Đối tác #${formatDisplayCode(vendorId, 'VEN')}` : 'Chưa rõ đối tác');
+      const categoryName = categoryMap.get(categoryId) || 'Chưa phân loại';
+      return {
+        ...opt,
+        vendorId,
+        optionKey: `${opt.serviceId}::${opt.optionId}`,
+        vendorName,
+        categoryId,
+        categoryName,
+        serviceCode: getServiceDisplayCode(opt.serviceId, opt.serviceCode),
+        optionCode: getOptionDisplayCode(opt.optionId, opt.optionCode),
+      };
+    })
+    .sort((a, b) => {
+      const nameCmp = a.name.localeCompare(b.name, 'vi');
+      if (nameCmp !== 0) return nameCmp;
+      return a.price - b.price;
+    });
+}
+
+export function filterEligibleOptionsByScope(
+  options: EnrichedEligibleOption[],
+  params: {
+    scopeMode: FlashSaleCreateScopeMode;
+    categoryId: string;
+    vendorId: string;
+    query: string;
+  }
+): EnrichedEligibleOption[] {
+  let scoped = options;
+  if (params.scopeMode === 'CATEGORY') {
+    scoped = params.categoryId ? options.filter(o => o.categoryId === params.categoryId) : [];
+  } else if (params.scopeMode === 'VENDOR') {
+    scoped = params.vendorId ? options.filter(o => o.vendorId === params.vendorId) : [];
+  }
+
+  const q = params.query.trim().toLocaleLowerCase('vi');
+  if (!q) return scoped;
+  return scoped.filter(
+    o =>
+      o.name.toLocaleLowerCase('vi').includes(q) ||
+      o.vendorName.toLocaleLowerCase('vi').includes(q) ||
+      o.categoryName.toLocaleLowerCase('vi').includes(q) ||
+      (o.optionName && o.optionName.toLocaleLowerCase('vi').includes(q)) ||
+      o.serviceCode.toLocaleLowerCase('vi').includes(q) ||
+      o.optionCode.toLocaleLowerCase('vi').includes(q)
+  );
+}
+
+export function computeOptionUnitSubsidy(
+  optionPrice: number,
+  discountMode: FlashSaleDiscountMode,
+  discountValueRaw: string
+): number | null {
+  const trimmed = discountValueRaw.trim();
+  if (!trimmed || !Number.isFinite(optionPrice) || optionPrice <= 0) return null;
+  const val = Number(trimmed);
+  if (!Number.isFinite(val) || val <= 0) return null;
+
+  if (discountMode === 'FIXED') {
+    if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
+    if (val >= optionPrice) return null;
+    return val;
+  }
+
+  if (val >= 100) return null;
+  const computed = Math.floor((optionPrice * val) / 100);
+  if (computed <= 0 || computed >= optionPrice) return null;
+  return computed;
+}
+
+export function hasEnabledTimeOverlap(
+  optionId: string,
+  startsAtIso: string,
+  endsAtIso: string,
+  details: AdminFlashSaleDetail[]
+): boolean {
+  const startMs = new Date(startsAtIso).getTime();
+  const endMs = new Date(endsAtIso).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !(startMs < endMs)) {
+    return false;
+  }
+  return details.some(d => {
+    const fs = d.flashSale;
+    if (fs.status !== 'ENABLED' || fs.optionId !== optionId) return false;
+    const fsStart = new Date(fs.startsAt).getTime();
+    const fsEnd = new Date(fs.endsAt).getTime();
+    if (!Number.isFinite(fsStart) || !Number.isFinite(fsEnd)) return false;
+    return startMs < fsEnd && fsStart < endMs;
+  });
+}
+
+export function evaluateBulkOptionCreateStatus(preview: BulkOptionPreviewResult): {
+  canCreate: boolean;
+  tone: 'teal' | 'amber' | 'rose';
+  label: string;
+  detail: string;
+} {
+  if (preview.unitSubsidy == null) {
+    return {
+      canCreate: false,
+      tone: 'rose',
+      label: 'Mức giảm không hợp lệ',
+      detail: 'Mức trợ giá quy đổi phải lớn hơn 0 và nhỏ hơn giá niêm yết của gói.',
+    };
+  }
+  if (preview.hasTimeOverlap) {
+    return {
+      canCreate: false,
+      tone: 'rose',
+      label: 'Trùng khung giờ',
+      detail: 'Gói này đang có chiến dịch kích hoạt trùng khoảng thời gian đã chọn.',
+    };
+  }
+  if (preview.response) {
+    return {
+      canCreate: true,
+      tone: 'teal',
+      label: 'Hợp lệ',
+      detail: `Sau giảm: ${formatVnd(preview.response.financial.customerPayable)} · Trần tối đa: ${formatVnd(preview.response.financial.maximumUnitSubsidy)}`,
+    };
+  }
+  const errCode = (preview.errorCode || '').trim();
+  if (errCode === 'COMMISSION_POLICY_MISSING') {
+    return {
+      canCreate: true,
+      tone: 'amber',
+      label: 'Thiếu chính sách (chỉ lưu nháp)',
+      detail: 'Có thể lưu bản nháp nhưng chưa thể kích hoạt đến khi thiết lập chính sách.',
+    };
+  }
+  if (errCode === 'SUBSIDY_EXCEEDS_POLICY') {
+    return {
+      canCreate: false,
+      tone: 'rose',
+      label: 'Vượt trần trợ giá',
+      detail: preview.errorMessage || 'Mức trợ giá vượt giới hạn cho phép của chính sách.',
+    };
+  }
+  if (errCode === 'INVALID_FLASH_SALE_PRICE') {
+    return {
+      canCreate: false,
+      tone: 'rose',
+      label: 'Giá không hợp lệ',
+      detail: preview.errorMessage || 'Mức trợ giá không hợp lệ với giá gốc.',
+    };
+  }
+  if (errCode === 'FLASH_SALE_INELIGIBLE_OPTION') {
+    return {
+      canCreate: false,
+      tone: 'rose',
+      label: 'Gói không đủ điều kiện',
+      detail: preview.errorMessage || 'Gói dịch vụ không đủ điều kiện tham gia Flash Sale.',
+    };
+  }
+  return {
+    canCreate: true,
+    tone: 'amber',
+    label: 'Chưa xem trước được',
+    detail: preview.errorMessage || 'Hệ thống sẽ kiểm tra điều kiện trên máy chủ khi tạo bản nháp.',
+  };
+}
+
+export function buildBulkFlashSalePayloads(params: {
+  selectedOptions: EnrichedEligibleOption[];
+  previewsByKey: Map<string, BulkOptionPreviewResult>;
+  discountMode: FlashSaleDiscountMode;
+  discountValue: string;
+  quotaRaw: string;
+  startsAtLocal: string;
+  endsAtLocal: string;
+  singleBudgetOverrideRaw?: string;
+  nowMs?: number;
+}): {
+  valid: boolean;
+  error: string | null;
+  items: Array<{ option: EnrichedEligibleOption; payload: FlashSaleTermsPayload }>;
+} {
+  if (params.selectedOptions.length === 0) {
+    return { valid: false, error: 'Vui lòng chọn ít nhất một gói dịch vụ.', items: [] };
+  }
+
+  const trimmedDiscount = params.discountValue.trim();
+  const discountNum = Number(trimmedDiscount);
+  if (!trimmedDiscount || !Number.isFinite(discountNum) || discountNum <= 0) {
+    return {
+      valid: false,
+      error:
+        params.discountMode === 'PERCENT'
+          ? 'Vui lòng nhập phần trăm giảm giá lớn hơn 0 và nhỏ hơn 100.'
+          : 'Vui lòng nhập mức trợ giá lớn hơn 0.',
+      items: [],
+    };
+  }
+  if (params.discountMode === 'PERCENT' && discountNum >= 100) {
+    return { valid: false, error: 'Phần trăm giảm giá phải nhỏ hơn 100%.', items: [] };
+  }
+  if (params.discountMode === 'FIXED' && !/^\d+(\.\d{1,2})?$/.test(trimmedDiscount)) {
+    return { valid: false, error: 'Mức trợ giá chỉ được phép tối đa 2 chữ số thập phân.', items: [] };
+  }
+
+  const quota = Number(params.quotaRaw);
+  if (!params.quotaRaw.trim() || !Number.isInteger(quota) || quota <= 0) {
+    return { valid: false, error: 'Hạn mức số lượng mỗi gói phải là số nguyên dương lớn hơn 0.', items: [] };
+  }
+
+  const startsAt = vnDateTimeLocalToIso(params.startsAtLocal);
+  const endsAt = vnDateTimeLocalToIso(params.endsAtLocal);
+  if (!startsAt || !endsAt) {
+    return { valid: false, error: 'Vui lòng nhập đầy đủ thời gian bắt đầu và kết thúc hợp lệ.', items: [] };
+  }
+  const nowMs = params.nowMs ?? Date.now();
+  const startMs = new Date(startsAt).getTime();
+  const endMs = new Date(endsAt).getTime();
+  if (!(startMs < endMs)) {
+    return { valid: false, error: 'Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.', items: [] };
+  }
+  if (!(endMs > nowMs)) {
+    return {
+      valid: false,
+      error:
+        'Thời gian kết thúc đang ở quá khứ. Vui lòng gia hạn thời gian kết thúc sang tương lai trước khi tạo.',
+      items: [],
+    };
+  }
+
+  const isSingle = params.selectedOptions.length === 1;
+  let singleBudget: number | null = null;
+  if (isSingle && params.singleBudgetOverrideRaw !== undefined) {
+    const bRaw = params.singleBudgetOverrideRaw.trim();
+    const b = Number(bRaw);
+    if (!bRaw || !Number.isFinite(b) || b <= 0) {
+      return { valid: false, error: 'Vui lòng nhập tổng ngân sách lớn hơn 0.', items: [] };
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(bRaw)) {
+      return { valid: false, error: 'Ngân sách chỉ được phép tối đa 2 chữ số thập phân.', items: [] };
+    }
+    singleBudget = b;
+  }
+
+  const items: Array<{ option: EnrichedEligibleOption; payload: FlashSaleTermsPayload }> = [];
+  for (const option of params.selectedOptions) {
+    const unitSubsidy = computeOptionUnitSubsidy(option.price, params.discountMode, params.discountValue);
+    if (unitSubsidy == null) {
+      continue;
+    }
+    const preview = params.previewsByKey.get(option.optionKey);
+    if (preview && !evaluateBulkOptionCreateStatus(preview).canCreate) {
+      continue;
+    }
+    const budget =
+      isSingle && singleBudget != null ? singleBudget : Number((unitSubsidy * quota).toFixed(2));
+    items.push({
+      option,
+      payload: {
+        serviceId: option.serviceId,
+        optionId: option.optionId,
+        unitSubsidy,
+        startsAt,
+        endsAt,
+        quota,
+        budget,
+      },
+    });
+  }
+
+  if (items.length === 0) {
+    return {
+      valid: false,
+      error:
+        'Không có gói nào đủ điều kiện tạo bản nháp (kiểm tra mức giảm, trần chính sách hoặc trùng khung giờ).',
+      items: [],
+    };
+  }
+
+  return { valid: true, error: null, items };
 }

@@ -34,6 +34,12 @@ public final class DiscountCodeRules {
         if (code.getScope() == DiscountScope.VENDOR && code.getVendorId() == null) {
             invalid("VENDOR_ID_REQUIRED", "Vendor-scoped discounts require a vendor ID.");
         }
+        if (code.getCategoryId() != null && code.getServiceId() != null) {
+            invalid("DISCOUNT_SCOPE_CONFLICT", "Cannot specify both category and service scope on the same discount code.");
+        }
+        if (code.getCategoryId() != null && code.getScope() != DiscountScope.PLATFORM) {
+            invalid("DISCOUNT_CATEGORY_SCOPE_INVALID", "Category scope is only supported for platform discount codes.");
+        }
         if ((code.getScope() == DiscountScope.PLATFORM && code.getVendorId() != null)
                 || (code.getSponsorType() == DiscountSponsorType.VENDOR && code.getScope() != DiscountScope.VENDOR)) {
             invalid("DISCOUNT_SPONSOR_SCOPE_INVALID", "Vendor sponsorship requires the corresponding vendor scope.");

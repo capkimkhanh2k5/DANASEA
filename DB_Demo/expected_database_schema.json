@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V71",
+  "reviewedMigrations": "V1-V72",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -2510,6 +2510,12 @@
           ],
           [
             "compensation_disruption_id",
+            "uuid",
+            false,
+            ""
+          ],
+          [
+            "category_id",
             "uuid",
             false,
             ""
@@ -7109,6 +7115,19 @@
           "id"
         ],
         "definition": "FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE",
+        "validated": true
+      },
+      {
+        "name": "discount_codes_category_id_fkey",
+        "child": "public.discount_codes",
+        "parent": "public.categories",
+        "childcolumns": [
+          "category_id"
+        ],
+        "parentcolumns": [
+          "id"
+        ],
+        "definition": "FOREIGN KEY (category_id) REFERENCES categories(id)",
         "validated": true
       },
       {

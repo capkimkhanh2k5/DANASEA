@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertTriangle,
   Check,
   Copy,
   Eye,
@@ -23,6 +22,7 @@ import {
 import { adminVendorService } from '../../../services/adminVendorService';
 import { adminServiceApprovalService } from '../../../services/adminServiceApprovalService';
 import { adminSettingService } from '../../../services/adminSettingService';
+import { adminCategoryService } from '../../../services/adminCategoryService';
 import type {
   AdminFlashSaleDetail,
   FlashSaleEligibleOption,
@@ -40,12 +40,16 @@ import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { copyAdminDisplayCode } from '../../../components/admin/adminDisplayCopy';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import {
+  buildBulkFlashSalePayloads,
   buildDefaultFlashSaleForm,
   buildEmptyGlobalPolicyForm,
   buildEmptyPolicyForm,
   buildFormFromDetail,
-  countActionableMissingPolicyCampaigns,
+  computeOptionUnitSubsidy,
+  enrichEligibleOptions,
+  evaluateBulkOptionCreateStatus,
   evaluateDraftSubmissionGate,
+  filterEligibleOptionsByScope,
   filterFlashSaleItems,
   FLASH_SALE_STATUS_META,
   formatPackageLabel,
@@ -63,11 +67,16 @@ import {
   getServiceDisplayCode,
   getTimeWindowMeta,
   groupEligibleOptionsByService,
+  hasEnabledTimeOverlap,
   parseGlobalRatioPercent,
   validateFlashSaleForm,
   validateGlobalSubsidyPolicyForm,
   validatePolicyForm,
   vnDateTimeLocalToIso,
+  type BulkOptionPreviewResult,
+  type EnrichedEligibleOption,
+  type FlashSaleCreateScopeMode,
+  type FlashSaleDiscountMode,
   type FlashSaleDisplayItem,
   type FlashSaleFormState,
   type FlashSaleStatusFilter,
@@ -128,7 +137,10 @@ export function AdminFlashSales() {
   const [eligibleOptions, setEligibleOptions] = useState<FlashSaleEligibleOption[]>([]);
   const [vendorCodes, setVendorCodes] = useState<Map<string, string>>(() => new Map());
   const [vendorMap, setVendorMap] = useState<Map<string, string>>(() => new Map());
-  const [serviceInfoMap, setServiceInfoMap] = useState<Map<string, { name: string; vendorId: string }>>(() => new Map());
+  const [categoryMap, setCategoryMap] = useState<Map<string, string>>(() => new Map());
+  const [serviceInfoMap, setServiceInfoMap] = useState<
+    Map<string, { name: string; vendorId: string; categoryId: string }>
+  >(() => new Map());
 
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -174,13 +186,36 @@ export function AdminFlashSales() {
   const [formState, setFormState] = useState<FlashSaleFormState>(() => buildDefaultFlashSaleForm());
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Live Preview with stale-response guard
+  // Live Preview with stale-response guard (single Edit flow)
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewResponse, setPreviewResponse] = useState<FlashSalePreviewResponse | null>(null);
   const [previewFingerprint, setPreviewFingerprint] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<{ message: string; code?: string } | null>(null);
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
   const previewRequestSeq = useRef(0);
+
+  // Scoped Bulk Create state (used when editingDetail === null)
+  const [createScopeMode, setCreateScopeMode] = useState<FlashSaleCreateScopeMode>('SPECIFIC');
+  const [createCategoryId, setCreateCategoryId] = useState('');
+  const [createVendorId, setCreateVendorId] = useState('');
+  const [selectedOptionKeys, setSelectedOptionKeys] = useState<string[]>([]);
+  const [discountMode, setDiscountMode] = useState<FlashSaleDiscountMode>('FIXED');
+  const [discountValue, setDiscountValue] = useState('');
+  const [bulkQuota, setBulkQuota] = useState('');
+  const [bulkStartsAtLocal, setBulkStartsAtLocal] = useState('');
+  const [bulkEndsAtLocal, setBulkEndsAtLocal] = useState('');
+  const [singleBudget, setSingleBudget] = useState('');
+  const [singleBudgetEdited, setSingleBudgetEdited] = useState(false);
+  const [bulkPreviewLoading, setBulkPreviewLoading] = useState(false);
+  const [bulkPreviewsByKey, setBulkPreviewsByKey] = useState<Map<string, BulkOptionPreviewResult>>(
+    () => new Map()
+  );
+  const [bulkPreviewFingerprint, setBulkPreviewFingerprint] = useState<string | null>(null);
+  const bulkPreviewSeq = useRef(0);
+
+  // Bulk Draft Selection & Activation
+  const [selectedDraftIds, setSelectedDraftIds] = useState<Set<string>>(() => new Set());
+  const [bulkActivateConfirmOpen, setBulkActivateConfirmOpen] = useState(false);
 
   // Lifecycle Confirm Modal
   const [confirmAction, setConfirmAction] = useState<{
@@ -220,11 +255,12 @@ export function AdminFlashSales() {
     setLoading(true);
     setErrorMessage(null);
 
-    const [salesRes, optionsRes, vendorsRes, servicesRes] = await Promise.allSettled([
+    const [salesRes, optionsRes, vendorsRes, servicesRes, categoriesRes] = await Promise.allSettled([
       adminFlashSaleService.listAllFlashSales(signal),
       adminFlashSaleService.listAllEligibleServices(signal),
       adminVendorService.getVendors({ page: 0, size: 100 }),
       adminServiceApprovalService.getAdminServices(),
+      adminCategoryService.getCategories(signal),
     ]);
 
     if (signal?.aborted) return;
@@ -252,11 +288,21 @@ export function AdminFlashSales() {
     setVendorMap(nextVendorMap);
     setVendorCodes(nextVendorCodes);
 
-    const nextServiceMap = new Map<string, { name: string; vendorId: string }>();
+    const nextCategoryMap = new Map<string, string>();
+    if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
+      categoriesRes.value.forEach(cat => {
+        if (cat.id && cat.name) {
+          nextCategoryMap.set(cat.id, cat.name);
+        }
+      });
+    }
+    setCategoryMap(nextCategoryMap);
+
+    const nextServiceMap = new Map<string, { name: string; vendorId: string; categoryId: string }>();
     if (servicesRes.status === 'fulfilled' && Array.isArray(servicesRes.value)) {
       servicesRes.value.forEach(s => {
         if (s.id && s.name) {
-          nextServiceMap.set(s.id, { name: s.name, vendorId: s.vendorId });
+          nextServiceMap.set(s.id, { name: s.name, vendorId: s.vendorId, categoryId: s.categoryId });
         }
       });
     }
@@ -287,6 +333,79 @@ export function AdminFlashSales() {
     () => groupEligibleOptionsByService(eligibleOptions, vendorMap),
     [eligibleOptions, vendorMap]
   );
+
+  const enrichedOptions = useMemo(
+    () => enrichEligibleOptions(eligibleOptions, serviceInfoMap, vendorMap, categoryMap),
+    [eligibleOptions, serviceInfoMap, vendorMap, categoryMap]
+  );
+
+  const enrichedOptionByKey = useMemo(() => {
+    const map = new Map<string, EnrichedEligibleOption>();
+    enrichedOptions.forEach(opt => map.set(opt.optionKey, opt));
+    return map;
+  }, [enrichedOptions]);
+
+  const categoryChoices = useMemo(() => {
+    const counts = new Map<string, { id: string; name: string; count: number }>();
+    enrichedOptions.forEach(opt => {
+      if (!opt.categoryId) return;
+      const existing = counts.get(opt.categoryId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(opt.categoryId, { id: opt.categoryId, name: opt.categoryName, count: 1 });
+      }
+    });
+    return Array.from(counts.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  }, [enrichedOptions]);
+
+  const eligibleVendorChoices = useMemo(() => {
+    const counts = new Map<string, { id: string; name: string; count: number }>();
+    enrichedOptions.forEach(opt => {
+      if (!opt.vendorId) return;
+      const existing = counts.get(opt.vendorId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(opt.vendorId, { id: opt.vendorId, name: opt.vendorName, count: 1 });
+      }
+    });
+    return Array.from(counts.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  }, [enrichedOptions]);
+
+  const scopedCreateOptions = useMemo(
+    () =>
+      filterEligibleOptionsByScope(enrichedOptions, {
+        scopeMode: createScopeMode,
+        categoryId: createCategoryId,
+        vendorId: createVendorId,
+        query: serviceFilterQuery,
+      }),
+    [enrichedOptions, createScopeMode, createCategoryId, createVendorId, serviceFilterQuery]
+  );
+
+  const selectedCreateOptions = useMemo(() => {
+    const list: EnrichedEligibleOption[] = [];
+    selectedOptionKeys.forEach(key => {
+      const opt = enrichedOptionByKey.get(key);
+      if (opt) list.push(opt);
+    });
+    return list;
+  }, [selectedOptionKeys, enrichedOptionByKey]);
+
+  const selectedOptionKeySet = useMemo(() => new Set(selectedOptionKeys), [selectedOptionKeys]);
+
+  const singleSelectedOption = selectedCreateOptions.length === 1 ? selectedCreateOptions[0] : null;
+
+  const autoSingleBudget = useMemo(() => {
+    if (!singleSelectedOption) return '';
+    const subsidy = computeOptionUnitSubsidy(singleSelectedOption.price, discountMode, discountValue);
+    const quotaNum = Number(bulkQuota);
+    if (subsidy == null || !Number.isInteger(quotaNum) || quotaNum <= 0) return '';
+    return String(Number((subsidy * quotaNum).toFixed(2)));
+  }, [singleSelectedOption, discountMode, discountValue, bulkQuota]);
+
+  const effectiveSingleBudget = singleBudgetEdited ? singleBudget : autoSingleBudget;
 
   const filteredServiceGroups = useMemo(() => {
     const q = serviceFilterQuery.trim().toLocaleLowerCase('vi');
@@ -347,9 +466,8 @@ export function AdminFlashSales() {
       loadedCount: displayItems.length,
       totalBudget,
       totalConsumed,
-      missingPolicyActionable: countActionableMissingPolicyCampaigns(details),
     };
-  }, [displayItems, details]);
+  }, [displayItems]);
 
   const statusCounts = useMemo(() => ({
     all: displayItems.length,
@@ -378,14 +496,14 @@ export function AdminFlashSales() {
 
   const desiredPreviewFingerprint = useMemo(
     () =>
-      formDrawerOpen
+      formDrawerOpen && editingDetail
         ? getPreviewFingerprint(formState.serviceId, formState.optionId, formState.unitSubsidy)
         : null,
-    [formDrawerOpen, formState.serviceId, formState.optionId, formState.unitSubsidy]
+    [formDrawerOpen, editingDetail, formState.serviceId, formState.optionId, formState.unitSubsidy]
   );
 
   const livePreviewPayload = useMemo(() => {
-    if (!formDrawerOpen) return null;
+    if (!formDrawerOpen || !editingDetail) return null;
     const subsidy = Number(formState.unitSubsidy);
     if (!formState.serviceId || !formState.optionId || !formState.unitSubsidy.trim() || !Number.isFinite(subsidy) || subsidy <= 0) {
       return null;
@@ -395,10 +513,10 @@ export function AdminFlashSales() {
       optionId: formState.optionId,
       unitSubsidy: subsidy,
     };
-  }, [formDrawerOpen, formState.serviceId, formState.optionId, formState.unitSubsidy]);
+  }, [formDrawerOpen, editingDetail, formState.serviceId, formState.optionId, formState.unitSubsidy]);
 
   useEffect(() => {
-    if (!formDrawerOpen || !desiredPreviewFingerprint || !livePreviewPayload) {
+    if (!formDrawerOpen || !editingDetail || !desiredPreviewFingerprint || !livePreviewPayload) {
       setPreviewLoading(false);
       setPreviewResponse(null);
       setPreviewFingerprint(null);
@@ -440,8 +558,140 @@ export function AdminFlashSales() {
     };
   }, [
     formDrawerOpen,
+    editingDetail,
     desiredPreviewFingerprint,
     livePreviewPayload,
+    previewRefreshNonce,
+  ]);
+
+  const startsAtIsoForBulk = useMemo(
+    () => (bulkStartsAtLocal ? vnDateTimeLocalToIso(bulkStartsAtLocal) : ''),
+    [bulkStartsAtLocal]
+  );
+  const endsAtIsoForBulk = useMemo(
+    () => (bulkEndsAtLocal ? vnDateTimeLocalToIso(bulkEndsAtLocal) : ''),
+    [bulkEndsAtLocal]
+  );
+
+  const desiredBulkFingerprint = useMemo(() => {
+    if (!formDrawerOpen || editingDetail) return null;
+    if (selectedCreateOptions.length === 0 || !discountValue.trim()) return null;
+    const keys = selectedCreateOptions.map(o => o.optionKey).join(',');
+    return `${keys}|${discountMode}|${discountValue.trim()}|${bulkQuota.trim()}|${startsAtIsoForBulk}|${endsAtIsoForBulk}|${selectedCreateOptions.length === 1 ? effectiveSingleBudget.trim() : ''}`;
+  }, [
+    formDrawerOpen,
+    editingDetail,
+    selectedCreateOptions,
+    discountMode,
+    discountValue,
+    bulkQuota,
+    startsAtIsoForBulk,
+    endsAtIsoForBulk,
+    effectiveSingleBudget,
+  ]);
+
+  useEffect(() => {
+    if (!formDrawerOpen || editingDetail || !desiredBulkFingerprint) {
+      setBulkPreviewLoading(false);
+      setBulkPreviewsByKey(new Map());
+      setBulkPreviewFingerprint(null);
+      return;
+    }
+
+    const seq = ++bulkPreviewSeq.current;
+    const controller = new AbortController();
+    setBulkPreviewLoading(true);
+
+    const timer = window.setTimeout(async () => {
+      const entries = await Promise.all(
+        selectedCreateOptions.map(async (opt): Promise<[string, BulkOptionPreviewResult]> => {
+          const unitSubsidy = computeOptionUnitSubsidy(opt.price, discountMode, discountValue);
+          const quotaNum = Number(bulkQuota);
+          const fallbackBudget =
+            unitSubsidy != null && Number.isInteger(quotaNum) && quotaNum > 0
+              ? Number((unitSubsidy * quotaNum).toFixed(2))
+              : 0;
+          const budget =
+            selectedCreateOptions.length === 1 && effectiveSingleBudget.trim()
+              ? Number(effectiveSingleBudget)
+              : fallbackBudget;
+          const hasTimeOverlap = Boolean(
+            startsAtIsoForBulk &&
+              endsAtIsoForBulk &&
+              hasEnabledTimeOverlap(opt.optionId, startsAtIsoForBulk, endsAtIsoForBulk, details)
+          );
+
+          if (unitSubsidy == null || hasTimeOverlap) {
+            return [
+              opt.optionKey,
+              {
+                optionKey: opt.optionKey,
+                unitSubsidy,
+                budget: Number.isFinite(budget) ? budget : 0,
+                response: null,
+                hasTimeOverlap,
+              },
+            ];
+          }
+
+          try {
+            const response = await adminFlashSaleService.previewFlashSale(
+              { serviceId: opt.serviceId, optionId: opt.optionId, unitSubsidy },
+              controller.signal
+            );
+            return [
+              opt.optionKey,
+              {
+                optionKey: opt.optionKey,
+                unitSubsidy,
+                budget: Number.isFinite(budget) ? budget : 0,
+                response,
+                hasTimeOverlap: false,
+              },
+            ];
+          } catch (err) {
+            const mapped = getAdminFlashSaleError(
+              err,
+              'Không thể tính xem trước tài chính cho gói này.'
+            );
+            return [
+              opt.optionKey,
+              {
+                optionKey: opt.optionKey,
+                unitSubsidy,
+                budget: Number.isFinite(budget) ? budget : 0,
+                response: null,
+                errorCode: mapped.code,
+                errorMessage: mapped.message,
+                hasTimeOverlap: false,
+              },
+            ];
+          }
+        })
+      );
+
+      if (seq !== bulkPreviewSeq.current || controller.signal.aborted) return;
+      setBulkPreviewsByKey(new Map(entries));
+      setBulkPreviewFingerprint(desiredBulkFingerprint);
+      setBulkPreviewLoading(false);
+    }, 260);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    formDrawerOpen,
+    editingDetail,
+    desiredBulkFingerprint,
+    selectedCreateOptions,
+    discountMode,
+    discountValue,
+    bulkQuota,
+    effectiveSingleBudget,
+    startsAtIsoForBulk,
+    endsAtIsoForBulk,
+    details,
     previewRefreshNonce,
   ]);
 
@@ -522,16 +772,108 @@ export function AdminFlashSales() {
   };
 
   const openCreateDrawer = () => {
-    const firstGroup = serviceGroups[0];
-    const firstOpt = firstGroup?.options[0];
+    const defaults = buildDefaultFlashSaleForm();
+    const defaultCategoryId = categoryChoices[0]?.id ?? '';
+    const defaultVendorId = eligibleVendorChoices[0]?.id ?? '';
     setEditingDetail(null);
     setServiceFilterQuery('');
-    setFormState(buildDefaultFlashSaleForm(firstOpt));
+    setFormState(defaults);
+    setCreateScopeMode('SPECIFIC');
+    setCreateCategoryId(defaultCategoryId);
+    setCreateVendorId(defaultVendorId);
+    setSelectedOptionKeys(enrichedOptions[0] ? [enrichedOptions[0].optionKey] : []);
+    setDiscountMode('FIXED');
+    setDiscountValue('');
+    setBulkQuota('');
+    setBulkStartsAtLocal(defaults.startsAtLocal);
+    setBulkEndsAtLocal(defaults.endsAtLocal);
+    setSingleBudget('');
+    setSingleBudgetEdited(false);
+    setBulkPreviewsByKey(new Map());
+    setBulkPreviewFingerprint(null);
+    setBulkPreviewLoading(false);
     setFormError(null);
     setPreviewResponse(null);
     setPreviewFingerprint(null);
     setPreviewError(null);
     setFormDrawerOpen(true);
+  };
+
+  const handleChangeCreateScope = (nextScope: FlashSaleCreateScopeMode) => {
+    setCreateScopeMode(nextScope);
+    setServiceFilterQuery('');
+    setFormError(null);
+    setSingleBudgetEdited(false);
+
+    if (nextScope === 'CATEGORY') {
+      const catId = createCategoryId || categoryChoices[0]?.id || '';
+      setCreateCategoryId(catId);
+      setSelectedOptionKeys(
+        catId ? enrichedOptions.filter(o => o.categoryId === catId).map(o => o.optionKey) : []
+      );
+      return;
+    }
+
+    if (nextScope === 'VENDOR') {
+      const venId = createVendorId || eligibleVendorChoices[0]?.id || '';
+      setCreateVendorId(venId);
+      setSelectedOptionKeys(
+        venId ? enrichedOptions.filter(o => o.vendorId === venId).map(o => o.optionKey) : []
+      );
+      return;
+    }
+
+    if (selectedOptionKeys.length === 0 && enrichedOptions[0]) {
+      setSelectedOptionKeys([enrichedOptions[0].optionKey]);
+    }
+  };
+
+  const handleSelectCreateCategory = (nextCatId: string) => {
+    setCreateCategoryId(nextCatId);
+    setSingleBudgetEdited(false);
+    setSelectedOptionKeys(
+      nextCatId ? enrichedOptions.filter(o => o.categoryId === nextCatId).map(o => o.optionKey) : []
+    );
+  };
+
+  const handleSelectCreateVendor = (nextVenId: string) => {
+    setCreateVendorId(nextVenId);
+    setSingleBudgetEdited(false);
+    setSelectedOptionKeys(
+      nextVenId ? enrichedOptions.filter(o => o.vendorId === nextVenId).map(o => o.optionKey) : []
+    );
+  };
+
+  const toggleCreateOptionKey = (optionKey: string) => {
+    setSingleBudgetEdited(false);
+    setSelectedOptionKeys(prev =>
+      prev.includes(optionKey) ? prev.filter(k => k !== optionKey) : [...prev, optionKey]
+    );
+  };
+
+  const handleSelectAllScoped = () => {
+    setSingleBudgetEdited(false);
+    setSelectedOptionKeys(prev => {
+      const merged = new Set(prev);
+      scopedCreateOptions.forEach(o => merged.add(o.optionKey));
+      return Array.from(merged);
+    });
+  };
+
+  const handleDeselectAllScoped = () => {
+    setSingleBudgetEdited(false);
+    const scopedKeys = new Set(scopedCreateOptions.map(o => o.optionKey));
+    setSelectedOptionKeys(prev => prev.filter(k => !scopedKeys.has(k)));
+  };
+
+  const handleRemoveInvalidBulkOptions = () => {
+    setSingleBudgetEdited(false);
+    setSelectedOptionKeys(prev =>
+      prev.filter(key => {
+        const preview = bulkPreviewsByKey.get(key);
+        return !preview || evaluateBulkOptionCreateStatus(preview).canCreate;
+      })
+    );
   };
 
   const openEditDrawer = (detail: AdminFlashSaleDetail) => {
@@ -653,33 +995,33 @@ export function AdminFlashSales() {
     event.preventDefault();
     if (isMutating) return;
 
-    const validation = validateFlashSaleForm(formState);
-    if (!validation.valid || !validation.payload) {
-      setFormError(validation.error);
-      return;
-    }
+    if (editingDetail) {
+      const validation = validateFlashSaleForm(formState);
+      if (!validation.valid || !validation.payload) {
+        setFormError(validation.error);
+        return;
+      }
 
-    const submitGate = evaluateDraftSubmissionGate({
-      form: formState,
-      previewLoading,
-      desiredFingerprint: desiredPreviewFingerprint,
-      settledFingerprint: previewFingerprint,
-      previewResponse,
-      previewErrorCode: previewError?.code,
-    });
-    if (!submitGate.canSubmit) {
-      setFormError(
-        submitGate.reason ||
-        previewError?.message ||
-        'Cấu hình hiện tại chưa hợp lệ để lưu bản nháp.'
-      );
-      return;
-    }
+      const submitGate = evaluateDraftSubmissionGate({
+        form: formState,
+        previewLoading,
+        desiredFingerprint: desiredPreviewFingerprint,
+        settledFingerprint: previewFingerprint,
+        previewResponse,
+        previewErrorCode: previewError?.code,
+      });
+      if (!submitGate.canSubmit) {
+        setFormError(
+          submitGate.reason ||
+            previewError?.message ||
+            'Cấu hình hiện tại chưa hợp lệ để lưu bản nháp.'
+        );
+        return;
+      }
 
-    setFormError(null);
-    setIsMutating(true);
-    try {
-      if (editingDetail) {
+      setFormError(null);
+      setIsMutating(true);
+      try {
         const updated = await adminFlashSaleService.updateFlashSale(
           editingDetail.flashSale.id,
           validation.payload
@@ -688,21 +1030,177 @@ export function AdminFlashSales() {
           prev.map(d => (d.flashSale.id === editingDetail.flashSale.id ? updated : d))
         );
         setNotice('Đã lưu cập nhật bản nháp Flash Sale.');
-      } else {
-        const created = await adminFlashSaleService.createFlashSale(validation.payload);
-        setDetails(prev => [created, ...prev]);
-        setNotice('Đã tạo bản nháp Flash Sale mới.');
+        setFormDrawerOpen(false);
+      } catch (err) {
+        const mapped = getAdminFlashSaleError(
+          err,
+          'Không thể cập nhật bản nháp.',
+          true
+        );
+        setFormError(mapped.message);
+        if (mapped.outcomeUnknown) {
+          await loadWorkspaceData();
+        }
+      } finally {
+        setIsMutating(false);
       }
-      setFormDrawerOpen(false);
-    } catch (err) {
-      const mapped = getAdminFlashSaleError(
-        err,
-        editingDetail ? 'Không thể cập nhật bản nháp.' : 'Không thể tạo chiến dịch Flash Sale.',
-        true
+      return;
+    }
+
+    const bulkValidation = buildBulkFlashSalePayloads({
+      selectedOptions: selectedCreateOptions,
+      previewsByKey: bulkPreviewsByKey,
+      discountMode,
+      discountValue,
+      quotaRaw: bulkQuota,
+      startsAtLocal: bulkStartsAtLocal,
+      endsAtLocal: bulkEndsAtLocal,
+      singleBudgetOverrideRaw: selectedCreateOptions.length === 1 ? effectiveSingleBudget : undefined,
+    });
+    if (!bulkValidation.valid) {
+      setFormError(bulkValidation.error);
+      return;
+    }
+    if (!desiredBulkFingerprint || bulkPreviewLoading || bulkPreviewFingerprint !== desiredBulkFingerprint) {
+      setFormError('Đang đồng bộ xem trước tài chính từ máy chủ, vui lòng chờ giây lát.');
+      return;
+    }
+
+    setFormError(null);
+    setIsMutating(true);
+    try {
+      const results = await Promise.allSettled(
+        bulkValidation.items.map(item => adminFlashSaleService.createFlashSale(item.payload))
       );
-      setFormError(mapped.message);
-      if (mapped.outcomeUnknown) {
-        await loadWorkspaceData();
+      const createdDetails: AdminFlashSaleDetail[] = [];
+      const failedKeys: string[] = [];
+      const failedMessages: string[] = [];
+
+      results.forEach((res, idx) => {
+        const target = bulkValidation.items[idx];
+        if (res.status === 'fulfilled') {
+          createdDetails.push(res.value);
+        } else {
+          failedKeys.push(target.option.optionKey);
+          const mapped = getAdminFlashSaleError(
+            res.reason,
+            'Không thể tạo bản nháp.',
+            true
+          );
+          failedMessages.push(`${target.option.name}: ${mapped.message}`);
+        }
+      });
+
+      if (createdDetails.length > 0) {
+        setDetails(prev => [...createdDetails.reverse(), ...prev]);
+      }
+
+      if (failedKeys.length === 0) {
+        setNotice(
+          createdDetails.length === 1
+            ? 'Đã tạo bản nháp Flash Sale mới.'
+            : `Đã tạo ${createdDetails.length} bản nháp Flash Sale mới.`
+        );
+        setFormDrawerOpen(false);
+      } else {
+        setSelectedOptionKeys(failedKeys);
+        setFormError(
+          `Đã tạo ${createdDetails.length}/${bulkValidation.items.length} bản nháp. ${failedMessages.slice(0, 3).join(' · ')}`
+        );
+      }
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const validSelectedDraftIds = useMemo(() => {
+    const draftIdSet = new Set(
+      details.filter(d => d.flashSale.status === 'DRAFT').map(d => d.flashSale.id)
+    );
+    const next = new Set<string>();
+    selectedDraftIds.forEach(id => {
+      if (draftIdSet.has(id)) next.add(id);
+    });
+    return next;
+  }, [selectedDraftIds, details]);
+
+  const selectedDraftItems = useMemo(
+    () => displayItems.filter(item => validSelectedDraftIds.has(item.detail.flashSale.id)),
+    [displayItems, validSelectedDraftIds]
+  );
+
+  const pageDraftIds = useMemo(
+    () =>
+      paginatedItems
+        .filter(item => item.detail.flashSale.status === 'DRAFT')
+        .map(item => item.detail.flashSale.id),
+    [paginatedItems]
+  );
+
+  const allPageDraftsSelected =
+    pageDraftIds.length > 0 && pageDraftIds.every(id => validSelectedDraftIds.has(id));
+
+  const handleToggleSelectDraft = (id: string) => {
+    setSelectedDraftIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleTogglePageDrafts = () => {
+    setSelectedDraftIds(prev => {
+      const next = new Set(prev);
+      if (allPageDraftsSelected) {
+        pageDraftIds.forEach(id => next.delete(id));
+      } else {
+        pageDraftIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleBulkActivateDrafts = async () => {
+    if (isMutating || selectedDraftItems.length === 0) return;
+    const targets = selectedDraftItems;
+    setIsMutating(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map(item => adminFlashSaleService.activateFlashSale(item.detail.flashSale.id))
+      );
+      const updatedById = new Map<string, AdminFlashSaleDetail>();
+      const failedNames: string[] = [];
+
+      results.forEach((res, idx) => {
+        const target = targets[idx];
+        if (res.status === 'fulfilled') {
+          updatedById.set(target.detail.flashSale.id, res.value);
+        } else {
+          const mapped = getAdminFlashSaleError(res.reason, 'Không thể kích hoạt.', true);
+          failedNames.push(`${target.serviceName} (${mapped.message})`);
+        }
+      });
+
+      if (updatedById.size > 0) {
+        setDetails(prev =>
+          prev.map(d => updatedById.get(d.flashSale.id) ?? d)
+        );
+      }
+
+      setSelectedDraftIds(prev => {
+        const next = new Set(prev);
+        updatedById.forEach((_val, id) => next.delete(id));
+        return next;
+      });
+      setBulkActivateConfirmOpen(false);
+
+      if (failedNames.length === 0) {
+        setNotice(`Đã kích hoạt thành công ${updatedById.size} chiến dịch Flash Sale.`);
+      } else {
+        setNotice(
+          `Đã kích hoạt ${updatedById.size}/${targets.length} chiến dịch. Chưa thể kích hoạt: ${failedNames.slice(0, 2).join('; ')}`
+        );
       }
     } finally {
       setIsMutating(false);
@@ -824,7 +1322,58 @@ export function AdminFlashSales() {
   useEffect(() => {
     if (!formDrawerOpen) return;
     setFormClockMs(Date.now());
-  }, [formDrawerOpen, formState.endsAtLocal, previewRefreshNonce]);
+  }, [formDrawerOpen, formState.endsAtLocal, bulkEndsAtLocal, previewRefreshNonce]);
+
+  const bulkCheck = useMemo(() => {
+    if (!formDrawerOpen || editingDetail) return null;
+    return buildBulkFlashSalePayloads({
+      selectedOptions: selectedCreateOptions,
+      previewsByKey: bulkPreviewsByKey,
+      discountMode,
+      discountValue,
+      quotaRaw: bulkQuota,
+      startsAtLocal: bulkStartsAtLocal,
+      endsAtLocal: bulkEndsAtLocal,
+      singleBudgetOverrideRaw: selectedCreateOptions.length === 1 ? effectiveSingleBudget : undefined,
+      nowMs: formClockMs || undefined,
+    });
+  }, [
+    formDrawerOpen,
+    editingDetail,
+    selectedCreateOptions,
+    bulkPreviewsByKey,
+    discountMode,
+    discountValue,
+    bulkQuota,
+    bulkStartsAtLocal,
+    bulkEndsAtLocal,
+    effectiveSingleBudget,
+    formClockMs,
+  ]);
+
+  const bulkPreviewSynced = Boolean(
+    desiredBulkFingerprint && bulkPreviewFingerprint === desiredBulkFingerprint && !bulkPreviewLoading
+  );
+  const bulkCanSubmit = bulkPreviewSynced && Boolean(bulkCheck?.valid);
+
+  const bulkHasInvalidSelected = useMemo(
+    () =>
+      selectedCreateOptions.some(opt => {
+        const p = bulkPreviewsByKey.get(opt.optionKey);
+        return p ? !evaluateBulkOptionCreateStatus(p).canCreate : false;
+      }),
+    [selectedCreateOptions, bulkPreviewsByKey]
+  );
+
+  const bulkEndAtExpired = useMemo(() => {
+    if (!formClockMs || !endsAtIsoForBulk) return false;
+    return new Date(endsAtIsoForBulk).getTime() <= formClockMs;
+  }, [endsAtIsoForBulk, formClockMs]);
+
+  const bulkTotalPlannedBudget = useMemo(
+    () => (bulkCheck?.items ?? []).reduce((sum, item) => sum + item.payload.budget, 0),
+    [bulkCheck]
+  );
 
   const draftGate = useMemo(
     () =>
@@ -884,16 +1433,6 @@ export function AdminFlashSales() {
           </AdminButton>
         </div>
       </div>
-
-      {/* Policy Missing Alert (only when actionable DRAFT/ENABLED campaigns report missing policy) */}
-      {budgetSummary.missingPolicyActionable > 0 && (
-        <div className="admin-flash-sales__notice-strip" role="status">
-          <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
-          <span>
-            Có {budgetSummary.missingPolicyActionable} chiến dịch chưa đủ điều kiện kích hoạt hoặc áp dụng thanh toán do thiếu chính sách trợ giá đối tác. Bấm &quot;Chính sách trợ giá&quot; để thiết lập.
-          </span>
-        </div>
-      )}
 
       {/* Main Campaign Surface */}
       <section className="admin-flash-sales__surface" aria-label="Danh sách chiến dịch Flash Sale">
@@ -984,10 +1523,44 @@ export function AdminFlashSales() {
 
         {!loading && !errorMessage && filteredItems.length > 0 && (
           <>
+            {validSelectedDraftIds.size > 0 && (
+              <div className="admin-flash-sales__bulk-bar" role="region" aria-label="Thao tác hàng loạt bản nháp">
+                <span>
+                  Đã chọn <strong>{validSelectedDraftIds.size}</strong> bản nháp Flash Sale
+                </span>
+                <div className="admin-flash-sales__bulk-bar-actions">
+                  <AdminButton
+                    disabled={isMutating}
+                    onClick={() => setSelectedDraftIds(new Set())}
+                  >
+                    Bỏ chọn
+                  </AdminButton>
+                  <AdminButton
+                    variant="primary"
+                    loading={isMutating}
+                    disabled={isMutating}
+                    onClick={() => setBulkActivateConfirmOpen(true)}
+                  >
+                    Kích hoạt đã chọn ({validSelectedDraftIds.size})
+                  </AdminButton>
+                </div>
+              </div>
+            )}
+
             <div className="admin-flash-sales__table-wrap">
               <table className="admin-flash-sales__table">
                 <thead>
                   <tr>
+                    <th scope="col" className="admin-flash-sales__checkbox-col">
+                      <input
+                        type="checkbox"
+                        className="admin-flash-sales__checkbox"
+                        aria-label="Chọn tất cả bản nháp trên trang"
+                        disabled={pageDraftIds.length === 0 || isMutating}
+                        checked={pageDraftIds.length > 0 && allPageDraftsSelected}
+                        onChange={handleTogglePageDrafts}
+                      />
+                    </th>
                     <th scope="col">Dịch vụ &amp; Đối tác</th>
                     <th scope="col">Gói áp dụng</th>
                     <th scope="col">Trợ giá</th>
@@ -1002,18 +1575,28 @@ export function AdminFlashSales() {
                     const fs = item.detail.flashSale;
                     const meta = FLASH_SALE_STATUS_META[fs.status];
                     const timeWindowMeta = getTimeWindowMeta(getEnabledTimeWindowStatus(item.detail));
-                    const policyWarning =
-                      fs.status !== 'CANCELLED' ? translateFlashSaleIssueCode(item.detail.policyIssue) : null;
+                    const actionableIssue =
+                      fs.status !== 'CANCELLED' && item.detail.policyIssue !== 'COMMISSION_POLICY_MISSING'
+                        ? item.detail.policyIssue
+                        : null;
                     const isMenuOpen = openMenuState?.flashSaleId === fs.id;
-                    const rowStatusNote =
-                      item.detail.policyIssue === 'COMMISSION_POLICY_MISSING'
-                        ? fs.status === 'ENABLED'
-                          ? 'Thiếu chính sách · Tạm chặn đặt suất'
-                          : 'Chưa thể kích hoạt'
-                        : policyWarning;
+                    const rowStatusNote = actionableIssue ? translateFlashSaleIssueCode(actionableIssue) : null;
+                    const isDraftRow = fs.status === 'DRAFT';
 
                     return (
                       <tr key={fs.id}>
+                        <td className="admin-flash-sales__checkbox-col">
+                          {isDraftRow ? (
+                            <input
+                              type="checkbox"
+                              className="admin-flash-sales__checkbox"
+                              aria-label={`Chọn bản nháp ${item.serviceName}`}
+                              disabled={isMutating}
+                              checked={validSelectedDraftIds.has(fs.id)}
+                              onChange={() => handleToggleSelectDraft(fs.id)}
+                            />
+                          ) : null}
+                        </td>
                         <td>
                           <div className="admin-flash-sales__cell-main">{item.serviceName}</div>
                           <div className="admin-flash-sales__cell-sub">
@@ -1061,7 +1644,7 @@ export function AdminFlashSales() {
                             {timeWindowMeta && (
                               <span className="admin-flash-sales__sub-status">{timeWindowMeta.label}</span>
                             )}
-                            {policyWarning && rowStatusNote && (
+                            {rowStatusNote && (
                               <span className="admin-flash-sales__sub-status admin-flash-sales__sub-status--warn">
                                 {rowStatusNote}
                               </span>
@@ -1189,11 +1772,8 @@ export function AdminFlashSales() {
           const meta = FLASH_SALE_STATUS_META[fs.status];
           const timeWindowMeta = getTimeWindowMeta(getEnabledTimeWindowStatus(d));
           const detailAlertText = (() => {
-            if (fs.status === 'CANCELLED' || !d.policyIssue) return null;
-            if (d.policyIssue === 'COMMISSION_POLICY_MISSING') {
-              return fs.status === 'ENABLED'
-                ? 'Chiến dịch đang hiển thị ở trạng thái kích hoạt nhưng tạm chặn đặt suất khi thanh toán do đối tác chưa có chính sách trợ giá. Hãy mở "Chính sách trợ giá" để thiết lập.'
-                : 'Bản nháp có thể chỉnh sửa và lưu lại, nhưng cần thiết lập chính sách trợ giá cho đối tác trước khi kích hoạt.';
+            if (fs.status === 'CANCELLED' || !d.policyIssue || d.policyIssue === 'COMMISSION_POLICY_MISSING') {
+              return null;
             }
             return translateFlashSaleIssueCode(d.policyIssue);
           })();
@@ -1311,8 +1891,10 @@ export function AdminFlashSales() {
                 ) : (
                   <p className="admin-flash-sales__help admin-flash-sales__price-note">
                     {fs.status === 'CANCELLED' && d.policyIssue === 'COMMISSION_POLICY_MISSING'
-                      ? 'Chiến dịch đã hủy và chưa có dữ liệu chính sách để tính phân bổ hoa hồng.'
-                      : getFinancialUnavailableReason(d.policyIssue)}
+                      ? 'Chiến dịch đã hủy và chưa có dữ liệu phân bổ hoa hồng.'
+                      : d.policyIssue === 'COMMISSION_POLICY_MISSING'
+                        ? 'Chưa có dữ liệu xem trước phân bổ tài chính cho chiến dịch này.'
+                        : getFinancialUnavailableReason(d.policyIssue)}
                   </p>
                 )}
               </section>
@@ -1369,19 +1951,33 @@ export function AdminFlashSales() {
         onClose={() => !isMutating && setFormDrawerOpen(false)}
         variant="drawer"
         title={editingDetail ? 'Chỉnh sửa bản nháp Flash Sale' : 'Tạo chiến dịch Flash Sale'}
-        description="Chiến dịch mới được lưu ở trạng thái Bản nháp để kiểm tra tài chính trước khi kích hoạt."
+        description={
+          editingDetail
+            ? 'Cập nhật thông số bản nháp và kiểm tra lại phân bổ tài chính trước khi kích hoạt.'
+            : 'Chọn phạm vi áp dụng (cụ thể, danh mục hoặc đối tác), cấu hình trợ giá chung và tạo hàng loạt bản nháp.'
+        }
         footer={
           <div className="admin-flash-sales__drawer-footer">
             <span className="admin-flash-sales__help">
-              {previewLoading
-                ? 'Đang lấy xem trước tài chính từ hệ thống...'
-                : !draftGate.canSubmit && draftGate.reason
-                  ? draftGate.reason
-                  : draftGate.requiresPolicyToActivate
-                    ? 'Có thể lưu Bản nháp; cần thiết lập chính sách trợ giá trước khi kích hoạt.'
+              {editingDetail
+                ? previewLoading
+                  ? 'Đang lấy xem trước tài chính từ hệ thống...'
+                  : !draftGate.canSubmit && draftGate.reason
+                    ? draftGate.reason
                     : previewResponse
                       ? 'Đã xác nhận xem trước tài chính hợp lệ.'
-                      : draftGate.reason || 'Nhập đầy đủ thông tin chiến dịch để lưu bản nháp.'}
+                      : draftGate.reason || 'Nhập đầy đủ thông tin chiến dịch để lưu bản nháp.'
+                : selectedCreateOptions.length === 0
+                  ? 'Chọn ít nhất 1 gói dịch vụ để tạo bản nháp Flash Sale.'
+                  : bulkPreviewLoading
+                    ? 'Đang kiểm tra tài chính từ hệ thống cho các gói đã chọn...'
+                    : bulkCheck?.error
+                      ? bulkCheck.error
+                      : !bulkPreviewSynced
+                        ? 'Đang đồng bộ dữ liệu xem trước...'
+                        : selectedCreateOptions.length > 1
+                          ? `Sẵn sàng tạo ${selectedCreateOptions.length} bản nháp · Tổng ngân sách dự kiến ${formatVnd(bulkTotalPlannedBudget)}.`
+                          : 'Đã sẵn sàng tạo bản nháp Flash Sale.'}
             </span>
             <div className="admin-flash-sales__footer-group">
               <AdminButton disabled={isMutating} onClick={() => setFormDrawerOpen(false)}>
@@ -1392,9 +1988,13 @@ export function AdminFlashSales() {
                 form="admin-flash-sale-form"
                 variant="primary"
                 loading={isMutating}
-                disabled={isMutating || !draftGate.canSubmit}
+                disabled={isMutating || (editingDetail ? !draftGate.canSubmit : !bulkCanSubmit)}
               >
-                {editingDetail ? 'Lưu thay đổi' : 'Tạo bản nháp'}
+                {editingDetail
+                  ? 'Lưu thay đổi'
+                  : selectedCreateOptions.length > 1
+                    ? `Tạo ${selectedCreateOptions.length} bản nháp`
+                    : 'Tạo bản nháp'}
               </AdminButton>
             </div>
           </div>
@@ -1406,6 +2006,411 @@ export function AdminFlashSales() {
               {formError}
             </div>
           )}
+
+          {!editingDetail ? (
+            <>
+              {/* Bước 1: Phạm vi áp dụng & danh sách gói */}
+              <section className="admin-flash-sales__section">
+                <h3 className="admin-flash-sales__section-title">1. Phạm vi áp dụng &amp; Gói dịch vụ</h3>
+                <div className="admin-flash-sales__scope-tabs" role="tablist" aria-label="Phạm vi tạo Flash Sale">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={createScopeMode === 'SPECIFIC'}
+                    className={`admin-flash-sales__scope-tab ${
+                      createScopeMode === 'SPECIFIC' ? 'admin-flash-sales__scope-tab--active' : ''
+                    }`}
+                    onClick={() => handleChangeCreateScope('SPECIFIC')}
+                  >
+                    Dịch vụ / gói cụ thể
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={createScopeMode === 'CATEGORY'}
+                    className={`admin-flash-sales__scope-tab ${
+                      createScopeMode === 'CATEGORY' ? 'admin-flash-sales__scope-tab--active' : ''
+                    }`}
+                    onClick={() => handleChangeCreateScope('CATEGORY')}
+                  >
+                    Theo Danh mục
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={createScopeMode === 'VENDOR'}
+                    className={`admin-flash-sales__scope-tab ${
+                      createScopeMode === 'VENDOR' ? 'admin-flash-sales__scope-tab--active' : ''
+                    }`}
+                    onClick={() => handleChangeCreateScope('VENDOR')}
+                  >
+                    Theo Đối tác
+                  </button>
+                </div>
+
+                {createScopeMode === 'CATEGORY' && (
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-scope-category">Chọn danh mục dịch vụ</label>
+                    <select
+                      id="bulk-scope-category"
+                      className="admin-flash-sales__select"
+                      value={createCategoryId}
+                      onChange={e => handleSelectCreateCategory(e.target.value)}
+                    >
+                      <option value="">-- Chọn danh mục --</option>
+                      {categoryChoices.map(cat => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name} ({cat.count} gói đủ điều kiện)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {createScopeMode === 'VENDOR' && (
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-scope-vendor">Chọn đối tác cung cấp</label>
+                    <select
+                      id="bulk-scope-vendor"
+                      className="admin-flash-sales__select"
+                      value={createVendorId}
+                      onChange={e => handleSelectCreateVendor(e.target.value)}
+                    >
+                      <option value="">-- Chọn đối tác --</option>
+                      {eligibleVendorChoices.map(vendor => (
+                        <option key={vendor.id} value={vendor.id}>
+                          {vendor.name} ({vendor.count} gói đủ điều kiện)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="bulk-service-filter">Lọc nhanh gói trong danh sách</label>
+                  <input
+                    id="bulk-service-filter"
+                    type="search"
+                    className="admin-flash-sales__input"
+                    value={serviceFilterQuery}
+                    onChange={e => setServiceFilterQuery(e.target.value)}
+                    placeholder="Tìm theo tên dịch vụ, tên gói hoặc đối tác..."
+                  />
+                </div>
+
+                <div className="admin-flash-sales__checklist-head">
+                  <span>
+                    Hiển thị <strong>{scopedCreateOptions.length}</strong> gói · Đã chọn{' '}
+                    <strong>{selectedCreateOptions.length}</strong> gói
+                  </span>
+                  <div className="admin-flash-sales__checklist-actions">
+                    <button
+                      type="button"
+                      className="admin-flash-sales__link-btn"
+                      onClick={handleSelectAllScoped}
+                      disabled={scopedCreateOptions.length === 0}
+                    >
+                      Chọn tất cả
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-flash-sales__link-btn"
+                      onClick={handleDeselectAllScoped}
+                      disabled={selectedCreateOptions.length === 0}
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                </div>
+
+                <div className="admin-flash-sales__option-checklist">
+                  {scopedCreateOptions.length === 0 ? (
+                    <span className="admin-flash-sales__help">
+                      Không có gói dịch vụ đủ điều kiện trong phạm vi đã chọn.
+                    </span>
+                  ) : (
+                    scopedCreateOptions.map(opt => {
+                      const checked = selectedOptionKeySet.has(opt.optionKey);
+                      const computedSubsidy = computeOptionUnitSubsidy(opt.price, discountMode, discountValue);
+                      return (
+                        <label
+                          key={opt.optionKey}
+                          className={`admin-flash-sales__option-row ${
+                            checked ? 'admin-flash-sales__option-row--checked' : ''
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="admin-flash-sales__checkbox"
+                            checked={checked}
+                            onChange={() => toggleCreateOptionKey(opt.optionKey)}
+                          />
+                          <div className="admin-flash-sales__option-meta">
+                            <div className="admin-flash-sales__option-title">
+                              {opt.name} · {formatPackageLabel(opt)}
+                            </div>
+                            <div className="admin-flash-sales__option-sub">
+                              {opt.vendorName}
+                              {opt.categoryName ? ` · ${opt.categoryName}` : ''} · Giá niêm yết{' '}
+                              {formatPriceWithUnit(opt.price, opt.pricingUnit)}
+                              {computedSubsidy !== null && computedSubsidy > 0
+                                ? ` · Trợ giá ${formatVnd(computedSubsidy)}`
+                                : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+
+              {/* Bước 2: Mức trợ giá & hạn mức */}
+              <section className="admin-flash-sales__section">
+                <h3 className="admin-flash-sales__section-title">2. Cấu hình trợ giá &amp; Hạn mức</h3>
+                <div className="admin-flash-sales__scope-tabs" role="tablist" aria-label="Cách tính mức trợ giá">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={discountMode === 'FIXED'}
+                    className={`admin-flash-sales__scope-tab ${
+                      discountMode === 'FIXED' ? 'admin-flash-sales__scope-tab--active' : ''
+                    }`}
+                    onClick={() => {
+                      setDiscountMode('FIXED');
+                      setSingleBudgetEdited(false);
+                    }}
+                  >
+                    Số tiền (VNĐ)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={discountMode === 'PERCENT'}
+                    className={`admin-flash-sales__scope-tab ${
+                      discountMode === 'PERCENT' ? 'admin-flash-sales__scope-tab--active' : ''
+                    }`}
+                    onClick={() => {
+                      setDiscountMode('PERCENT');
+                      setSingleBudgetEdited(false);
+                    }}
+                  >
+                    Phần trăm (%)
+                  </button>
+                </div>
+
+                <div className="admin-flash-sales__form-grid">
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-discount-value">
+                      {discountMode === 'PERCENT' ? 'Mức giảm (% trên giá niêm yết)' : 'Trợ giá / đơn vị (VNĐ)'}
+                    </label>
+                    <input
+                      id="bulk-discount-value"
+                      type="number"
+                      min={0}
+                      max={discountMode === 'PERCENT' ? 100 : undefined}
+                      step={discountMode === 'PERCENT' ? '0.1' : '1000'}
+                      required
+                      className="admin-flash-sales__input"
+                      value={discountValue}
+                      onChange={e => {
+                        setDiscountValue(e.target.value);
+                        setSingleBudgetEdited(false);
+                      }}
+                      placeholder={discountMode === 'PERCENT' ? 'Ví dụ: 10' : 'Ví dụ: 100000'}
+                    />
+                  </div>
+
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-quota">Hạn mức suất / gói</label>
+                    <input
+                      id="bulk-quota"
+                      type="number"
+                      min={1}
+                      step={1}
+                      required
+                      className="admin-flash-sales__input"
+                      value={bulkQuota}
+                      onChange={e => {
+                        setBulkQuota(e.target.value);
+                        setSingleBudgetEdited(false);
+                      }}
+                    />
+                  </div>
+
+                  {singleSelectedOption ? (
+                    <div className="admin-flash-sales__field admin-flash-sales__field--full">
+                      <label htmlFor="bulk-single-budget">Tổng ngân sách trợ giá (VNĐ)</label>
+                      <input
+                        id="bulk-single-budget"
+                        type="number"
+                        min={1}
+                        step="1000"
+                        required
+                        className="admin-flash-sales__input"
+                        value={effectiveSingleBudget}
+                        onChange={e => {
+                          setSingleBudget(e.target.value);
+                          setSingleBudgetEdited(true);
+                        }}
+                      />
+                    </div>
+                  ) : selectedCreateOptions.length > 1 ? (
+                    <div className="admin-flash-sales__field admin-flash-sales__field--full">
+                      <span className="admin-flash-sales__help">
+                        Khi tạo nhiều gói cùng lúc, ngân sách mỗi chiến dịch tự động bằng{' '}
+                        <strong>Trợ giá × Hạn mức suất</strong>. Tổng ngân sách dự kiến:{' '}
+                        <strong>{formatVnd(bulkTotalPlannedBudget)}</strong>.
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+
+              {/* Bước 3: Khung thời gian */}
+              <section className="admin-flash-sales__section">
+                <h3 className="admin-flash-sales__section-title">3. Khung thời gian áp dụng</h3>
+                <div className="admin-flash-sales__form-grid">
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-start">Thời gian bắt đầu</label>
+                    <input
+                      id="bulk-start"
+                      type="datetime-local"
+                      required
+                      className="admin-flash-sales__input"
+                      value={bulkStartsAtLocal}
+                      onChange={e => setBulkStartsAtLocal(e.target.value)}
+                    />
+                  </div>
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-end">Thời gian kết thúc</label>
+                    <input
+                      id="bulk-end"
+                      type="datetime-local"
+                      required
+                      className="admin-flash-sales__input"
+                      value={bulkEndsAtLocal}
+                      onChange={e => setBulkEndsAtLocal(e.target.value)}
+                    />
+                  </div>
+                </div>
+                {bulkEndAtExpired && (
+                  <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
+                    Thời gian kết thúc đang ở quá khứ. Vui lòng chọn thời điểm trong tương lai.
+                  </div>
+                )}
+                <span className="admin-flash-sales__help">
+                  Thời gian nhập theo giờ Việt Nam và tự động chuẩn hóa múi giờ khi gửi hệ thống.
+                </span>
+              </section>
+
+              {/* Bước 4: Xem trước & kiểm tra điều kiện tạo */}
+              <div className="admin-flash-sales__preview-box" aria-live="polite">
+                <div className="admin-flash-sales__section-title">
+                  <span>4. Kiểm tra tài chính &amp; Điều kiện tạo ({selectedCreateOptions.length} gói)</span>
+                  {bulkHasInvalidSelected && (
+                    <button
+                      type="button"
+                      className="admin-flash-sales__link-btn"
+                      onClick={handleRemoveInvalidBulkOptions}
+                    >
+                      Bỏ chọn gói không hợp lệ
+                    </button>
+                  )}
+                </div>
+
+                {selectedCreateOptions.length === 0 && (
+                  <span className="admin-flash-sales__help">
+                    Chọn ít nhất 1 gói dịch vụ ở Bước 1 để kiểm tra mức trợ giá và điều kiện tạo bản nháp.
+                  </span>
+                )}
+
+                {selectedCreateOptions.length > 0 && bulkPreviewLoading && (
+                  <span className="admin-flash-sales__help">
+                    Đang kiểm tra tài chính từ máy chủ cho {selectedCreateOptions.length} gói...
+                  </span>
+                )}
+
+                {selectedCreateOptions.length > 0 && !bulkPreviewLoading && bulkPreviewFingerprint === desiredBulkFingerprint && (
+                  <div className="admin-flash-sales__bulk-preview-list">
+                    {selectedCreateOptions.map(opt => {
+                      const previewItem = bulkPreviewsByKey.get(opt.optionKey);
+                      const optionLabel = `${opt.name} · ${formatPackageLabel(opt)}`;
+                      if (!previewItem) {
+                        return (
+                          <div key={opt.optionKey} className="admin-flash-sales__bulk-preview-row">
+                            <div>
+                              <div className="admin-flash-sales__option-title">{optionLabel}</div>
+                              <div className="admin-flash-sales__option-sub">Chưa có kết quả kiểm tra</div>
+                            </div>
+                          </div>
+                        );
+                      }
+                      const verdict = evaluateBulkOptionCreateStatus(previewItem);
+                      return (
+                        <div key={opt.optionKey} className="admin-flash-sales__bulk-preview-row">
+                          <div>
+                            <div className="admin-flash-sales__option-title">{optionLabel}</div>
+                            <div className="admin-flash-sales__option-sub">{verdict.detail}</div>
+                          </div>
+                          <span className={`admin-flash-sales__badge admin-flash-sales__badge--${verdict.tone}`}>
+                            {verdict.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {singleSelectedOption &&
+                  !bulkPreviewLoading &&
+                  bulkPreviewFingerprint === desiredBulkFingerprint &&
+                  (() => {
+                    const singlePreview = bulkPreviewsByKey.get(singleSelectedOption.optionKey)?.response;
+                    if (!singlePreview) return null;
+                    return (
+                      <div className="admin-flash-sales__kv-grid">
+                        <div className="admin-flash-sales__kv-item">
+                          <span className="admin-flash-sales__kv-label">Giá niêm yết / Giá Flash Sale</span>
+                          <span className="admin-flash-sales__kv-value">
+                            {formatPriceWithUnit(
+                              singlePreview.financial.originalUnitPrice,
+                              singleSelectedOption.pricingUnit
+                            )}{' '}
+                            →{' '}
+                            {formatPriceWithUnit(
+                              singlePreview.financial.customerPayable,
+                              singleSelectedOption.pricingUnit
+                            )}
+                          </span>
+                        </div>
+                        <div className="admin-flash-sales__kv-item">
+                          <span className="admin-flash-sales__kv-label">
+                            Hoa hồng ({(singlePreview.financial.commissionRate * 100).toFixed(2)}%)
+                          </span>
+                          <span className="admin-flash-sales__kv-value">
+                            {formatVnd(singlePreview.financial.commissionAmount)}
+                          </span>
+                        </div>
+                        <div className="admin-flash-sales__kv-item">
+                          <span className="admin-flash-sales__kv-label">Đối tác thực nhận</span>
+                          <span className="admin-flash-sales__kv-value">
+                            {formatVnd(singlePreview.financial.vendorReceivable)}
+                          </span>
+                        </div>
+                        <div className="admin-flash-sales__kv-item">
+                          <span className="admin-flash-sales__kv-label">Trần trợ giá tối đa / đv</span>
+                          <span className="admin-flash-sales__kv-value">
+                            {formatVnd(singlePreview.financial.maximumUnitSubsidy)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </div>
+            </>
+          ) : (
+            <>
 
           {/* Bước 1: Chọn dịch vụ */}
           <section className="admin-flash-sales__section">
@@ -1615,12 +2620,6 @@ export function AdminFlashSales() {
               <span className="admin-flash-sales__help">Đang lấy dữ liệu xem trước từ máy chủ...</span>
             )}
 
-            {!previewLoading && previewError && previewError.code === 'COMMISSION_POLICY_MISSING' && (
-              <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
-                Chưa thiết lập chính sách trợ giá cho đối tác nên chưa tính được hoa hồng và trần trợ giá. Bạn vẫn có thể lưu Bản nháp và bổ sung chính sách trước khi kích hoạt.
-              </div>
-            )}
-
             {!previewLoading && previewError && previewError.code !== 'COMMISSION_POLICY_MISSING' && (
               <div className="admin-flash-sales__alert admin-flash-sales__alert--error">
                 {previewError.message}
@@ -1668,6 +2667,8 @@ export function AdminFlashSales() {
               </>
             )}
           </div>
+            </>
+          )}
         </form>
       </AdminDialog>
 
@@ -1709,37 +2710,45 @@ export function AdminFlashSales() {
                   placeholder="Ví dụ: 80"
                 />
               </div>
-
-              <div className="admin-flash-sales__field">
-                <label htmlFor="global-policy-cost">Chi phí đơn vị ước tính (VNĐ)</label>
-                <input
-                  id="global-policy-cost"
-                  type="number"
-                  min={0}
-                  step="any"
-                  required
-                  className="admin-flash-sales__input"
-                  value={globalPolicyForm.unitCost}
-                  onChange={e => setGlobalPolicyForm(prev => ({ ...prev, unitCost: e.target.value }))}
-                  placeholder="Nhập số tiền >= 0"
-                />
-              </div>
-
-              <div className="admin-flash-sales__field">
-                <label htmlFor="global-policy-margin">Biên giữ lại tối thiểu (VNĐ)</label>
-                <input
-                  id="global-policy-margin"
-                  type="number"
-                  min={0}
-                  step="any"
-                  required
-                  className="admin-flash-sales__input"
-                  value={globalPolicyForm.minimumMargin}
-                  onChange={e => setGlobalPolicyForm(prev => ({ ...prev, minimumMargin: e.target.value }))}
-                  placeholder="Nhập số tiền >= 0"
-                />
-              </div>
             </div>
+
+            <details
+              className="admin-flash-sales__advanced"
+              open={Number(globalPolicyForm.unitCost) > 0 || Number(globalPolicyForm.minimumMargin) > 0}
+            >
+              <summary className="admin-flash-sales__advanced-summary">
+                Tùy chọn nâng cao — Chi phí đơn vị &amp; Biên giữ lại tối thiểu (mặc định 0 ₫)
+              </summary>
+              <div className="admin-flash-sales__form-grid admin-flash-sales__advanced-body">
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="global-policy-cost">Chi phí đơn vị ước tính (VNĐ)</label>
+                  <input
+                    id="global-policy-cost"
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="admin-flash-sales__input"
+                    value={globalPolicyForm.unitCost}
+                    onChange={e => setGlobalPolicyForm(prev => ({ ...prev, unitCost: e.target.value }))}
+                    placeholder="Nhập số tiền >= 0"
+                  />
+                </div>
+
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="global-policy-margin">Biên giữ lại tối thiểu (VNĐ)</label>
+                  <input
+                    id="global-policy-margin"
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="admin-flash-sales__input"
+                    value={globalPolicyForm.minimumMargin}
+                    onChange={e => setGlobalPolicyForm(prev => ({ ...prev, minimumMargin: e.target.value }))}
+                    placeholder="Nhập số tiền >= 0"
+                  />
+                </div>
+              </div>
+            </details>
 
             <div className="admin-flash-sales__footer-group" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
               <AdminButton type="submit" variant="secondary" loading={savingGlobalPolicy} disabled={savingGlobalPolicy}>
@@ -1779,19 +2788,21 @@ export function AdminFlashSales() {
               <div className="admin-flash-sales__alert admin-flash-sales__alert--error">{policyListError}</div>
             )}
             {!loadingPolicies && !policyListError && vendorPolicies.length === 0 && (
-              <div className="admin-flash-sales__alert admin-flash-sales__alert--warning">
-                Đối tác này chưa có chính sách trợ giá riêng.
-              </div>
+              <span className="admin-flash-sales__help">
+                Đang áp dụng cấu hình trợ giá mặc định toàn sàn (chưa có mức điều chỉnh riêng).
+              </span>
             )}
             {!loadingPolicies && vendorPolicies.length > 0 && (
               <div className="admin-flash-sales__policy-list">
                 {vendorPolicies.map(p => (
                   <div key={p.id} className="admin-flash-sales__policy-item">
                     <strong>
-                      Mức điều chỉnh số {p.version} · Hoa hồng {(p.rate * 100).toFixed(2)}% · Trần trợ giá {(p.maximumRatio * 100).toFixed(2)}% hoa hồng
+                      Mức điều chỉnh số {p.version} · Trần trợ giá {(p.maximumRatio * 100).toFixed(2)}% hoa hồng
                     </strong>
                     <span className="admin-flash-sales__help">
-                      Chi phí đơn vị: {formatVnd(p.unitCost)} · Biên tối thiểu giữ lại: {formatVnd(p.minimumMargin)} · Căn cứ: {p.provenance}
+                      Căn cứ: {p.provenance}
+                      {(p.unitCost > 0 || p.minimumMargin > 0) &&
+                        ` · Chi phí đơn vị: ${formatVnd(p.unitCost)} · Biên tối thiểu: ${formatVnd(p.minimumMargin)}`}
                     </span>
                   </div>
                 ))}
@@ -1800,30 +2811,21 @@ export function AdminFlashSales() {
           </section>
 
           <form className="admin-flash-sales__section" onSubmit={handleSavePolicy}>
-            <h3 className="admin-flash-sales__section-title">Thiết lập chính sách riêng cho đối tác (ghi đè toàn sàn)</h3>
+            <h3 className="admin-flash-sales__section-title">Thiết lập chính sách riêng cho đối tác</h3>
             {policyFormError && (
               <div className="admin-flash-sales__alert admin-flash-sales__alert--error" role="alert">
                 {policyFormError}
               </div>
             )}
-            <div className="admin-flash-sales__form-grid">
-              <div className="admin-flash-sales__field">
-                <label htmlFor="policy-rate">Tỷ lệ hoa hồng tham chiếu (%)</label>
-                <input
-                  id="policy-rate"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.01"
-                  required
-                  className="admin-flash-sales__input"
-                  value={policyForm.ratePercent}
-                  onChange={e => setPolicyForm(prev => ({ ...prev, ratePercent: e.target.value }))}
-                  placeholder="Ví dụ: 11.5"
-                />
-              </div>
+            <div className="admin-flash-sales__readonly-row">
+              <strong>Hoa hồng hiện hành:</strong>{' '}
+              {platformConfigRate
+                ? `Mặc định sàn ${platformConfigRate}% (ưu tiên quy tắc đối tác mới / danh mục tại Cấu hình hoa hồng)`
+                : 'Áp dụng tự động theo trang Cấu hình hoa hồng'}
+            </div>
 
-              <div className="admin-flash-sales__field">
+            <div className="admin-flash-sales__form-grid">
+              <div className="admin-flash-sales__field admin-flash-sales__field--full">
                 <label htmlFor="policy-ratio">Trần trợ giá tối đa (% trên hoa hồng)</label>
                 <input
                   id="policy-ratio"
@@ -1836,36 +2838,6 @@ export function AdminFlashSales() {
                   value={policyForm.maxRatioPercent}
                   onChange={e => setPolicyForm(prev => ({ ...prev, maxRatioPercent: e.target.value }))}
                   placeholder="Nhập tỷ lệ từ 0 đến 100"
-                />
-              </div>
-
-              <div className="admin-flash-sales__field">
-                <label htmlFor="policy-cost">Chi phí đơn vị ước tính (VNĐ)</label>
-                <input
-                  id="policy-cost"
-                  type="number"
-                  min={0}
-                  step="any"
-                  required
-                  className="admin-flash-sales__input"
-                  value={policyForm.unitCost}
-                  onChange={e => setPolicyForm(prev => ({ ...prev, unitCost: e.target.value }))}
-                  placeholder="Nhập số tiền >= 0"
-                />
-              </div>
-
-              <div className="admin-flash-sales__field">
-                <label htmlFor="policy-margin">Biên giữ lại tối thiểu (VNĐ)</label>
-                <input
-                  id="policy-margin"
-                  type="number"
-                  min={0}
-                  step="any"
-                  required
-                  className="admin-flash-sales__input"
-                  value={policyForm.minimumMargin}
-                  onChange={e => setPolicyForm(prev => ({ ...prev, minimumMargin: e.target.value }))}
-                  placeholder="Nhập số tiền >= 0"
                 />
               </div>
 
@@ -1884,12 +2856,93 @@ export function AdminFlashSales() {
               </div>
             </div>
 
+            <details className="admin-flash-sales__advanced">
+              <summary className="admin-flash-sales__advanced-summary">
+                Tùy chọn nâng cao — Chi phí đơn vị &amp; Biên giữ lại tối thiểu (mặc định 0 ₫)
+              </summary>
+              <div className="admin-flash-sales__form-grid admin-flash-sales__advanced-body">
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="policy-cost">Chi phí đơn vị ước tính (VNĐ)</label>
+                  <input
+                    id="policy-cost"
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="admin-flash-sales__input"
+                    value={policyForm.unitCost}
+                    onChange={e => setPolicyForm(prev => ({ ...prev, unitCost: e.target.value }))}
+                    placeholder="Nhập số tiền >= 0"
+                  />
+                </div>
+
+                <div className="admin-flash-sales__field">
+                  <label htmlFor="policy-margin">Biên giữ lại tối thiểu (VNĐ)</label>
+                  <input
+                    id="policy-margin"
+                    type="number"
+                    min={0}
+                    step="any"
+                    className="admin-flash-sales__input"
+                    value={policyForm.minimumMargin}
+                    onChange={e => setPolicyForm(prev => ({ ...prev, minimumMargin: e.target.value }))}
+                    placeholder="Nhập số tiền >= 0"
+                  />
+                </div>
+              </div>
+            </details>
+
             <div className="admin-flash-sales__footer-group" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
               <AdminButton type="submit" variant="primary" loading={savingPolicy} disabled={savingPolicy || !selectedPolicyVendorId}>
                 Lưu chính sách trợ giá
               </AdminButton>
             </div>
           </form>
+        </div>
+      </AdminDialog>
+
+      {/* Bulk Activate Confirmation Modal */}
+      <AdminDialog
+        open={bulkActivateConfirmOpen}
+        onClose={() => !isMutating && setBulkActivateConfirmOpen(false)}
+        title={`Kích hoạt ${selectedDraftItems.length} bản nháp Flash Sale`}
+        description="Hệ thống sẽ kích hoạt lần lượt từng bản nháp đã chọn. Các chiến dịch trùng khung giờ đang bật hoặc vượt trần trợ giá sẽ được báo riêng."
+        footer={
+          <div className="admin-flash-sales__footer-group">
+            <AdminButton disabled={isMutating} onClick={() => setBulkActivateConfirmOpen(false)}>
+              Hủy bỏ
+            </AdminButton>
+            <AdminButton
+              variant="primary"
+              loading={isMutating}
+              disabled={isMutating || selectedDraftItems.length === 0}
+              onClick={handleBulkActivateDrafts}
+            >
+              Xác nhận kích hoạt ({selectedDraftItems.length})
+            </AdminButton>
+          </div>
+        }
+      >
+        <div className="admin-flash-sales__bulk-preview-list">
+          {selectedDraftItems.map(item => (
+            <div key={item.detail.flashSale.id} className="admin-flash-sales__bulk-preview-row">
+              <div>
+                <div className="admin-flash-sales__option-title">{item.serviceName}</div>
+                <div className="admin-flash-sales__option-sub">
+                  Hạn mức {item.detail.flashSale.quota} suất · Trợ giá{' '}
+                  {formatVnd(item.detail.flashSale.unitSubsidy)}
+                </div>
+              </div>
+              {item.detail.policyIssue && item.detail.policyIssue !== 'COMMISSION_POLICY_MISSING' ? (
+                <span className="admin-flash-sales__badge admin-flash-sales__badge--amber">
+                  {translateFlashSaleIssueCode(item.detail.policyIssue) || item.detail.policyIssue}
+                </span>
+              ) : (
+                <span className="admin-flash-sales__badge admin-flash-sales__badge--teal">
+                  Sẵn sàng
+                </span>
+              )}
+            </div>
+          ))}
         </div>
       </AdminDialog>
 
