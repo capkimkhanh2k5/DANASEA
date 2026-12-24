@@ -44,7 +44,7 @@ export function AtlasPageHeader({ title, subtitle, actions }: AtlasPageHeaderPro
 // 2. METRIC CARD
 export interface AtlasMetricCardProps {
   label: string;
-  value: string | number;
+  value: React.ReactNode;
   subtext?: string;
   accent?: 'amber' | 'emerald' | 'rose' | 'sky' | 'slate';
   icon?: React.ReactNode;
@@ -70,21 +70,21 @@ export function AtlasMetricCard({
   return (
     <div
       onClick={onClick}
-      className={`bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs transition-all ${
+      className={`bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs transition-colors ${
         accent ? accentClasses[accent] : ''
       } ${onClick ? 'cursor-pointer hover:border-slate-300' : ''}`}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold uppercase tracking-wider text-slate-600">
+        <span className="text-sm font-medium text-slate-600">
           {label}
         </span>
-        {icon && <span className="text-slate-400">{icon}</span>}
+        {icon && <span className="text-slate-500">{icon}</span>}
       </div>
-      <div className="text-2xl md:text-3xl font-bold font-mono tracking-tight text-slate-900 tabular-nums mt-1.5">
+      <div className="text-2xl md:text-3xl font-semibold tracking-tight text-slate-900 tabular-nums mt-1.5">
         {value}
       </div>
       {subtext && (
-        <span className="text-xs text-slate-400 mt-1 block">
+        <span className="text-xs text-slate-600 mt-1 block">
           {subtext}
         </span>
       )}
@@ -119,7 +119,7 @@ export function AtlasSegmentedTabs<T extends string = string>({
             key={tab.id}
             type="button"
             onClick={() => onChange(tab.id)}
-            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap ${
               isActive
                 ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -128,10 +128,10 @@ export function AtlasSegmentedTabs<T extends string = string>({
             <span>{tab.label}</span>
             {tab.count !== undefined && (
               <span
-                className={`px-2 py-0.5 rounded-md font-mono tabular-nums text-xs font-bold ${
+                className={`px-2 py-0.5 rounded-md tabular-nums text-xs font-semibold ${
                   isActive
                     ? 'bg-slate-100 text-slate-900'
-                    : 'bg-slate-200/80 text-slate-600'
+                    : 'bg-slate-200/80 text-slate-700'
                 }`}
               >
                 {tab.count}
@@ -259,7 +259,7 @@ export function AtlasButton({
       disabled={disabled}
       title={title}
       onClick={onClick}
-      className={`inline-flex items-center justify-center font-medium transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${variantStyles[variant]} ${sizeStyles[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${variantStyles[variant]} ${sizeStyles[size]} ${className}`}
     >
       {icon && <span className="shrink-0">{icon}</span>}
       <span>{children}</span>
@@ -294,8 +294,8 @@ export function AtlasPagination({
     <div className="px-5 py-3 border-t border-slate-200/80 bg-slate-50/60 flex flex-col sm:flex-row items-center justify-between text-sm select-none gap-3">
       {/* Page Size & Item Count */}
       <div className="flex items-center gap-3">
-        <span className="text-slate-500 text-xs">
-          Tổng cộng: <strong className="font-mono text-slate-800">{totalItems}</strong> bản ghi
+        <span className="text-slate-600 text-xs">
+          Tổng cộng: <strong className="tabular-nums text-slate-900">{totalItems}</strong> bản ghi
         </span>
         {onPageSizeChange && (
           <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
@@ -321,8 +321,8 @@ export function AtlasPagination({
           type="button"
           disabled={validCurrentPage <= 1}
           onClick={() => onPageChange(1)}
-          className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          title="Về trang đầu"
+          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          aria-label="Về trang đầu"
         >
           <ChevronsLeft className="w-4 h-4" />
         </button>
@@ -369,8 +369,8 @@ export function AtlasPagination({
           type="button"
           disabled={validCurrentPage >= (totalPages || 1)}
           onClick={() => onPageChange(totalPages || 1)}
-          className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          title="Đến trang cuối"
+          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          aria-label="Đến trang cuối"
         >
           <ChevronsRight className="w-4 h-4" />
         </button>

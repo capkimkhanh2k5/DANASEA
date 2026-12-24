@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useLanguageStore } from './useLanguageStore';
 
 export interface CartItem {
   id: string; // unique cart item id
@@ -68,12 +69,15 @@ export function isCartItemExpired(item: { date?: string; selectedDate?: string; 
 
 interface CartState {
   items: CartItem[];
+  toastMessage: string | null;
+  toastTimestamp: number;
   addItem: (item: Omit<CartItem, 'id'>) => void;
   updateCartItem: (id: string, updatedData: Partial<Omit<CartItem, 'id'>>) => void;
   removeItem: (id: string) => void;
   removeExpiredItems: () => void;
   updateQuantity: (id: string, quantity: number) => void;
   clearCart: () => void;
+  clearToast: () => void;
   
   // Computed (getters could be here or just use standard selectors)
   getTotalItems: () => number;
@@ -87,6 +91,10 @@ export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
       items: [],
+      toastMessage: null,
+      toastTimestamp: 0,
+
+      clearToast: () => set({ toastMessage: null, toastTimestamp: 0 }),
       
       addItem: (itemData) => set((state) => {
         // Guardrail: reject legacy non-UUID items from polluting the cart
@@ -94,6 +102,15 @@ export const useCartStore = create<CartState>()(
           console.warn('[useCartStore] Bỏ qua thêm item vì ID không phải UUID chuẩn:', itemData);
           return state;
         }
+
+        const isEn = useLanguageStore.getState().language === 'en';
+        const displayName = isEn ? (itemData.serviceNameEn || itemData.serviceName) : itemData.serviceName;
+        const toastPayload = {
+          toastMessage: isEn
+            ? `Added "${displayName}" to cart`
+            : `Đã thêm "${displayName}" vào giỏ hàng`,
+          toastTimestamp: Date.now(),
+        };
 
         // Check if item already exists (same service, slot, option & flash sale)
         const existingItem = state.items.find(
@@ -117,7 +134,8 @@ export const useCartStore = create<CartState>()(
                         : undefined,
                   }
                 : item
-            )
+            ),
+            ...toastPayload,
           };
         }
         
@@ -126,7 +144,7 @@ export const useCartStore = create<CartState>()(
           ...itemData,
           id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11),
         };
-        return { items: [...state.items, newItem] };
+        return { items: [...state.items, newItem], ...toastPayload };
       }),
       
       updateCartItem: (id, updatedData) => set((state) => ({
@@ -171,6 +189,7 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'danasea_cart_storage',
+      partialize: (state) => ({ items: state.items }),
       onRehydrateStorage: () => (state) => {
         if (state && Array.isArray(state.items)) {
           // Auto-clean any legacy mock items stored in user's browser localStorage

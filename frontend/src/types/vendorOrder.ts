@@ -12,10 +12,13 @@ export type SubOrderStatus =
   | 'PENDING_PAYMENT'
   | 'CONFIRMED'
   | 'CHECKED_IN'
+  | 'IN_PROGRESS'
   | 'COMPLETED'
+  | 'NO_SHOW'
   | 'REJECTED'
   | 'CANCELLED'
-  | 'REFUNDED';
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED';
 
 export type BookingStatus =
   | 'HOLD'
@@ -31,17 +34,28 @@ export interface VendorSubOrderDto {
   vendorId: string;
   serviceId: string;
   slotId?: string | null;
+  bookingItemId?: string | null;
+  masterOrderId?: string | null;
+  masterOrderStatus?: string | null;
+  subOrderCode?: string;
+  masterOrderCode?: string;
   quantity: number;
   unitPrice: number;
   subtotalAmount: number;
   status: SubOrderStatus;
   discountAmount?: number;
   finalAmount?: number;
+  commissionRate?: number | null;
+  commissionAmount?: number | null;
+  vendorPayoutAmount?: number | null;
   waiverRequired?: boolean;
   waiverAccepted?: boolean;
   waiverAcceptedAt?: string | null;
   checkedInAt?: string | null;
+  createdAt?: string | null;
   serviceTitle?: string;
+  serviceName?: string;
+  optionName?: string;
   customerName?: string;
   customerPhone?: string;
   customerEmail?: string;

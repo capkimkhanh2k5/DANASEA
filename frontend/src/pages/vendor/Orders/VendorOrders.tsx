@@ -37,17 +37,58 @@ import { toast } from "../../../store/useToastStore";
 import { extractErrorMessage } from "../../../utils/errorHandler";
 import { formatDisplayCode, matchesDisplayCodeOrId } from "../../../utils/displayCode";
 import type { VendorServiceDto, VendorServiceSlotDto } from "../../../types/vendorService";
-import type { VendorSubOrderDto, VendorBookingItemDto, EarlyDispatchSuggestion } from "../../../types/vendorOrder";
+import type {
+  VendorSubOrderDto,
+  VendorBookingItemDto,
+  EarlyDispatchSuggestion,
+  SubOrderStatus,
+  BookingStatus,
+} from "../../../types/vendorOrder";
 
-export type SubOrderStatus = 
-  | "PENDING" 
-  | "PENDING_PAYMENT"
-  | "CONFIRMED" 
-  | "CHECKED_IN"
-  | "REJECTED" 
-  | "COMPLETED" 
-  | "CANCELLED" 
-  | "REFUNDED";
+export type { SubOrderStatus };
+
+const STATUS_BADGE_MAP: Record<SubOrderStatus, { label: string; variant: "success" | "warning" | "danger" | "info" | "neutral" }> = {
+  PENDING: { label: "Chờ thanh toán", variant: "warning" },
+  PENDING_PAYMENT: { label: "Chờ thanh toán", variant: "warning" },
+  CONFIRMED: { label: "Đã xác nhận", variant: "info" },
+  CHECKED_IN: { label: "Đã soát vé", variant: "success" },
+  IN_PROGRESS: { label: "Đang diễn ra", variant: "info" },
+  COMPLETED: { label: "Hoàn thành", variant: "success" },
+  NO_SHOW: { label: "Vắng mặt", variant: "neutral" },
+  REJECTED: { label: "Từ chối", variant: "danger" },
+  CANCELLED: { label: "Đã hủy", variant: "neutral" },
+  REFUNDED: { label: "Đã hoàn", variant: "info" },
+  PARTIALLY_REFUNDED: { label: "Hoàn một phần", variant: "info" },
+};
+
+const PAID_ACTIVE_STATUSES = new Set<SubOrderStatus>([
+  "CONFIRMED",
+  "CHECKED_IN",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "NO_SHOW",
+]);
+
+function mapBookingStatusToOrderStatus(status?: BookingStatus | string | null): SubOrderStatus {
+  switch ((status || "").toUpperCase()) {
+    case "HOLD":
+    case "PENDING_PAYMENT":
+    case "PENDING":
+      return "PENDING_PAYMENT";
+    case "CONFIRMED":
+      return "CONFIRMED";
+    case "CHECKED_IN":
+      return "CHECKED_IN";
+    case "COMPLETED":
+      return "COMPLETED";
+    case "CANCELLED":
+      return "CANCELLED";
+    case "REJECTED":
+      return "REJECTED";
+    default:
+      return "PENDING_PAYMENT";
+  }
+}
 
 export interface RefundDetail {
   subOrderId: string;
@@ -95,6 +136,7 @@ export function VendorOrders() {
   const [showFinancials, setShowFinancials] = useState(false);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Drawer state for viewing/editing selected order
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
@@ -150,12 +192,19 @@ export function VendorOrders() {
   }
 };
   const loadData = useCallback(async () => {
+    setLoadError(null);
     try {
       const [ordersRes, bookingsRes, myServices] = await Promise.allSettled([
-        vendorOrderService.getVendorOrders(0, 50),
-        vendorOrderService.getVendorBookings({ page: 0, size: 50 }),
+        vendorOrderService.getVendorOrders(0, 100),
+        vendorOrderService.getVendorBookings({ page: 0, size: 100 }),
         vendorService.getMyServices(),
       ]);
+
+      if (ordersRes.status === "rejected" && bookingsRes.status === "rejected") {
+        setLoadError("Không thể tải danh sách đơn hàng. Vui lòng kiểm tra kết nối và thử lại.");
+        setOrders([]);
+        return;
+      }
 
       const subOrdersRaw: VendorSubOrderDto[] =
         ordersRes.status === "fulfilled" ? ordersRes.value.content || [] : [];
@@ -164,7 +213,7 @@ export function VendorOrders() {
       const servicesList: VendorServiceDto[] =
         myServices.status === "fulfilled" ? myServices.value || [] : [];
 
-      // Enrich sub-orders with real customer & payment status from /vendor/sub-orders/{id}
+      // Enrich sub-orders with real customer, commission & payment status from /vendor/sub-orders/{id}
       const subOrderDetails = await Promise.allSettled(
         subOrdersRaw.map((so) => vendorOrderService.getSubOrder(so.id))
       );
@@ -176,111 +225,109 @@ export function VendorOrders() {
       const serviceMap = new Map<string, VendorServiceDto>();
       servicesList.forEach((s) => serviceMap.set(s.id, s));
 
+      const bookingByItemId = new Map<string, VendorBookingItemDto>();
+      bookingItems.forEach((b) => bookingByItemId.set(b.itemId, b));
+
       const mergedList: OrderItem[] = [];
-      const usedSubIds = new Set<string>();
+      const matchedBookingItemIds = new Set<string>();
 
-      // 1. Process booking items
-      bookingItems.forEach((b) => {
-        const srv = serviceMap.get(b.serviceId);
-        const matchedSub = subOrders.find(
-          (so) => so.serviceId === b.serviceId && (so.slotId === b.slotId || so.quantity === b.quantity) && !usedSubIds.has(so.id)
-        );
-        if (matchedSub) usedSubIds.add(matchedSub.id);
-
-        const subId = matchedSub?.id || b.itemId;
-        const total = b.subtotal || b.price * b.quantity;
-        const commission = total * 0.1;
-        const payout = total - commission;
-
-        let status: SubOrderStatus = "CONFIRMED";
-        if (b.bookingStatus === "CHECKED_IN" || matchedSub?.status === "CHECKED_IN") {
-          status = "CHECKED_IN";
-        } else if (matchedSub?.status === "COMPLETED") {
-          status = "COMPLETED";
-        } else if (b.bookingStatus === "CANCELLED" || matchedSub?.status === "CANCELLED") {
-          status = "CANCELLED";
-        } else if (b.bookingStatus === "REJECTED" || matchedSub?.status === "REJECTED") {
-          status = "REJECTED";
-        } else if (matchedSub?.status) {
-          status = matchedSub.status;
+      // 1. Sub-orders are the authoritative source of truth (COMPLETED, CHECKED_IN, REFUNDED, etc.)
+      subOrders.forEach((so) => {
+        const linkedBooking = so.bookingItemId ? bookingByItemId.get(so.bookingItemId) : undefined;
+        if (linkedBooking) {
+          matchedBookingItemIds.add(linkedBooking.itemId);
         }
 
-        const slotTime = matchedSub?.bookingTime && matchedSub?.endTime
-          ? `${matchedSub.bookingTime.slice(0, 5)} - ${matchedSub.endTime.slice(0, 5)}`
-          : b.bookingTime
-          ? b.bookingTime.slice(0, 5)
+        const srv = serviceMap.get(so.serviceId);
+        const total = Number(so.finalAmount ?? so.subtotalAmount ?? linkedBooking?.subtotal ?? 0);
+        const rate = so.commissionRate != null ? Number(so.commissionRate) : 10;
+        const commission = so.commissionAmount != null ? Number(so.commissionAmount) : Math.round(total * (rate / 100));
+        const payout = so.vendorPayoutAmount != null ? Number(so.vendorPayoutAmount) : total - commission;
+
+        const bTime = so.bookingTime || linkedBooking?.bookingTime;
+        const slotTime = bTime && so.endTime
+          ? `${bTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
+          : bTime
+          ? bTime.slice(0, 5)
           : "Chưa cập nhật";
 
+        const rawOrderRef = so.masterOrderId || linkedBooking?.bookingId || so.id;
         mergedList.push({
-          id: subId,
-          isSubOrder: Boolean(matchedSub),
-          orderNumber: `DNS-${(b.itemId || b.bookingId || subId).replace(/-/g, '').slice(-5).toUpperCase()}`,
+          id: so.id,
+          isSubOrder: true,
+          orderNumber: so.masterOrderCode || `DNS-${rawOrderRef.replace(/-/g, "").slice(-5).toUpperCase()}`,
+          bookingItemId: so.bookingItemId || linkedBooking?.itemId || undefined,
+          serviceId: so.serviceId,
+          slotId: so.slotId || linkedBooking?.slotId || undefined,
+          serviceTitle: so.serviceName || so.serviceTitle || srv?.name || "Dịch vụ thể thao biển",
+          customerName: so.customerName || "Khách đặt chỗ",
+          customerPhone: so.customerPhone || "Chưa cập nhật",
+          customerEmail: so.customerEmail || undefined,
+          timeSlot: slotTime,
+          dateStr: so.bookingDate || linkedBooking?.bookingDate || "Chưa cập nhật",
+          guestCount: so.quantity || linkedBooking?.quantity || 1,
+          unitPrice: Number(so.unitPrice || linkedBooking?.price || (total / Math.max(1, so.quantity || 1))),
+          totalAmount: total,
+          commissionRate: rate,
+          commissionAmount: commission,
+          payoutAmount: payout,
+          status: so.status,
+          checked_in_at: so.checkedInAt || null,
+          departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
+          image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
+          paymentMethod: resolvePaymentDisplay(so.paymentProvider, so.paymentStatus),
+        });
+      });
+
+      // 2. Append orphan booking items (e.g. HOLD / PENDING_PAYMENT not yet converted to SubOrder)
+      bookingItems.forEach((b) => {
+        if (matchedBookingItemIds.has(b.itemId)) return;
+        const matchedSub = subOrders.find(
+          (so) =>
+            !so.bookingItemId &&
+            so.serviceId === b.serviceId &&
+            so.slotId === b.slotId &&
+            so.quantity === b.quantity
+        );
+        if (matchedSub) return;
+
+        const srv = serviceMap.get(b.serviceId);
+        const total = Number(b.subtotal || b.price * b.quantity || 0);
+        const commission = Math.round(total * 0.1);
+        const payout = total - commission;
+        const mappedStatus = mapBookingStatusToOrderStatus(b.bookingStatus);
+        const slotTime = b.bookingTime ? b.bookingTime.slice(0, 5) : "Chưa cập nhật";
+
+        mergedList.push({
+          id: b.itemId,
+          isSubOrder: false,
+          orderNumber: `DNS-${(b.bookingId || b.itemId).replace(/-/g, "").slice(-5).toUpperCase()}`,
           bookingItemId: b.itemId,
           serviceId: b.serviceId,
           slotId: b.slotId || undefined,
           serviceTitle: srv?.name || "Dịch vụ thể thao biển",
-          customerName: matchedSub?.customerName || "Khách đặt chỗ",
-          customerPhone: matchedSub?.customerPhone || "Chưa cập nhật",
-          customerEmail: matchedSub?.customerEmail || undefined,
+          customerName: "Khách đặt chỗ",
+          customerPhone: "Chưa cập nhật",
           timeSlot: slotTime,
-          dateStr: matchedSub?.bookingDate || b.bookingDate || "Chưa cập nhật",
+          dateStr: b.bookingDate || "Chưa cập nhật",
           guestCount: b.quantity || 1,
-          unitPrice: b.price || total / (b.quantity || 1),
+          unitPrice: b.price || total / Math.max(1, b.quantity || 1),
           totalAmount: total,
           commissionRate: 10,
           commissionAmount: commission,
           payoutAmount: payout,
-          status,
-          checked_in_at: matchedSub?.checkedInAt || (status === "CHECKED_IN" ? "Đã soát vé" : null),
+          status: mappedStatus,
+          checked_in_at: null,
           departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
-          image: srv?.images?.[0]?.url || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80",
-          paymentMethod: resolvePaymentDisplay(matchedSub?.paymentProvider, matchedSub?.paymentStatus),
+          image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
+          paymentMethod: mappedStatus === "PENDING_PAYMENT" ? "Chờ thanh toán" : "Chưa ghi nhận",
         });
-      });
-
-      // 2. Add standalone subOrders
-      subOrders.forEach((so) => {
-        const alreadyAdded = mergedList.some((m) => m.id === so.id);
-        if (!alreadyAdded) {
-          const srv = serviceMap.get(so.serviceId);
-          const total = so.finalAmount ?? so.subtotalAmount;
-          const commission = total * 0.1;
-          const payout = total - commission;
-          const slotTime = so.bookingTime && so.endTime
-            ? `${so.bookingTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
-            : so.bookingTime
-            ? so.bookingTime.slice(0, 5)
-            : "Chưa cập nhật";
-          mergedList.push({
-            id: so.id,
-            isSubOrder: true,
-            orderNumber: `DNS-${(so.id || '').replace(/-/g, '').slice(-5).toUpperCase()}`,
-            serviceId: so.serviceId,
-            slotId: so.slotId || undefined,
-            serviceTitle: srv?.name || "Trải nghiệm thể thao biển",
-            customerName: so.customerName || "Khách đặt chỗ",
-            customerPhone: so.customerPhone || "Chưa cập nhật",
-            customerEmail: so.customerEmail || undefined,
-            timeSlot: slotTime,
-            dateStr: so.bookingDate || "Chưa cập nhật",
-            guestCount: so.quantity || 1,
-            unitPrice: so.unitPrice || total / (so.quantity || 1),
-            totalAmount: total,
-            commissionRate: 10,
-            commissionAmount: commission,
-            payoutAmount: payout,
-            status: so.status,
-            checked_in_at: so.checkedInAt || null,
-            departurePoint: srv?.locationName || srv?.address || "Bến thủy Đà Nẵng",
-            image: srv?.images?.[0]?.url || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80",
-            paymentMethod: resolvePaymentDisplay(so.paymentProvider, so.paymentStatus),
-          });
-        }
       });
 
       setOrders(mergedList);
     } catch (err) {
       console.error("[VendorOrders] Load error:", err);
+      setLoadError("Đã xảy ra lỗi khi tải đơn hàng.");
       setOrders([]);
     } finally {
       setIsLoading(false);
@@ -314,51 +361,6 @@ export function VendorOrders() {
       return;
     }
 
-    if (rawInput === "SUB-OTHER-999" || rawInput.toUpperCase() === "WRONG" || rawInput.toUpperCase().includes("OTHER")) {
-      setScannerResult({
-        type: "WRONG_VENDOR",
-        message: "Vé không thuộc quyền phục vụ của cơ sở (Thuộc Nhà cung cấp khác)."
-      });
-      return;
-    }
-
-    if (rawInput.toUpperCase() === "FIFO-DEMO" || rawInput.toUpperCase() === "TEST-FIFO") {
-      const demoOrder = orders[0] || {
-        id: "SUB-89412-01",
-        orderNumber: "DNS-89412",
-        serviceTitle: "Tour SUP lặn ngắm san hô Bán đảo Sơn Trà",
-        customerName: "Hoàng Trọng Nghĩa",
-        customerPhone: "0912 345 678",
-        timeSlot: "10:00 - 11:30",
-        dateStr: "Hôm nay",
-        guestCount: 2,
-        unitPrice: 450000,
-        totalAmount: 900000,
-        commissionRate: 10,
-        commissionAmount: 90000,
-        payoutAmount: 810000,
-        status: "CHECKED_IN" as const,
-        checked_in_at: new Date().toLocaleTimeString("vi-VN"),
-        departurePoint: "Bến thủy du lịch CT15 Sơn Trà",
-        image: "/images/scenes/coral-dive.webp"
-      };
-      setScannerResult({
-        type: "SUCCESS",
-        order: demoOrder,
-        subOrderId: demoOrder.id,
-        earlyDispatchSuggestion: {
-          available: true,
-          suggestedSlotId: "demo-slot-early-0830",
-          startTime: "08:30:00",
-          endTime: "10:00:00",
-          availableCapacity: 4,
-          date: new Date().toISOString().slice(0, 10)
-        },
-        message: `Xác thực thành công! Đơn #${formatDisplayCode(demoOrder.id, 'SUB')} (${demoOrder.guestCount} khách) sẵn sàng xuất bến!`
-      });
-      return;
-    }
-
     // Backend VerifyCheckinUseCase requires an HMAC-SHA256 signed QR token formatted as '<subOrderId>:<expiresAt>.<signature>'
     if (!rawInput.includes(".") || !rawInput.includes(":")) {
       const matched = orders.find(
@@ -378,7 +380,7 @@ export function VendorOrders() {
           });
           return;
         }
-        if (matched.status === "PENDING") {
+        if (matched.status === "PENDING" || matched.status === "PENDING_PAYMENT") {
           setScannerResult({
             type: "INVALID",
             order: matched,
@@ -564,8 +566,13 @@ export function VendorOrders() {
   // Filtering Logic
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      // Status filter
-      if (activeFilter !== "ALL" && o.status !== activeFilter) return false;
+      if (activeFilter !== "ALL") {
+        if (activeFilter === "PENDING_PAYMENT" || activeFilter === "PENDING") {
+          if (o.status !== "PENDING" && o.status !== "PENDING_PAYMENT") return false;
+        } else if (o.status !== activeFilter) {
+          return false;
+        }
+      }
 
       // Shift filter
       if (selectedShift === "MORNING") {
@@ -592,13 +599,13 @@ export function VendorOrders() {
   }, [orders, activeFilter, selectedShift, searchQuery]);
 
   // Counts for tabs
-  const countPending = orders.filter((o) => o.status === "PENDING").length;
+  const countPending = orders.filter((o) => o.status === "PENDING" || o.status === "PENDING_PAYMENT").length;
   const countConfirmed = orders.filter((o) => o.status === "CONFIRMED").length;
   const countCheckedIn = orders.filter((o) => o.status === "CHECKED_IN").length;
   const countCompleted = orders.filter((o) => o.status === "COMPLETED").length;
   const countRejected = orders.filter((o) => o.status === "REJECTED").length;
   const countCancelled = orders.filter((o) => o.status === "CANCELLED").length;
-  const countRefunded = orders.filter((o) => o.status === "REFUNDED").length;
+  const countRefunded = orders.filter((o) => o.status === "REFUNDED" || o.status === "PARTIALLY_REFUNDED").length;
 
   // Pagination calculation
   const totalItems = filteredOrders.length;
@@ -643,18 +650,31 @@ export function VendorOrders() {
       });
   }, [drawerOrderId, isDrawerSubOrder]);
 
-  // Financial calculations matching Atlas Orders
+  // Financial calculations: only include paid & active orders
   const totalGrossRevenue = useMemo(() => {
     return orders
-      .filter((o) => o.status !== "CANCELLED" && o.status !== "REJECTED")
+      .filter((o) => PAID_ACTIVE_STATUSES.has(o.status))
       .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
   }, [orders]);
 
   const avgOrderValue = useMemo(() => {
-    const activeOrders = orders.filter((o) => o.status !== "CANCELLED" && o.status !== "REJECTED");
+    const activeOrders = orders.filter((o) => PAID_ACTIVE_STATUSES.has(o.status));
     if (activeOrders.length === 0) return 0;
     return Math.round(totalGrossRevenue / activeOrders.length);
   }, [orders, totalGrossRevenue]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (isRescheduleOpen) setIsRescheduleOpen(false);
+      else if (rejectOrderId) setRejectOrderId(null);
+      else if (selectedRefundOrder) setSelectedRefundOrder(null);
+      else if (isTerminalOpen) setIsTerminalOpen(false);
+      else if (drawerOrderId) setDrawerOrderId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isRescheduleOpen, rejectOrderId, selectedRefundOrder, isTerminalOpen, drawerOrderId]);
 
   const handleExportCSV = () => {
     if (filteredOrders.length === 0) {
@@ -744,7 +764,7 @@ export function VendorOrders() {
             value={`${avgOrderValue.toLocaleString("vi-VN")} đ`}
           />
           <AtlasMetricCard
-            label="Đơn chờ duyệt"
+            label="Chờ thanh toán"
             value={countPending}
             accent={countPending > 0 ? "amber" : undefined}
           />
@@ -762,7 +782,7 @@ export function VendorOrders() {
               }}
               tabs={[
                 { id: "ALL", label: "Tất cả", count: orders.length },
-                { id: "PENDING", label: "Cần duyệt", count: countPending },
+                { id: "PENDING_PAYMENT", label: "Chờ thanh toán", count: countPending },
                 { id: "CONFIRMED", label: "Đã xác nhận", count: countConfirmed },
                 { id: "CHECKED_IN", label: "Đã soát vé", count: countCheckedIn },
                 { id: "COMPLETED", label: "Hoàn thành", count: countCompleted },
@@ -825,7 +845,7 @@ export function VendorOrders() {
                   toast.success("Đã làm mới dữ liệu đơn hàng!");
                 }}
                 className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer"
-                title="Làm mới sổ cái"
+                aria-label="Làm mới sổ cái"
               >
                 <RotateCcw className="w-4 h-4 text-slate-600" />
               </button>
@@ -853,28 +873,40 @@ export function VendorOrders() {
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {isLoading ? (
                   Array.from({ length: 4 }).map((_, idx) => (
-                    <tr key={`skeleton-${idx}`} className="animate-pulse">
-                      <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200 rounded" /></td>
-                      <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200 rounded" /></td>
+                    <tr key={`skeleton-${idx}`}>
+                      <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200/80 rounded" /></td>
+                      <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200/80 rounded" /></td>
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-slate-200 shrink-0" />
+                          <div className="w-8 h-8 rounded-full bg-slate-200/80 shrink-0" />
                           <div className="space-y-1.5 flex-1">
-                            <div className="h-4 w-28 bg-slate-200 rounded" />
+                            <div className="h-4 w-28 bg-slate-200/80 rounded" />
                             <div className="h-3 w-20 bg-slate-100 rounded" />
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-4"><div className="h-4 w-40 bg-slate-200 rounded" /></td>
-                      <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200 rounded" /></td>
-                      <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200 rounded ml-auto" /></td>
+                      <td className="py-4 px-4"><div className="h-4 w-40 bg-slate-200/80 rounded" /></td>
+                      <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200/80 rounded" /></td>
+                      <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200/80 rounded ml-auto" /></td>
                       {showFinancials && (
-                        <td className="py-4 px-4 text-right"><div className="h-4 w-20 bg-slate-200 rounded ml-auto" /></td>
+                        <td className="py-4 px-4 text-right"><div className="h-4 w-20 bg-slate-200/80 rounded ml-auto" /></td>
                       )}
-                      <td className="py-4 px-4 text-center"><div className="h-6 w-20 bg-slate-200 rounded-full mx-auto" /></td>
-                      <td className="py-4 px-3 text-center"><div className="h-4 w-4 bg-slate-200 rounded mx-auto" /></td>
+                      <td className="py-4 px-4 text-center"><div className="h-6 w-20 bg-slate-200/80 rounded-full mx-auto" /></td>
+                      <td className="py-4 px-3 text-center"><div className="h-4 w-4 bg-slate-200/80 rounded mx-auto" /></td>
                     </tr>
                   ))
+                ) : loadError ? (
+                  <tr>
+                    <td colSpan={showFinancials ? 9 : 8} className="py-16 text-center">
+                      <div className="flex flex-col items-center justify-center gap-3 max-w-sm mx-auto">
+                        <AlertCircle className="w-8 h-8 text-rose-500 stroke-[1.5]" />
+                        <p className="text-sm font-medium text-slate-700">{loadError}</p>
+                        <AtlasButton variant="outline" size="sm" onClick={fetchOrdersAndBookings}>
+                          Thử lại
+                        </AtlasButton>
+                      </div>
+                    </td>
+                  </tr>
                 ) : paginatedOrders.length > 0 ? (
                   paginatedOrders.map((order) => {
                     const isDrawerOpenForThis = drawerOrderId === order.id;
@@ -898,16 +930,16 @@ export function VendorOrders() {
                         }`}
                       >
                         {/* 1. ORDER (Mã đơn - Unique single line font-mono) */}
-                        <td className="py-3.5 px-4 whitespace-nowrap font-mono text-sm font-bold text-slate-900" title={`ID gốc: ${order.id}`}>
+                        <td className="py-3.5 px-4 whitespace-nowrap font-mono text-sm font-bold text-slate-900">
                           #{order.orderNumber || formatDisplayCode(order.id, 'SUB')}
                         </td>
 
-                        {/* 2. DATE (Ngày & giờ - Dedicated separate column, font-mono) */}
-                        <td className="py-3.5 px-4 whitespace-nowrap text-xs font-mono text-slate-600">
+                        {/* 2. DATE (Ngày & giờ - Dedicated separate column, tabular-nums) */}
+                        <td className="py-3.5 px-4 whitespace-nowrap text-xs tabular-nums text-slate-600">
                           <div className="flex items-center gap-1.5">
                             <span>{cleanDate} {cleanTime}</span>
                             {order.isEarlyDispatched && (
-                              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] bg-sky-50 text-sky-700 border border-sky-200/80 font-medium" title={`Ca gốc: ${order.originalTimeSlot || "N/A"}`}>
+                              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] bg-sky-50 text-sky-700 border border-sky-200/80 font-medium">
                                 <FastForward className="w-2.5 h-2.5 text-sky-600" /> FIFO
                               </span>
                             )}
@@ -919,10 +951,10 @@ export function VendorOrders() {
                           <div className="flex items-center gap-3">
                             <AtlasAvatar name={order.customerName} size="md" />
                             <div className="min-w-0">
-                              <div className="font-semibold text-slate-900 text-sm truncate max-w-[150px]" title={order.customerName}>
+                              <div className="font-semibold text-slate-900 text-sm truncate max-w-[150px]">
                                 {order.customerName}
                               </div>
-                              <div className="text-xs text-slate-400 font-mono mt-0.5">
+                              <div className="text-xs text-slate-600 tabular-nums mt-0.5">
                                 {order.customerPhone}
                               </div>
                             </div>
@@ -931,37 +963,34 @@ export function VendorOrders() {
 
                         {/* 4. PRODUCT (Dịch vụ - Clean single line text) */}
                         <td className="py-3.5 px-4">
-                          <span className="font-medium text-slate-900 text-sm block truncate max-w-[240px]" title={order.serviceTitle}>
+                          <span className="font-medium text-slate-900 text-sm block truncate max-w-[240px]">
                             {order.serviceTitle}
                           </span>
                         </td>
 
                         {/* 5. CHANNEL (Kênh / Bến - Clean single line) */}
-                        <td className="py-3.5 px-4 whitespace-nowrap text-sm text-slate-600 truncate max-w-[150px]" title={order.departurePoint}>
+                        <td className="py-3.5 px-4 whitespace-nowrap text-sm text-slate-600 truncate max-w-[150px]">
                           {order.paymentMethod ? order.paymentMethod.replace(" QR", "") : "Web"} · {cleanLocation}
                         </td>
 
-                        {/* 6. TOTAL (Tổng tiền - Single line font-mono) */}
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono tabular-nums font-bold text-sm text-slate-900">
+                        {/* 6. TOTAL (Tổng tiền - Single line tabular-nums) */}
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums font-bold text-sm text-slate-900">
                           {order.totalAmount.toLocaleString("vi-VN")} đ
                         </td>
 
                         {/* Net Amount if toggled */}
                         {showFinancials && (
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono font-bold text-sm text-slate-900">
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums font-bold text-sm text-slate-900">
                             {order.payoutAmount.toLocaleString("vi-VN")} đ
                           </td>
                         )}
 
                         {/* 7. STATUS (Trạng thái - Atlas Soft Pill Badge with dot) */}
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                          {order.status === "PENDING" && <AtlasBadge label="Chờ duyệt" variant="warning" />}
-                          {order.status === "CONFIRMED" && <AtlasBadge label="Đã xác nhận" variant="info" />}
-                          {order.status === "CHECKED_IN" && <AtlasBadge label="Đã soát vé" variant="success" />}
-                          {order.status === "COMPLETED" && <AtlasBadge label="Hoàn thành" variant="success" />}
-                          {order.status === "REJECTED" && <AtlasBadge label="Từ chối" variant="danger" />}
-                          {order.status === "CANCELLED" && <AtlasBadge label="Đã hủy" variant="neutral" />}
-                          {order.status === "REFUNDED" && <AtlasBadge label="Đã hoàn" variant="info" />}
+                          <AtlasBadge
+                            label={STATUS_BADGE_MAP[order.status].label}
+                            variant={STATUS_BADGE_MAP[order.status].variant}
+                          />
                         </td>
 
                         {/* 8. ACTIONS (Three dots icon menu) */}
@@ -969,8 +998,8 @@ export function VendorOrders() {
                           <button
                             type="button"
                             onClick={() => setDrawerOrderId(order.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Xem chi tiết đơn"
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                            aria-label="Xem chi tiết đơn"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>
@@ -980,7 +1009,7 @@ export function VendorOrders() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={showFinancials ? 8 : 7} className="py-16 text-center text-slate-700">
+                    <td colSpan={showFinancials ? 9 : 8} className="py-16 text-center text-slate-700">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Inbox className="w-10 h-10 text-slate-300 stroke-[1.5]" />
                         <span className="text-base font-bold text-slate-900">Không tìm thấy đơn hàng nào</span>
@@ -1019,8 +1048,8 @@ export function VendorOrders() {
               <button
                 disabled={validCurrentPage <= 1}
                 onClick={() => setCurrentPage(1)}
-                className="p-2 rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                title="Về trang đầu"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Về trang đầu"
               >
                 <ChevronsLeft className="w-4 h-4" />
               </button>
@@ -1063,8 +1092,8 @@ export function VendorOrders() {
               <button
                 disabled={validCurrentPage >= totalPages}
                 onClick={() => setCurrentPage(totalPages)}
-                className="p-2 rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                title="Đến trang cuối"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Đến trang cuối"
               >
                 <ChevronsRight className="w-4 h-4" />
               </button>
@@ -1083,23 +1112,24 @@ export function VendorOrders() {
           />
 
           {/* Drawer Panel content */}
-          <div className="relative w-full max-w-lg bg-white shadow-xl h-full flex flex-col z-10 border-l border-slate-200/90 overflow-y-auto">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative w-full max-w-lg bg-white shadow-xl h-full flex flex-col z-10 border-l border-slate-200/90 overflow-y-auto"
+          >
             {/* Drawer Header */}
             <div className="p-5 border-b border-slate-200/80 bg-slate-50/50 flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-sm font-bold text-slate-900" title={drawerOrder.id}>
+                  <span className="font-mono text-sm font-bold text-slate-900">
                     #{formatDisplayCode(drawerOrder.id, 'SUB')}
                   </span>
-                  {drawerOrder.status === "PENDING" && <AtlasBadge label="Chờ duyệt" variant="warning" />}
-                  {drawerOrder.status === "CONFIRMED" && <AtlasBadge label="Đã xác nhận" variant="info" />}
-                  {drawerOrder.status === "CHECKED_IN" && <AtlasBadge label="Đã soát vé" variant="success" />}
-                  {drawerOrder.status === "COMPLETED" && <AtlasBadge label="Hoàn thành" variant="success" />}
-                  {drawerOrder.status === "REJECTED" && <AtlasBadge label="Từ chối" variant="danger" />}
-                  {drawerOrder.status === "CANCELLED" && <AtlasBadge label="Đã hủy" variant="neutral" />}
-                  {drawerOrder.status === "REFUNDED" && <AtlasBadge label="Đã hoàn" variant="info" />}
+                  <AtlasBadge
+                    label={STATUS_BADGE_MAP[drawerOrder.status].label}
+                    variant={STATUS_BADGE_MAP[drawerOrder.status].variant}
+                  />
                 </div>
-                <div className="text-xs text-slate-500 mt-1.5">
+                <div className="text-xs text-slate-600 mt-1.5">
                   Mã đơn đặt tổng: <span className="font-mono font-medium text-slate-800">{drawerOrder.orderNumber}</span>
                 </div>
               </div>
@@ -1107,8 +1137,8 @@ export function VendorOrders() {
               <button
                 type="button"
                 onClick={() => setDrawerOrderId(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                title="Đóng chi tiết"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label="Đóng chi tiết"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1218,9 +1248,9 @@ export function VendorOrders() {
 
             {/* Drawer Actions Footer */}
             <div className="p-5 border-t border-slate-200/80 bg-slate-50/50 flex flex-col gap-2">
-              {drawerOrder.status === "PENDING" && (
+              {(drawerOrder.status === "PENDING" || drawerOrder.status === "PENDING_PAYMENT") && (
                 <div className="space-y-2">
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Đơn đang chờ khách hoàn tất thanh toán để hệ thống tự động xác nhận.
                   </p>
                   <button
@@ -1239,9 +1269,9 @@ export function VendorOrders() {
                   <button
                     type="button"
                     onClick={() => {
-                      setManualCode(drawerOrder.id);
+                      setManualCode("");
+                      setScannerResult({ type: null });
                       setIsTerminalOpen(true);
-                      handleVerifyCode(drawerOrder.id);
                       setDrawerOrderId(null);
                     }}
                     className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -1289,7 +1319,11 @@ export function VendorOrders() {
       {/* Terminal Check-in QR Modal (Portaled to body) */}
       {isTerminalOpen && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/40 p-4 animate-scale-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200/90 flex flex-col gap-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200/90 flex flex-col gap-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <QrCode className="w-5 h-5 text-slate-700" />
@@ -1298,21 +1332,22 @@ export function VendorOrders() {
               <button
                 type="button"
                 onClick={() => setIsTerminalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Đóng cửa sổ soát vé"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* High-Tech Animated Scanner Viewfinder */}
-            <div className="relative w-full h-44 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden shadow-inner group">
+            <div className="relative w-full h-44 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden group">
               <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-sky-400" />
               <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-sky-400" />
               <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-sky-400" />
               <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-sky-400" />
 
               <div className="relative z-10 flex flex-col items-center justify-center text-slate-400 group-hover:text-slate-300 transition-colors">
-                <ScanLine className="w-12 h-12 text-sky-400 animate-pulse stroke-[1.5]" />
+                <ScanLine className="w-12 h-12 text-sky-400 stroke-[1.5]" />
                 <span className="text-xs font-medium text-slate-300 mt-2">
                   Đang chờ quét mã QR từ du khách
                 </span>
@@ -1560,7 +1595,7 @@ export function VendorOrders() {
                   <button
                     type="button"
                     onClick={() => setRescheduleReasonType("WEATHER")}
-                    className={`py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer transition-all ${
+                    className={`py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                       rescheduleReasonType === "WEATHER"
                         ? "bg-slate-900 text-white border-slate-900 shadow-xs"
                         : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
@@ -1571,7 +1606,7 @@ export function VendorOrders() {
                   <button
                     type="button"
                     onClick={() => setRescheduleReasonType("OPERATIONAL")}
-                    className={`py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer transition-all ${
+                    className={`py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                       rescheduleReasonType === "OPERATIONAL"
                         ? "bg-slate-900 text-white border-slate-900 shadow-xs"
                         : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"

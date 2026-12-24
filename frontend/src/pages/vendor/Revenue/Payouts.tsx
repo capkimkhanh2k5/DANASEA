@@ -226,16 +226,17 @@ export function Payouts() {
                         <div className="flex items-center gap-1">
                           <button
                             onClick={() => setShowAccount(!showAccount)}
-                            className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
+                            className="text-slate-500 hover:text-slate-700 cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/60"
                             type="button"
+                            aria-label={showAccount ? "Ẩn số tài khoản" : "Hiện số tài khoản"}
                           >
                             {showAccount ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
                           <button
                             onClick={copyBankInfo}
-                            className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
+                            className="text-slate-500 hover:text-slate-700 cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/60"
                             type="button"
-                            title="Sao chép số tài khoản"
+                            aria-label="Sao chép số tài khoản"
                           >
                             <Copy className="w-3.5 h-3.5" />
                           </button>
@@ -374,14 +375,20 @@ export function Payouts() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {isLoading ? (
-                  <tr>
-                    <td colSpan={3} className="py-12 text-center text-slate-400 text-sm">
-                      <div className="inline-flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                        <span>Đang tải sổ cái giao dịch...</span>
-                      </div>
-                    </td>
-                  </tr>
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <tr key={`sk-payout-${idx}`}>
+                      <td className="py-3.5 px-4">
+                        <div className="h-4 w-24 bg-slate-200/80 rounded" />
+                        <div className="h-3 w-20 bg-slate-100 rounded mt-1.5" />
+                      </td>
+                      <td className="py-3.5 px-3 text-center">
+                        <div className="h-6 w-20 bg-slate-200/80 rounded-full mx-auto" />
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="h-4 w-24 bg-slate-200/80 rounded ml-auto" />
+                      </td>
+                    </tr>
+                  ))
                 ) : history.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-12 text-center text-slate-400 text-sm">
