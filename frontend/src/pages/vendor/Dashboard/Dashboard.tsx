@@ -8,9 +8,10 @@ import { vendorEquipmentService } from "../../../services/vendorEquipmentService
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
 import { disputeService } from "../../../services/disputeService";
 import type { VendorServiceDto, VendorServiceSlotDto } from "../../../types/vendorService";
-import type { VendorBookingItemDto, EarlyDispatchSuggestion } from "../../../types/vendorOrder";
+import type { VendorBookingItemDto, VendorSubOrderDto, EarlyDispatchSuggestion } from "../../../types/vendorOrder";
 import { formatDisplayCode } from "../../../utils/displayCode";
 import { toast } from "../../../store/useToastStore";
+import { EChartBox, type EChartsOption } from "../../../components/vendor/atlas/EChartBox";
 import { 
   Wallet, 
   Users, 
@@ -120,6 +121,7 @@ export function Dashboard() {
   const [slots, setSlots] = useState<OperationSlot[]>([]);
   const [services, setServices] = useState<VendorServiceDto[]>([]);
   const [rawBookings, setRawBookings] = useState<VendorBookingItemDto[]>([]);
+  const [rawSubOrders, setRawSubOrders] = useState<VendorSubOrderDto[]>([]);
   const [dateRange, setDateRange] = useState<string>("TODAY");
 
   // Chart View States for in-depth operational analytics without clutter
@@ -360,6 +362,7 @@ export function Dashboard() {
 
         setServices(servicesList);
         setRawBookings(bookingsList);
+        setRawSubOrders(subOrders);
 
         const serviceMap = new Map<string, string>();
         servicesList.forEach((s) => serviceMap.set(s.id, s.name));
@@ -519,7 +522,7 @@ export function Dashboard() {
         prev
           ? {
               ...prev,
-              message: `Đã xác thực & chuyển sang ca sớm ${formattedSlot} thành công (FIFO)!`,
+              message: `Xác nhận & chuyển sang ca sớm ${formattedSlot} thành công (FIFO)!`,
               details: prev.details
                 ? { ...prev.details, earlyDispatchSuggestion: null }
                 : undefined,
@@ -669,42 +672,93 @@ export function Dashboard() {
 
   // Financial breakdown values (Strict Zero-Fake-Data)
   const financialSummary = useMemo(() => {
-    const rangeBookings = dateRange === "TODAY"
-      ? rawBookings.filter((b) => b.bookingDate === todayStr)
-      : dateRange === "WEEK"
-      ? (() => {
-          const past = new Date();
-          past.setDate(past.getDate() - 6);
-          const pastStr = past.toISOString().slice(0, 10);
-          return rawBookings.filter((b) => b.bookingDate >= pastStr && b.bookingDate <= todayStr);
-        })()
-      : (() => {
-          const firstDayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-          return rawBookings.filter((b) => b.bookingDate >= firstDayStr && b.bookingDate <= todayStr);
-        })();
+    const PAID_SUB_STATUSES = new Set([
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+      "NO_SHOW",
+    ]);
 
-    const bookingsGross = rangeBookings.reduce((sum, b) => sum + (b.subtotal || ((b.price || 0) * (b.quantity || 1))), 0);
-    const bookingsNet = Math.round(bookingsGross * 0.9);
+    const rangeStartStr =
+      dateRange === "TODAY"
+        ? todayStr
+        : dateRange === "WEEK"
+        ? (() => {
+            const past = new Date();
+            past.setDate(past.getDate() - 6);
+            return past.toISOString().slice(0, 10);
+          })()
+        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
 
-    const net = (dateRange === "MONTH" && metrics?.netPayout != null && metrics.netPayout > 0) ? metrics.netPayout : bookingsNet;
-    const gross = (dateRange === "MONTH" && metrics?.totalRevenue != null && metrics.totalRevenue > 0) ? metrics.totalRevenue : (net > 0 ? Math.round(net / 0.9) : bookingsGross);
-    const platformFee = Math.max(0, gross - net);
-    const completed = (dateRange === "MONTH" && metrics?.completedOrders != null) ? metrics.completedOrders : rangeBookings.filter((b) => b.bookingStatus === "CHECKED_IN").length;
-    const completionRate = completed === 0
-      ? 0
-      : (dateRange === "MONTH" && metrics?.completionRate != null
-          ? metrics.completionRate
-          : (rangeBookings.length > 0 ? Math.round((completed / rangeBookings.length) * 100) : 0));
+    const rangeBookings = rawBookings.filter(
+      (b) => b.bookingDate >= rangeStartStr && b.bookingDate <= todayStr
+    );
+
+    const paidRangeSubOrders = rawSubOrders.filter((so) => {
+      if (!PAID_SUB_STATUSES.has(so.status)) return false;
+      const payStatus = (so.paymentStatus || "").toUpperCase();
+      if (payStatus === "UNPAID" || payStatus === "PENDING") return false;
+      const d = (so.bookingDate || so.createdAt?.slice(0, 10) || "");
+      return Boolean(d) && d >= rangeStartStr && d <= todayStr;
+    });
+
+    const subGross = paidRangeSubOrders.reduce(
+      (sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0),
+      0
+    );
+    const subCommission = paidRangeSubOrders.reduce(
+      (sum, so) => sum + Number(so.commissionAmount ?? 0),
+      0
+    );
+    const subNet = paidRangeSubOrders.reduce(
+      (sum, so) =>
+        sum +
+        (so.vendorPayoutAmount != null
+          ? Number(so.vendorPayoutAmount)
+          : Math.max(0, Number(so.finalAmount ?? so.subtotalAmount ?? 0) - Number(so.commissionAmount ?? 0))),
+      0
+    );
+
+    const hasMonthMetrics =
+      dateRange === "MONTH" &&
+      metrics?.totalRevenue != null &&
+      metrics.netPayout != null &&
+      (metrics.totalRevenue > 0 || metrics.netPayout > 0);
+
+    const gross = hasMonthMetrics ? metrics.totalRevenue : subGross;
+    const net = hasMonthMetrics ? metrics.netPayout : subNet;
+    const platformFee = hasMonthMetrics
+      ? Math.max(0, gross - net)
+      : subCommission > 0
+      ? subCommission
+      : Math.max(0, gross - net);
+    const commissionRatePct =
+      gross > 0 && platformFee > 0 ? Math.round((platformFee / gross) * 1000) / 10 : 0;
+
+    const completed =
+      dateRange === "MONTH" && metrics?.completedOrders != null
+        ? metrics.completedOrders
+        : paidRangeSubOrders.filter((so) => so.status === "COMPLETED" || so.status === "CHECKED_IN").length;
+    const completionRate =
+      completed === 0
+        ? 0
+        : dateRange === "MONTH" && metrics?.completionRate != null
+        ? metrics.completionRate
+        : rangeBookings.length > 0
+        ? Math.round((completed / rangeBookings.length) * 100)
+        : 0;
     const aov = completed > 0 ? Math.round(gross / completed) : 0;
     return {
       net,
       gross,
       platformFee,
+      commissionRatePct,
       completed,
       completionRate,
       aov,
     };
-  }, [metrics, rawBookings, dateRange, todayStr]);
+  }, [metrics, rawBookings, rawSubOrders, dateRange, todayStr]);
 
   // Operational slot breakdown
   const slotSummary = useMemo(() => {
@@ -719,16 +773,31 @@ export function Dashboard() {
     };
   }, [slots]);
 
-  // Dynamic revenue trend data matching the selected dateRange
+  // Dynamic revenue trend data matching the selected dateRange (Strict paid sub-orders, zero fallback)
   const revenueTrendData = useMemo(() => {
+    const PAID_SUB_STATUSES = new Set([
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+      "NO_SHOW",
+    ]);
+    const paidSubs = rawSubOrders.filter((so) => {
+      if (!PAID_SUB_STATUSES.has(so.status)) return false;
+      const payStatus = (so.paymentStatus || "").toUpperCase();
+      return payStatus !== "UNPAID" && payStatus !== "PENDING";
+    });
+
     if (dateRange === "TODAY") {
       const timeSlots = ["08:30", "11:00", "14:00", "14:30", "15:00", "17:00"];
-      const todayBookings = rawBookings.filter((b) => b.bookingDate === todayStr);
+      const todaySubs = paidSubs.filter(
+        (so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === todayStr,
+      );
 
       return timeSlots.map((slotTime) => {
-        const slotAmt = todayBookings
-          .filter((b) => b.bookingTime?.startsWith(slotTime))
-          .reduce((sum, b) => sum + (b.subtotal || b.price * b.quantity || 0) * 0.9, 0);
+        const slotAmt = todaySubs
+          .filter((so) => (so.bookingTime || so.timeSlot || "").startsWith(slotTime))
+          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
 
         return {
           label: slotTime,
@@ -744,9 +813,9 @@ export function Dashboard() {
         d.setDate(d.getDate() - i);
         const label = d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
         const iso = d.toISOString().slice(0, 10);
-        const dayAmt = rawBookings
-          .filter((b) => b.bookingDate === iso)
-          .reduce((sum, b) => sum + (b.subtotal || b.price * b.quantity || 0) * 0.9, 0);
+        const dayAmt = paidSubs
+          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === iso)
+          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
 
         days.push({
           label,
@@ -765,9 +834,9 @@ export function Dashboard() {
         const label = d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
         const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
 
-        const dayAmt = rawBookings
-          .filter((b) => b.bookingDate === iso)
-          .reduce((sum, b) => sum + (b.subtotal || b.price * b.quantity || 0) * 0.9, 0);
+        const dayAmt = paidSubs
+          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === iso)
+          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
 
         days.push({
           label,
@@ -778,9 +847,9 @@ export function Dashboard() {
 
       const lastLabel = now.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
       if (!days.some((d) => d.label === lastLabel)) {
-        const dayAmt = rawBookings
-          .filter((b) => b.bookingDate === todayStr)
-          .reduce((sum, b) => sum + (b.subtotal || b.price * b.quantity || 0) * 0.9, 0);
+        const dayAmt = paidSubs
+          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === todayStr)
+          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
         days.push({
           label: lastLabel,
           date: todayStr,
@@ -790,7 +859,7 @@ export function Dashboard() {
 
       return days;
     }
-  }, [dateRange, rawBookings, todayStr]);
+  }, [dateRange, rawSubOrders, todayStr]);
 
   // Volume Trend Data (Orders & Guest Count) mapped to the time intervals (Strict Zero-Fake-Data)
   const volumeTrendData = useMemo(() => {
@@ -846,56 +915,60 @@ export function Dashboard() {
     });
   }, [slots]);
 
-  // Service Revenue Share Breakdown (Donut Distribution - Strict Zero-Fake-Data)
+  // Service Revenue Share Breakdown (Strict paid sub-orders in selected dateRange, zero fallback)
   const serviceRevenueShare = useMemo(() => {
     if (services.length === 0) return [];
-    const colors = ["#0284c7", "#06b6d4", "#10b981", "#0ea5e9", "#f59e0b"];
+    const colors = ["#0ea5e9", "#10b981", "#f59e0b", "#06b6d4", "#f97316"];
+    const PAID_SUB_STATUSES = new Set([
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+      "NO_SHOW",
+    ]);
 
-    const rangeBookings = dateRange === "TODAY"
-      ? rawBookings.filter((b) => b.bookingDate === todayStr)
-      : dateRange === "WEEK"
-      ? (() => {
-          const past = new Date();
-          past.setDate(past.getDate() - 6);
-          const pastStr = past.toISOString().slice(0, 10);
-          return rawBookings.filter((b) => b.bookingDate >= pastStr && b.bookingDate <= todayStr);
-        })()
-      : (() => {
-          const firstDayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-          return rawBookings.filter((b) => b.bookingDate >= firstDayStr && b.bookingDate <= todayStr);
-        })();
+    const rangeStartStr =
+      dateRange === "TODAY"
+        ? todayStr
+        : dateRange === "WEEK"
+        ? (() => {
+            const past = new Date();
+            past.setDate(past.getDate() - 6);
+            return past.toISOString().slice(0, 10);
+          })()
+        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
 
-    const bookingsToUse = rangeBookings.length > 0 ? rangeBookings : rawBookings;
+    const paidRangeSubs = rawSubOrders.filter((so) => {
+      if (!PAID_SUB_STATUSES.has(so.status)) return false;
+      const payStatus = (so.paymentStatus || "").toUpperCase();
+      if (payStatus === "UNPAID" || payStatus === "PENDING") return false;
+      const d = so.bookingDate || so.createdAt?.slice(0, 10) || "";
+      return Boolean(d) && d >= rangeStartStr && d <= todayStr;
+    });
 
-    const srvRevs = services.map((s) => {
-      const sBookings = bookingsToUse.filter((b) => b.serviceId === s.id);
-      const rev = sBookings.reduce((sum, b) => sum + (b.subtotal || b.price * (b.quantity || 1) || 0) * 0.9, 0);
-      return {
-        id: s.id,
-        name: cleanServiceName(s.name),
-        revenue: Math.round(rev),
-      };
-    }).sort((a, b) => b.revenue - a.revenue);
+    const srvRevs = services
+      .map((s) => {
+        const sSubs = paidRangeSubs.filter((so) => so.serviceId === s.id);
+        const rev = sSubs.reduce(
+          (sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0),
+          0,
+        );
+        return {
+          id: s.id,
+          name: cleanServiceName(s.name),
+          revenue: Math.round(rev),
+        };
+      })
+      .sort((a, b) => b.revenue - a.revenue);
 
     const totalRev = srvRevs.reduce((sum, s) => sum + s.revenue, 0);
-    let cumulative = 0;
 
-    return srvRevs.map((s, idx) => {
-      const percentage = totalRev > 0 ? Math.round((s.revenue / totalRev) * 100) : 0;
-      const arcLength = (percentage / 100) * 364.42;
-      const dashArray = `${arcLength} ${364.42 - arcLength}`;
-      const dashOffset = -cumulative;
-      cumulative += arcLength;
-
-      return {
-        ...s,
-        percentage,
-        color: colors[idx % colors.length],
-        dashArray,
-        dashOffset,
-      };
-    });
-  }, [services, rawBookings, dateRange, todayStr, cleanServiceName]);
+    return srvRevs.map((s, idx) => ({
+      ...s,
+      percentage: totalRev > 0 ? Math.round((s.revenue / totalRev) * 100) : 0,
+      color: colors[idx % colors.length],
+    }));
+  }, [services, rawSubOrders, dateRange, todayStr, cleanServiceName]);
 
   const totalServiceRevenue = useMemo(() => {
     return serviceRevenueShare.reduce((sum, s) => sum + s.revenue, 0);
@@ -904,17 +977,6 @@ export function Dashboard() {
   const totalChartRevenue = useMemo(() => {
     return revenueTrendData.reduce((acc, d) => acc + d.amount, 0);
   }, [revenueTrendData]);
-
-  // Max value for SVG chart scaling
-  const maxRevenue = useMemo(() => {
-    const max = Math.max(...revenueTrendData.map((d) => d.amount), 0);
-    return max > 0 ? Math.ceil(max / 1000000) * 1000000 : 1000000;
-  }, [revenueTrendData]);
-
-  const maxVolume = useMemo(() => {
-    const max = Math.max(...volumeTrendData.map((d) => d.guestCount), 0);
-    return max > 0 ? Math.ceil(max / 10) * 10 : 10;
-  }, [volumeTrendData]);
 
   const csatScore = useMemo(() => {
     const positiveCount = (reviewDistribution.find((d) => d.star === 5)?.count || 0) + (reviewDistribution.find((d) => d.star === 4)?.count || 0);
@@ -960,63 +1022,407 @@ export function Dashboard() {
     }));
   }, [promotionsList]);
 
-  const maxPromoCount = useMemo(() => {
-    const max = Math.max(...promoChartData.map((p) => p.count), 0);
-    return max > 0 ? max : 5;
+  const mainChartOption = useMemo<EChartsOption>(() => {
+    if (chartView === "REVENUE") {
+      const rawMax = Math.max(...revenueTrendData.map((d) => d.amount), 0);
+      const yMax = rawMax > 0 ? Math.ceil(rawMax / 500000) * 500000 : 1000000;
+      return {
+        animationDuration: 450,
+        animationEasing: "cubicOut",
+        grid: { top: 20, right: 16, bottom: 28, left: 52 },
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderWidth: 0,
+          padding: [8, 12],
+          textStyle: { color: "#f8fafc", fontSize: 12 },
+          formatter: (params: unknown) => {
+            const list = Array.isArray(params) ? params : [params];
+            const first = list[0] as { dataIndex?: number } | undefined;
+            const d = revenueTrendData[first?.dataIndex ?? 0];
+            if (!d) return "";
+            return `<div style="font-weight:600;margin-bottom:2px">${d.label}</div><div>Doanh thu: <b>${d.amount.toLocaleString("vi-VN")} đ</b></div>`;
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: revenueTrendData.map((d) => d.label),
+          axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisTick: { show: false },
+          axisLabel: { color: "#64748b", fontSize: 11 },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: yMax,
+          splitNumber: 4,
+          splitLine: { lineStyle: { color: "#f1f5f9" } },
+          axisLabel: {
+            color: "#64748b",
+            fontSize: 11,
+            formatter: (v: number) =>
+              v === 0 ? "0" : v >= 1_000_000 ? `${(v / 1_000_000).toFixed(v % 1_000_000 === 0 ? 0 : 1)}M` : `${Math.round(v / 1000)}k`,
+          },
+        },
+        series: [
+          {
+            name: "Doanh thu",
+            type: "line",
+            smooth: 0.25,
+            symbol: "circle",
+            symbolSize: 7,
+            data: revenueTrendData.map((d) => d.amount),
+            lineStyle: { color: "#0ea5e9", width: 2.5 },
+            itemStyle: { color: "#0ea5e9", borderColor: "#ffffff", borderWidth: 2 },
+            areaStyle: {
+              color: {
+                type: "linear",
+                x: 0,
+                y: 0,
+                x2: 0,
+                y2: 1,
+                colorStops: [
+                  { offset: 0, color: "rgba(14, 165, 233, 0.22)" },
+                  { offset: 1, color: "rgba(14, 165, 233, 0.0)" },
+                ],
+              },
+            },
+          },
+        ],
+      };
+    }
+
+    if (chartView === "VOLUME") {
+      const yMax = Math.max(4, Math.ceil(Math.max(...volumeTrendData.map((d) => d.guestCount), 0) / 4) * 4);
+      return {
+        animationDuration: 450,
+        animationEasing: "cubicOut",
+        grid: { top: 24, right: 16, bottom: 28, left: 40 },
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderWidth: 0,
+          padding: [8, 12],
+          textStyle: { color: "#f8fafc", fontSize: 12 },
+          axisPointer: { type: "shadow", shadowStyle: { color: "rgba(15, 23, 42, 0.04)" } },
+          formatter: (params: unknown) => {
+            const list = Array.isArray(params) ? params : [params];
+            const first = list[0] as { dataIndex?: number } | undefined;
+            const d = volumeTrendData[first?.dataIndex ?? 0];
+            if (!d) return "";
+            return `<div style="font-weight:600;margin-bottom:2px">${d.label}</div><div>Số khách: <b>${d.guestCount} khách</b> (${d.orderCount} đơn)</div>`;
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: volumeTrendData.map((d) => d.label),
+          axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisTick: { show: false },
+          axisLabel: { color: "#64748b", fontSize: 11 },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: yMax,
+          minInterval: 1,
+          splitLine: { lineStyle: { color: "#f1f5f9" } },
+          axisLabel: { color: "#64748b", fontSize: 11 },
+        },
+        series: [
+          {
+            name: "Lượt khách",
+            type: "bar",
+            barMaxWidth: 34,
+            data: volumeTrendData.map((d) => d.guestCount),
+            itemStyle: { color: "#0ea5e9", borderRadius: [5, 5, 0, 0] },
+            label: { show: true, position: "top", color: "#334155", fontSize: 11, fontWeight: 600 },
+          },
+        ],
+      };
+    }
+
+    return {
+      animationDuration: 450,
+      animationEasing: "cubicOut",
+      grid: { top: 24, right: 16, bottom: 28, left: 42 },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "#0f172a",
+        borderWidth: 0,
+        padding: [8, 12],
+        textStyle: { color: "#f8fafc", fontSize: 12 },
+        axisPointer: { type: "shadow", shadowStyle: { color: "rgba(15, 23, 42, 0.04)" } },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const d = hourlyCapacityData[first?.dataIndex ?? 0];
+          if (!d) return "";
+          return `<div style="font-weight:600;margin-bottom:2px">${d.label}</div><div>Lấp đầy: <b>${d.rate}%</b> (${d.booked}/${d.capacity} vé)</div>`;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: hourlyCapacityData.map((d) => d.slot),
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisTick: { show: false },
+        axisLabel: { color: "#64748b", fontSize: 11 },
+      },
+      yAxis: {
+        type: "value",
+        min: 0,
+        max: 100,
+        interval: 25,
+        splitLine: { lineStyle: { color: "#f1f5f9" } },
+        axisLabel: { color: "#64748b", fontSize: 11, formatter: "{value}%" },
+      },
+      series: [
+        {
+          name: "Tải khung giờ",
+          type: "bar",
+          barMaxWidth: 38,
+          data: hourlyCapacityData.map((d) => d.rate),
+          itemStyle: { color: "#10b981", borderRadius: [5, 5, 0, 0] },
+          label: { show: true, position: "top", formatter: "{c}%", color: "#334155", fontSize: 11, fontWeight: 600 },
+        },
+      ],
+    };
+  }, [chartView, revenueTrendData, volumeTrendData, hourlyCapacityData]);
+
+  const distributionChartOption = useMemo<EChartsOption>(() => {
+    if (distributionView === "REVENUE_SHARE") {
+      return {
+        animationDuration: 450,
+        animationEasing: "cubicOut",
+        tooltip: {
+          trigger: "item",
+          backgroundColor: "#0f172a",
+          borderWidth: 0,
+          padding: [8, 12],
+          textStyle: { color: "#f8fafc", fontSize: 12 },
+          formatter: (params: unknown) => {
+            const p = params as { name?: string; value?: number; percent?: number };
+            return `<div style="font-weight:600;margin-bottom:2px">${p.name || ""}</div><div>${Number(p.value || 0).toLocaleString("vi-VN")} đ (${p.percent ?? 0}%)</div>`;
+          },
+        },
+        series: [
+          {
+            name: "Cơ cấu doanh thu",
+            type: "pie",
+            radius: ["64%", "88%"],
+            center: ["50%", "50%"],
+            padAngle: 2,
+            label: { show: false },
+            labelLine: { show: false },
+            itemStyle: { borderRadius: 4 },
+            emphasis: { scale: true, scaleSize: 4 },
+            data: serviceRevenueShare.map((s) => ({
+              name: s.name,
+              value: s.revenue,
+              itemStyle: { color: s.color },
+            })),
+          },
+        ],
+      };
+    }
+
+    const rate = Math.min(100, Math.max(0, customerMetrics.occupancyRate));
+    return {
+      animationDuration: 450,
+      animationEasing: "cubicOut",
+      series: [
+        {
+          name: "Lấp đầy ca",
+          type: "pie",
+          radius: ["64%", "88%"],
+          center: ["50%", "50%"],
+          silent: true,
+          label: { show: false },
+          data: [
+            { value: rate, itemStyle: { color: rate >= 90 ? "#10b981" : "#0ea5e9", borderRadius: 4 } },
+            { value: Math.max(0, 100 - rate), itemStyle: { color: "#f1f5f9" } },
+          ],
+        },
+      ],
+    };
+  }, [distributionView, serviceRevenueShare, customerMetrics.occupancyRate]);
+
+  const bottomChartOption = useMemo<EChartsOption>(() => {
+    if (bottomAnalyticsView === "REVIEWS") {
+      const labels = reviewDistribution.map((item) => (item.star === 2 ? "1-2 Sao" : `${item.star} Sao`));
+      const barColors = ["#10b981", "#0ea5e9", "#f59e0b", "#f43f5e"];
+      return {
+        animationDuration: 450,
+        animationEasing: "cubicOut",
+        grid: { top: 26, right: 16, bottom: 26, left: 40 },
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderWidth: 0,
+          padding: [8, 12],
+          textStyle: { color: "#f8fafc", fontSize: 12 },
+          axisPointer: { type: "shadow", shadowStyle: { color: "rgba(15, 23, 42, 0.04)" } },
+          formatter: (params: unknown) => {
+            const list = Array.isArray(params) ? params : [params];
+            const first = list[0] as { dataIndex?: number } | undefined;
+            const item = reviewDistribution[first?.dataIndex ?? 0];
+            if (!item) return "";
+            const lbl = item.star === 2 ? "1-2 Sao" : `${item.star} Sao`;
+            return `<div style="font-weight:600;margin-bottom:2px">${lbl}</div><div>${item.count} đánh giá (${item.percentage}%)</div>`;
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: labels,
+          axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisTick: { show: false },
+          axisLabel: { color: "#334155", fontSize: 12, fontWeight: 500 },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          interval: 25,
+          splitLine: { lineStyle: { color: "#f1f5f9" } },
+          axisLabel: { color: "#64748b", fontSize: 11, formatter: "{value}%" },
+        },
+        series: [
+          {
+            name: "Đánh giá",
+            type: "bar",
+            barMaxWidth: 54,
+            data: reviewDistribution.map((item, idx) => ({
+              value: item.percentage,
+              itemStyle: {
+                color: barColors[idx % barColors.length],
+                borderRadius: [6, 6, 0, 0],
+              },
+            })),
+            label: {
+              show: true,
+              position: "top",
+              formatter: (params: unknown) => {
+                const p = params as { dataIndex?: number };
+                const item = reviewDistribution[p.dataIndex ?? 0];
+                return item ? `${item.percentage}% (${item.count})` : "";
+              },
+              color: "#1e293b",
+              fontSize: 11,
+              fontWeight: 600,
+            },
+          },
+        ],
+      };
+    }
+
+    return {
+      animationDuration: 450,
+      animationEasing: "cubicOut",
+      grid: { top: 26, right: 16, bottom: 26, left: 40 },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "#0f172a",
+        borderWidth: 0,
+        padding: [8, 12],
+        textStyle: { color: "#f8fafc", fontSize: 12 },
+        axisPointer: { type: "shadow", shadowStyle: { color: "rgba(15, 23, 42, 0.04)" } },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const cat = fleetCategoryData[first?.dataIndex ?? 0];
+          if (!cat) return "";
+          return `<div style="font-weight:600;margin-bottom:2px">${cat.label}</div><div>Sẵn sàng: <b>${cat.ready}/${cat.total}</b> (${cat.rate}%)</div>`;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: fleetCategoryData.map((c) => c.label),
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisTick: { show: false },
+        axisLabel: { color: "#334155", fontSize: 12, fontWeight: 500 },
+      },
+      yAxis: {
+        type: "value",
+        min: 0,
+        max: 100,
+        interval: 25,
+        splitLine: { lineStyle: { color: "#f1f5f9" } },
+        axisLabel: { color: "#64748b", fontSize: 11, formatter: "{value}%" },
+      },
+      series: [
+        {
+          name: "Đội tàu",
+          type: "bar",
+          barMaxWidth: 56,
+          data: fleetCategoryData.map((c) => c.rate),
+          itemStyle: { color: "#0ea5e9", borderRadius: [6, 6, 0, 0] },
+          label: {
+            show: true,
+            position: "top",
+            formatter: (params: unknown) => {
+              const p = params as { dataIndex?: number };
+              const cat = fleetCategoryData[p.dataIndex ?? 0];
+              return cat ? `${cat.ready}/${cat.total} (${cat.rate}%)` : "";
+            },
+            color: "#1e293b",
+            fontSize: 11,
+            fontWeight: 600,
+          },
+        },
+      ],
+    };
+  }, [bottomAnalyticsView, reviewDistribution, fleetCategoryData]);
+
+  const promoChartOption = useMemo<EChartsOption>(() => {
+    const maxVal = Math.max(4, ...promoChartData.map((p) => p.count));
+    return {
+      animationDuration: 450,
+      animationEasing: "cubicOut",
+      grid: { top: 24, right: 12, bottom: 24, left: 32 },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "#0f172a",
+        borderWidth: 0,
+        padding: [8, 12],
+        textStyle: { color: "#f8fafc", fontSize: 12 },
+        axisPointer: { type: "shadow", shadowStyle: { color: "rgba(15, 23, 42, 0.04)" } },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const pt = promoChartData[first?.dataIndex ?? 0];
+          if (!pt) return "";
+          return `<div style="font-weight:600;margin-bottom:2px">${pt.label}</div><div>Đã dùng: <b>${pt.count} lượt</b></div>`;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: promoChartData.map((p) => p.label),
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        axisTick: { show: false },
+        axisLabel: { color: "#475569", fontSize: 11 },
+      },
+      yAxis: {
+        type: "value",
+        min: 0,
+        max: maxVal,
+        minInterval: 1,
+        splitLine: { lineStyle: { color: "#f1f5f9" } },
+        axisLabel: { color: "#64748b", fontSize: 11 },
+      },
+      series: [
+        {
+          name: "Lượt dùng",
+          type: "bar",
+          barMaxWidth: 34,
+          data: promoChartData.map((p) => p.count),
+          itemStyle: { color: "#0ea5e9", borderRadius: [5, 5, 0, 0] },
+          label: { show: true, position: "top", color: "#1e293b", fontSize: 11, fontWeight: 600 },
+        },
+      ],
+    };
   }, [promoChartData]);
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-6 py-4 flex-1 flex flex-col justify-between gap-4 text-slate-900">
-      {/* High-Performance Native SVG and Bar Fluid Animation Styles */}
-      <style>{`
-        @keyframes chartLineDrawProgressive {
-          0% {
-            stroke-dashoffset: 100;
-          }
-          100% {
-            stroke-dashoffset: 0;
-          }
-        }
-        @keyframes chartClipProgressive {
-          0% {
-            width: 0px;
-          }
-          100% {
-            width: 700px;
-          }
-        }
-        @keyframes chartPointPop {
-          0% {
-            opacity: 0;
-            transform: scale(0);
-          }
-          70% {
-            transform: scale(1.3);
-          }
-          100% {
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-        @keyframes chartBarGrow {
-          0% {
-            transform: scaleY(0);
-            opacity: 0.15;
-          }
-          100% {
-            transform: scaleY(1);
-            opacity: 1;
-          }
-        }
-        @keyframes donutMaskSweep {
-          0% {
-            stroke-dashoffset: 100;
-          }
-          100% {
-            stroke-dashoffset: 0;
-          }
-        }
-      `}</style>
+    <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-6 py-4 flex flex-col gap-4 text-slate-900">
 
       {/* 1. Enterprise Operations Control Tower: Unified Overview Deck */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden shrink-0">
@@ -1132,7 +1538,11 @@ export function Dashboard() {
                 </span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
-                <span>Phí sàn DANASEA (10%)</span>
+                <span>
+                  {financialSummary.commissionRatePct > 0
+                    ? `Phí sàn DANASEA (${financialSummary.commissionRatePct}%)`
+                    : "Phí sàn DANASEA"}
+                </span>
                 <span className="font-mono font-medium text-slate-500 tabular-nums">
                   -<AnimatedNumber value={financialSummary.platformFee} /> đ
                 </span>
@@ -1314,47 +1724,6 @@ export function Dashboard() {
                     <span className="text-slate-500 font-normal font-sans">đơn hoàn tất</span>
                   </div>
                 </div>
-
-                {/* Sparkline Wave SVG */}
-                <div className="w-28 h-10 shrink-0 flex items-center justify-end">
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 100 36">
-                    {financialSummary.completionRate > 0 ? (
-                      <>
-                        <defs>
-                          <linearGradient id="pulseWave1" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#0284c7" stopOpacity="0.25" />
-                            <stop offset="100%" stopColor="#0284c7" stopOpacity="0.0" />
-                          </linearGradient>
-                        </defs>
-                        <path
-                          d="M 0 28 Q 20 32 35 22 T 70 14 T 100 8 L 100 36 L 0 36 Z"
-                          fill="url(#pulseWave1)"
-                          className="transition-all duration-500 ease-out"
-                        />
-                        <path
-                          d="M 0 28 Q 20 32 35 22 T 70 14 T 100 8"
-                          fill="none"
-                          stroke="#0284c7"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          className="transition-all duration-500 ease-out"
-                        />
-                      </>
-                    ) : (
-                      <line
-                        x1="0"
-                        y1="32"
-                        x2="100"
-                        y2="32"
-                        stroke="#cbd5e1"
-                        strokeWidth="2"
-                        strokeDasharray="4 3"
-                        strokeLinecap="round"
-                        className="transition-all duration-500 ease-out"
-                      />
-                    )}
-                  </svg>
-                </div>
               </div>
             </div>
 
@@ -1375,53 +1744,12 @@ export function Dashboard() {
                     <span className="text-slate-500 font-normal font-sans">công suất bến</span>
                   </div>
                 </div>
-
-                {/* Sparkline Wave SVG */}
-                <div className="w-28 h-10 shrink-0 flex items-center justify-end">
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 100 36">
-                    {customerMetrics.totalBooked > 0 ? (
-                      <>
-                        <defs>
-                          <linearGradient id="pulseWave2" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-                            <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
-                          </linearGradient>
-                        </defs>
-                        <path
-                          d="M 0 30 Q 25 34 45 20 T 75 16 T 100 6 L 100 36 L 0 36 Z"
-                          fill="url(#pulseWave2)"
-                          className="transition-all duration-500 ease-out"
-                        />
-                        <path
-                          d="M 0 30 Q 25 34 45 20 T 75 16 T 100 6"
-                          fill="none"
-                          stroke="#10b981"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          className="transition-all duration-500 ease-out"
-                        />
-                      </>
-                    ) : (
-                      <line
-                        x1="0"
-                        y1="32"
-                        x2="100"
-                        y2="32"
-                        stroke="#cbd5e1"
-                        strokeWidth="2"
-                        strokeDasharray="4 3"
-                        strokeLinecap="round"
-                        className="transition-all duration-500 ease-out"
-                      />
-                    )}
-                  </svg>
-                </div>
               </div>
             </div>
           </div>
 
           {/* Row B: Major Operational Flow Chart (matching TailAdmin Conversion Funnel) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 flex-1 flex flex-col justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 flex flex-col">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
               {/* View Switcher Tabs */}
               <div className="inline-flex rounded-xl bg-slate-100/90 p-0.5 text-xs font-semibold">
@@ -1465,197 +1793,9 @@ export function Dashboard() {
               </span>
             </div>
 
-            {/* VIEW 1: REVENUE AREA CHART */}
-            {chartView === "REVENUE" && (
-              <div 
-                key={`rev-chart-${dateRange}`}
-                className="mt-3 w-full flex-1 min-h-[190px] flex flex-col justify-end transition-opacity duration-300 animate-in fade-in"
-              >
-                <div className="relative w-full flex-1 min-h-[160px]">
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 700 170" preserveAspectRatio="none">
-                    {/* Horizontal Gridlines */}
-                    {[0, 0.33, 0.66, 1].map((pct, idx) => (
-                      <line
-                        key={idx}
-                        x1="0"
-                        y1={170 - pct * 140}
-                        x2="700"
-                        y2={170 - pct * 140}
-                        stroke="#f1f5f9"
-                        strokeWidth="1"
-                        strokeDasharray="4 4"
-                      />
-                    ))}
-
-                    {/* SVG Path Calculation */}
-                    {(() => {
-                      const pts = revenueTrendData.map((d, i) => {
-                        const x = (i / Math.max(1, revenueTrendData.length - 1)) * 680 + 10;
-                        const y = 155 - (d.amount / maxRevenue) * 135;
-                        return { x, y, amount: d.amount, label: d.label };
-                      });
-
-                      const lineCmd = pts.reduce((acc, pt, i) => {
-                        return i === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`;
-                      }, "");
-
-                      const areaCmd = pts.length > 0
-                        ? `${lineCmd} L ${pts[pts.length - 1].x} 165 L ${pts[0].x} 165 Z`
-                        : "";
-
-                      return (
-                        <g>
-                          <defs>
-                            <linearGradient id="vendorRevGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#0284c7" stopOpacity="0.28" />
-                              <stop offset="100%" stopColor="#0284c7" stopOpacity="0.0" />
-                            </linearGradient>
-                            <clipPath id={`chartAreaClip-${dateRange}`}>
-                              <rect
-                                x="0"
-                                y="0"
-                                height="170"
-                                width="700"
-                                style={{
-                                  animation: "chartClipProgressive 1.1s cubic-bezier(0.25, 1, 0.5, 1) forwards",
-                                }}
-                              />
-                            </clipPath>
-                          </defs>
-                          {areaCmd && (
-                            <path 
-                              key={`area-${dateRange}`}
-                              d={areaCmd} 
-                              fill="url(#vendorRevGrad)" 
-                              clipPath={`url(#chartAreaClip-${dateRange})`}
-                            />
-                          )}
-                          {lineCmd && (
-                            <path 
-                              key={`line-${dateRange}`}
-                              d={lineCmd} 
-                              pathLength="100"
-                              fill="none" 
-                              stroke="#0284c7" 
-                              strokeWidth="2.5" 
-                              strokeLinecap="round" 
-                              strokeLinejoin="round" 
-                              style={{
-                                strokeDasharray: 100,
-                                strokeDashoffset: 100,
-                                animation: "chartLineDrawProgressive 1.1s cubic-bezier(0.25, 1, 0.5, 1) forwards",
-                              }}
-                            />
-                          )}
-                          {pts.map((pt, i) => {
-                            const progressDelay = Math.round((i / Math.max(1, pts.length - 1)) * 950);
-                            return (
-                              <g 
-                                key={`pt-${dateRange}-${i}`}
-                                style={{
-                                  transformBox: "fill-box",
-                                  transformOrigin: "center",
-                                  animation: `chartPointPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) ${progressDelay}ms both`,
-                                }}
-                              >
-                                <circle cx={pt.x} cy={pt.y} r="3.5" fill="#ffffff" stroke="#0284c7" strokeWidth="2" />
-                                <text
-                                  x={pt.x}
-                                  y={Math.max(20, pt.y - 8)}
-                                  textAnchor="middle"
-                                  className="text-[10px] font-mono fill-slate-700 font-bold"
-                                >
-                                  <AnimatedNumber
-                                    value={pt.amount / 1000}
-                                    formatter={(val) => `${val.toLocaleString("vi-VN")}k`}
-                                  />
-                                </text>
-                              </g>
-                            );
-                          })}
-                        </g>
-                      );
-                    })()}
-                  </svg>
-                </div>
-
-                {/* X Axis Labels */}
-                <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px] font-mono text-slate-500">
-                  {revenueTrendData.map((d, idx) => (
-                    <span key={idx} className="tabular-nums">{d.label}</span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* VIEW 2: VOLUME BAR CHART */}
-            {chartView === "VOLUME" && (
-              <div 
-                key={`vol-chart-${dateRange}`}
-                className="mt-3 w-full flex-1 min-h-[190px] flex flex-col justify-end transition-opacity duration-300 animate-in fade-in"
-              >
-                <div className="relative w-full flex-1 min-h-[160px] flex items-end justify-between gap-2 px-3">
-                  {volumeTrendData.map((d, idx) => {
-                    const barHeight = d.guestCount > 0 ? Math.min(100, Math.max(8, Math.round((d.guestCount / maxVolume) * 100))) : 0;
-                    return (
-                      <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                        <div className="text-[10px] font-mono font-bold text-slate-700 opacity-90 tabular-nums">
-                          <AnimatedNumber value={d.guestCount} />
-                        </div>
-                        <div className="w-full max-w-[36px] bg-slate-100 rounded-lg flex flex-col justify-end overflow-hidden h-[130px]">
-                          <div
-                            key={`bar-vol-${dateRange}-${idx}`}
-                            className="w-full bg-[#0284c7] hover:bg-[#0369a1] rounded-lg transition-colors"
-                            style={{ 
-                              height: `${barHeight}%`,
-                              transformOrigin: "bottom",
-                              animation: `chartBarGrow 0.65s cubic-bezier(0.16, 1, 0.3, 1) ${idx * 50}ms both`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-500 truncate">{d.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* VIEW 3: HOURLY CAPACITY BAR CHART */}
-            {chartView === "HOURLY" && (
-              <div 
-                key={`hourly-chart-${dateRange}`}
-                className="mt-3 w-full flex-1 min-h-[190px] flex flex-col justify-end transition-opacity duration-300 animate-in fade-in"
-              >
-                <div className="relative w-full flex-1 min-h-[160px] flex items-end justify-between gap-3 px-3">
-                  {hourlyCapacityData.map((d, idx) => {
-                    const barHeight = d.rate > 0 ? Math.min(100, Math.max(8, d.rate)) : 0;
-                    return (
-                      <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                        <div className="text-[10px] font-mono font-bold text-slate-700 opacity-90 tabular-nums">
-                          <AnimatedNumber value={d.rate} />%
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500 tabular-nums">
-                          <AnimatedNumber value={d.booked} />/{d.capacity}
-                        </div>
-                        <div className="w-full max-w-[42px] bg-slate-100 rounded-lg flex flex-col justify-end overflow-hidden h-[115px]">
-                          <div
-                            key={`bar-hour-${dateRange}-${idx}`}
-                            className="w-full bg-[#0284c7] hover:bg-[#0369a1] rounded-lg transition-colors"
-                            style={{ 
-                              height: `${barHeight}%`,
-                              transformOrigin: "bottom",
-                              animation: `chartBarGrow 0.65s cubic-bezier(0.16, 1, 0.3, 1) ${idx * 50}ms both`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-[10px] font-mono font-semibold text-slate-600 truncate">{d.slot}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <div className="mt-3 w-full">
+              <EChartBox option={mainChartOption} className="w-full h-[240px]" />
+            </div>
           </div>
         </div>
 
@@ -1698,8 +1838,8 @@ export function Dashboard() {
             <div className="grid grid-cols-2 gap-2 pt-3 pb-3 border-b border-slate-100 text-xs min-h-[72px]">
               <div className="p-2.5 bg-slate-50 rounded-xl">
                 <span className="text-xs text-slate-500 font-medium block">Dịch vụ dẫn đầu</span>
-                <span className="font-bold text-slate-900 truncate block mt-0.5" title={serviceRevenueShare[0]?.name}>
-                  {cleanServiceName(serviceRevenueShare[0]?.name || "Dịch vụ biển")}
+                <span className="font-bold text-slate-900 truncate block mt-0.5" title={totalServiceRevenue > 0 ? serviceRevenueShare[0]?.name : undefined}>
+                  {totalServiceRevenue > 0 ? cleanServiceName(serviceRevenueShare[0]?.name || "Dịch vụ biển") : "Chưa có"}
                 </span>
                 <span className="text-[11px] font-mono text-emerald-600 font-semibold">
                   <AnimatedNumber value={serviceRevenueShare[0]?.percentage || 0} />% tỷ trọng
@@ -1717,125 +1857,55 @@ export function Dashboard() {
             {/* VIEW A: REVENUE SHARE DONUT BREAKDOWN */}
             {distributionView === "REVENUE_SHARE" && (
               <div className="py-2 flex flex-col items-center justify-between flex-1 min-h-[290px]">
-                {/* Donut Multi-Slice SVG */}
-                <div className="relative w-36 h-36 shrink-0 flex items-center justify-center my-1">
-                  <svg 
-                    key={`donut-rev-${dateRange}`}
-                    className="w-full h-full -rotate-90" 
-                    viewBox="0 0 160 160"
-                  >
-                    <defs>
-                      <mask id={`donutMask-${dateRange}`}>
-                        <circle
-                          cx="80"
-                          cy="80"
-                          r="58"
-                          fill="none"
-                          stroke="white"
-                          strokeWidth="22"
-                          pathLength="100"
-                          strokeDasharray="100"
-                          strokeDashoffset="100"
-                          style={{
-                            animation: "donutMaskSweep 1.1s cubic-bezier(0.25, 1, 0.5, 1) forwards",
-                          }}
-                        />
-                      </mask>
-                    </defs>
-                    <circle cx="80" cy="80" r="58" fill="none" stroke="#f1f5f9" strokeWidth="15" />
-                    <g mask={`url(#donutMask-${dateRange})`}>
-                      {serviceRevenueShare.map((srv, idx) => (
-                        <circle
-                          key={idx}
-                          cx="80"
-                          cy="80"
-                          r="58"
-                          fill="none"
-                          stroke={srv.color}
-                          strokeWidth="15"
-                          strokeDasharray={srv.dashArray}
-                          strokeDashoffset={srv.dashOffset}
-                        />
-                      ))}
-                    </g>
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none pointer-events-none">
-                    <span className="text-xs font-semibold text-slate-500">Tổng thu</span>
-                    <span className="text-base sm:text-lg font-bold font-mono text-slate-900 tabular-nums">
-                      <AnimatedNumber 
-                        value={Math.round(totalServiceRevenue / 100000)} 
-                        formatter={(val) => `${(val / 10).toFixed(1)}M`} 
-                      />
-                    </span>
+                {totalServiceRevenue === 0 ? (
+                  <div className="w-full flex-1 flex flex-col items-center justify-center text-center py-8 text-slate-400">
+                    <PieChart className="w-8 h-8 text-slate-300 mb-2 stroke-1" />
+                    <span className="text-xs font-semibold text-slate-600">Chưa có doanh thu thu tiền trong kỳ này</span>
                   </div>
-                </div>
-
-                {/* Legend with exact revenue and percentage */}
-                <div className="w-full space-y-2 mt-1">
-                  {serviceRevenueShare.slice(0, 3).map((srv) => (
-                    <div key={srv.id} className="flex flex-col gap-0.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: srv.color }} />
-                          <span className="font-semibold text-slate-800 truncate" title={srv.name}>{srv.name}</span>
-                        </div>
-                        <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
-                          <AnimatedNumber value={srv.percentage} />%
+                ) : (
+                  <>
+                    <div className="relative w-40 h-40 shrink-0 flex items-center justify-center my-1">
+                      <EChartBox option={distributionChartOption} className="w-full h-full" />
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none pointer-events-none">
+                        <span className="text-xs font-semibold text-slate-500">Tổng thu</span>
+                        <span className="text-base sm:text-lg font-bold font-mono text-slate-900 tabular-nums">
+                          <AnimatedNumber
+                            value={Math.round(totalServiceRevenue / 100000)}
+                            formatter={(val) => `${(val / 10).toFixed(1)}M`}
+                          />
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                        <span>Doanh thu gộp:</span>
-                        <span><AnimatedNumber value={srv.revenue} /> đ</span>
-                      </div>
                     </div>
-                  ))}
-                </div>
+
+                    <div className="w-full space-y-2 mt-1">
+                      {serviceRevenueShare.slice(0, 3).map((srv) => (
+                        <div key={srv.id} className="flex flex-col gap-0.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5 truncate">
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: srv.color }} />
+                              <span className="font-semibold text-slate-800 truncate" title={srv.name}>{srv.name}</span>
+                            </div>
+                            <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
+                              <AnimatedNumber value={srv.percentage} />%
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                            <span>Doanh thu gộp:</span>
+                            <span><AnimatedNumber value={srv.revenue} /> đ</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
             {/* VIEW B: OCCUPANCY DONUT GAUGE */}
             {distributionView === "OCCUPANCY" && (
               <div className="py-2 flex flex-col items-center justify-between flex-1 min-h-[290px]">
-                <div className="relative w-36 h-36 shrink-0 flex items-center justify-center my-1">
-                  <svg 
-                    key={`donut-occ-${dateRange}`}
-                    className="w-full h-full -rotate-90" 
-                    viewBox="0 0 160 160"
-                  >
-                    <defs>
-                      <mask id={`occupancyMask-${dateRange}`}>
-                        <circle
-                          cx="80"
-                          cy="80"
-                          r="58"
-                          fill="none"
-                          stroke="white"
-                          strokeWidth="22"
-                          pathLength="100"
-                          strokeDasharray="100"
-                          strokeDashoffset="100"
-                          style={{
-                            animation: "donutMaskSweep 1.1s cubic-bezier(0.25, 1, 0.5, 1) forwards",
-                          }}
-                        />
-                      </mask>
-                    </defs>
-                    <circle cx="80" cy="80" r="58" fill="none" stroke="#f1f5f9" strokeWidth="15" />
-                    <g mask={`url(#occupancyMask-${dateRange})`}>
-                      <circle
-                        key={`gauge-${dateRange}-${customerMetrics.occupancyRate}`}
-                        cx="80"
-                        cy="80"
-                        r="58"
-                        fill="none"
-                        stroke={customerMetrics.occupancyRate >= 90 ? "#10b981" : "#0284c7"}
-                        strokeWidth="15"
-                        strokeDasharray={364.42}
-                        strokeDashoffset={364.42 - (364.42 * Math.min(100, Math.max(0, customerMetrics.occupancyRate))) / 100}
-                        strokeLinecap="round"
-                      />
-                    </g>
-                  </svg>
+                <div className="relative w-40 h-40 shrink-0 flex items-center justify-center my-1">
+                  <EChartBox option={distributionChartOption} className="w-full h-full" />
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none pointer-events-none">
                     <span className="text-2xl font-bold font-mono text-slate-900 tabular-nums">
                       <AnimatedNumber value={customerMetrics.occupancyRate} />%
@@ -1932,36 +2002,7 @@ export function Dashboard() {
                     <span className="text-xs text-slate-400 mt-0.5">Đánh giá sẽ hiển thị khi du khách hoàn thành trải nghiệm</span>
                   </div>
                 ) : (
-                  /* Full-width 5-star vertical bar chart with horizontal dashed gridlines */
-                  <div className="relative w-full flex-1 min-h-[160px] flex items-end justify-between gap-4 px-6 sm:px-10">
-                    {/* Horizontal Gridlines spanning 100% width */}
-                    <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-30 px-2">
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                    </div>
-
-                    {reviewDistribution.map((item) => {
-                      const barHeight = item.percentage > 0 ? Math.max(8, Math.min(100, item.percentage)) : 0;
-                      return (
-                        <div key={item.star} className="relative z-10 flex-1 flex flex-col items-center gap-2 h-full justify-end group">
-                          <span className="text-xs font-mono font-bold text-slate-800 tabular-nums">
-                            {item.percentage}% ({item.count})
-                          </span>
-                          <div className="w-full max-w-[64px] bg-slate-100 rounded-t-lg flex flex-col justify-end overflow-hidden h-[115px]">
-                            <div
-                              className="w-full bg-[#0284c7] hover:bg-[#0369a1] rounded-t-lg transition-all duration-300 shadow-2xs"
-                              style={{ height: `${barHeight}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-mono font-semibold text-slate-700">
-                            {item.star === 2 ? "1-2 Sao" : `${item.star} Sao`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <EChartBox option={bottomChartOption} className="w-full h-44" />
                 )}
 
                 {/* Footer Link & Summary */}
@@ -1985,36 +2026,7 @@ export function Dashboard() {
                     <span className="text-xs text-slate-400 mt-0.5">Đăng ký thiết bị tại mục Quản lý thiết bị</span>
                   </div>
                 ) : (
-                  /* Full-width Fleet Column chart with horizontal dashed gridlines */
-                  <div className="relative w-full flex-1 min-h-[160px] flex items-end justify-between gap-6 px-8 sm:px-14">
-                    {/* Horizontal Gridlines spanning 100% width */}
-                    <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-30 px-2">
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                      <div className="border-b border-dashed border-slate-300 w-full" />
-                    </div>
-
-                    {fleetCategoryData.map((cat, idx) => {
-                      const barHeight = cat.rate > 0 ? Math.max(8, cat.rate) : 0;
-                      return (
-                        <div key={idx} className="relative z-10 flex-1 flex flex-col items-center gap-2 h-full justify-end group">
-                          <span className="text-xs font-mono font-bold text-slate-800 tabular-nums">
-                            {cat.ready}/{cat.total} ({cat.rate}%)
-                          </span>
-                          <div className="w-full max-w-[72px] bg-slate-100 rounded-t-lg flex flex-col justify-end overflow-hidden h-[115px]">
-                            <div
-                              className="w-full bg-[#0284c7] hover:bg-[#0369a1] rounded-t-lg transition-all duration-300 shadow-2xs"
-                              style={{ height: `${barHeight}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-mono font-semibold text-slate-700">
-                            {cat.label}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <EChartBox option={bottomChartOption} className="w-full h-44" />
                 )}
 
                 {/* Footer Link & Summary */}
@@ -2062,41 +2074,15 @@ export function Dashboard() {
             </div>
 
             {/* Real Voucher Redemption Chart */}
-            <div className="relative w-full h-[150px] flex items-end justify-between gap-2 px-2 pt-2 border-b border-slate-100/80">
-              {/* Horizontal Gridlines */}
-              <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-30">
-                <div className="border-b border-dashed border-slate-300 w-full" />
-                <div className="border-b border-dashed border-slate-300 w-full" />
-                <div className="border-b border-dashed border-slate-300 w-full" />
-                <div className="border-b border-dashed border-slate-300 w-full" />
-              </div>
-
+            <div className="mt-2 border-b border-slate-100/80">
               {promoChartData.length === 0 ? (
-                <div className="relative z-10 w-full h-full flex flex-col items-center justify-center text-center text-slate-400">
+                <div className="w-full h-[150px] flex flex-col items-center justify-center text-center text-slate-400">
                   <Ticket className="w-7 h-7 text-slate-300 mb-1 stroke-1" />
                   <span className="text-xs font-medium text-slate-500">Chưa có mã ưu đãi</span>
                   <span className="text-[10px] text-slate-400 mt-0.5">Tạo mã để bắt đầu chiến dịch khuyến mãi</span>
                 </div>
               ) : (
-                promoChartData.map((pt, idx) => {
-                  const barHeight = pt.count > 0 ? Math.max(8, Math.min(100, Math.round((pt.count / maxPromoCount) * 100))) : 0;
-                  return (
-                    <div key={idx} className="relative z-10 flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                      <span className="text-[11px] font-mono font-bold text-slate-800 tabular-nums">
-                        {pt.count}
-                      </span>
-                      <div className="w-full max-w-[40px] bg-slate-100 rounded-t-lg flex flex-col justify-end overflow-hidden h-[105px]">
-                        <div
-                          className="w-full bg-[#0284c7] hover:bg-[#0369a1] rounded-t-lg transition-all duration-300 shadow-2xs"
-                          style={{ height: `${barHeight}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-mono font-semibold text-slate-600 truncate max-w-[52px]" title={pt.label}>
-                        {pt.label}
-                      </span>
-                    </div>
-                  );
-                })
+                <EChartBox option={promoChartOption} className="w-full h-[150px]" />
               )}
             </div>
           </div>

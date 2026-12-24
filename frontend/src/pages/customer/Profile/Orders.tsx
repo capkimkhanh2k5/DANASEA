@@ -355,6 +355,9 @@ export function Orders() {
 
       if (items.length > 0) {
         if (filter === "upcoming") {
+          if ((masterStatus === "PENDING_PAYMENT" || masterStatus === "UNPAID") && isOrderPaymentExpired(order)) {
+            return false;
+          }
           return items.some((i) => {
             const s = (i.status || "").toUpperCase();
             return s === "CONFIRMED" || s === "PENDING";
@@ -429,7 +432,9 @@ export function Orders() {
 
     // Determine appropriate filter so targetOrder is visible
     let nextFilter: OrderFilter = 'all';
-    if (subOrders.some((s) => (s.status || '').toUpperCase() === 'COMPLETED' || (s.status || '').toUpperCase() === 'CHECKED_IN')) {
+    if ((masterStatus === 'PENDING_PAYMENT' || masterStatus === 'UNPAID') && isOrderPaymentExpired(targetOrder)) {
+      nextFilter = 'cancelled';
+    } else if (subOrders.some((s) => (s.status || '').toUpperCase() === 'COMPLETED' || (s.status || '').toUpperCase() === 'CHECKED_IN')) {
       nextFilter = 'completed';
     } else if (subOrders.some((s) => (s.status || '').toUpperCase() === 'CONFIRMED' || (s.status || '').toUpperCase() === 'PENDING')) {
       nextFilter = 'upcoming';
@@ -445,11 +450,12 @@ export function Orders() {
     const matchingOrders = orders.filter((o) => {
       const itms = o.items || o.subOrders || [];
       const mst = (o.status || '').toUpperCase();
+      const expiredUnpaid = (mst === 'PENDING_PAYMENT' || mst === 'UNPAID') && isOrderPaymentExpired(o);
       if (nextFilter === 'all') return true;
-      if (nextFilter === 'pending') return mst === 'PENDING_PAYMENT';
-      if (nextFilter === 'upcoming') return itms.some((i) => (i.status || '').toUpperCase() === 'CONFIRMED' || (i.status || '').toUpperCase() === 'PENDING');
+      if (nextFilter === 'pending') return (mst === 'PENDING_PAYMENT' || mst === 'UNPAID') && !expiredUnpaid;
+      if (nextFilter === 'upcoming') return !expiredUnpaid && itms.some((i) => (i.status || '').toUpperCase() === 'CONFIRMED' || (i.status || '').toUpperCase() === 'PENDING');
       if (nextFilter === 'completed') return itms.some((i) => (i.status || '').toUpperCase() === 'COMPLETED' || (i.status || '').toUpperCase() === 'CHECKED_IN');
-      if (nextFilter === 'cancelled') return itms.some((i) => (i.status || '').toUpperCase() === 'CANCELLED' || (i.status || '').toUpperCase() === 'REFUNDED' || (i.status || '').toUpperCase() === 'PARTIALLY_REFUNDED');
+      if (nextFilter === 'cancelled') return expiredUnpaid || itms.some((i) => (i.status || '').toUpperCase() === 'CANCELLED' || (i.status || '').toUpperCase() === 'REFUNDED' || (i.status || '').toUpperCase() === 'PARTIALLY_REFUNDED');
       return true;
     });
 
@@ -474,7 +480,7 @@ export function Orders() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchParams, orders]);
+  }, [searchParams, orders, isOrderPaymentExpired]);
 
   // Confirm reschedule proposal handler
   const handleConfirmReschedule = async (
@@ -1189,12 +1195,18 @@ export function Orders() {
                 });
                 const canShowMasterQr = (masterStatus === "PAID" || masterStatus === "COMPLETED" || masterStatus === "PARTIALLY_COMPLETED") && hasValidSubOrdersForQr;
 
+                const isExpiredUnpaid =
+                  (masterStatus === "PENDING_PAYMENT" || masterStatus === "UNPAID") &&
+                  isOrderPaymentExpired(masterOrder);
+
                 const displayedSubOrders = subOrders.filter((subOrder) => {
                   const sStatus = (subOrder.status || "").toUpperCase();
                   if (filter === "cancelled") {
+                    if (isExpiredUnpaid) return true;
                     return sStatus === "CANCELLED" || sStatus === "REFUNDED" || sStatus === "PARTIALLY_REFUNDED";
                   }
                   if (filter === "upcoming") {
+                    if (isExpiredUnpaid) return false;
                     return sStatus === "CONFIRMED" || sStatus === "PENDING";
                   }
                   if (filter === "completed") {

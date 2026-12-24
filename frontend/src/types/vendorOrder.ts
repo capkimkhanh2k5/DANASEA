@@ -45,6 +45,8 @@ export interface VendorSubOrderDto {
   subtotalAmount: number;
   status: SubOrderStatus;
   discountAmount?: number;
+  vendorDiscountAmount?: number;
+  platformDiscountAmount?: number;
   finalAmount?: number;
   commissionRate?: number | null;
   commissionAmount?: number | null;

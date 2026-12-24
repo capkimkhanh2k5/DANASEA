@@ -5,6 +5,7 @@ import axios from "axios";
 import { vendorService, type OperatingScheduleExceptionDto } from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
 import { toast } from "../../../store/useToastStore";
+import { AtlasDatePicker } from "../../../components/common/AtlasDatePicker";
 import { extractErrorMessage } from "../../../utils/errorHandler";
 import type {
   VendorServiceDto,
@@ -911,11 +912,10 @@ export function Schedule() {
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <input
-            type="date"
+          <AtlasDatePicker
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/20 font-mono"
+            onChange={setSelectedDate}
+            className="h-9 min-w-[136px] bg-slate-50 font-mono"
           />
 
           <button
@@ -1408,13 +1408,11 @@ export function Schedule() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Ngày diễn ra:</label>
-                    <input
-                      type="date"
-                      required
-                      min={todayStr}
+                    <AtlasDatePicker
+                      minDate={todayStr}
                       value={newDate}
-                      onChange={(e) => setNewDate(e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                      onChange={setNewDate}
+                      className="w-full h-10 bg-slate-50/50"
                     />
                   </div>
                   <div>
@@ -2293,22 +2291,19 @@ export function Schedule() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[11px] text-slate-500 block mb-1">Từ ngày:</label>
-                  <input
-                    type="date"
+                  <AtlasDatePicker
                     value={newExDateFrom}
-                    onChange={(e) => setNewExDateFrom(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    required
+                    onChange={setNewExDateFrom}
+                    className="w-full h-9 bg-slate-50"
                   />
                 </div>
                 <div>
                   <label className="text-[11px] text-slate-500 block mb-1">Đến ngày:</label>
-                  <input
-                    type="date"
+                  <AtlasDatePicker
+                    minDate={newExDateFrom || undefined}
                     value={newExDateTo}
-                    onChange={(e) => setNewExDateTo(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    required
+                    onChange={setNewExDateTo}
+                    className="w-full h-9 bg-slate-50"
                   />
                 </div>
               </div>
