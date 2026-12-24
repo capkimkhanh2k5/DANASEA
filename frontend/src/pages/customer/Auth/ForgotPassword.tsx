@@ -330,7 +330,7 @@ export function ForgotPassword() {
                       <input
                         className="w-full h-11 pl-10 pr-3.5 bg-slate-50 border border-slate-200 text-slate-900 rounded-xl outline-none focus:bg-white focus:border-slate-400 transition text-sm font-medium"
                         id="recovery-email"
-                        placeholder="ban@email.com"
+                        placeholder="example@gmail.com"
                         required
                         type="email"
                         value={email}

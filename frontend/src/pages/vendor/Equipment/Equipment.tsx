@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { AtlasDatePicker } from "../../../components/common/AtlasDatePicker";
 import { 
   LifeBuoy, 
   Search, 
@@ -808,11 +809,11 @@ export function Equipment() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Bảo dưỡng gần nhất
                   </label>
-                  <input
-                    type="date"
+                  <AtlasDatePicker
                     value={formData.lastMaintenance || ""}
-                    onChange={(e) => setFormData({ ...formData, lastMaintenance: e.target.value })}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs"
+                    onChange={(val) => setFormData({ ...formData, lastMaintenance: val })}
+                    allowClear
+                    className="w-full h-10 font-mono"
                   />
                 </div>
 
@@ -820,11 +821,11 @@ export function Equipment() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Hạn kiểm định tiếp theo
                   </label>
-                  <input
-                    type="date"
+                  <AtlasDatePicker
                     value={formData.nextInspection || ""}
-                    onChange={(e) => setFormData({ ...formData, nextInspection: e.target.value })}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs"
+                    onChange={(val) => setFormData({ ...formData, nextInspection: val })}
+                    allowClear
+                    className="w-full h-10 font-mono"
                   />
                 </div>
               </div>
