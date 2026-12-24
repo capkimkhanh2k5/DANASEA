@@ -276,7 +276,7 @@ export function AdminFlashSales() {
 
     const [salesRes, campaignsRes, optionsRes, vendorsRes, servicesRes, categoriesRes] = await Promise.allSettled([
       adminFlashSaleService.listAllFlashSales(signal),
-      adminFlashSaleService.listCampaigns(0, 100, signal),
+      adminFlashSaleService.listAllCampaigns(signal),
       adminFlashSaleService.listAllEligibleServices(signal),
       adminVendorService.getVendors({ page: 0, size: 100 }),
       adminServiceApprovalService.getAdminServices(),
@@ -296,6 +296,9 @@ export function AdminFlashSales() {
     setIsTruncated(salesRes.value.isTruncated);
     if (campaignsRes.status === 'fulfilled') {
       setCampaigns(campaignsRes.value);
+    } else {
+      setCampaigns([]);
+      setErrorMessage(getAdminFlashSaleError(campaignsRes.reason, 'Không thể tải danh sách chiến dịch Flash Sale.').message);
     }
 
     const nextVendorMap = new Map<string, string>();
@@ -1334,20 +1337,7 @@ export function AdminFlashSales() {
     setGlobalPolicyError(null);
     setSavingGlobalPolicy(true);
     try {
-      await Promise.all([
-        adminSettingService.updateSystemConfig('FLASH_SALE_MAX_SUBSIDY_RATIO', {
-          value: validation.payload.maxSubsidyRatio,
-          description: 'Default maximum Flash Sale subsidy ratio relative to commission (0 to 1)',
-        }),
-        adminSettingService.updateSystemConfig('FLASH_SALE_ESTIMATED_UNIT_COST', {
-          value: validation.payload.unitCost,
-          description: 'Default estimated platform unit cost for Flash Sale (VND)',
-        }),
-        adminSettingService.updateSystemConfig('FLASH_SALE_MINIMUM_UNIT_MARGIN', {
-          value: validation.payload.minimumMargin,
-          description: 'Default minimum retained platform unit margin for Flash Sale (VND)',
-        }),
-      ]);
+      await adminSettingService.updateFlashSaleSubsidyPolicy(validation.payload);
       setPlatformMaxRatioConfigured(true);
       setNotice('Đã lưu cấu hình trợ giá mặc định toàn sàn.');
       await loadWorkspaceData();

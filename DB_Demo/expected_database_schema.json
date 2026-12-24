@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V74",
+  "reviewedMigrations": "V1-V76",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -3237,13 +3237,13 @@
           ],
           [
             "snapshot_estimated_unit_cost",
-            "numeric(14,2)",
+            "numeric(19,2)",
             false,
             ""
           ],
           [
             "snapshot_minimum_unit_margin",
-            "numeric(14,2)",
+            "numeric(19,2)",
             false,
             ""
           ],

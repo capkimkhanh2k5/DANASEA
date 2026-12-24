@@ -12,17 +12,24 @@ import com.danasea.backend.modules.order.application.OrderPaymentService;
 import com.danasea.backend.modules.order.application.PaymentWebhookSigner;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.ports.OrderEventPublisherPort;
+import com.danasea.backend.modules.order.infrastructure.adapters.payos.PayOSSignatureHelper;
+import com.sun.net.httpserver.HttpServer;
 import com.danasea.backend.security.authentication.domain.models.Authentication;
 import com.danasea.backend.security.authentication.infrastructure.security.JwtTokenProvider;
 import tools.jackson.databind.*;
 import tools.jackson.databind.json.JsonMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.core.io.ClassPathResource;
 import org.junit.jupiter.api.*;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +50,39 @@ import java.sql.Time;
 @ActiveProfiles("test")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
+    private static final String PAYOS_TEST_CHECKSUM = "isolated-payos-checksum";
+    private static final AtomicReference<JsonNode> PAYOS_REQUEST = new AtomicReference<>();
+    private static HttpServer payos;
+
+    @DynamicPropertySource
+    static void payosGateway(DynamicPropertyRegistry properties) throws IOException {
+        payos = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        payos.createContext("/v2/payment-requests", exchange -> {
+            ObjectMapper mapper = new JsonMapper();
+            try (exchange) {
+                PAYOS_REQUEST.set(mapper.readTree(exchange.getRequestBody()));
+                byte[] reply = mapper.writeValueAsBytes(Map.of("code", "00", "data",
+                        Map.of("paymentLinkId", "local-payos-link", "checkoutUrl", "https://payos.test/local-checkout")));
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, reply.length);
+                exchange.getResponseBody().write(reply);
+            }
+        });
+        payos.start();
+        properties.add("danasea.payment.payos.enabled", () -> true);
+        properties.add("danasea.payment.payos.base-url", () -> "http://127.0.0.1:" + payos.getAddress().getPort());
+        properties.add("danasea.payment.payos.client-id", () -> "isolated-client");
+        properties.add("danasea.payment.payos.api-key", () -> "isolated-api-key");
+        properties.add("danasea.payment.payos.checksum-key", () -> PAYOS_TEST_CHECKSUM);
+    }
+
+    @AfterAll
+    static void stopPayosGateway() {
+        if (payos != null) {
+            payos.stop(0);
+        }
+    }
+
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
     @Autowired StringRedisTemplate redis;
@@ -209,6 +249,127 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         assertThat(db.queryForObject("SELECT price FROM service_options WHERE id=?",BigDecimal.class,shared)).isEqualByComparingTo("500000");
         assertThat(db.queryForObject("SELECT count(*) FROM payments",Integer.class)).isZero();
     }
+    @Test void percentageVoucherOnFlashSaleChargesWholeVndThroughPayos() throws Exception {
+        db.update("UPDATE service_options SET price=500001 WHERE id=?", shared);
+        UUID booking = hold(campaign(shared, 3, 90000), 1);
+        db.update("""
+                INSERT INTO discount_codes (id, code, scope, sponsor_type, vendor_id, discount_type,
+                     discount_value, max_uses, used_count, is_active, created_at, updated_at)
+                VALUES (?, 'STACK10', 'VENDOR', 'VENDOR', ?, 'PERCENTAGE', 10, 10, 0, true, now(), now())
+                """, UUID.randomUUID(), vendor);
+        var quote = body(call("POST", "/api/checkout/discount-preview", customerToken,
+                Map.of("bookingId", booking, "code", "STACK10"), null), 200);
+        assertThat(quote.path("valid").asBoolean()).isTrue();
+        assertThat(quote.path("totalDiscountAmount").decimalValue()).isEqualByComparingTo("47000");
+        assertThat(quote.path("finalPayableAmount").decimalValue()).isEqualByComparingTo("423001");
+
+        body(call("POST", "/api/orders", customerToken, Map.of("bookingId", booking, "discountCode", "STACK10"),
+                "whole-vnd-order"), 201);
+        UUID order = db.queryForObject("SELECT id FROM master_orders WHERE booking_id=?", UUID.class, booking);
+        assertThat(db.queryForObject("SELECT final_amount FROM sub_orders WHERE master_order_id=?",
+                BigDecimal.class, order)).isEqualByComparingTo("423001");
+        body(call("POST", "/api/payments/" + order + "/create-intent", customerToken,
+                Map.of("provider", "PAYOS"), "whole-vnd-intent"), 200);
+        var request = PAYOS_REQUEST.get();
+        assertThat(request.path("amount").isIntegralNumber()).isTrue();
+        assertThat(request.path("amount").asLong()).isEqualTo(423001);
+
+        long orderCode = request.path("orderCode").asLong();
+        var callbackData = Map.of("orderCode", orderCode, "amount", 423001, "code", "00",
+                "currency", "VND", "reference", "LOCAL-PAYOS-423001");
+        String signature = PayOSSignatureHelper.hmacSha256(PAYOS_TEST_CHECKSUM,
+                "amount=423001&code=00&currency=VND&orderCode=" + orderCode + "&reference=LOCAL-PAYOS-423001");
+        var callback = Map.of("data", callbackData, "signature", signature);
+        body(call("POST", "/api/payments/webhook/payos", null, callback, null), 200);
+        body(call("POST", "/api/payments/webhook/payos", null, callback, null), 200);
+
+        assertThat(db.queryForObject("SELECT status FROM payments WHERE master_order_id=?", String.class, order)).isEqualTo("SUCCESS");
+        assertThat(db.queryForObject("SELECT status FROM master_orders WHERE id=?", String.class, order)).isEqualTo("PAID");
+        assertThat(state(booking)).isEqualTo("CONSUMED");
+    }
+
+    @Test void payosDeclinesAnExistingFractionalQuoteWithoutCreatingAnAttempt() throws Exception {
+        db.update("UPDATE service_options SET price=500000.90 WHERE id=?", shared);
+        UUID booking = hold(campaign(shared, 3, 90000), 1);
+        body(call("POST", "/api/orders", customerToken, Map.of("bookingId", booking), "legacy-fractional-order"), 201);
+        UUID order = db.queryForObject("SELECT id FROM master_orders WHERE booking_id=?", UUID.class, booking);
+
+        var response = body(call("POST", "/api/payments/" + order + "/create-intent", customerToken,
+                Map.of("provider", "PAYOS"), "legacy-fractional-intent"), 409);
+        assertThat(response.path("code").asText()).isEqualTo("PAYOS_AMOUNT_UNSUPPORTED");
+        assertThat(db.queryForObject("SELECT count(*) FROM payments WHERE master_order_id=?", Integer.class, order)).isZero();
+        assertThat(db.queryForObject("SELECT total_amount FROM master_orders WHERE id=?",
+                BigDecimal.class, order)).isEqualByComparingTo("470000.90");
+    }
+
+    @Test void categoryCampaignRejectsDriftAtActivationAndForNewHolds() throws Exception {
+        UUID category = db.queryForObject("SELECT category_id FROM services WHERE id=?", UUID.class, service);
+        UUID destination = UUID.randomUUID();
+        db.update("""
+                INSERT INTO categories(id,name,slug,is_active,requires_safety_cert,created_at,updated_at)
+                VALUES (?,'Destination','scope-destination',true,false,now(),now())
+                """, destination);
+        var now = OffsetDateTime.now();
+        var draft = sales.createCampaign(new FlashSaleService.CreateCampaignRequest("Original scope", "CATEGORY",
+                category, now.minusMinutes(1), now.plusHours(1), List.of(
+                        new FlashSaleService.CampaignItemRequest(service, shared, n("30000"), 4, n("120000")))), admin);
+        UUID sale = draft.items().getFirst().flashSale().id();
+        db.update("UPDATE services SET category_id=? WHERE id=?", destination, service);
+        assertThatThrownBy(() -> sales.activateCampaign(draft.campaign().id(), admin))
+                .hasMessage("CAMPAIGN_ITEM_SCOPE_MISMATCH");
+        assertThatThrownBy(() -> sales.activate(sale, admin)).hasMessage("CAMPAIGN_ITEM_SCOPE_MISMATCH");
+
+        db.update("UPDATE services SET category_id=? WHERE id=?", category, service);
+        sales.activateCampaign(draft.campaign().id(), admin);
+        UUID existingHold = hold(sale, 1);
+        db.update("UPDATE services SET category_id=? WHERE id=?", destination, service);
+
+        assertThat(sales.active()).isEmpty();
+        assertThatThrownBy(() -> sales.publicDetail(sale)).hasMessage("FLASH_SALE_NOT_FOUND");
+        var rejected = call("POST", "/api/bookings/hold", customerToken, holdPayload(sale, shared, slot, 1), "scope-mismatch");
+        assertThat(rejected.statusCode()).isEqualTo(422);
+        assertThat(rejected.body()).contains("CAMPAIGN_ITEM_SCOPE_MISMATCH");
+        body(call("POST", "/api/orders", customerToken, Map.of("bookingId", existingHold), "scope-keeps-hold"), 201);
+        assertThat(state(existingHold)).isEqualTo("RESERVED");
+    }
+
+    @Test void legacyPolicyBackfillLeavesExistingHoldUntouched() throws Exception {
+        UUID sale = campaign(shared, 4, 120000);
+        UUID originalHold = hold(sale, 1);
+        db.execute("""
+                ALTER TABLE flash_sales DISABLE TRIGGER flash_sale_terms_immutable;
+                UPDATE flash_sales SET snapshot_commission_rate=NULL, snapshot_maximum_subsidy_ratio=NULL;
+                ALTER TABLE flash_sales ENABLE TRIGGER flash_sale_terms_immutable;
+                """);
+        db.update("UPDATE system_configs SET value='0.12' WHERE key='PLATFORM_COMMISSION_RATE'");
+        db.execute(new ClassPathResource("db/migration/V76__backfill_enabled_flash_sale_policy_snapshots.sql")
+                .getContentAsString(StandardCharsets.UTF_8));
+        db.update("UPDATE system_configs SET value='0.03' WHERE key='PLATFORM_COMMISSION_RATE'");
+
+        assertThat(sales.publicDetail(sale).salePrice()).isEqualByComparingTo("470000");
+        UUID newHold = hold(sale, 1);
+        assertThat(db.queryForObject("SELECT commission_rate FROM flash_sale_allocations WHERE booking_id=?",
+                BigDecimal.class, newHold)).isEqualByComparingTo("0.12");
+        assertThat(db.queryForObject("SELECT commission_rate FROM flash_sale_allocations WHERE booking_id=?",
+                BigDecimal.class, originalHold)).isEqualByComparingTo("0.10");
+        body(call("POST", "/api/orders", customerToken, Map.of("bookingId", originalHold), "legacy-snapshot-order"), 201);
+        assertThat(db.queryForObject("SELECT commission_amount FROM sub_orders", BigDecimal.class)).isEqualByComparingTo("50000");
+    }
+
+    @Test void globalSubsidyPolicyRejectsInvalidBundleWithoutChangingValidFields() throws Exception {
+        String path = "/api/admin/settings/flash-sale-subsidy-policy";
+        var invalid = call("PUT", path, adminToken,
+                Map.of("maxSubsidyRatio", "0.40", "unitCost", "100", "minimumMargin", "-1"), null);
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        assertThat(db.queryForObject("SELECT value FROM system_configs WHERE key='FLASH_SALE_MAX_SUBSIDY_RATIO'",
+                String.class)).isEqualTo("0.80");
+        var updated = body(call("PUT", path, adminToken,
+                Map.of("maxSubsidyRatio", "0.40", "unitCost", "100", "minimumMargin", "200"), null), 200);
+        assertThat(updated.size()).isEqualTo(3);
+        assertThat(db.queryForObject("SELECT value FROM system_configs WHERE key='FLASH_SALE_MINIMUM_UNIT_MARGIN'",
+                String.class)).isEqualTo("200");
+    }
+
     @Test void legacyOrderPathAlsoUsesSnapshot() throws Exception {
         UUID booking=hold(campaign(shared,3,90000),1);
         legacyOrders.createOrder(customer,booking,"legacy-order-key");

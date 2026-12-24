@@ -161,8 +161,20 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
     @Override public List<FlashSaleCampaign> campaigns(int page,int size) {
         return db.query("SELECT * FROM flash_sale_campaigns ORDER BY created_at DESC,id LIMIT ? OFFSET ?",CAMPAIGN,size,page*size);
     }
-    @Override public List<FlashSale> salesByCampaign(UUID campaignId,boolean lock) {
-        return db.query("SELECT * FROM flash_sales WHERE campaign_id=? ORDER BY created_at ASC,id"+(lock?" FOR UPDATE":""),SALE,campaignId);
+    @Override public Map<UUID, FlashSaleCampaign> campaignsByIds(Collection<UUID> campaignIds) {
+        Map<UUID, FlashSaleCampaign> result = new HashMap<>();
+        UUID[] ids = campaignIds.toArray(UUID[]::new);
+        db.query("SELECT * FROM flash_sale_campaigns WHERE id = ANY(?)",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids)),
+                rs -> {
+                    var campaign = CAMPAIGN.mapRow(rs, 0);
+                    result.put(campaign.id(), campaign);
+                });
+        return result;
+    }
+    @Override public List<FlashSale> salesByCampaign(UUID campaignId, boolean lock) {
+        String ordering = lock ? " ORDER BY id FOR UPDATE" : " ORDER BY created_at ASC,id";
+        return db.query("SELECT * FROM flash_sales WHERE campaign_id=?" + ordering, SALE, campaignId);
     }
     @Override public Map<UUID, List<FlashSale>> salesByCampaignIds(Collection<UUID> campaignIds) {
         if (campaignIds == null || campaignIds.isEmpty()) return Map.of();

@@ -40,6 +40,7 @@ const FLASH_SALE_ERROR_MESSAGES: Record<string, string> = {
   FLASH_SALE_CAMPAIGN_NOT_FOUND: 'Đợt chiến dịch Flash Sale không tồn tại hoặc đã bị xóa.',
   INVALID_CAMPAIGN_NAME: 'Tên đợt chiến dịch không được để trống và tối đa 160 ký tự.',
   INVALID_CAMPAIGN_SCOPE: 'Phạm vi áp dụng của đợt chiến dịch không hợp lệ.',
+  CAMPAIGN_ITEM_SCOPE_MISMATCH: 'Có gói dịch vụ đã nằm ngoài danh mục hoặc đối tác được chọn cho chiến dịch.',
   EMPTY_CAMPAIGN_ITEMS: 'Đợt chiến dịch phải có ít nhất một gói dịch vụ áp dụng.',
   DUPLICATE_CAMPAIGN_OPTION: 'Có gói dịch vụ bị trùng lặp trong cùng một đợt chiến dịch.',
   SERVICE_OPTION_NOT_FOUND: 'Không tìm thấy dịch vụ hoặc gói áp dụng tương ứng.',
@@ -234,6 +235,17 @@ export const adminFlashSaleService = {
       { params: { page, size }, signal }
     );
     return Array.isArray(data) ? data : [];
+  },
+
+  async listAllCampaigns(signal?: AbortSignal): Promise<AdminFlashSaleCampaignDetail[]> {
+    const campaigns = new Map<string, AdminFlashSaleCampaignDetail>();
+    for (let page = 0; ; page += 1) {
+      const batch = await adminFlashSaleService.listCampaigns(page, CATALOG_PAGE_SIZE, signal);
+      for (const detail of batch) {
+        campaigns.set(detail.campaign.id, detail);
+      }
+      if (batch.length < CATALOG_PAGE_SIZE) return [...campaigns.values()];
+    }
   },
 
   async createCampaign(

@@ -86,8 +86,8 @@ class FlashSaleServicePolicyTest {
     }
 
     @Test
-    @DisplayName("reserve() passes serviceId to CommissionPolicyAdapter so category rules apply consistently")
-    void reservePassesServiceIdToPolicyResolver() {
+    @DisplayName("activation resolves the service policy and reserve reuses its snapshot")
+    void activationPassesServiceIdAndReserveReusesSnapshot() {
         UUID saleId = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();
         UUID optionId = UUID.randomUUID();
@@ -97,21 +97,12 @@ class FlashSaleServicePolicyTest {
         Instant now = Instant.parse("2026-12-24T02:00:00Z");
         service.setClock(Clock.fixed(now, ZoneOffset.UTC));
 
-        FlashSale sale = new FlashSale(
-                saleId,
-                serviceId,
-                optionId,
-                "ENABLED",
-                new BigDecimal("25000"),
-                now.minusSeconds(300),
-                now.plusSeconds(3600),
-                20,
-                new BigDecimal("500000"),
-                new BigDecimal("650000"),
-                null,
-                UUID.randomUUID()
+        FlashSale draft = new FlashSale(
+                saleId, serviceId, optionId, "DRAFT",
+                new BigDecimal("25000"), now.minusSeconds(300), now.plusSeconds(3600),
+                20, new BigDecimal("500000"), null, null, UUID.randomUUID()
         );
-        when(store.sale(saleId, true)).thenReturn(sale);
+        when(store.sale(saleId, true)).thenReturn(draft);
         when(store.option(serviceId, optionId)).thenReturn(new FlashSaleStore.Option(
                 serviceId, optionId, vendorId, new BigDecimal("650000"), "PER_PACKAGE", "Jet Ski", null, true
         ));
@@ -124,6 +115,9 @@ class FlashSaleServicePolicyTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG"
         );
         when(commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null)).thenReturn(categoryPolicy);
+
+        var activated = service.activate(saleId, UUID.randomUUID());
+        when(store.sale(saleId, true)).thenReturn(activated.flashSale());
 
         var snapshot = service.reserve(
                 saleId, serviceId, optionId, new BigDecimal("650000"), "PER_PACKAGE", 1, bookingId, itemId
@@ -151,11 +145,15 @@ class FlashSaleServicePolicyTest {
         );
 
         UUID overSubsidySaleId = UUID.randomUUID();
-        FlashSale overSubsidySale = new FlashSale(
-                overSubsidySaleId, serviceId, optionId, "ENABLED",
-                new BigDecimal("150000"), now.minusSeconds(300), now.plusSeconds(3600),
-                10, new BigDecimal("1500000"), new BigDecimal("650000"), null, UUID.randomUUID()
+        Policy tenPercentPolicy = new Policy(
+                null, vendorId, 1, new BigDecimal("0.10"), new BigDecimal("0.80"),
+                BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG"
         );
+        FlashSale overSubsidySale = new FlashSale(
+                overSubsidySaleId, serviceId, optionId, "DRAFT",
+                new BigDecimal("150000"), now.minusSeconds(300), now.plusSeconds(3600),
+                10, new BigDecimal("1500000"), null, null, UUID.randomUUID()
+        ).enabled(new BigDecimal("650000"), tenPercentPolicy);
 
         when(store.enabledSales()).thenReturn(List.of(missingPolicySale, overSubsidySale));
         when(store.sale(missingPolicySaleId, false)).thenReturn(missingPolicySale);
@@ -163,18 +161,6 @@ class FlashSaleServicePolicyTest {
         when(store.option(serviceId, optionId)).thenReturn(new FlashSaleStore.Option(
                 serviceId, optionId, vendorId, new BigDecimal("650000"), "PER_PACKAGE", "Jet Ski", null, true
         ));
-
-        // First call throws missing policy, second returns 10% policy where max subsidy is 52,000 < 150,000
-        Policy tenPercentPolicy = new Policy(
-                UUID.randomUUID(), vendorId, 1,
-                new BigDecimal("0.100000"), new BigDecimal("0.800000"),
-                BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG"
-        );
-        when(commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null))
-                .thenThrow(new FlashSaleException("COMMISSION_POLICY_MISSING"))
-                .thenReturn(tenPercentPolicy)
-                .thenThrow(new FlashSaleException("COMMISSION_POLICY_MISSING"))
-                .thenReturn(tenPercentPolicy);
 
         assertThat(service.active()).isEmpty();
         assertThatThrownBy(() -> service.publicDetail(missingPolicySaleId))

@@ -120,7 +120,7 @@ export function Promotions() {
   const [value, setValue] = useState(10);
   const [maxUses, setMaxUses] = useState<number | "">(100);
   const [validFrom, setValidFrom] = useState(() => getVietnamTodayString());
-  const [validTo, setValidTo] = useState("2026-12-31");
+  const [validTo, setValidTo] = useState(() => getVietnamTodayString());
   const [isActive, setIsActive] = useState(true);
 
   // Toggle Active
@@ -149,8 +149,9 @@ export function Promotions() {
     setType("PERCENTAGE");
     setValue(10);
     setMaxUses(100);
-    setValidFrom(getVietnamTodayString());
-    setValidTo("2026-12-31");
+    const today = getVietnamTodayString();
+    setValidFrom(today);
+    setValidTo(today);
     setIsActive(true);
     setIsModalOpen(true);
   };

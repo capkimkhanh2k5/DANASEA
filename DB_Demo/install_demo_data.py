@@ -1638,8 +1638,8 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
     }
 
 
-# Replacement accepts only the exact reviewed V1-V74 table/column/FK/trigger inventory.
-REPLACEMENT_FLYWAY_VERSION = 74
+# Replacement accepts only the exact reviewed V1-V76 table/column/FK/trigger inventory.
+REPLACEMENT_FLYWAY_VERSION = 76
 RESET_INVENTORY_SQL = """
 SELECT json_build_object(
  'schemas',(SELECT json_agg(nspname ORDER BY nspname) FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'),

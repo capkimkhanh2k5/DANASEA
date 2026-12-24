@@ -359,6 +359,12 @@
       "budget": 500000.0,
       "original_unit_price": 650000.0,
       "policy_id": null,
+      "snapshot_policy_version": 1,
+      "snapshot_commission_rate": 0.1,
+      "snapshot_maximum_subsidy_ratio": 0.8,
+      "snapshot_estimated_unit_cost": 0,
+      "snapshot_minimum_unit_margin": 0,
+      "snapshot_policy_provenance": "DEMO_FIXTURE",
       "created_by": "3e3005a7-001a-5d9f-b4ee-993b52a01d61",
       "created_at": "2026-11-01T00:00:00.000000+00:00"
     },
@@ -375,6 +381,12 @@
       "budget": 375000.0,
       "original_unit_price": 650000.0,
       "policy_id": null,
+      "snapshot_policy_version": 1,
+      "snapshot_commission_rate": 0.1,
+      "snapshot_maximum_subsidy_ratio": 0.8,
+      "snapshot_estimated_unit_cost": 0,
+      "snapshot_minimum_unit_margin": 0,
+      "snapshot_policy_provenance": "DEMO_FIXTURE",
       "created_by": "3e3005a7-001a-5d9f-b4ee-993b52a01d61",
       "created_at": "2026-11-05T00:00:00.000000+00:00"
     },
@@ -391,6 +403,12 @@
       "budget": 50000.0,
       "original_unit_price": 150000.0,
       "policy_id": null,
+      "snapshot_policy_version": 1,
+      "snapshot_commission_rate": 0.1,
+      "snapshot_maximum_subsidy_ratio": 0.8,
+      "snapshot_estimated_unit_cost": 0,
+      "snapshot_minimum_unit_margin": 0,
+      "snapshot_policy_provenance": "DEMO_FIXTURE",
       "created_by": "3e3005a7-001a-5d9f-b4ee-993b52a01d61",
       "created_at": "2026-10-01T00:00:00.000000+00:00"
     }

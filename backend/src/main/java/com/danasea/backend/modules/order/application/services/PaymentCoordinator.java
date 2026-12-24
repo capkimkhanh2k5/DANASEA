@@ -334,6 +334,7 @@ public class PaymentCoordinator {
         if (order.getTotalAmount() == null || order.getTotalAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidOrderStateException("The order amount must be positive.");
         }
+        validateProviderAmount(provider, order.getTotalAmount());
 
         // Kiểm tra Waiver
         validateWaivers(orderId);
@@ -499,6 +500,7 @@ public class PaymentCoordinator {
         if (order.getStatus() != MasterOrderStatus.PENDING_PAYMENT) {
             throw new InvalidOrderStateException("Cannot switch provider for non-pending order; status: " + order.getStatus());
         }
+        validateProviderAmount(targetProvider, order.getTotalAmount());
 
         OffsetDateTime deadline = order.getPaymentDeadline();
         if (deadline == null || OffsetDateTime.now().isAfter(deadline)) {
@@ -517,6 +519,12 @@ public class PaymentCoordinator {
         }
         PaymentJpaEntity activePayment = paymentRepository.findByMasterOrderIdAndIsActiveTrue(orderId).orElse(null);
         return new AttemptSwitchContext(activePayment, activePayment != null && activePayment.getProvider() != targetProvider);
+    }
+
+    private static void validateProviderAmount(PaymentProvider provider, BigDecimal amount) {
+        if (provider == PaymentProvider.PAYOS && amount != null && amount.stripTrailingZeros().scale() > 0) {
+            throw PaymentAttemptConflictException.payosAmountUnsupported();
+        }
     }
 
     private void requireEnabledProvider(PaymentProvider provider) {

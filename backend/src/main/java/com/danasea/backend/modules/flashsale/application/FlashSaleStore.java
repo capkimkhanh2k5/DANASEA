@@ -42,6 +42,7 @@ public interface FlashSaleStore {
     void saveCampaign(FlashSaleCampaign campaign);
     FlashSaleCampaign campaign(UUID id, boolean lock);
     List<FlashSaleCampaign> campaigns(int page, int size);
+    Map<UUID, FlashSaleCampaign> campaignsByIds(Collection<UUID> campaignIds);
     List<FlashSale> salesByCampaign(UUID campaignId, boolean lock);
     default Map<UUID, List<FlashSale>> salesByCampaignIds(Collection<UUID> campaignIds) { return Map.of(); }
     void deleteCampaign(UUID id);

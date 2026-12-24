@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,7 +51,10 @@ public class FlashSaleService implements FlashSaleBookingPort {
         return store.latestPolicy(vendorId);
     }
     private Policy effectivePolicy(FlashSale s, UUID vendorId) {
-        if (!"DRAFT".equals(s.status()) && s.policySnapshot() != null) {
+        if ("DRAFT".equals(s.status())) {
+            return resolvePolicy(vendorId, s.serviceId());
+        }
+        if (s.policySnapshot() != null) {
             var ps = s.policySnapshot();
             UUID safeVendorId = vendorId != null ? vendorId : SNAPSHOT_PLACEHOLDER_VENDOR_ID;
             return new Policy(
@@ -64,7 +68,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
                     ps.provenance() != null && !ps.provenance().isBlank() ? ps.provenance() : "SNAPSHOT"
             );
         }
-        return resolvePolicy(vendorId, s.serviceId());
+        throw new FlashSaleException("COMMISSION_POLICY_MISSING");
     }
     public record Terms(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, OffsetDateTime startsAt,
             OffsetDateTime endsAt, Integer quota, BigDecimal budget) {}
@@ -116,6 +120,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
         draft(s);
         if(!clock.instant().isBefore(s.endsAt())) throw new FlashSaleException("FLASH_SALE_EXPIRED");
         var option=eligibleOption(s.serviceId(),s.optionId());
+        requireCampaignScope(campaignOf(s), option);
         var policy=resolvePolicy(option.vendorId(), s.serviceId());
         var snapshot=FlashSalePricing.calculate(option.price(),1,policy,s.unitSubsidy());
         if(s.budget().compareTo(snapshot.subsidyAmount())<0) throw new FlashSaleException("BUDGET_BELOW_ONE_UNIT");
@@ -130,14 +135,15 @@ public class FlashSaleService implements FlashSaleBookingPort {
         return detail(id);
     }
     public void delete(UUID id,UUID actor) {
-        var s=store.sale(id,true);
-        draft(s);
+        UUID campaignId = store.sale(id, false).campaignId();
+        if (campaignId != null) {
+            store.campaign(campaignId, true);
+        }
+        var sale = store.sale(id, true);
+        draft(sale);
         store.delete(id);
-        if (s.campaignId() != null) {
-            var remaining = store.salesByCampaign(s.campaignId(), true);
-            if (remaining.isEmpty()) {
-                store.deleteCampaign(s.campaignId());
-            }
+        if (campaignId != null && store.salesByCampaign(campaignId, false).isEmpty()) {
+            store.deleteCampaign(campaignId);
         }
         log(actor,"FLASH_SALE_DELETED",id);
     }
@@ -207,10 +213,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
             String key = t.serviceId()+":"+t.optionId();
             if(!seenOptions.add(key)) throw new FlashSaleException("DUPLICATE_CAMPAIGN_OPTION");
             var opt = eligibleOption(t.serviceId(), t.optionId());
-            if ("VENDOR".equals(scope) && !effectiveTargetId.equals(opt.vendorId())) {
-                throw new FlashSaleException("CAMPAIGN_ITEM_SCOPE_MISMATCH");
-            }
-            if ("CATEGORY".equals(scope) && (opt.categoryId() == null || !effectiveTargetId.equals(opt.categoryId()))) {
+            if (!matchesScope(scope, effectiveTargetId, opt)) {
                 throw new FlashSaleException("CAMPAIGN_ITEM_SCOPE_MISMATCH");
             }
             prefetchedOptions.put(opt.optionId(), opt);
@@ -271,6 +274,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
             if("DRAFT".equals(s.status())) {
                 if(!clock.instant().isBefore(s.endsAt())) throw new FlashSaleException("FLASH_SALE_EXPIRED");
                 var option = eligibleOption(s.serviceId(), s.optionId());
+                requireCampaignScope(c, option);
                 var policy = resolvePolicy(option.vendorId(), s.serviceId());
                 var snapshot = FlashSalePricing.calculate(option.price(), 1, policy, s.unitSubsidy());
                 if(s.budget().compareTo(snapshot.subsidyAmount()) < 0) throw new FlashSaleException("BUDGET_BELOW_ONE_UNIT");
@@ -373,8 +377,11 @@ public class FlashSaleService implements FlashSaleBookingPort {
         if (activeSales.isEmpty()) return List.of();
         Map<UUID, FlashSaleStore.Option> optionMap = batchOptions(activeSales);
         Map<UUID, FlashSaleStore.Usage> usageMap = batchUsages(activeSales);
+        Set<UUID> campaignIds = activeSales.stream().map(FlashSale::campaignId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, FlashSaleCampaign> campaigns = campaignIds.isEmpty() ? Map.of() : store.campaignsByIds(campaignIds);
         return activeSales.stream()
-                .map(s -> offer(s, optionMap, usageMap))
+                .map(s -> offer(s, optionMap, usageMap, campaigns))
                 .filter(Objects::nonNull)
                 .filter(o -> "AVAILABLE".equals(o.availability()))
                 .toList();
@@ -382,17 +389,17 @@ public class FlashSaleService implements FlashSaleBookingPort {
     @Transactional(readOnly=true) public PublicOffer publicDetail(UUID id) {
         var s=store.sale(id,false);
         if(!s.activeAt(clock.instant())) throw new FlashSaleException("FLASH_SALE_NOT_FOUND");
-        var o=offer(s, Map.of(), Map.of()); if(o==null) throw new FlashSaleException("FLASH_SALE_NOT_FOUND"); return o;
+        var o=offer(s, Map.of(), Map.of(), Map.of()); if(o==null) throw new FlashSaleException("FLASH_SALE_NOT_FOUND"); return o;
     }
-    private PublicOffer offer(FlashSale s, Map<UUID, FlashSaleStore.Option> optionMap, Map<UUID, FlashSaleStore.Usage> usageMap) {
-        FlashSaleStore.Option o = (optionMap != null && optionMap.containsKey(s.optionId()))
-                ? optionMap.get(s.optionId())
-                : store.option(s.serviceId(),s.optionId());
-        if(o == null || !s.serviceId().equals(o.serviceId())) {
-            o = store.option(s.serviceId(), s.optionId());
-        }
-        if(!o.eligible() || s.originalUnitPrice()==null || o.price().compareTo(s.originalUnitPrice())!=0) return null;
+    private PublicOffer offer(FlashSale s, Map<UUID, FlashSaleStore.Option> optionMap,
+            Map<UUID, FlashSaleStore.Usage> usageMap, Map<UUID, FlashSaleCampaign> campaigns) {
+        FlashSaleStore.Option o;
         try {
+            o = lookupOption(s, optionMap);
+            if (o == null || !o.eligible() || s.originalUnitPrice() == null
+                    || o.price().compareTo(s.originalUnitPrice()) != 0) return null;
+            var campaign = s.campaignId() == null ? null : campaigns.get(s.campaignId());
+            requireCampaignScope(campaign != null ? campaign : campaignOf(s), o);
             Policy policy=effectivePolicy(s, o.vendorId());
             FlashSalePricing.calculate(s.originalUnitPrice(), 1, policy, s.unitSubsidy());
         } catch(FlashSaleException e) {
@@ -417,7 +424,10 @@ public class FlashSaleService implements FlashSaleBookingPort {
         if (saleIds.isEmpty()) return Map.of();
         return store.usagesBySaleIds(saleIds);
     }
-    @Override public void lockOffers(List<UUID> ids) { ids.stream().distinct().sorted().forEach(id->store.sale(id,true)); }
+    @Override public void lockOffers(List<UUID> ids) {
+        // Canonical UUID string order matches PostgreSQL ORDER BY id for campaign operations.
+        ids.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id -> store.sale(id, true));
+    }
     @Override public UUID replay(UUID customer,String key,String fingerprint) {
         key(key); var old=store.lockRequest(customer,key);
         if(old==null) return null;
@@ -430,6 +440,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
         if(!s.serviceId().equals(service) || !s.optionId().equals(option)) throw new FlashSaleException("FLASH_SALE_OPTION_MISMATCH");
         if(!s.activeAt(clock.instant())) throw new FlashSaleException("FLASH_SALE_UNAVAILABLE");
         var o=eligibleOption(service,option);
+        requireCampaignScope(campaignOf(s), o);
         if(o.price().compareTo(verifiedPrice)!=0 || o.price().compareTo(s.originalUnitPrice())!=0 || !o.pricingUnit().equals(pricing))
             throw new FlashSaleException("FLASH_SALE_PRICE_CHANGED");
         Policy policy=effectivePolicy(s, o.vendorId());
@@ -443,6 +454,22 @@ public class FlashSaleService implements FlashSaleBookingPort {
     @Override @Transactional(readOnly=true) public boolean hasAllocation(UUID booking) { return store.hasAllocation(booking); }
     private FlashSaleStore.Option eligibleOption(UUID service,UUID option) {
         var o=store.option(service,option); if(!o.eligible()) throw new FlashSaleException("FLASH_SALE_INELIGIBLE_OPTION"); return o;
+    }
+    private FlashSaleCampaign campaignOf(FlashSale sale) {
+        return sale.campaignId() == null ? null : store.campaign(sale.campaignId(), false);
+    }
+    private static void requireCampaignScope(FlashSaleCampaign campaign, FlashSaleStore.Option option) {
+        if (campaign != null && !matchesScope(campaign.scopeType(), campaign.scopeTargetId(), option)) {
+            throw new FlashSaleException("CAMPAIGN_ITEM_SCOPE_MISMATCH");
+        }
+    }
+    private static boolean matchesScope(String scope, UUID target, FlashSaleStore.Option option) {
+        return switch (scope) {
+            case "VENDOR" -> target != null && target.equals(option.vendorId());
+            case "CATEGORY" -> target != null && target.equals(option.categoryId());
+            case "SPECIFIC" -> true;
+            default -> false;
+        };
     }
     private void validate(Terms t) {
         if(t==null || t.serviceId()==null || t.optionId()==null || t.startsAt()==null || t.endsAt()==null || t.quota()==null

@@ -67,6 +67,15 @@ export const adminSettingService = {
     return data;
   },
 
+  async updateFlashSaleSubsidyPolicy(payload: {
+    maxSubsidyRatio: string;
+    unitCost: string;
+    minimumMargin: string;
+  }): Promise<SystemConfigDto[]> {
+    const { data } = await apiClient.put<SystemConfigDto[]>('/admin/settings/flash-sale-subsidy-policy', payload);
+    return data;
+  },
+
   // Cập nhật cấu hình hệ thống theo Key (PLATFORM_COMMISSION_RATE, SAFETY_REBATE_*, ...)
   async updateSystemConfig(
     key: string,

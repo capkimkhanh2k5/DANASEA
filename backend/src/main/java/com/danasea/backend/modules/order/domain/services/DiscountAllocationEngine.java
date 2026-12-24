@@ -202,22 +202,33 @@ public class DiscountAllocationEngine {
         if (discountCode.getDiscountType() == DiscountType.PERCENTAGE) {
             BigDecimal rawPercentDiscount = totalEligibleAmount
                     .multiply(discountCode.getDiscountValue(), MC)
-                    .divide(BigDecimal.valueOf(100), MC)
-                    .setScale(MONEY_SCALE, ROUNDING_MODE);
+                    .movePointLeft(2);
 
             if (discountCode.getMaxDiscountAmount() != null
                     && discountCode.getMaxDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
-                totalDiscountAmount = rawPercentDiscount.min(discountCode.getMaxDiscountAmount().setScale(MONEY_SCALE, ROUNDING_MODE));
+                totalDiscountAmount = rawPercentDiscount.min(discountCode.getMaxDiscountAmount());
             } else {
                 totalDiscountAmount = rawPercentDiscount;
             }
         } else {
             // FIXED
-            totalDiscountAmount = discountCode.getDiscountValue().setScale(MONEY_SCALE, ROUNDING_MODE);
+            totalDiscountAmount = discountCode.getDiscountValue();
         }
 
-        // Giảm tối đa bằng tổng giá trị các item đủ điều kiện
-        totalDiscountAmount = totalDiscountAmount.min(totalEligibleAmount).setScale(MONEY_SCALE, ROUNDING_MODE);
+        BigDecimal allItemsTotal = items.stream()
+                .map(CandidateItem::subtotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(MONEY_SCALE, ROUNDING_MODE);
+
+        // Gateways such as payOS charge whole VND. Round the amount due up
+        // before allocation so the voucher never exceeds its value or cap.
+        BigDecimal payableBeforeRounding = allItemsTotal.subtract(totalDiscountAmount.min(totalEligibleAmount));
+        BigDecimal finalPayableAmount = payableBeforeRounding.setScale(0, RoundingMode.CEILING)
+                .setScale(MONEY_SCALE);
+        totalDiscountAmount = allItemsTotal.subtract(finalPayableAmount);
+        if (totalDiscountAmount.signum() <= 0) {
+            return AllocationResult.invalid("DISCOUNT_AMOUNT_TOO_SMALL", "Discount must reduce the amount due in VND.");
+        }
 
         // 4. Giải thuật phân bổ Largest Remainder (Hare-Niemeyer)
         List<QuotaItem> quotaItems = new ArrayList<>();
@@ -306,13 +317,6 @@ public class DiscountAllocationEngine {
                     vendorPayout
             ));
         }
-
-        BigDecimal allItemsTotal = items.stream()
-                .map(CandidateItem::subtotalAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .setScale(MONEY_SCALE, ROUNDING_MODE);
-
-        BigDecimal finalPayableAmount = allItemsTotal.subtract(totalDiscountAmount).max(BigDecimal.ZERO).setScale(MONEY_SCALE, ROUNDING_MODE);
 
         return new AllocationResult(
                 true,

@@ -150,7 +150,7 @@ class FlashSaleCampaignServiceTest {
     void activateAndCancelCampaign() {
         UUID campaignId = UUID.randomUUID();
         FlashSaleCampaign campaign = new FlashSaleCampaign(
-                campaignId, "Sale Biển Đảo", "CATEGORY", UUID.randomUUID(),
+                campaignId, "Sale Biển Đảo", "CATEGORY", categoryA,
                 now.plusSeconds(3600), now.plusSeconds(86400), actorId, now);
         FlashSale draft1 = new FlashSale(
                 UUID.randomUUID(), serviceA, optionA, "DRAFT", new BigDecimal("20000"),
@@ -283,7 +283,8 @@ class FlashSaleCampaignServiceTest {
                 .hasMessage("CAMPAIGN_ITEM_TERMS_LOCKED");
 
         // Deleting last child removes orphan campaign
-        when(store.salesByCampaign(campaignId, true)).thenReturn(List.of());
+        when(store.sale(childId, false)).thenReturn(draftChild);
+        when(store.salesByCampaign(campaignId, false)).thenReturn(List.of());
         service.delete(childId, actorId);
         verify(store).delete(childId);
         verify(store).deleteCampaign(campaignId);
