@@ -70,4 +70,24 @@ public interface ReportDataPort {
      * Lấy danh sách Review đánh giá trong khoảng thời gian TimeRange (hỗ trợ lọc theo vendorId).
      */
     List<ReviewRecord> findReviews(TimeRange timeRange, UUID vendorId);
+
+    /** Lấy danh sách dịch vụ thuộc quyền quản lý của một Vendor. */
+    default List<ServiceRecord> findServicesByVendor(UUID vendorId) {
+        return List.of();
+    }
+
+    /** Lấy danh sách ServiceSlot theo tập hợp slot ID. */
+    default List<ServiceSlotRecord> findServiceSlotsByIds(Collection<UUID> slotIds) {
+        return List.of();
+    }
+
+    /** Đếm số dịch vụ đang mở bán (PUBLISHED) toàn hệ thống. */
+    default long countActiveServices() {
+        return 0L;
+    }
+
+    /** Đếm số yêu cầu hoàn tiền đang chờ xử lý (PENDING) toàn hệ thống. */
+    default long countPendingRefunds() {
+        return 0L;
+    }
 }

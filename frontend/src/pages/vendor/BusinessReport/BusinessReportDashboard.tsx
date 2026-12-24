@@ -3,17 +3,16 @@ import {
   vendorReportService,
   type BookingReportItemDto,
   type RevenueReportItemDto,
+  type VendorBreakdownResponseDto,
   type VendorDashboardResponse,
 } from "../../../services/vendorReportService";
-import { vendorService } from "../../../services/vendorService";
-import type { VendorServiceDto } from "../../../types/vendorService";
 import {
   vendorSettlementService,
   type SettlementResponse,
 } from "../../../services/vendorSettlementService";
-import { vendorOrderService } from "../../../services/vendorOrderService";
-import type { VendorSubOrderDto } from "../../../types/vendorOrder";
 import { toast } from "../../../store/useToastStore";
+import { formatPeriodDelta, formatVietnamIsoDate } from "../../../utils/analyticsDateRange";
+import { buildContinuousDailyTrend } from "../utils/vendorAnalyticsHelpers";
 import {
   Download,
   BarChart3,
@@ -31,15 +30,6 @@ import { EChartBox, type EChartsOption } from "../../../components/vendor/atlas/
 
 type ReportRange = "7d" | "30d" | "90d" | "12m";
 type ChartMode = "revenue" | "orders";
-
-const COLLECTED_PAYMENT_STATUSES = new Set(["PAID", "NO_REFUND"]);
-const PAID_ORDER_STATUSES = new Set([
-  "CONFIRMED",
-  "CHECKED_IN",
-  "IN_PROGRESS",
-  "COMPLETED",
-  "NO_SHOW",
-]);
 
 const CANCEL_REASON_LABELS: Record<string, string> = {
   CUSTOMER_CANCEL: "Khách hàng hủy",
@@ -59,13 +49,6 @@ const CANCEL_REASON_LABELS: Record<string, string> = {
 const DONUT_COLORS = ["#0ea5e9", "#10b981", "#f59e0b", "#06b6d4", "#f97316"];
 const CANCEL_BAR_COLORS = ["#f43f5e", "#f59e0b", "#0ea5e9", "#64748b"];
 const SHIFT_BAR_COLORS = ["#0ea5e9", "#10b981", "#f59e0b"];
-
-function formatLocalIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function computeNiceMax(rawMax: number): number {
   if (rawMax <= 0) return 1_000_000;
@@ -97,30 +80,8 @@ function formatAxisTick(value: number): string {
   return String(value);
 }
 
-function toVietnamIsoDate(raw?: string | null): string | null {
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return raw.slice(0, 10);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(parsed);
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return `${map.year}-${map.month}-${map.day}`;
-}
-
-function formatDeltaText(current: number, previous: number | null): string | undefined {
-  if (previous == null || previous <= 0) return undefined;
-  const pct = Math.round(((current - previous) / previous) * 100);
-  const sign = pct > 0 ? "+" : "";
-  return `${sign}${pct}% so với kỳ trước`;
-}
-
 function getRangeWindow(range: ReportRange) {
-  const now = new Date();
+  const to = formatVietnamIsoDate();
   const daysSpanMap: Record<ReportRange, number> = {
     "7d": 7,
     "30d": 30,
@@ -128,19 +89,20 @@ function getRangeWindow(range: ReportRange) {
     "12m": 365,
   };
   const span = daysSpanMap[range];
-  const past = new Date(now);
-  past.setDate(past.getDate() - (span - 1));
+  const nowAnchor = new Date(`${to}T00:00:00Z`);
+  const past = new Date(nowAnchor);
+  past.setUTCDate(past.getUTCDate() - (span - 1));
 
   const prevEnd = new Date(past);
-  prevEnd.setDate(prevEnd.getDate() - 1);
+  prevEnd.setUTCDate(prevEnd.getUTCDate() - 1);
   const prevStart = new Date(prevEnd);
-  prevStart.setDate(prevStart.getDate() - (span - 1));
+  prevStart.setUTCDate(prevStart.getUTCDate() - (span - 1));
 
   return {
-    from: formatLocalIsoDate(past),
-    to: formatLocalIsoDate(now),
-    prevFrom: formatLocalIsoDate(prevStart),
-    prevTo: formatLocalIsoDate(prevEnd),
+    from: past.toISOString().slice(0, 10),
+    to,
+    prevFrom: prevStart.toISOString().slice(0, 10),
+    prevTo: prevEnd.toISOString().slice(0, 10),
   };
 }
 
@@ -152,9 +114,8 @@ export function BusinessReportDashboard() {
   const [prevMetrics, setPrevMetrics] = useState<VendorDashboardResponse | null>(null);
   const [revenueItems, setRevenueItems] = useState<RevenueReportItemDto[]>([]);
   const [bookingItems, setBookingItems] = useState<BookingReportItemDto[]>([]);
-  const [services, setServices] = useState<VendorServiceDto[]>([]);
+  const [breakdown, setBreakdown] = useState<VendorBreakdownResponseDto | null>(null);
   const [settlements, setSettlements] = useState<SettlementResponse[]>([]);
-  const [subOrders, setSubOrders] = useState<VendorSubOrderDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -191,10 +152,9 @@ export function BusinessReportDashboard() {
       vendorReportService.getVendorDashboard(prevFrom, prevTo),
       vendorReportService.getRevenueReport(from, to, "day"),
       vendorReportService.getBookingReport(from, to, "day"),
-      vendorService.getMyServices(),
+      vendorReportService.getBreakdownReport(from, to),
       vendorSettlementService.getSettlements(),
-      vendorOrderService.getVendorOrders(0, 100),
-    ]).then(async ([dashRes, prevDashRes, revRes, bookRes, servRes, settleRes, ordersRes]) => {
+    ]).then(([dashRes, prevDashRes, revRes, bookRes, breakdownRes, settleRes]) => {
       if (!isMounted) return;
 
       if (dashRes.status === "rejected" && revRes.status === "rejected") {
@@ -225,25 +185,10 @@ export function BusinessReportDashboard() {
 
       setRevenueItems(revRes.status === "fulfilled" && revRes.value?.items ? revRes.value.items : []);
       setBookingItems(bookRes.status === "fulfilled" && bookRes.value?.items ? bookRes.value.items : []);
-      setServices(servRes.status === "fulfilled" && servRes.value ? servRes.value : []);
+      setBreakdown(breakdownRes.status === "fulfilled" && breakdownRes.value ? breakdownRes.value : null);
       setSettlements(
         settleRes.status === "fulfilled" && settleRes.value?.content ? settleRes.value.content : [],
       );
-
-      if (ordersRes.status === "fulfilled" && ordersRes.value?.content?.length) {
-        const rawOrders = ordersRes.value.content;
-        const details = await Promise.allSettled(
-          rawOrders.map((so) => vendorOrderService.getSubOrder(so.id)),
-        );
-        if (!isMounted) return;
-        const enriched = rawOrders.map((so, idx) => {
-          const detail = details[idx];
-          return detail?.status === "fulfilled" && detail.value ? { ...so, ...detail.value } : so;
-        });
-        setSubOrders(enriched);
-      } else {
-        setSubOrders([]);
-      }
 
       setIsLoading(false);
     });
@@ -296,25 +241,6 @@ export function BusinessReportDashboard() {
     }
   };
 
-  // All sub-orders inside active window
-  const subOrdersInRange = useMemo(() => {
-    const { from, to } = getRangeDates(timeRange);
-    return subOrders.filter((so) => {
-      const dateStr = toVietnamIsoDate(so.createdAt) || toVietnamIsoDate(so.bookingDate);
-      if (!dateStr) return true;
-      return dateStr >= from && dateStr <= to;
-    });
-  }, [subOrders, timeRange, getRangeDates]);
-
-  // Collected revenue sub-orders matching backend ReportFinancialLedger (includes PAID and NO_REFUND)
-  const collectedSubOrdersInRange = useMemo(() => {
-    return subOrdersInRange.filter((so) => {
-      const payStatus = (so.paymentStatus || "").toUpperCase();
-      if (payStatus) return COLLECTED_PAYMENT_STATUSES.has(payStatus);
-      return PAID_ORDER_STATUSES.has(so.status);
-    });
-  }, [subOrdersInRange]);
-
   const settlementsInRangeCount = useMemo(() => {
     const { from, to } = getRangeDates(timeRange);
     return settlements.filter((s) => s.periodEnd >= from && s.periodStart <= to).length;
@@ -359,80 +285,14 @@ export function BusinessReportDashboard() {
       ? Math.round(totalRevenueCalc / financialTotals.paidOrders)
       : 0;
 
-  // Trend series for both Revenue and Orders
+  // Trend series for both Revenue and Orders (continuous 7d / full 30d daily, 90d / 12m monthly)
   const trendBars = useMemo(() => {
+    if (timeRange === "7d" || timeRange === "30d") {
+      const { from, to } = getRangeDates(timeRange);
+      return buildContinuousDailyTrend(revenueItems, bookingItems, { from, to });
+    }
+
     const now = new Date();
-    const revByDay = new Map<string, RevenueReportItemDto>();
-    revenueItems.forEach((item) => revByDay.set(item.periodKey.slice(0, 10), item));
-    const bookByDay = new Map<string, BookingReportItemDto>();
-    bookingItems.forEach((item) => bookByDay.set(item.periodKey.slice(0, 10), item));
-
-    const sumRange = (startIso: string, endIso: string) => {
-      let revenue = 0;
-      let net = 0;
-      let paidOrders = 0;
-      let totalOrders = 0;
-      let completedOrders = 0;
-      let cancelledOrders = 0;
-      revenueItems.forEach((item) => {
-        const key = item.periodKey.slice(0, 10);
-        if (key >= startIso && key <= endIso) {
-          revenue += Number(item.collectedCash) || 0;
-          net += Number(item.netVendorPayout) || 0;
-          paidOrders += Number(item.orderCount) || 0;
-        }
-      });
-      bookingItems.forEach((item) => {
-        const key = item.periodKey.slice(0, 10);
-        if (key >= startIso && key <= endIso) {
-          totalOrders += Number(item.totalOrders) || 0;
-          completedOrders += Number(item.completedOrders) || 0;
-          cancelledOrders += Number(item.cancelledOrders) || 0;
-        }
-      });
-      return {
-        revenue: Math.round(revenue),
-        net: Math.round(net),
-        paidOrders,
-        totalOrders,
-        completedOrders,
-        cancelledOrders,
-      };
-    };
-
-    if (timeRange === "7d") {
-      return Array.from({ length: 7 }, (_, i) => {
-        const d = new Date(now);
-        d.setDate(d.getDate() - (6 - i));
-        const iso = formatLocalIsoDate(d);
-        const r = revByDay.get(iso);
-        const b = bookByDay.get(iso);
-        return {
-          label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
-          revenue: Math.round(Number(r?.collectedCash) || 0),
-          net: Math.round(Number(r?.netVendorPayout) || 0),
-          paidOrders: Number(r?.orderCount) || 0,
-          totalOrders: Number(b?.totalOrders) || 0,
-          completedOrders: Number(b?.completedOrders) || 0,
-          cancelledOrders: Number(b?.cancelledOrders) || 0,
-        };
-      });
-    }
-
-    if (timeRange === "30d") {
-      return Array.from({ length: 4 }, (_, i) => {
-        const w = 3 - i;
-        const startD = new Date(now);
-        startD.setDate(startD.getDate() - (w * 7 + 6));
-        const endD = new Date(now);
-        endD.setDate(endD.getDate() - w * 7);
-        return {
-          label: `Tuần ${i + 1}`,
-          ...sumRange(formatLocalIsoDate(startD), formatLocalIsoDate(endD)),
-        };
-      });
-    }
-
     const monthCount = timeRange === "90d" ? 3 : 12;
     return Array.from({ length: monthCount }, (_, i) => {
       const m = monthCount - 1 - i;
@@ -469,7 +329,7 @@ export function BusinessReportDashboard() {
         cancelledOrders,
       };
     });
-  }, [timeRange, revenueItems, bookingItems]);
+  }, [timeRange, revenueItems, bookingItems, getRangeDates]);
 
   const totalBookingOrders = useMemo(
     () => trendBars.reduce((sum, b) => sum + b.totalOrders, 0),
@@ -521,29 +381,23 @@ export function BusinessReportDashboard() {
     [cancelReasonRows],
   );
 
-  // Peak booking time buckets from real collected sub-orders
+  // Peak booking time buckets strictly from Backend breakdown SSOT
   const timeSlotBuckets = useMemo(() => {
-    const defs = [
-      { id: "morning", shortLabel: "Sáng", rangeLabel: "05:00–11:59", min: 0, max: 11 },
-      { id: "noon", shortLabel: "Trưa", rangeLabel: "12:00–14:59", min: 12, max: 14 },
-      { id: "afternoon", shortLabel: "Chiều / Tối", rangeLabel: "15:00–21:00", min: 15, max: 23 },
+    const defaults = [
+      { id: "morning", shortLabel: "Sáng", rangeLabel: "05:00–11:59", orders: 0, revenue: 0, pct: 0 },
+      { id: "noon", shortLabel: "Trưa", rangeLabel: "12:00–14:59", orders: 0, revenue: 0, pct: 0 },
+      { id: "afternoon", shortLabel: "Chiều / Tối", rangeLabel: "15:00–21:00", orders: 0, revenue: 0, pct: 0 },
     ];
-    const counts = defs.map((d) => ({ ...d, orders: 0, revenue: 0 }));
-    collectedSubOrdersInRange.forEach((so) => {
-      const timeStr = so.bookingTime || "";
-      const hour = Number.parseInt(timeStr.slice(0, 2), 10);
-      if (Number.isNaN(hour)) return;
-      const bucket = counts.find((b) => hour >= b.min && hour <= b.max);
-      if (!bucket) return;
-      bucket.orders += 1;
-      bucket.revenue += Number(so.finalAmount ?? so.subtotalAmount) || 0;
-    });
-    const totalOrders = counts.reduce((sum, b) => sum + b.orders, 0);
-    return counts.map((b) => ({
-      ...b,
-      pct: totalOrders > 0 ? Math.round((b.orders / totalOrders) * 100) : 0,
+    if (!breakdown?.shiftBuckets?.length) return defaults;
+    return breakdown.shiftBuckets.map((b) => ({
+      id: b.id,
+      shortLabel: b.shortLabel,
+      rangeLabel: b.rangeLabel,
+      orders: Number(b.orders) || 0,
+      revenue: Math.round(Number(b.revenue) || 0),
+      pct: Math.round(Number(b.sharePercent) || 0),
     }));
-  }, [collectedSubOrdersInRange]);
+  }, [breakdown]);
 
   const maxShiftOrders = useMemo(
     () => Math.max(...timeSlotBuckets.map((b) => b.orders), 1),
@@ -560,43 +414,28 @@ export function BusinessReportDashboard() {
     [timeSlotBuckets],
   );
 
-  // Service performance breakdown reconciled with cash ledger & real cancellation stats
+  // Service performance breakdown strictly reconciled via Backend breakdown SSOT (0 VND discrepancy)
   const serviceRevenueBreakdown = useMemo(() => {
-    if (services.length === 0) return [];
-    const totalCollectedServiceRev = collectedSubOrdersInRange.reduce(
-      (sum, so) => sum + (Number(so.finalAmount ?? so.subtotalAmount) || 0),
-      0,
-    );
-
-    return services
-      .map((s) => {
-        const paidOrders = collectedSubOrdersInRange.filter((so) => so.serviceId === s.id);
-        const allOrders = subOrdersInRange.filter((so) => so.serviceId === s.id);
-        const cancelledCount = allOrders.filter((so) => so.status === "CANCELLED").length;
-        const cancelRate =
-          allOrders.length > 0 ? Math.round((cancelledCount / allOrders.length) * 100) : 0;
-        const rev = paidOrders.reduce(
-          (sum, so) => sum + (Number(so.finalAmount ?? so.subtotalAmount) || 0),
-          0,
-        );
-        const pct =
-          totalCollectedServiceRev > 0 ? Math.round((rev / totalCollectedServiceRev) * 100) : 0;
-        return {
-          id: s.id,
-          name: s.name,
-          revenue: Math.round(rev),
-          paidOrderCount: paidOrders.length,
-          cancelledCount,
-          cancelRate,
-          viewCount: Number(s.viewCount) || 0,
-          avgRating: s.avgRating,
-          ratingCount: Number(s.ratingCount) || 0,
-          percentage: pct,
-          status: s.status,
-        };
-      })
-      .sort((a, b) => b.revenue - a.revenue);
-  }, [services, collectedSubOrdersInRange, subOrdersInRange]);
+    const items = breakdown?.serviceBreakdown ?? [];
+    if (items.length === 0) return [];
+    const totalRev = items.reduce((sum, s) => sum + (Number(s.revenue) || 0), 0);
+    return items.map((s) => {
+      const rev = Math.round(Number(s.revenue) || 0);
+      return {
+        id: s.serviceId,
+        name: s.serviceName,
+        revenue: rev,
+        paidOrderCount: Number(s.paidOrderCount) || 0,
+        cancelledCount: Number(s.cancelledCount) || 0,
+        cancelRate: Math.round(Number(s.cancellationRate) || 0),
+        viewCount: Number(s.viewCount) || 0,
+        avgRating: s.avgRating,
+        ratingCount: Number(s.ratingCount) || 0,
+        percentage: totalRev > 0 ? Math.round((rev / totalRev) * 100) : 0,
+        status: s.status,
+      };
+    });
+  }, [breakdown]);
 
   const totalBreakdownRevenue = useMemo(
     () => serviceRevenueBreakdown.reduce((sum, s) => sum + s.revenue, 0),
@@ -980,7 +819,7 @@ export function BusinessReportDashboard() {
               `${totalRevenueCalc.toLocaleString("vi-VN")} đ`
             )
           }
-          subtext={isLoading ? undefined : formatDeltaText(totalRevenueCalc, prevMetrics?.totalRevenue ?? null)}
+          subtext={isLoading ? undefined : formatPeriodDelta(totalRevenueCalc, prevMetrics?.totalRevenue ?? null).label}
         />
 
         <AtlasMetricCard
@@ -993,7 +832,7 @@ export function BusinessReportDashboard() {
             )
           }
           accent="emerald"
-          subtext={isLoading ? undefined : formatDeltaText(netPayoutCalc, prevMetrics?.netPayout ?? null)}
+          subtext={isLoading ? undefined : formatPeriodDelta(netPayoutCalc, prevMetrics?.netPayout ?? null).label}
         />
 
         <AtlasMetricCard
@@ -1008,7 +847,7 @@ export function BusinessReportDashboard() {
           subtext={
             isLoading
               ? undefined
-              : formatDeltaText(completedOrdersCalc, prevMetrics?.completedOrders ?? null)
+              : formatPeriodDelta(completedOrdersCalc, prevMetrics?.completedOrders ?? null).label
           }
         />
 
@@ -1096,7 +935,7 @@ export function BusinessReportDashboard() {
 
             {isLoading ? (
               <div className="h-64 flex items-end gap-2 pt-4 pb-6 px-2">
-                {Array.from({ length: timeRange === "12m" ? 12 : timeRange === "7d" ? 7 : 4 }).map(
+                {Array.from({ length: timeRange === "30d" ? 12 : timeRange === "12m" ? 12 : timeRange === "7d" ? 7 : 3 }).map(
                   (_, idx) => (
                     <div key={idx} className="flex-1 flex flex-col items-center justify-end h-full">
                       <div className="w-full h-16 bg-slate-100 rounded-t-sm" />

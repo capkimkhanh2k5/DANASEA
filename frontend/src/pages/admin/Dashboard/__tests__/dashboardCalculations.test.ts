@@ -279,5 +279,66 @@ describe('Admin Dashboard Operations — Settlements & Payout Requests Aggregati
     assert.equal(alertsState.kind, 'alerts');
     assert.equal(alertsState.countLabel, '1');
   });
+
+  test('loads booking outcomes from /admin/reports/bookings (zero /admin/orders pagination loop) and reads extended adminTotals', async () => {
+    const { loadAdminDashboard } = await import('../dashboardData.ts');
+    let orderPaginationCalled = false;
+    const mockGet = async (path: string, config?: { params?: Record<string, string | number> }) => {
+      if (path === '/admin/orders' && config?.params?.sort === 'id,asc') {
+        orderPaginationCalled = true;
+      }
+      if (path === '/admin/reports/bookings') {
+        return {
+          data: {
+            items: [
+              { periodKey: '2026-11-08', totalOrders: 12, completedOrders: 7, cancelledOrders: 2, inProgressOrders: 3 },
+              { periodKey: '2026-11-09', totalOrders: 8, completedOrders: 6, cancelledOrders: 1 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/dashboard') {
+        return {
+          data: {
+            collectedCash: 15000000,
+            totalRefunds: 500000,
+            inProgressOrders: 4,
+            activeVendors: 11,
+            activeServices: 28,
+            pendingRefunds: 2,
+            vendorBadgeDistribution: { TOP_RATED: 3, VERIFIED: 5, NONE: 3 },
+            alerts: [
+              {
+                vendorId: 'v-over',
+                businessName: 'Overload Tour',
+                issueType: 'OVERLOADED',
+                severity: 'CRITICAL',
+                message: 'Quá tải 97%',
+                metricValue: 97,
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/revenue' || path === '/admin/reports/vendors') {
+        return { data: { items: [] } };
+      }
+      if (path === '/admin/services') {
+        return { data: [] };
+      }
+      return { data: { content: [], totalElements: 0 } };
+    };
+
+    const data = await loadAdminDashboard(mockGet as Parameters<typeof loadAdminDashboard>[0], { from: '2026-11-08', to: '2026-11-14' }, new AbortController().signal);
+    assert.equal(orderPaginationCalled, false);
+    assert.equal(data.bookings?.length, 2);
+    assert.equal(data.bookings?.[0].inProgressOrders, 3);
+    assert.equal(data.bookings?.[1].inProgressOrders, 1);
+    assert.equal(data.adminTotals?.activeVendors, 11);
+    assert.equal(data.adminTotals?.activeServices, 28);
+    assert.equal(data.adminTotals?.pendingRefunds, 2);
+    assert.equal(data.allAlerts?.length, 1);
+    assert.equal(data.badgeRiskAlerts?.length, 0);
+  });
 });
 

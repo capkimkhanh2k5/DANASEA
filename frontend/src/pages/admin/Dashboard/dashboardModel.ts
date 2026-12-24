@@ -4,6 +4,7 @@ export interface BookingMetric {
   totalOrders: number;
   completedOrders: number;
   cancelledOrders: number;
+  inProgressOrders?: number;
 }
 export interface RevenueMetric {
   periodKey: string;
@@ -17,6 +18,7 @@ export interface DailyMetric {
   bookings: number;
   completed: number;
   cancelled: number;
+  inProgress?: number;
   revenue: number;
   commission: number;
   gmv: number;
@@ -104,6 +106,15 @@ export interface BadgeRiskAlert {
   message: string;
   metricValue: number;
 }
+export interface AdminOverviewTotals {
+  collectedCash: number;
+  totalRefunds: number;
+  inProgressOrders: number;
+  activeVendors: number;
+  activeServices: number;
+  pendingRefunds: number;
+}
+
 export interface DashboardData {
   bookings: BookingMetric[] | null;
   revenue: RevenueMetric[] | null;
@@ -113,6 +124,8 @@ export interface DashboardData {
   topVendors?: TopVendorItem[] | null;
   vendorBadgeDistribution?: VendorBadgeDistribution | null;
   badgeRiskAlerts?: BadgeRiskAlert[] | null;
+  allAlerts?: BadgeRiskAlert[] | null;
+  adminTotals?: AdminOverviewTotals | null;
   recentOrders: RecentOrder[] | null;
   errors: string[];
 }
@@ -144,10 +157,17 @@ export function mergeDailyReports(bookings: BookingMetric[], revenue: RevenueMet
     const date = cursor.toISOString().slice(0, 10);
     const booking = bookingMap.get(date);
     const money = revenueMap.get(date);
+    const completed = booking ? numeric(booking.completedOrders) : 0;
+    const cancelled = booking ? numeric(booking.cancelledOrders) : 0;
+    const total = booking ? numeric(booking.totalOrders) : 0;
+    const inProgress = booking?.inProgressOrders != null
+      ? numeric(booking.inProgressOrders)
+      : Math.max(0, total - completed - cancelled);
     points.push({
-      date, bookings: booking ? numeric(booking.totalOrders) : 0,
-      completed: booking ? numeric(booking.completedOrders) : 0,
-      cancelled: booking ? numeric(booking.cancelledOrders) : 0,
+      date, bookings: total,
+      completed,
+      cancelled,
+      inProgress,
       revenue: money ? numeric(money.collectedCash) : 0,
       commission: money ? numeric(money.platformCommission) : 0,
       gmv: money ? numeric(money.gmv) : 0,

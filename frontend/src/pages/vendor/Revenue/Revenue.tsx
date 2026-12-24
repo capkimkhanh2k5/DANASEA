@@ -2,10 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { vendorSettlementService } from '../../../services/vendorSettlementService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
 import { vendorProfileService, type VendorProfileDto } from '../../../services/vendorProfileService';
-import { vendorOrderService } from '../../../services/vendorOrderService';
-import { vendorService } from '../../../services/vendorService';
-import { vendorReportService } from '../../../services/vendorReportService';
-import type { VendorSubOrderDto } from '../../../types/vendorOrder';
+import { vendorReportService, type VendorCashflowItemDto } from '../../../services/vendorReportService';
+import { addDaysIso, formatVietnamIsoDate } from '../../../utils/analyticsDateRange';
 import { 
   Printer, 
   Download, 
@@ -84,13 +82,29 @@ export function Revenue() {
   const [isLoading, setIsLoading] = useState(false);
 
   // Raw DB data
-  const [orders, setOrders] = useState<VendorSubOrderDto[]>([]);
+  const [cashflowItems, setCashflowItems] = useState<VendorCashflowItemDto[]>([]);
   const [eligibleBalance, setEligibleBalance] = useState(0);
-  const [serviceNames, setServiceNames] = useState<Map<string, string>>(new Map());
   const [settlementPeriods, setSettlementPeriods] = useState<SettlementPeriod[]>([]);
   const [vendorProfile, setVendorProfile] = useState<VendorProfileDto | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const getCashflowDateWindow = useCallback((range: TimeRangeFilter) => {
+    const to = formatVietnamIsoDate();
+    if (range === 'TODAY') {
+      return { from: to, to };
+    }
+    if (range === 'THIS_WEEK') {
+      const anchor = new Date(`${to}T00:00:00Z`);
+      const dayOfWeek = anchor.getUTCDay() || 7;
+      return { from: addDaysIso(to, -(dayOfWeek - 1)), to };
+    }
+    if (range === 'THIS_MONTH') {
+      return { from: `${to.slice(0, 7)}-01`, to };
+    }
+    // ALL_TIME bounded safely within backend TimeRange 3660-day cap (5 years)
+    return { from: addDaysIso(to, -1825), to };
+  }, []);
 
   useEffect(() => {
     vendorProfileService.getProfile().then((p) => {
@@ -98,34 +112,26 @@ export function Revenue() {
     }).catch(() => {});
   }, []);
 
-  // Fetch live orders & settlements from DB
+  // Fetch live cashflow ledger & settlements from Backend SSOT (0 N+1)
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [ordersRes, eligibleRes, settleRes, servicesRes] = await Promise.allSettled([
-        vendorOrderService.getVendorOrders(0, 100),
+      const { from, to } = getCashflowDateWindow(timeRange);
+      const [cashflowRes, eligibleRes, settleRes] = await Promise.allSettled([
+        vendorReportService.getCashflowLedger(from, to),
         vendorPayoutService.getEligibleSettlements(),
         vendorSettlementService.getSettlements({ size: 20 }),
-        vendorService.getMyServices(),
       ]);
 
-      if (ordersRes.status === 'rejected' && settleRes.status === 'rejected') {
+      if (cashflowRes.status === 'rejected' && settleRes.status === 'rejected') {
         setLoadError('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra kết nối và thử lại.');
       }
 
-      if (ordersRes.status === 'fulfilled' && ordersRes.value?.content?.length) {
-        const rawOrders = ordersRes.value.content;
-        const details = await Promise.allSettled(
-          rawOrders.map((so) => vendorOrderService.getSubOrder(so.id))
-        );
-        const enriched = rawOrders.map((so, idx) => {
-          const detail = details[idx];
-          return detail?.status === 'fulfilled' && detail.value ? { ...so, ...detail.value } : so;
-        });
-        setOrders(enriched);
+      if (cashflowRes.status === 'fulfilled' && cashflowRes.value?.items) {
+        setCashflowItems(cashflowRes.value.items);
       } else {
-        setOrders([]);
+        setCashflowItems([]);
       }
 
       if (eligibleRes.status === 'fulfilled') {
@@ -136,12 +142,6 @@ export function Revenue() {
         setEligibleBalance(totalEligible);
       } else {
         setEligibleBalance(0);
-      }
-
-      if (servicesRes.status === 'fulfilled' && servicesRes.value) {
-        const sMap = new Map<string, string>();
-        servicesRes.value.forEach((s) => sMap.set(s.id, s.name));
-        setServiceNames(sMap);
       }
 
       if (settleRes.status === 'fulfilled' && settleRes.value?.content) {
@@ -170,7 +170,7 @@ export function Revenue() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [timeRange, getCashflowDateWindow]);
 
   useEffect(() => {
     loadData();
@@ -185,69 +185,30 @@ export function Revenue() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showPrintModal]);
 
-  // Only count paid sub-orders (DAN-23) and use eligible-settlements for withdrawable balance (DAN-01)
-  const transactions: CashflowTransaction[] = useMemo(() => {
-    const PAID_ORDER_STATUSES = new Set(['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW']);
-    const REFUND_ORDER_STATUSES = new Set(['REFUNDED', 'PARTIALLY_REFUNDED']);
-
-    return orders
-      .filter((o) => {
-        const payStatus = (o.paymentStatus || '').toUpperCase();
-        if (REFUND_ORDER_STATUSES.has(o.status)) return true;
-        if (!PAID_ORDER_STATUSES.has(o.status)) return false;
-        if (payStatus && payStatus !== 'PAID') return false;
-        return true;
-      })
-      .map((o) => {
-        const gross = Number(o.finalAmount ?? o.subtotalAmount ?? (o.unitPrice * (o.quantity || 1))) || 0;
-        const commission = Number(o.commissionAmount) || 0;
-        const rawRate = o.commissionRate != null ? Number(o.commissionRate) : 0;
-        const basis = Number(o.subtotalAmount) || gross;
-        const rate = rawRate > 0 ? (rawRate > 1 ? rawRate / 100 : rawRate) : (basis > 0 ? commission / basis : 0);
-        const net = o.vendorPayoutAmount != null ? Number(o.vendorPayoutAmount) : gross - commission;
-        const dateSource = o.createdAt || o.checkedInAt || o.bookingDate;
-        const createdDate = dateSource ? new Date(dateSource) : new Date();
-
-        let cashStatus: CashflowTransaction['status'] = 'ESCROW';
-        if (o.status === 'CHECKED_IN' || o.status === 'COMPLETED' || o.status === 'NO_SHOW') {
-          cashStatus = 'AVAILABLE';
-        } else if (REFUND_ORDER_STATUSES.has(o.status)) {
-          cashStatus = 'REFUNDED';
-        }
-
-        return {
-          id: o.id,
-          code: `#${formatDisplayCode(o.subOrderCode || o.id, 'SUB')}`,
-          dateStr: (o.bookingDate || (dateSource ? dateSource.slice(0, 10) : '—')),
-          timestamp: createdDate.getTime(),
-          serviceName: o.serviceName || serviceNames.get(o.serviceId) || 'Dịch vụ trải nghiệm biển',
-          customerName: o.customerName || 'Khách đặt chỗ',
-          quantity: o.quantity || 1,
-          grossAmount: gross,
-          commissionRate: rate,
-          commissionAmount: commission,
-          netAmount: net,
-          status: cashStatus,
-          orderStatus: o.status,
-        };
-      });
-  }, [orders, serviceNames]);
-
-  // Filter transactions by time range
-  const timeFilteredTransactions = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const dayOfWeek = now.getDay() || 7;
-    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1).getTime();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-
-    return transactions.filter((t) => {
-      if (timeRange === 'TODAY') return t.timestamp >= startOfToday;
-      if (timeRange === 'THIS_WEEK') return t.timestamp >= startOfWeek;
-      if (timeRange === 'THIS_MONTH') return t.timestamp >= startOfMonth;
-      return true;
+  const timeFilteredTransactions: CashflowTransaction[] = useMemo(() => {
+    return cashflowItems.map((item) => {
+      const tsSource = item.createdAt || item.bookingDate;
+      const timestamp = tsSource ? Date.parse(tsSource) || 0 : 0;
+      const rawCode = item.subOrderCode.startsWith('#')
+        ? item.subOrderCode
+        : `#${formatDisplayCode(item.subOrderCode || item.id, 'SUB')}`;
+      return {
+        id: item.id,
+        code: rawCode,
+        dateStr: item.bookingDate || '—',
+        timestamp,
+        serviceName: item.serviceName || 'Dịch vụ trải nghiệm biển',
+        customerName: 'Khách đặt chỗ',
+        quantity: item.quantity || 1,
+        grossAmount: Number(item.grossAmount) || 0,
+        commissionRate: Number(item.commissionRate) || 0,
+        commissionAmount: Number(item.commissionAmount) || 0,
+        netAmount: Number(item.netAmount) || 0,
+        status: item.cashStatus,
+        orderStatus: item.orderStatus,
+      };
     });
-  }, [transactions, timeRange]);
+  }, [cashflowItems]);
 
   const metrics = useMemo(() => {
     const valid = timeFilteredTransactions.filter((t) => t.status !== 'REFUNDED');

@@ -236,14 +236,35 @@ public class GetAdminDashboardUseCase {
             }
         }
 
+        BigDecimal collectedCash =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::cash)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalRefunds =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::refunds)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long inProgressOrders = Math.max(0L, newOrders - completedOrders - cancelledOrders);
+        long activeVendors =
+                vendorId == null ? vendors.size() : (vendorMap.containsKey(vendorId) ? 1L : 0L);
+        long activeServices = reportDataPort.countActiveServices();
+        long pendingRefunds = reportDataPort.countPendingRefunds();
+
         return DashboardMetrics.of(
-                totalRevenue,
-                netRevenue,
-                newOrders,
-                completedOrders,
-                cancelledOrders,
-                alerts,
-                badgeDistribution);
+                        totalRevenue,
+                        netRevenue,
+                        newOrders,
+                        completedOrders,
+                        cancelledOrders,
+                        alerts,
+                        badgeDistribution)
+                .withPlatformTotals(
+                        collectedCash,
+                        totalRefunds,
+                        inProgressOrders,
+                        activeVendors,
+                        activeServices,
+                        pendingRefunds);
     }
 
     public DashboardMetrics execute(TimeRange timeRange) {

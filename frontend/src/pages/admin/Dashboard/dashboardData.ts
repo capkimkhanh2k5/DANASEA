@@ -1,5 +1,6 @@
 import {
   numeric,
+  type AdminOverviewTotals,
   type BadgeRiskAlert,
   type BookingMetric,
   type DashboardData,
@@ -52,37 +53,22 @@ function orderCount(value: unknown) {
   if (!Number.isSafeInteger(result) || result < 0) throw new Error('Invalid order count');
   return result;
 }
-// Admin Orders counts master orders. The booking report counts sub-orders and some refunds.
-async function loadOrderOutcomes(get: DashboardGet, range: DateRange, signal: AbortSignal): Promise<BookingMetric[]> {
-  const days = new Map<string, BookingMetric>();
-  const seen = new Set<string>();
-  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
-  for (let page = 0; ; page++) {
-    const { data } = await get('/admin/orders', {
-      params: {
-        fromDate: `${range.from}T00:00:00+07:00`, toDate: `${range.to}T23:59:59.999999+07:00`,
-        page, size: 100, sort: 'id,asc',
-      },
-      signal,
-    });
-    const total = count(data);
-    const previous = seen.size;
-    for (const item of list(record(data).content)) {
-      const { id, createdAt, status } = record(item);
-      if (typeof id !== 'string' || typeof createdAt !== 'string' || typeof status !== 'string') throw new Error('Invalid order');
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const key = date.format(new Date(createdAt));
-      if (key < range.from || key > range.to) throw new Error('Order outside selected period');
-      const day = days.get(key) ?? { periodKey: key, totalOrders: 0, completedOrders: 0, cancelledOrders: 0 };
-      day.totalOrders++;
-      if (status === 'COMPLETED') day.completedOrders++;
-      if (status === 'CANCELLED') day.cancelledOrders++;
-      days.set(key, day);
-    }
-    if (seen.size === total) return Array.from(days.values());
-    if (seen.size === previous || seen.size > total) throw new Error('Inconsistent order pages');
-  }
+function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
+  return reportRows(value, range).map(row => {
+    const totalOrders = orderCount(row.totalOrders);
+    const completedOrders = orderCount(row.completedOrders);
+    const cancelledOrders = orderCount(row.cancelledOrders);
+    const inProgressOrders = row.inProgressOrders != null
+      ? orderCount(row.inProgressOrders)
+      : Math.max(0, totalOrders - completedOrders - cancelledOrders);
+    return {
+      periodKey: row.periodKey,
+      totalOrders,
+      completedOrders,
+      cancelledOrders,
+      inProgressOrders,
+    };
+  });
 }
 
 function parseRevenue(value: unknown, range: DateRange): RevenueMetric[] {
@@ -150,6 +136,8 @@ function parseTopVendors(value: unknown): TopVendorItem[] {
 function parseAdminDashboardOverview(value: unknown): {
   vendorBadgeDistribution: VendorBadgeDistribution | null;
   badgeRiskAlerts: BadgeRiskAlert[];
+  allAlerts: BadgeRiskAlert[];
+  adminTotals: AdminOverviewTotals;
 } {
   const payload = record(value);
   let vendorBadgeDistribution: VendorBadgeDistribution | null = null;
@@ -167,20 +155,39 @@ function parseAdminDashboardOverview(value: unknown): {
   }
 
   const rawAlerts = Array.isArray(payload.alerts) ? payload.alerts : [];
-  const badgeRiskAlerts: BadgeRiskAlert[] = rawAlerts
+  const allAlerts: BadgeRiskAlert[] = rawAlerts
     .filter(item => item && typeof item === 'object' && !Array.isArray(item))
     .map(item => item as Record<string, unknown>)
-    .filter(row => String(row.issueType ?? '').toUpperCase() === 'BADGE_AT_RISK')
     .map(row => ({
       vendorId: String(row.vendorId ?? ''),
       businessName: String(row.businessName || 'Đối tác'),
-      issueType: 'BADGE_AT_RISK',
-      severity: String(row.severity || 'WARNING'),
-      message: String(row.message || 'Đối tác TOP_RATED có nguy cơ rớt hạng.'),
+      issueType: String(row.issueType || 'UNKNOWN').toUpperCase(),
+      severity: String(row.severity || 'WARNING').toUpperCase(),
+      message: String(row.message || ''),
       metricValue: Number.isFinite(Number(row.metricValue)) ? Number(row.metricValue) : 0,
     }));
 
-  return { vendorBadgeDistribution, badgeRiskAlerts };
+  const badgeRiskAlerts: BadgeRiskAlert[] = allAlerts
+    .filter(row => row.issueType === 'BADGE_AT_RISK')
+    .map(row => ({
+      ...row,
+      message: row.message || 'Đối tác TOP_RATED có nguy cơ rớt hạng.',
+    }));
+
+  const safeNumber = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const adminTotals: AdminOverviewTotals = {
+    collectedCash: safeNumber(payload.collectedCash),
+    totalRefunds: safeNumber(payload.totalRefunds),
+    inProgressOrders: safeNumber(payload.inProgressOrders),
+    activeVendors: safeNumber(payload.activeVendors),
+    activeServices: safeNumber(payload.activeServices),
+    pendingRefunds: safeNumber(payload.pendingRefunds),
+  };
+
+  return { vendorBadgeDistribution, badgeRiskAlerts, allAlerts, adminTotals };
 }
 
 export async function loadAdminDashboard(get: DashboardGet, range: DateRange, signal: AbortSignal): Promise<DashboardData> {
@@ -208,10 +215,7 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     disputesOpen, disputesReview, settlementDraft, settlementPending, payoutRequested,
     recentOrders, topVendors, roleApplications, adminOverview
   ] = await Promise.all([
-    loadOrderOutcomes(get, range, signal).catch(() => {
-      errors.push('kết quả đơn hàng');
-      return null;
-    }),
+    read('/admin/reports/bookings', { ...range, groupBy: 'day' }, data => parseBookings(data, range), 'kết quả đơn hàng'),
     read('/admin/reports/revenue', { ...range, groupBy: 'day' }, data => parseRevenue(data, range), 'báo cáo tiền thu'),
     read('/admin/vendors', { ...page, status: 'PENDING' }, count, 'hồ sơ đối tác'),
     read('/admin/services', { status: 'PENDING_REVIEW' }, data => list(data).length, 'dịch vụ chờ duyệt'),
@@ -242,6 +246,8 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     topServingVendors: topVendors?.topServingVendors ?? null,
     vendorBadgeDistribution: adminOverview?.vendorBadgeDistribution ?? null,
     badgeRiskAlerts: adminOverview ? adminOverview.badgeRiskAlerts : null,
+    allAlerts: adminOverview ? adminOverview.allAlerts : null,
+    adminTotals: adminOverview ? adminOverview.adminTotals : null,
     operations: {
       vendors, services, refunds,
       disputes: disputesOpen === null || disputesReview === null ? null : disputesOpen + disputesReview,

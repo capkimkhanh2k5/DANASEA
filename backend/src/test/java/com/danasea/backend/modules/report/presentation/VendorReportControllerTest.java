@@ -16,12 +16,16 @@ import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.report.application.usecases.ExportReportCsvUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetBookingReportUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetRevenueReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorBreakdownReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorCashflowLedgerUseCase;
 import com.danasea.backend.modules.report.domain.enums.GroupByPeriod;
 import com.danasea.backend.modules.report.domain.enums.ReportType;
 import com.danasea.backend.modules.report.domain.models.BookingReportItem;
 import com.danasea.backend.modules.report.domain.models.RevenueReportItem;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.report.presentation.controllers.VendorReportController;
+import com.danasea.backend.modules.report.presentation.dtos.VendorBreakdownResponse;
+import com.danasea.backend.modules.report.presentation.dtos.VendorCashflowResponse;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.shared.presentation.GlobalExceptionHandler;
@@ -59,6 +63,10 @@ class VendorReportControllerTest {
     @Mock private GetBookingReportUseCase getBookingReportUseCase;
 
     @Mock private ExportReportCsvUseCase exportReportCsvUseCase;
+
+    @Mock private GetVendorBreakdownReportUseCase getVendorBreakdownReportUseCase;
+
+    @Mock private GetVendorCashflowLedgerUseCase getVendorCashflowLedgerUseCase;
 
     @Mock private VendorInternalApi vendorInternalApi;
 
@@ -348,5 +356,79 @@ class VendorReportControllerTest {
                                 .param("to", "2026-05-10"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName(
+            "GET /api/vendor/reports/breakdown trả về 200 OK và kiểm chứng Vendor Isolation nghiêm"
+                    + " ngặt")
+    void getBreakdownReport_StrictVendorIsolation() throws Exception {
+        authenticateVendor();
+        when(vendorInternalApi.findByUserId(authenticatedUserId)).thenReturn(Optional.of(vendor));
+
+        LocalDate from = LocalDate.of(2026, 10, 1);
+        LocalDate to = LocalDate.of(2026, 10, 30);
+        TimeRange expectedRange = TimeRange.of(from, to);
+
+        VendorBreakdownResponse response =
+                new VendorBreakdownResponse(
+                        new VendorBreakdownResponse.Summary(
+                                BigDecimal.valueOf(5_000_000),
+                                BigDecimal.valueOf(5_000_000),
+                                BigDecimal.valueOf(500_000),
+                                BigDecimal.ZERO,
+                                BigDecimal.valueOf(4_500_000),
+                                12,
+                                20,
+                                60.0,
+                                8L,
+                                0L,
+                                5L,
+                                1L),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        expectedRange);
+
+        when(getVendorBreakdownReportUseCase.execute(eq(legitimateVendorId), eq(expectedRange)))
+                .thenReturn(response);
+
+        UUID maliciousVendorId = UUID.randomUUID();
+        mockMvc.perform(
+                        get("/api/vendor/reports/breakdown")
+                                .param("from", "2026-10-01")
+                                .param("to", "2026-10-30")
+                                .param("vendorId", maliciousVendorId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.collectedCash").value(5000000))
+                .andExpect(jsonPath("$.summary.overallOccupancyRate").value(60.0));
+
+        verify(getVendorBreakdownReportUseCase).execute(eq(legitimateVendorId), eq(expectedRange));
+        verify(getVendorBreakdownReportUseCase, never())
+                .execute(eq(maliciousVendorId), eq(expectedRange));
+    }
+
+    @Test
+    @DisplayName("GET /api/vendor/reports/cashflow trả về 200 OK chỉ với vendor hiện tại")
+    void getCashflowLedger_Success() throws Exception {
+        authenticateVendor();
+        when(vendorInternalApi.findByUserId(authenticatedUserId)).thenReturn(Optional.of(vendor));
+
+        LocalDate from = LocalDate.of(2026, 10, 1);
+        LocalDate to = LocalDate.of(2026, 10, 30);
+        TimeRange expectedRange = TimeRange.of(from, to);
+
+        VendorCashflowResponse response = new VendorCashflowResponse(List.of(), expectedRange);
+        when(getVendorCashflowLedgerUseCase.execute(eq(legitimateVendorId), eq(expectedRange)))
+                .thenReturn(response);
+
+        mockMvc.perform(
+                        get("/api/vendor/reports/cashflow")
+                                .param("from", "2026-10-01")
+                                .param("to", "2026-10-30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(0)));
+
+        verify(getVendorCashflowLedgerUseCase).execute(eq(legitimateVendorId), eq(expectedRange));
     }
 }

@@ -14,6 +14,7 @@ import com.danasea.backend.modules.report.domain.enums.VendorIssueType;
 import com.danasea.backend.modules.report.domain.models.DashboardMetrics;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.report.domain.models.VendorDiagnosisAlert;
+import com.danasea.backend.modules.report.presentation.dtos.AdminDashboardResponse;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
@@ -122,18 +123,29 @@ class GetAdminDashboardUseCaseTest {
         when(reportDataPort.findServiceSlots(eq(timeRange), eq(null)))
                 .thenReturn(Collections.emptyList());
         when(reportDataPort.findApprovedVendors()).thenReturn(Collections.emptyList());
+        when(reportDataPort.countActiveServices()).thenReturn(14L);
+        when(reportDataPort.countPendingRefunds()).thenReturn(3L);
 
         DashboardMetrics metrics = useCase.execute(timeRange, null);
+        AdminDashboardResponse response = AdminDashboardResponse.from(metrics);
 
         // GMV = 1M + 2M + 500k = 3.5M
         assertThat(metrics.getTotalRevenue()).isEqualByComparingTo("3500000");
         // Net revenue sàn = Platform commission (100k + 200k = 300k)
         assertThat(metrics.getNetRevenue()).isEqualByComparingTo("300000");
+        assertThat(metrics.getCollectedCash()).isEqualByComparingTo("3500000");
+        assertThat(metrics.getTotalRefunds()).isEqualByComparingTo("0");
         assertThat(metrics.getNewOrders()).isEqualTo(3);
         assertThat(metrics.getCompletedOrders()).isEqualTo(2);
         assertThat(metrics.getCancelledOrders()).isEqualTo(1);
+        assertThat(metrics.getInProgressOrders()).isEqualTo(0);
+        assertThat(metrics.getActiveServices()).isEqualTo(14L);
+        assertThat(metrics.getPendingRefunds()).isEqualTo(3L);
         assertThat(metrics.getCompletionRate()).isEqualTo(66.67);
         assertThat(metrics.getCancellationRate()).isEqualTo(33.33);
+        assertThat(response.getCollectedCash()).isEqualByComparingTo("3500000");
+        assertThat(response.getActiveServices()).isEqualTo(14L);
+        assertThat(response.getPendingRefunds()).isEqualTo(3L);
     }
 
     @Test

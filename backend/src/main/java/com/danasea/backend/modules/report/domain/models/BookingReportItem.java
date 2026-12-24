@@ -61,6 +61,10 @@ public final class BookingReportItem {
         return cancelledOrders;
     }
 
+    public long getInProgressOrders() {
+        return Math.max(0L, totalOrders - completedOrders - cancelledOrders);
+    }
+
     public Map<RefundReason, Long> getCancellationReasonBreakdown() {
         return cancellationReasonBreakdown;
     }

@@ -21,6 +21,12 @@ public final class DashboardMetrics {
     private final double cancellationRate;
     private final List<VendorDiagnosisAlert> alerts;
     private final Map<String, Long> vendorBadgeDistribution;
+    private final BigDecimal collectedCash;
+    private final BigDecimal totalRefunds;
+    private final long inProgressOrders;
+    private final long activeVendors;
+    private final long activeServices;
+    private final long pendingRefunds;
 
     public DashboardMetrics(
             BigDecimal totalRevenue,
@@ -53,6 +59,40 @@ public final class DashboardMetrics {
             double cancellationRate,
             List<VendorDiagnosisAlert> alerts,
             Map<String, Long> vendorBadgeDistribution) {
+        this(
+                totalRevenue,
+                netRevenue,
+                newOrders,
+                completedOrders,
+                cancelledOrders,
+                completionRate,
+                cancellationRate,
+                alerts,
+                vendorBadgeDistribution,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                Math.max(0L, newOrders - completedOrders - cancelledOrders),
+                0L,
+                0L,
+                0L);
+    }
+
+    public DashboardMetrics(
+            BigDecimal totalRevenue,
+            BigDecimal netRevenue,
+            long newOrders,
+            long completedOrders,
+            long cancelledOrders,
+            double completionRate,
+            double cancellationRate,
+            List<VendorDiagnosisAlert> alerts,
+            Map<String, Long> vendorBadgeDistribution,
+            BigDecimal collectedCash,
+            BigDecimal totalRefunds,
+            long inProgressOrders,
+            long activeVendors,
+            long activeServices,
+            long pendingRefunds) {
         this.totalRevenue = totalRevenue != null ? totalRevenue : BigDecimal.ZERO;
         this.netRevenue = netRevenue != null ? netRevenue : BigDecimal.ZERO;
         this.newOrders = newOrders;
@@ -68,6 +108,12 @@ public final class DashboardMetrics {
                 vendorBadgeDistribution != null
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(vendorBadgeDistribution))
                         : Collections.emptyMap();
+        this.collectedCash = collectedCash != null ? collectedCash : BigDecimal.ZERO;
+        this.totalRefunds = totalRefunds != null ? totalRefunds : BigDecimal.ZERO;
+        this.inProgressOrders = Math.max(0L, inProgressOrders);
+        this.activeVendors = Math.max(0L, activeVendors);
+        this.activeServices = Math.max(0L, activeServices);
+        this.pendingRefunds = Math.max(0L, pendingRefunds);
     }
 
     /** Tạo DashboardMetrics với tính toán tỷ lệ tự động và an toàn (tránh chia cho 0). */
@@ -163,8 +209,57 @@ public final class DashboardMetrics {
         return alerts;
     }
 
+    public DashboardMetrics withPlatformTotals(
+            BigDecimal collectedCash,
+            BigDecimal totalRefunds,
+            long inProgressOrders,
+            long activeVendors,
+            long activeServices,
+            long pendingRefunds) {
+        return new DashboardMetrics(
+                totalRevenue,
+                netRevenue,
+                newOrders,
+                completedOrders,
+                cancelledOrders,
+                completionRate,
+                cancellationRate,
+                alerts,
+                vendorBadgeDistribution,
+                collectedCash,
+                totalRefunds,
+                inProgressOrders,
+                activeVendors,
+                activeServices,
+                pendingRefunds);
+    }
+
     public Map<String, Long> getVendorBadgeDistribution() {
         return vendorBadgeDistribution;
+    }
+
+    public BigDecimal getCollectedCash() {
+        return collectedCash;
+    }
+
+    public BigDecimal getTotalRefunds() {
+        return totalRefunds;
+    }
+
+    public long getInProgressOrders() {
+        return inProgressOrders;
+    }
+
+    public long getActiveVendors() {
+        return activeVendors;
+    }
+
+    public long getActiveServices() {
+        return activeServices;
+    }
+
+    public long getPendingRefunds() {
+        return pendingRefunds;
     }
 
     @Override

@@ -1,17 +1,29 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { vendorReportService, type VendorDashboardResponse } from "../../../services/vendorReportService";
+import {
+  vendorReportService,
+  type BookingReportItemDto,
+  type RevenueReportItemDto,
+  type VendorBreakdownResponseDto,
+  type VendorDashboardResponse,
+} from "../../../services/vendorReportService";
 import { vendorOrderService } from "../../../services/vendorOrderService";
 import { vendorService } from "../../../services/vendorService";
 import { reviewService } from "../../../services/reviewService";
 import { vendorEquipmentService } from "../../../services/vendorEquipmentService";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
 import { disputeService } from "../../../services/disputeService";
-import type { VendorServiceDto, VendorServiceSlotDto } from "../../../types/vendorService";
-import type { VendorBookingItemDto, VendorSubOrderDto, EarlyDispatchSuggestion } from "../../../types/vendorOrder";
+import type { VendorServiceSlotDto } from "../../../types/vendorService";
+import type { EarlyDispatchSuggestion } from "../../../types/vendorOrder";
 import { formatDisplayCode } from "../../../utils/displayCode";
 import { toast } from "../../../store/useToastStore";
 import { EChartBox, type EChartsOption } from "../../../components/vendor/atlas/EChartBox";
+import { formatVietnamIsoDate, getPresetDateRange } from "../../../utils/analyticsDateRange";
+import {
+  bucketHourlyCapacity,
+  buildContinuousDailyTrend,
+  clampOccupancyRate,
+} from "../utils/vendorAnalyticsHelpers";
 import { 
   Wallet, 
   Users, 
@@ -33,19 +45,6 @@ import {
   Anchor,
   Ticket
 } from "lucide-react";
-
-interface UrgentOrder {
-  id: string;
-  bookingItemId?: string;
-  serviceName: string;
-  customerName: string;
-  customerPhone?: string;
-  timeSlot: string;
-  dateStr: string;
-  guestCount: number;
-  totalAmount: number;
-  status: "PENDING" | "CONFIRMED" | "CHECKED_IN" | "REJECTED";
-}
 
 interface OperationSlot {
   id: string;
@@ -117,12 +116,14 @@ export function Dashboard() {
   const navigate = useNavigate();
 
   const [metrics, setMetrics] = useState<VendorDashboardResponse | null>(null);
-  const [orders, setOrders] = useState<UrgentOrder[]>([]);
+  const [breakdown, setBreakdown] = useState<VendorBreakdownResponseDto | null>(null);
+  const [revenueItems, setRevenueItems] = useState<RevenueReportItemDto[]>([]);
+  const [bookingItems, setBookingItems] = useState<BookingReportItemDto[]>([]);
   const [slots, setSlots] = useState<OperationSlot[]>([]);
-  const [services, setServices] = useState<VendorServiceDto[]>([]);
-  const [rawBookings, setRawBookings] = useState<VendorBookingItemDto[]>([]);
-  const [rawSubOrders, setRawSubOrders] = useState<VendorSubOrderDto[]>([]);
+  const [serviceCount, setServiceCount] = useState(0);
   const [dateRange, setDateRange] = useState<string>("TODAY");
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Chart View States for in-depth operational analytics without clutter
   const [chartView, setChartView] = useState<"REVENUE" | "VOLUME" | "HOURLY">("REVENUE");
@@ -185,242 +186,165 @@ export function Dashboard() {
     return cleaned || name;
   }, []);
 
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    const day = String(now.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }, []);
+  const todayStr = useMemo(() => formatVietnamIsoDate(), []);
 
   const getRangeDates = useCallback((range: string) => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    const day = String(now.getDate()).padStart(2, "0");
-    const to = `${year}-${month}-${day}`;
-
-    if (range === "WEEK") {
-      const past = new Date(now);
-      past.setDate(past.getDate() - 6);
-      const pYear = past.getFullYear();
-      const pMonth = String(past.getMonth() + 1).padStart(2, "0");
-      const pDay = String(past.getDate()).padStart(2, "0");
-      return { from: `${pYear}-${pMonth}-${pDay}`, to };
-    }
-
+    if (range === "WEEK") return getPresetDateRange("7d");
     if (range === "MONTH") {
-      return { from: `${year}-${month}-01`, to };
+      const to = formatVietnamIsoDate();
+      return { from: `${to.slice(0, 7)}-01`, to };
     }
-
-    return { from: to, to };
+    return getPresetDateRange("today");
   }, []);
 
   const loadDashboardData = useCallback(async (selectedRange: string = dateRange) => {
+    setIsLoading(true);
+    setLoadError(null);
     try {
       const { from, to } = getRangeDates(selectedRange);
-      
-      // 1. Load vendor dashboard report metrics
-      vendorReportService.getVendorDashboard(from, to)
-        .then((data) => setMetrics(data))
-        .catch(() => {
-          setMetrics({
-            totalRevenue: 0,
-            netPayout: 0,
-            newOrders: 0,
-            completedOrders: 0,
-            completionRate: 0,
-            cancellationRate: 0,
-            alerts: [],
-          });
-        });
 
-      // 2. Load fleet / equipment status (Strict Zero-Fake-Data)
-      vendorEquipmentService.getEquipment()
-        .then((eq) => {
-          const items = eq || [];
-          const operational = items.filter((i) => !("status" in i) || (i as { status?: string }).status === "OPERATIONAL").length;
-          const maintenance = items.filter((i) => "status" in i && (i as { status?: string }).status === "MAINTENANCE").length;
-          const inspection = Math.max(0, items.length - operational - maintenance);
-          const jetskis = items.filter((i) => (i.compatibilityGroup === "JET_SKI") || i.name.toLowerCase().includes("mô tô"));
-          const boats = items.filter((i) => (i.compatibilityGroup === "SPEEDBOAT") || i.name.toLowerCase().includes("cano"));
-          setFleetStats({
-            total: items.length,
-            operational,
-            maintenance,
-            inspection,
-            jetskiReady: jetskis.filter((j) => !("status" in j) || (j as { status?: string }).status !== "MAINTENANCE").length,
-            jetskiTotal: jetskis.length,
-            boatReady: boats.filter((b) => !("status" in b) || (b as { status?: string }).status !== "MAINTENANCE").length,
-            boatTotal: boats.length,
-          });
-        })
-        .catch(() => {
-          setFleetStats({
-            total: 0,
-            operational: 0,
-            maintenance: 0,
-            inspection: 0,
-            jetskiReady: 0,
-            jetskiTotal: 0,
-            boatReady: 0,
-            boatTotal: 0,
-          });
-        });
-
-      // 3. Load review quality metrics (Strict Zero-Fake-Data)
-      reviewService.getVendorReviews(0, 50)
-        .then((res) => {
-          if (res && res.content && res.content.length > 0) {
-            const list = res.content;
-            const avg = list.reduce((sum, r) => sum + r.rating, 0) / list.length;
-            const replied = list.filter((r) => !!r.vendorReply).length;
-            setReviewStats({
-              avgRating: Math.round(avg * 10) / 10,
-              count: list.length,
-              responseRate: Math.round((replied / list.length) * 100),
-            });
-            const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-            list.forEach((r) => {
-              const s = Math.min(5, Math.max(1, Math.round(r.rating))) as 1 | 2 | 3 | 4 | 5;
-              counts[s] = (counts[s] || 0) + 1;
-            });
-            const total = list.length || 1;
-            setReviewDistribution([
-              { star: 5, count: counts[5], percentage: Math.round((counts[5] / total) * 100) },
-              { star: 4, count: counts[4], percentage: Math.round((counts[4] / total) * 100) },
-              { star: 3, count: counts[3], percentage: Math.round((counts[3] / total) * 100) },
-              { star: 2, count: counts[2] + counts[1], percentage: Math.round(((counts[2] + counts[1]) / total) * 100) },
-            ]);
-          } else {
-            setReviewStats({ avgRating: 0, count: 0, responseRate: 0 });
-            setReviewDistribution([
-              { star: 5, count: 0, percentage: 0 },
-              { star: 4, count: 0, percentage: 0 },
-              { star: 3, count: 0, percentage: 0 },
-              { star: 2, count: 0, percentage: 0 },
-            ]);
-          }
-        })
-        .catch(() => {
-          setReviewStats({ avgRating: 0, count: 0, responseRate: 0 });
-          setReviewDistribution([
-            { star: 5, count: 0, percentage: 0 },
-            { star: 4, count: 0, percentage: 0 },
-            { star: 3, count: 0, percentage: 0 },
-            { star: 2, count: 0, percentage: 0 },
-          ]);
-        });
-
-      // 4. Load promotions & disputes (Strict Zero-Fake-Data)
-      vendorPromotionService.getPromotions(0, 20)
-        .then((res) => {
-          if (res && res.content) {
-            setPromotionsList(res.content);
-            setPromotionStats({
-              activeCount: res.content.filter((p) => p.isActive).length,
-              totalCount: res.content.length,
-              usedCount: res.content.reduce((sum, p) => sum + (p.usedCount || 0), 0),
-            });
-          } else {
-            setPromotionsList([]);
-            setPromotionStats({ activeCount: 0, totalCount: 0, usedCount: 0 });
-          }
-        })
-        .catch(() => {
-          setPromotionsList([]);
-          setPromotionStats({ activeCount: 0, totalCount: 0, usedCount: 0 });
-        });
-
-      disputeService.getVendorDisputes(undefined, 0, 20)
-        .then((res) => {
-          if (res && res.content) {
-            const open = res.content.filter((d) => d.status === "UNDER_REVIEW" || d.status === "IN_PROGRESS").length;
-            const total = res.content.length;
-            setDisputeStats({
-              openCount: open,
-              totalCount: total,
-              resolvedRate: total > 0 ? Math.round(((total - open) / total) * 100) : 100,
-            });
-          } else {
-            setDisputeStats({ openCount: 0, totalCount: 0, resolvedRate: 100 });
-          }
-        })
-        .catch(() => {
-          setDisputeStats({ openCount: 0, totalCount: 0, resolvedRate: 100 });
-        });
-
-      // 5. Load orders, bookings and services (Strict Zero-Fake-Data)
-      Promise.allSettled([
-        vendorOrderService.getVendorOrders(0, 100),
-        vendorOrderService.getVendorBookings({ page: 0, size: 100 }),
+      const [
+        dashRes,
+        revRes,
+        bookRes,
+        breakdownRes,
+        eqRes,
+        reviewsRes,
+        promoRes,
+        disputeRes,
+        servicesRes,
+      ] = await Promise.allSettled([
+        vendorReportService.getVendorDashboard(from, to),
+        vendorReportService.getRevenueReport(from, to, "day"),
+        vendorReportService.getBookingReport(from, to, "day"),
+        vendorReportService.getBreakdownReport(from, to),
+        vendorEquipmentService.getEquipment(),
+        reviewService.getVendorReviews(0, 50),
+        vendorPromotionService.getPromotions(0, 20),
+        disputeService.getVendorDisputes(undefined, 0, 20),
         vendorService.getMyServices(),
-      ]).then(async ([ordersRes, bookingsRes, servicesRes]) => {
-        const subOrders = ordersRes.status === "fulfilled" ? ordersRes.value?.content || [] : [];
-        const bookingsList = bookingsRes.status === "fulfilled" ? bookingsRes.value?.content || [] : [];
-        const servicesList = servicesRes.status === "fulfilled" ? servicesRes.value || [] : [];
+      ]);
 
-        setServices(servicesList);
-        setRawBookings(bookingsList);
-        setRawSubOrders(subOrders);
+      if (
+        dashRes.status === "rejected" &&
+        revRes.status === "rejected" &&
+        breakdownRes.status === "rejected"
+      ) {
+        setLoadError("Không thể tải dữ liệu tổng quan vận hành. Vui lòng kiểm tra kết nối và thử lại.");
+      }
 
-        const serviceMap = new Map<string, string>();
-        servicesList.forEach((s) => serviceMap.set(s.id, s.name));
+      if (dashRes.status === "fulfilled" && dashRes.value) {
+        setMetrics(dashRes.value);
+      } else {
+        setMetrics(null);
+      }
 
-        const mappedOrders: UrgentOrder[] = bookingsList.length > 0
-          ? bookingsList.map((b) => {
-              const sName = serviceMap.get(b.serviceId) || "Dịch vụ biển";
-              return {
-                id: b.itemId || b.bookingId,
-                serviceName: sName,
-                customerName: "Khách đặt chỗ",
-                customerPhone: "Chưa cập nhật",
-                timeSlot: b.bookingTime ? b.bookingTime.slice(0, 5) : "08:00 - 10:00",
-                dateStr: b.bookingDate || todayStr,
-                guestCount: b.quantity || 1,
-                totalAmount: b.subtotal || (b.price * b.quantity) || 0,
-                status: b.bookingStatus === "CHECKED_IN" ? "CHECKED_IN" : b.bookingStatus === "CONFIRMED" ? "CONFIRMED" : "PENDING",
-              };
-            })
-          : subOrders.map((b) => {
-              const sName = b.serviceTitle || serviceMap.get(b.serviceId) || "Dịch vụ biển";
-              return {
-                id: b.id,
-                serviceName: sName,
-                customerName: (b.customerName && b.customerName !== "Khách đặt chỗ") ? b.customerName : "Khách đặt chỗ",
-                customerPhone: (b.customerPhone && b.customerPhone !== "Chưa cập nhật") ? b.customerPhone : "Chưa cập nhật",
-                timeSlot: b.timeSlot || "08:00 - 10:00",
-                dateStr: b.dateStr || todayStr,
-                guestCount: b.quantity || 1,
-                totalAmount: b.subtotalAmount || 0,
-                status: b.status === "CHECKED_IN" ? "CHECKED_IN" : b.status === "CONFIRMED" ? "CONFIRMED" : "PENDING",
-              };
-            });
-        setOrders(mappedOrders);
+      setRevenueItems(revRes.status === "fulfilled" && revRes.value?.items ? revRes.value.items : []);
+      setBookingItems(bookRes.status === "fulfilled" && bookRes.value?.items ? bookRes.value.items : []);
+      setBreakdown(breakdownRes.status === "fulfilled" && breakdownRes.value ? breakdownRes.value : null);
 
-        // Fetch slots for top services to construct Today's operational schedule
-        if (servicesList.length > 0) {
-          try {
-            const allSlotsPromises = servicesList.slice(0, 5).map(async (srv) => {
+      if (eqRes.status === "fulfilled") {
+        const items = eqRes.value || [];
+        const operational = items.filter((i) => !("status" in i) || (i as { status?: string }).status === "OPERATIONAL").length;
+        const maintenance = items.filter((i) => "status" in i && (i as { status?: string }).status === "MAINTENANCE").length;
+        const inspection = Math.max(0, items.length - operational - maintenance);
+        const jetskis = items.filter((i) => (i.compatibilityGroup === "JET_SKI") || i.name.toLowerCase().includes("mô tô"));
+        const boats = items.filter((i) => (i.compatibilityGroup === "SPEEDBOAT") || i.name.toLowerCase().includes("cano"));
+        setFleetStats({
+          total: items.length,
+          operational,
+          maintenance,
+          inspection,
+          jetskiReady: jetskis.filter((j) => !("status" in j) || (j as { status?: string }).status !== "MAINTENANCE").length,
+          jetskiTotal: jetskis.length,
+          boatReady: boats.filter((b) => !("status" in b) || (b as { status?: string }).status !== "MAINTENANCE").length,
+          boatTotal: boats.length,
+        });
+      } else {
+        setFleetStats({
+          total: 0, operational: 0, maintenance: 0, inspection: 0,
+          jetskiReady: 0, jetskiTotal: 0, boatReady: 0, boatTotal: 0,
+        });
+      }
+
+      if (reviewsRes.status === "fulfilled" && reviewsRes.value?.content?.length) {
+        const list = reviewsRes.value.content;
+        const avg = list.reduce((sum, r) => sum + r.rating, 0) / list.length;
+        const replied = list.filter((r) => !!r.vendorReply).length;
+        setReviewStats({
+          avgRating: Math.round(avg * 10) / 10,
+          count: list.length,
+          responseRate: Math.round((replied / list.length) * 100),
+        });
+        const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+        list.forEach((r) => {
+          const s = Math.min(5, Math.max(1, Math.round(r.rating))) as 1 | 2 | 3 | 4 | 5;
+          counts[s] = (counts[s] || 0) + 1;
+        });
+        const total = list.length || 1;
+        setReviewDistribution([
+          { star: 5, count: counts[5], percentage: Math.round((counts[5] / total) * 100) },
+          { star: 4, count: counts[4], percentage: Math.round((counts[4] / total) * 100) },
+          { star: 3, count: counts[3], percentage: Math.round((counts[3] / total) * 100) },
+          { star: 2, count: counts[2] + counts[1], percentage: Math.round(((counts[2] + counts[1]) / total) * 100) },
+        ]);
+      } else {
+        setReviewStats({ avgRating: 0, count: 0, responseRate: 0 });
+        setReviewDistribution([
+          { star: 5, count: 0, percentage: 0 },
+          { star: 4, count: 0, percentage: 0 },
+          { star: 3, count: 0, percentage: 0 },
+          { star: 2, count: 0, percentage: 0 },
+        ]);
+      }
+
+      if (promoRes.status === "fulfilled" && promoRes.value?.content) {
+        setPromotionsList(promoRes.value.content);
+        setPromotionStats({
+          activeCount: promoRes.value.content.filter((p) => p.isActive).length,
+          totalCount: promoRes.value.content.length,
+          usedCount: promoRes.value.content.reduce((sum, p) => sum + (p.usedCount || 0), 0),
+        });
+      } else {
+        setPromotionsList([]);
+        setPromotionStats({ activeCount: 0, totalCount: 0, usedCount: 0 });
+      }
+
+      if (disputeRes.status === "fulfilled" && disputeRes.value?.content) {
+        const open = disputeRes.value.content.filter((d) => d.status === "UNDER_REVIEW" || d.status === "IN_PROGRESS").length;
+        const total = disputeRes.value.content.length;
+        setDisputeStats({
+          openCount: open,
+          totalCount: total,
+          resolvedRate: total > 0 ? Math.round(((total - open) / total) * 100) : 100,
+        });
+      } else {
+        setDisputeStats({ openCount: 0, totalCount: 0, resolvedRate: 100 });
+      }
+
+      const servicesList = servicesRes.status === "fulfilled" ? servicesRes.value || [] : [];
+      setServiceCount(servicesList.length);
+
+      if (servicesList.length > 0) {
+        try {
+          const results = await Promise.all(
+            servicesList.map(async (srv) => {
               try {
                 const sSlots = await vendorService.getSlots(srv.id);
                 return { srv, slots: sSlots || [] };
               } catch {
                 return { srv, slots: [] as VendorServiceSlotDto[] };
               }
-            });
-
-            const results = await Promise.all(allSlotsPromises);
-            const operationalSlots: OperationSlot[] = [];
-
-            results.forEach(({ srv, slots: sSlots }) => {
-              const todaySlots = sSlots.filter((sl) => sl.date === todayStr);
-
-              todaySlots.forEach((sl) => {
+            }),
+          );
+          const operationalSlots: OperationSlot[] = [];
+          results.forEach(({ srv, slots: sSlots }) => {
+            sSlots
+              .filter((sl) => sl.date === todayStr)
+              .forEach((sl) => {
                 const booked = sl.bookedCount || 0;
                 const capacity = sl.capacity || srv.capacityPerSlot || 10;
                 const isFull = booked >= capacity;
-
                 operationalSlots.push({
                   id: sl.id,
                   time: sl.startTime ? `${sl.startTime.slice(0, 5)} - ${sl.endTime ? sl.endTime.slice(0, 5) : ""}` : "08:00 - 09:30",
@@ -431,16 +355,19 @@ export function Dashboard() {
                   status: isFull ? "FULL" : booked > 0 ? "RUNNING" : "UPCOMING",
                 });
               });
-            });
-
-            setSlots(operationalSlots);
-          } catch {
-            // Keep default empty slots
-          }
+          });
+          setSlots(operationalSlots);
+        } catch {
+          setSlots([]);
         }
-      });
+      } else {
+        setSlots([]);
+      }
     } catch (err) {
       console.error("Failed to load vendor dashboard:", err);
+      setLoadError("Không thể tải dữ liệu tổng quan vận hành. Vui lòng thử lại.");
+    } finally {
+      setIsLoading(false);
     }
   }, [dateRange, getRangeDates, todayStr]);
 
@@ -537,218 +464,78 @@ export function Dashboard() {
     }
   };
 
-  // Occupancy calculations per service based on active dateRange (Strict Zero-Fake-Data)
+  // Occupancy calculations per service from Backend breakdown SSOT
   const serviceOccupancies: ServiceOccupancy[] = useMemo(() => {
-    if (services.length === 0) return [];
+    const items = breakdown?.serviceBreakdown ?? [];
+    return items
+      .map((s) => ({
+        id: s.serviceId,
+        name: s.serviceName,
+        booked: Number(s.bookedSeats) || 0,
+        capacity: Number(s.totalCapacity) || 0,
+        percentage: clampOccupancyRate(Number(s.bookedSeats) || 0, Number(s.totalCapacity) || 0),
+      }))
+      .sort((a, b) => b.percentage - a.percentage);
+  }, [breakdown]);
 
-    if (dateRange === "TODAY") {
-      return services.map((s) => {
-        const relatedSlots = slots.filter((sl) => sl.title === s.name);
-        const totalBooked = relatedSlots.reduce((sum, sl) => sum + sl.booked, 0);
-        const totalCapacity = relatedSlots.reduce((sum, sl) => sum + sl.capacity, 0) || s.capacityPerSlot || 0;
-        const percentage = totalCapacity > 0 ? Math.min(100, Math.round((totalBooked / totalCapacity) * 100)) : 0;
-        return {
-          id: s.id,
-          name: s.name,
-          booked: totalBooked,
-          capacity: totalCapacity,
-          percentage,
-        };
-      }).sort((a, b) => b.percentage - a.percentage);
-    } else if (dateRange === "WEEK") {
-      const past = new Date();
-      past.setDate(past.getDate() - 6);
-      const pastStr = past.toISOString().slice(0, 10);
-      const weekBookings = rawBookings.filter((b) => b.bookingDate >= pastStr && b.bookingDate <= todayStr);
-
-      return services.map((s) => {
-        const sBookings = weekBookings.filter((b) => b.serviceId === s.id);
-        const booked = sBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
-        const relatedTodaySlots = slots.filter((sl) => sl.title === s.name);
-        const dailyCap = relatedTodaySlots.reduce((sum, sl) => sum + sl.capacity, 0) || s.capacityPerSlot || 0;
-        const totalCapacity = dailyCap * 7;
-        const percentage = totalCapacity > 0 ? Math.min(100, Math.round((booked / totalCapacity) * 100)) : 0;
-        return {
-          id: s.id,
-          name: s.name,
-          booked,
-          capacity: totalCapacity,
-          percentage,
-        };
-      }).sort((a, b) => b.percentage - a.percentage);
-    } else {
-      // MONTH
-      const firstDayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-      const monthBookings = rawBookings.filter((b) => b.bookingDate >= firstDayStr && b.bookingDate <= todayStr);
-
-      return services.map((s) => {
-        const sBookings = monthBookings.filter((b) => b.serviceId === s.id);
-        const booked = sBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
-        const relatedTodaySlots = slots.filter((sl) => sl.title === s.name);
-        const dailyCap = relatedTodaySlots.reduce((sum, sl) => sum + sl.capacity, 0) || s.capacityPerSlot || 0;
-        const totalCapacity = dailyCap * 30;
-        const percentage = totalCapacity > 0 ? Math.min(100, Math.round((booked / totalCapacity) * 100)) : 0;
-        return {
-          id: s.id,
-          name: s.name,
-          booked,
-          capacity: totalCapacity,
-          percentage,
-        };
-      }).sort((a, b) => b.percentage - a.percentage);
-    }
-  }, [services, slots, dateRange, rawBookings, todayStr]);
-
-  // Overall Today Capacity & Checked-in metrics (Strict Zero-Fake-Data)
-  const { totalBookedToday, totalCapacityToday, overallOccupancyRate, checkedInTodayCount, pendingCheckinTodayCount } = useMemo(() => {
-    const booked = slots.reduce((sum, s) => sum + s.booked, 0);
-    const capacity = slots.reduce((sum, s) => sum + s.capacity, 0);
-    const rate = capacity > 0 ? Math.round((booked / capacity) * 100) : 0;
-    const checkedIn = orders.filter((o) => o.status === "CHECKED_IN").reduce((sum, o) => sum + o.guestCount, 0);
-    const pending = Math.max(0, booked - checkedIn);
-    return {
-      totalBookedToday: booked,
-      totalCapacityToday: capacity,
-      overallOccupancyRate: rate,
-      checkedInTodayCount: checkedIn,
-      pendingCheckinTodayCount: pending,
-    };
-  }, [slots, orders]);
-
-  // Customer metrics adapted to the active dateRange filter (Strict Zero-Fake-Data)
+  // Customer & capacity metrics adapted cleanly to the active period (same period numerator & denominator)
   const customerMetrics = useMemo(() => {
-    if (dateRange === "TODAY") {
-      const orderCount = orders.filter((o) => o.dateStr.includes(todayStr) || o.dateStr.includes("Hôm nay")).length;
-      return {
-        title: "Lượt khách hôm nay",
-        totalBooked: totalBookedToday,
-        totalCapacity: totalCapacityToday,
-        occupancyRate: overallOccupancyRate,
-        checkedIn: checkedInTodayCount,
-        pending: pendingCheckinTodayCount,
-        orderCount,
-      };
-    } else if (dateRange === "WEEK") {
-      const past = new Date();
-      past.setDate(past.getDate() - 6);
-      const pastStr = past.toISOString().slice(0, 10);
-      const weekBookings = rawBookings.filter((b) => b.bookingDate >= pastStr && b.bookingDate <= todayStr);
-      const booked = weekBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
-      const capacity = slots.reduce((sum, s) => sum + s.capacity, 0);
-      const rate = capacity > 0 ? Math.round((booked / capacity) * 100) : 0;
-      const checkedIn = weekBookings.filter((b) => b.bookingStatus === "CHECKED_IN").reduce((sum, b) => sum + (b.quantity || 1), 0);
-      const pending = Math.max(0, booked - checkedIn);
-      const orderCount = metrics?.newOrders ?? weekBookings.length;
-      return {
-        title: "Lượt khách 7 ngày qua",
-        totalBooked: booked,
-        totalCapacity: capacity,
-        occupancyRate: rate,
-        checkedIn,
-        pending,
-        orderCount,
-      };
-    } else {
-      // MONTH
-      const firstDayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-      const monthBookings = rawBookings.filter((b) => b.bookingDate >= firstDayStr && b.bookingDate <= todayStr);
-      const booked = monthBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
-      const capacity = slots.reduce((sum, s) => sum + s.capacity, 0);
-      const rate = capacity > 0 ? Math.round((booked / capacity) * 100) : 0;
-      const checkedIn = monthBookings.filter((b) => b.bookingStatus === "CHECKED_IN").reduce((sum, b) => sum + (b.quantity || 1), 0);
-      const pending = Math.max(0, booked - checkedIn);
-      const orderCount = metrics?.newOrders ?? monthBookings.length;
-      return {
-        title: "Lượt khách tháng này",
-        totalBooked: booked,
-        totalCapacity: capacity,
-        occupancyRate: rate,
-        checkedIn,
-        pending,
-        orderCount,
-      };
-    }
-  }, [dateRange, totalBookedToday, totalCapacityToday, overallOccupancyRate, checkedInTodayCount, pendingCheckinTodayCount, orders, rawBookings, todayStr, metrics, slots]);
-
-  // Financial breakdown values (Strict Zero-Fake-Data)
-  const financialSummary = useMemo(() => {
-    const PAID_SUB_STATUSES = new Set([
-      "CONFIRMED",
-      "CHECKED_IN",
-      "IN_PROGRESS",
-      "COMPLETED",
-      "NO_SHOW",
-    ]);
-
-    const rangeStartStr =
+    const title =
       dateRange === "TODAY"
-        ? todayStr
+        ? "Lượt khách hôm nay"
         : dateRange === "WEEK"
-        ? (() => {
-            const past = new Date();
-            past.setDate(past.getDate() - 6);
-            return past.toISOString().slice(0, 10);
-          })()
-        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
+          ? "Lượt khách 7 ngày qua"
+          : "Lượt khách tháng này";
 
-    const rangeBookings = rawBookings.filter(
-      (b) => b.bookingDate >= rangeStartStr && b.bookingDate <= todayStr
+    const fallbackBooked = slots.reduce((sum, s) => sum + s.booked, 0);
+    const fallbackCap = slots.reduce((sum, s) => sum + s.capacity, 0);
+
+    const totalBooked = breakdown?.summary.totalBookedSeats ?? (dateRange === "TODAY" ? fallbackBooked : 0);
+    const totalCapacity = breakdown?.summary.totalCapacity ?? (dateRange === "TODAY" ? fallbackCap : 0);
+    const occupancyRate = clampOccupancyRate(totalBooked, totalCapacity);
+    const checkedIn = breakdown?.summary.checkedInCount ?? 0;
+    const pending = Math.max(0, totalBooked - checkedIn);
+    const orderCount = metrics?.newOrders ?? breakdown?.summary.paidOrderCount ?? 0;
+
+    return {
+      title,
+      totalBooked,
+      totalCapacity,
+      occupancyRate,
+      checkedIn,
+      pending,
+      orderCount,
+    };
+  }, [dateRange, breakdown, slots, metrics]);
+
+  // Financial breakdown strictly reconciled from Backend Report SSOT (0 VND discrepancy)
+  const financialSummary = useMemo(() => {
+    const revSum = revenueItems.reduce(
+      (acc, r) => ({
+        cash: acc.cash + (Number(r.collectedCash) || 0),
+        net: acc.net + (Number(r.netVendorPayout) || 0),
+        commission: acc.commission + (Number(r.platformCommission) || 0),
+        paidOrders: acc.paidOrders + (Number(r.orderCount) || 0),
+      }),
+      { cash: 0, net: 0, commission: 0, paidOrders: 0 },
     );
 
-    const paidRangeSubOrders = rawSubOrders.filter((so) => {
-      if (!PAID_SUB_STATUSES.has(so.status)) return false;
-      const payStatus = (so.paymentStatus || "").toUpperCase();
-      if (payStatus === "UNPAID" || payStatus === "PENDING") return false;
-      const d = (so.bookingDate || so.createdAt?.slice(0, 10) || "");
-      return Boolean(d) && d >= rangeStartStr && d <= todayStr;
-    });
-
-    const subGross = paidRangeSubOrders.reduce(
-      (sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0),
-      0
+    const gross = Math.round(
+      breakdown?.summary.collectedCash ?? (revenueItems.length > 0 ? revSum.cash : Number(metrics?.totalRevenue) || 0),
     );
-    const subCommission = paidRangeSubOrders.reduce(
-      (sum, so) => sum + Number(so.commissionAmount ?? 0),
-      0
+    const net = Math.round(
+      breakdown?.summary.netPayout ?? (revenueItems.length > 0 ? revSum.net : Number(metrics?.netPayout) || 0),
     );
-    const subNet = paidRangeSubOrders.reduce(
-      (sum, so) =>
-        sum +
-        (so.vendorPayoutAmount != null
-          ? Number(so.vendorPayoutAmount)
-          : Math.max(0, Number(so.finalAmount ?? so.subtotalAmount ?? 0) - Number(so.commissionAmount ?? 0))),
-      0
+    const platformFee = Math.round(
+      breakdown?.summary.platformCommission ?? (revenueItems.length > 0 ? revSum.commission : Math.max(0, gross - net)),
     );
-
-    const hasMonthMetrics =
-      dateRange === "MONTH" &&
-      metrics?.totalRevenue != null &&
-      metrics.netPayout != null &&
-      (metrics.totalRevenue > 0 || metrics.netPayout > 0);
-
-    const gross = hasMonthMetrics ? metrics.totalRevenue : subGross;
-    const net = hasMonthMetrics ? metrics.netPayout : subNet;
-    const platformFee = hasMonthMetrics
-      ? Math.max(0, gross - net)
-      : subCommission > 0
-      ? subCommission
-      : Math.max(0, gross - net);
     const commissionRatePct =
       gross > 0 && platformFee > 0 ? Math.round((platformFee / gross) * 1000) / 10 : 0;
 
-    const completed =
-      dateRange === "MONTH" && metrics?.completedOrders != null
-        ? metrics.completedOrders
-        : paidRangeSubOrders.filter((so) => so.status === "COMPLETED" || so.status === "CHECKED_IN").length;
-    const completionRate =
-      completed === 0
-        ? 0
-        : dateRange === "MONTH" && metrics?.completionRate != null
-        ? metrics.completionRate
-        : rangeBookings.length > 0
-        ? Math.round((completed / rangeBookings.length) * 100)
-        : 0;
-    const aov = completed > 0 ? Math.round(gross / completed) : 0;
+    const paidOrders = breakdown?.summary.paidOrderCount ?? revSum.paidOrders;
+    const completed = Number(metrics?.completedOrders ?? paidOrders) || 0;
+    const completionRate = Number(metrics?.completionRate) || 0;
+    const aov = paidOrders > 0 ? Math.round(gross / paidOrders) : completed > 0 ? Math.round(gross / completed) : 0;
     return {
       net,
       gross,
@@ -758,7 +545,7 @@ export function Dashboard() {
       completionRate,
       aov,
     };
-  }, [metrics, rawBookings, rawSubOrders, dateRange, todayStr]);
+  }, [breakdown, revenueItems, metrics]);
 
   // Operational slot breakdown
   const slotSummary = useMemo(() => {
@@ -773,202 +560,79 @@ export function Dashboard() {
     };
   }, [slots]);
 
-  // Dynamic revenue trend data matching the selected dateRange (Strict paid sub-orders, zero fallback)
-  const revenueTrendData = useMemo(() => {
-    const PAID_SUB_STATUSES = new Set([
-      "CONFIRMED",
-      "CHECKED_IN",
-      "IN_PROGRESS",
-      "COMPLETED",
-      "NO_SHOW",
-    ]);
-    const paidSubs = rawSubOrders.filter((so) => {
-      if (!PAID_SUB_STATUSES.has(so.status)) return false;
-      const payStatus = (so.paymentStatus || "").toUpperCase();
-      return payStatus !== "UNPAID" && payStatus !== "PENDING";
-    });
-
-    if (dateRange === "TODAY") {
-      const timeSlots = ["08:30", "11:00", "14:00", "14:30", "15:00", "17:00"];
-      const todaySubs = paidSubs.filter(
-        (so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === todayStr,
-      );
-
-      return timeSlots.map((slotTime) => {
-        const slotAmt = todaySubs
-          .filter((so) => (so.bookingTime || so.timeSlot || "").startsWith(slotTime))
-          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
-
-        return {
-          label: slotTime,
-          date: todayStr,
-          amount: Math.round(slotAmt),
-        };
-      });
-    } else if (dateRange === "WEEK") {
-      const days: { label: string; date: string; amount: number }[] = [];
-      const now = new Date();
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - i);
-        const label = d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
-        const iso = d.toISOString().slice(0, 10);
-        const dayAmt = paidSubs
-          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === iso)
-          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
-
-        days.push({
-          label,
-          date: iso,
-          amount: Math.round(dayAmt),
-        });
-      }
-      return days;
-    } else {
-      const days: { label: string; date: string; amount: number }[] = [];
-      const now = new Date();
-      const currentDay = now.getDate();
-
-      for (let dayNum = 1; dayNum <= currentDay; dayNum += 2) {
-        const d = new Date(now.getFullYear(), now.getMonth(), dayNum);
-        const label = d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
-        const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-
-        const dayAmt = paidSubs
-          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === iso)
-          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
-
-        days.push({
-          label,
-          date: iso,
-          amount: Math.round(dayAmt),
-        });
-      }
-
-      const lastLabel = now.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
-      if (!days.some((d) => d.label === lastLabel)) {
-        const dayAmt = paidSubs
-          .filter((so) => (so.bookingDate || so.createdAt?.slice(0, 10)) === todayStr)
-          .reduce((sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0), 0);
-        days.push({
-          label: lastLabel,
-          date: todayStr,
-          amount: Math.round(dayAmt),
-        });
-      }
-
-      return days;
-    }
-  }, [dateRange, rawSubOrders, todayStr]);
-
-  // Volume Trend Data (Orders & Guest Count) mapped to the time intervals (Strict Zero-Fake-Data)
-  const volumeTrendData = useMemo(() => {
-    return revenueTrendData.map((d) => {
-      const matchingBookings = rawBookings.filter((b) =>
-        dateRange === "TODAY" ? b.bookingTime?.startsWith(d.label) : b.bookingDate === d.date
-      );
-      const guestCount = matchingBookings.reduce((sum, b) => sum + (b.quantity || 1), 0);
-      const orderCount = matchingBookings.length;
-      return {
-        label: d.label,
-        date: d.date,
-        guestCount,
-        orderCount,
-      };
-    });
-  }, [revenueTrendData, rawBookings, dateRange]);
-
-  // Hourly Pier Capacity Breakdown (Strict Zero-Fake-Data)
+  // Hourly slot capacity derived from real backend slots or minute-accurate bucket helper
   const hourlyCapacityData = useMemo(() => {
-    const timeBlocks = [
-      { slot: "07:00", label: "07:00 - 08:30" },
-      { slot: "08:30", label: "08:30 - 10:00" },
-      { slot: "10:00", label: "10:00 - 11:30" },
-      { slot: "13:30", label: "13:30 - 15:00" },
-      { slot: "15:00", label: "15:00 - 16:30" },
-      { slot: "16:30", label: "16:30 - 18:00" },
-    ];
+    const source = breakdown?.hourlySlots?.length
+      ? breakdown.hourlySlots
+      : bucketHourlyCapacity(slots);
+    return source.map((h) => ({
+      slot: h.slotTime,
+      label: h.label,
+      booked: Number(h.bookedSeats) || 0,
+      capacity: Number(h.capacity) || 0,
+      rate: clampOccupancyRate(Number(h.bookedSeats) || 0, Number(h.capacity) || 0),
+      orders: Number(h.orders) || 0,
+      revenue: Math.round(Number(h.revenue) || 0),
+    }));
+  }, [breakdown, slots]);
 
-    return timeBlocks.map((b) => {
-      const relevantSlots = slots.filter((sl) => {
-        const startHour = sl.time ? parseInt(sl.time.slice(0, 2), 10) : 9;
-        if (b.slot === "07:00" && startHour < 9) return true;
-        if (b.slot === "08:30" && startHour >= 8.5 && startHour < 10) return true;
-        if (b.slot === "10:00" && startHour >= 10 && startHour < 12) return true;
-        if (b.slot === "13:30" && startHour >= 13 && startHour < 15) return true;
-        if (b.slot === "15:00" && startHour >= 15 && startHour < 16.5) return true;
-        if (b.slot === "16:30" && startHour >= 16.5) return true;
-        return false;
-      });
+  // Continuous daily trend for WEEK / MONTH (never skipping even days) & real departure slots for TODAY
+  const continuousTrend = useMemo(() => {
+    if (dateRange === "TODAY") return [];
+    return buildContinuousDailyTrend(revenueItems, bookingItems, getRangeDates(dateRange));
+  }, [dateRange, revenueItems, bookingItems, getRangeDates]);
 
-      const booked = relevantSlots.reduce((sum, s) => sum + s.booked, 0);
-      const cap = relevantSlots.reduce((sum, s) => sum + s.capacity, 0);
-      const rate = cap > 0 ? Math.min(100, Math.round((booked / cap) * 100)) : 0;
+  const revenueTrendData = useMemo(() => {
+    if (dateRange === "TODAY") {
+      return hourlyCapacityData.map((h) => ({
+        label: h.slot,
+        date: todayStr,
+        amount: h.revenue,
+      }));
+    }
+    return continuousTrend.map((pt) => ({
+      label: pt.label,
+      date: pt.date,
+      amount: pt.revenue,
+    }));
+  }, [dateRange, hourlyCapacityData, continuousTrend, todayStr]);
 
+  // Volume Trend Data (Orders & Guest Count) matching exact active intervals
+  const volumeTrendData = useMemo(() => {
+    if (dateRange === "TODAY") {
+      return hourlyCapacityData.map((h) => ({
+        label: h.slot,
+        date: todayStr,
+        guestCount: h.booked,
+        orderCount: h.orders,
+      }));
+    }
+    return continuousTrend.map((pt) => ({
+      label: pt.label,
+      date: pt.date,
+      guestCount: pt.paidOrders,
+      orderCount: pt.totalOrders,
+    }));
+  }, [dateRange, hourlyCapacityData, continuousTrend, todayStr]);
+
+  // Service Revenue Share Breakdown strictly from Backend breakdown SSOT (0 VND discrepancy)
+  const serviceRevenueShare = useMemo(() => {
+    const items = breakdown?.serviceBreakdown ?? [];
+    if (items.length === 0) return [];
+    const colors = ["#0ea5e9", "#10b981", "#f59e0b", "#06b6d4", "#f97316"];
+    const totalRev = items.reduce((sum, s) => sum + (Number(s.revenue) || 0), 0);
+
+    return items.map((s, idx) => {
+      const rev = Math.round(Number(s.revenue) || 0);
       return {
-        slot: b.slot,
-        label: b.label,
-        booked,
-        capacity: cap,
-        rate,
+        id: s.serviceId,
+        name: cleanServiceName(s.serviceName),
+        revenue: rev,
+        percentage: totalRev > 0 ? Math.round((rev / totalRev) * 100) : 0,
+        color: colors[idx % colors.length],
       };
     });
-  }, [slots]);
-
-  // Service Revenue Share Breakdown (Strict paid sub-orders in selected dateRange, zero fallback)
-  const serviceRevenueShare = useMemo(() => {
-    if (services.length === 0) return [];
-    const colors = ["#0ea5e9", "#10b981", "#f59e0b", "#06b6d4", "#f97316"];
-    const PAID_SUB_STATUSES = new Set([
-      "CONFIRMED",
-      "CHECKED_IN",
-      "IN_PROGRESS",
-      "COMPLETED",
-      "NO_SHOW",
-    ]);
-
-    const rangeStartStr =
-      dateRange === "TODAY"
-        ? todayStr
-        : dateRange === "WEEK"
-        ? (() => {
-            const past = new Date();
-            past.setDate(past.getDate() - 6);
-            return past.toISOString().slice(0, 10);
-          })()
-        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
-
-    const paidRangeSubs = rawSubOrders.filter((so) => {
-      if (!PAID_SUB_STATUSES.has(so.status)) return false;
-      const payStatus = (so.paymentStatus || "").toUpperCase();
-      if (payStatus === "UNPAID" || payStatus === "PENDING") return false;
-      const d = so.bookingDate || so.createdAt?.slice(0, 10) || "";
-      return Boolean(d) && d >= rangeStartStr && d <= todayStr;
-    });
-
-    const srvRevs = services
-      .map((s) => {
-        const sSubs = paidRangeSubs.filter((so) => so.serviceId === s.id);
-        const rev = sSubs.reduce(
-          (sum, so) => sum + Number(so.finalAmount ?? so.subtotalAmount ?? 0),
-          0,
-        );
-        return {
-          id: s.id,
-          name: cleanServiceName(s.name),
-          revenue: Math.round(rev),
-        };
-      })
-      .sort((a, b) => b.revenue - a.revenue);
-
-    const totalRev = srvRevs.reduce((sum, s) => sum + s.revenue, 0);
-
-    return srvRevs.map((s, idx) => ({
-      ...s,
-      percentage: totalRev > 0 ? Math.round((s.revenue / totalRev) * 100) : 0,
-      color: colors[idx % colors.length],
-    }));
-  }, [services, rawSubOrders, dateRange, todayStr, cleanServiceName]);
+  }, [breakdown, cleanServiceName]);
 
   const totalServiceRevenue = useMemo(() => {
     return serviceRevenueShare.reduce((sum, s) => sum + s.revenue, 0);
@@ -1423,6 +1087,24 @@ export function Dashboard() {
 
   return (
     <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-6 py-4 flex flex-col gap-4 text-slate-900">
+      {loadError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadDashboardData(dateRange)}
+            className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* 1. Enterprise Operations Control Tower: Unified Overview Deck */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden shrink-0">
@@ -1523,10 +1205,14 @@ export function Dashboard() {
               </div>
 
               <div className="mt-1">
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 tracking-tight flex items-baseline gap-1">
-                  <span><AnimatedNumber value={financialSummary.net} /></span>
-                  <span className="text-xs font-sans font-normal text-slate-500">đ</span>
-                </div>
+                {isLoading ? (
+                  <div className="h-8 w-36 rounded-lg bg-slate-200/80 animate-pulse" />
+                ) : (
+                  <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 tracking-tight flex items-baseline gap-1">
+                    <span><AnimatedNumber value={financialSummary.net} /></span>
+                    <span className="text-xs font-sans font-normal text-slate-500">đ</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1794,7 +1480,11 @@ export function Dashboard() {
             </div>
 
             <div className="mt-3 w-full">
-              <EChartBox option={mainChartOption} className="w-full h-[240px]" />
+              {isLoading ? (
+                <div className="w-full h-[240px] rounded-xl bg-slate-100 animate-pulse" />
+              ) : (
+                <EChartBox option={mainChartOption} className="w-full h-[240px]" />
+              )}
             </div>
           </div>
         </div>
@@ -1947,7 +1637,7 @@ export function Dashboard() {
           </div>
 
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-mono shrink-0">
-            <span>Tổng số: {services.length} dịch vụ</span>
+            <span>Tổng số: {serviceCount} dịch vụ</span>
             <span className="text-sky-700 hover:text-sky-800 font-semibold font-sans cursor-pointer hover:underline" onClick={() => navigate('/vendor/services')}>
               Quản lý danh mục →
             </span>

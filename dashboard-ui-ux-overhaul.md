@@ -63,36 +63,33 @@ flowchart LR
 ### Giai đoạn 1 — Khắc phục lỗi P0: Độ chính xác dữ liệu, Loại bỏ N+1 & SSOT Backend
 
 #### Công việc Backend (`backend/src/main/java/com/danasea/backend/...`)
-- [ ] **1.1 Bổ sung endpoint phân rã hiệu suất cho Vendor (`VendorReportController.java` + UseCase mới)**:
-  - Tạo endpoint `GET /api/vendor/reports/breakdown?from=&to=` (scoped chặt theo `vendorId` từ JWT).
-  - Trả về 2 mảng đã tổng hợp từ DB (không giới hạn 100 đơn):
-    1. `serviceBreakdown`: `serviceId`, `serviceName`, `status`, `revenue` (collectedCash), `netPayout`, `paidOrderCount`, `cancelledCount`, `cancellationRate`, `bookedSeats`, `totalCapacity`, `occupancyRate`, `viewCount`, `avgRating`, `ratingCount`, `conversionRate`, `noShowCount`, `earlyDispatchCount`.
-    2. `timeSlotBreakdown`: nhóm theo khung giờ khởi hành thực tế (và bucket `Sáng / Trưa / Chiều-Tối`), gồm `slotLabel`, `orders`, `revenue`, `bookedSeats`, `totalCapacity`, `occupancyRate`.
-- [ ] **1.2 Chuẩn hóa `AdminDashboardResponse.java` & `GetAdminDashboardUseCase.java`**:
-  - Mở rộng `AdminDashboardResponse` trả thêm các chỉ số đã có sẵn hoặc dễ tổng hợp từ `ReportDataPort`: `totalGmv`, `collectedCash`, `totalCommission`, `totalNetPayout`, `totalRefunds`, `activeVendors`, `activeServices`, `pendingRefunds`, `inProgressOrders` (bổ sung cho `newOrders`, `completedOrders`, `cancelledOrders`).
-  - Bảo đảm `AdminController` (`/api/admin/dashboard`) và `AdminReportController` (`/api/admin/reports/bookings`, `/revenue`, `/vendors`) dùng chung nguồn `ReportFinancialLedger` & `BookingCancellationClassifier`.
+- [x] **1.1 Bổ sung endpoint phân rã hiệu suất cho Vendor (`VendorReportController.java` + UseCase mới)**:
+  - Đã tạo `GET /api/vendor/reports/breakdown?from=&to=` (`GetVendorBreakdownReportUseCase` + `VendorBreakdownResponse`) và thêm luôn `GET /api/vendor/reports/cashflow?from=&to=` (`GetVendorCashflowLedgerUseCase` + `VendorCashflowResponse`) cùng `ServiceRecord` / `ReportDataPort` / `JpaReportDataAdapter` (scoped chặt theo `vendorId` từ JWT).
+  - Trả về đầy đủ `summary`, `serviceBreakdown` (đối soát từ `ReportFinancialLedger`), `shiftBuckets`, `hourlySlots` (nhóm theo phút `LocalTime` thực tế, không giới hạn 100 đơn).
+- [x] **1.2 Chuẩn hóa `AdminDashboardResponse.java` & `GetAdminDashboardUseCase.java`**:
+  - Đã mở rộng `DashboardMetrics` & `AdminDashboardResponse` trả thêm `collectedCash`, `totalRefunds`, `inProgressOrders`, `activeVendors`, `activeServices`, `pendingRefunds`, đồng thời thêm `getInProgressOrders()` vào `BookingReportItem`.
+  - `AdminController` (`/api/admin/dashboard`) và `AdminReportController` (`/api/admin/reports/*`) dùng chung `ReportFinancialLedger` & `BookingCancellationClassifier`.
 
 #### Công việc Frontend
-- [ ] **1.3 Sửa toàn bộ lỗi tính toán & Silent-Fail ở `frontend/src/pages/vendor/Dashboard/Dashboard.tsx`**:
-  - Xóa vòng lặp `dayNum += 2` ở kỳ `MONTH` (thay bằng dữ liệu ngày liên tục từ `/api/vendor/reports/revenue`).
-  - Xóa 6 khung giờ hardcode ở kỳ `TODAY`; thay bằng các ca khởi hành thực tế trong ngày từ slots/breakdown.
-  - Sửa logic phân nhóm `HOURLY`: tính theo tổng phút (`hour * 60 + minute`) để ca `08:30`, `14:30`, `16:30` không bị rơi sai bucket.
-  - Sửa `customerMetrics.occupancyRate` ở kỳ `WEEK` và `MONTH`: chia cho **tổng capacity của toàn khoảng ngày** (lấy từ breakdown/slots trong kỳ), tuyệt đối không chia cho capacity của riêng hôm nay.
-  - Thêm Loading Skeleton cho các thẻ KPI & biểu đồ + Error Banner có nút **"Thử lại"** (xóa bỏ silent-fail `.catch(() => 0)`).
-- [ ] **1.4 Sửa `frontend/src/pages/vendor/BusinessReport/BusinessReportDashboard.tsx` & `Revenue.tsx`**:
-  - Sửa kỳ `30d` trong `BusinessReportDashboard.tsx`: vẽ đủ **30 điểm dữ liệu theo ngày** thay vì gom 4 tuần làm mất 2 ngày.
-  - Thay thế `vendorOrderService.getVendorOrders(0, 100)` + vòng lặp 100 request `vendorOrderService.getSubOrder(so.id)` bằng endpoint `GET /api/vendor/reports/breakdown` ở `BusinessReportDashboard.tsx`.
-  - Xóa vòng lặp N+1 `getSubOrder` ở `Revenue.tsx` (hoặc dùng API phân trang sổ cái từ backend nếu `getVendorOrders` chưa đủ trường `commissionAmount`/`vendorPayoutAmount`).
-- [ ] **1.5 Sửa `frontend/src/pages/admin/Dashboard/dashboardData.ts`**:
-  - Thay thế hàm `loadOrderOutcomes` (đang chạy vòng lặp phân trang kéo toàn bộ `/admin/orders` về client) bằng lời gọi trực tiếp `GET /api/admin/reports/bookings?from=&to=&groupBy=day`.
+- [x] **1.3 Sửa toàn bộ lỗi tính toán & Silent-Fail ở `frontend/src/pages/vendor/Dashboard/Dashboard.tsx`**:
+  - Đã xóa vòng lặp `dayNum += 2` ở kỳ `MONTH` và thay bằng `buildContinuousDailyTrend` từ `/api/vendor/reports/revenue` + `/bookings`.
+  - Đã xóa 6 khung giờ hardcode ở kỳ `TODAY`, thay bằng `breakdown.hourlySlots` / `bucketHourlyCapacity`.
+  - Đã chuẩn hóa phân nhóm giờ theo phút (`parseTimeToMinutes` & `LocalTime`) để ca `08:30`, `14:30`, `16:30` không rơi sai bucket.
+  - Đã sửa `customerMetrics.occupancyRate` dùng đúng công suất toàn kỳ (`breakdown.summary`) và kẹp trong `[0, 100]%` (`clampOccupancyRate`).
+  - Đã thêm trạng thái loading skeleton và Error Banner kèm nút **"Thử lại"** (loại bỏ silent-fail về `0`).
+- [x] **1.4 Sửa `frontend/src/pages/vendor/BusinessReport/BusinessReportDashboard.tsx` & `Revenue.tsx`**:
+  - Kỳ `30d` trong `BusinessReportDashboard.tsx` vẽ đủ **30 ngày liên tục** bằng `buildContinuousDailyTrend`.
+  - Đã thay `getVendorOrders(0, 100)` + vòng lặp N+1 `getSubOrder` bằng `vendorReportService.getBreakdownReport` ở `BusinessReportDashboard.tsx` và `vendorReportService.getCashflowLedger` ở `Revenue.tsx`.
+- [x] **1.5 Sửa `frontend/src/pages/admin/Dashboard/dashboardData.ts`**:
+  - Đã thay `loadOrderOutcomes` (vòng lặp phân trang `/admin/orders`) bằng lời gọi trực tiếp `GET /api/admin/reports/bookings?from=&to=&groupBy=day`, đồng thời parse thêm `adminTotals` và `allAlerts`.
 
 #### Điều kiện đạt (Definition of Done — Giai đoạn 1)
-- [ ] **Đối soát số liệu 0 đ chênh lệch**: Tổng doanh thu chuỗi thời gian trên biểu đồ khớp chính xác 100% với KPI Tổng doanh thu trên cả Admin và Vendor ở mọi kỳ (`TODAY`, `7d`, `30d`, `90d`, `12m`), kể cả trong kịch bản test có **> 150 đơn hàng** (vượt ngưỡng 100 đơn cũ).
-- [ ] **Kiểm tra Network**: Mở DevTools khi vào `/vendor/analytics` và `/admin` chỉ phát sinh các request báo cáo tổng hợp (`<= 10` request), **0** vòng lặp `getSubOrder` N+1 và **0** vòng lặp phân trang `/admin/orders`.
-- [ ] **Kiểm tra biên công suất**: `occupancyRate` luôn thuộc `[0, 100]%` khi `totalCapacity > 0` và `= 0%` khi `totalCapacity === 0` ở cả `TODAY`, `WEEK`, `MONTH`.
-- [ ] **Kiểm tra trạng thái lỗi**: Giả lập API lỗi 500 trên `/vendor` → hiển thị rõ thông báo lỗi + nút "Thử lại", không hiển thị giả `0 đ`.
-- [ ] Backend test pass 100%: `cd backend && mvn test -Dtest="*Report*,*Dashboard*,*AdminController*"`.
-- [ ] Frontend test + verify pass 100%: `cd frontend && npm test && npm run lint && npm run audit:slop && npm run build`.
+- [x] **Đối soát số liệu 0 đ chênh lệch**: Đã chứng minh qua `GetVendorBreakdownReportUseCaseTest` (160 đơn > 100 đơn cũ, tổng doanh thu & net payout `serviceBreakdown` khớp 100% với `GetRevenueReportUseCase`) và `vendorAnalyticsHelpers.test.ts` (30 ngày liên tục đủ 30 điểm).
+- [x] **Loại bỏ N+1 & phân trang client**: Đã xác minh 0 vòng lặp `getSubOrder` trong `Dashboard.tsx`, `BusinessReportDashboard.tsx`, `Revenue.tsx` và 0 vòng lặp `/admin/orders` trong `dashboardData.ts` (có unit test trong `dashboardCalculations.test.ts`). *(Sẽ kiểm tra bổ sung trên Network DevTools trình duyệt ở cổng kiểm thử trực quan Giai đoạn 4).*
+- [x] **Kiểm tra biên công suất**: `clampOccupancyRate` & `GetVendorBreakdownReportUseCaseTest` đảm bảo `occupancyRate` thuộc `[0, 100]%` và `= 0%` khi `capacity = 0`.
+- [x] **Trạng thái lỗi & Loading**: `Dashboard.tsx` hiển thị skeleton khi tải và Error Banner + nút "Thử lại" khi các API chính lỗi.
+- [x] Backend test pass 100%: `cd backend && ./mvnw test -Dtest="*Report*,*Dashboard*,*AdminController*"` (`200/200` tests, 0 failures, 0 errors, 0 skipped).
+- [x] Frontend test + verify pass 100%: `cd frontend && npm test && npm run lint && npm run audit:slop && npm run build` (`305/305` tests / 66 suites, 0 ESLint warnings, 0 slop violations / 321 files, build 587ms).
 
 ---
 

@@ -53,6 +53,88 @@ export interface BookingReportResponseDto {
   timeRange: { from: string; to: string };
 }
 
+export interface VendorBreakdownSummaryDto {
+  totalGmv: number;
+  collectedCash: number;
+  platformCommission: number;
+  refunds: number;
+  netPayout: number;
+  totalBookedSeats: number;
+  totalCapacity: number;
+  overallOccupancyRate: number;
+  checkedInCount: number;
+  noShowCount: number;
+  paidOrderCount: number;
+  cancelledOrderCount: number;
+}
+
+export interface ServiceBreakdownItemDto {
+  serviceId: string;
+  serviceName: string;
+  status: string;
+  revenue: number;
+  netPayout: number;
+  paidOrderCount: number;
+  cancelledCount: number;
+  cancellationRate: number;
+  bookedSeats: number;
+  totalCapacity: number;
+  occupancyRate: number;
+  viewCount: number;
+  avgRating: number | null;
+  ratingCount: number;
+  conversionRate: number;
+  noShowCount: number;
+}
+
+export interface ShiftBucketItemDto {
+  id: string;
+  shortLabel: string;
+  rangeLabel: string;
+  orders: number;
+  revenue: number;
+  sharePercent: number;
+}
+
+export interface HourlySlotItemDto {
+  slotTime: string;
+  label: string;
+  bookedSeats: number;
+  capacity: number;
+  occupancyRate: number;
+  orders: number;
+  revenue: number;
+}
+
+export interface VendorBreakdownResponseDto {
+  summary: VendorBreakdownSummaryDto;
+  serviceBreakdown: ServiceBreakdownItemDto[];
+  shiftBuckets: ShiftBucketItemDto[];
+  hourlySlots: HourlySlotItemDto[];
+  timeRange: { from: string; to: string };
+}
+
+export interface VendorCashflowItemDto {
+  id: string;
+  subOrderCode: string;
+  serviceId: string | null;
+  serviceName: string;
+  bookingDate: string;
+  createdAt: string | null;
+  quantity: number;
+  grossAmount: number;
+  commissionRate: number;
+  commissionAmount: number;
+  netAmount: number;
+  cashStatus: 'AVAILABLE' | 'ESCROW' | 'REFUNDED';
+  orderStatus: string;
+}
+
+export interface VendorCashflowResponseDto {
+  items: VendorCashflowItemDto[];
+  timeRange: { from: string; to: string };
+}
+
 export const vendorReportService = {
   /**
    * GET /api/vendor/dashboard?from=&to=
@@ -81,6 +163,26 @@ export const vendorReportService = {
   async getBookingReport(from: string, to: string, groupBy = 'day'): Promise<BookingReportResponseDto> {
     const response = await apiClient.get<BookingReportResponseDto>('/vendor/reports/bookings', {
       params: { from, to, groupBy },
+    });
+    return response.data;
+  },
+
+  /**
+   * GET /api/vendor/reports/breakdown
+   */
+  async getBreakdownReport(from: string, to: string): Promise<VendorBreakdownResponseDto> {
+    const response = await apiClient.get<VendorBreakdownResponseDto>('/vendor/reports/breakdown', {
+      params: { from, to },
+    });
+    return response.data;
+  },
+
+  /**
+   * GET /api/vendor/reports/cashflow
+   */
+  async getCashflowLedger(from: string, to: string): Promise<VendorCashflowResponseDto> {
+    const response = await apiClient.get<VendorCashflowResponseDto>('/vendor/reports/cashflow', {
+      params: { from, to },
     });
     return response.data;
   },
