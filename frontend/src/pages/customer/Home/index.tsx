@@ -219,7 +219,7 @@ export function Home() {
 
   // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
   const featuredActivities: ActivityCardData[] = useMemo(() => {
-    return liveServices.map((s) => {
+    return liveServices.slice(0, 8).map((s) => {
       const durationMin = getServiceDurationMinutes(s.id);
       const matchedFs = activeFlashSales.find(
         (fs) => String(fs.serviceId) === String(s.id)
@@ -506,7 +506,7 @@ export function Home() {
           <div
             ref={searchRef}
             data-ui="search-deck"
-            className="hidden md:block animate-hero-4 w-full max-w-4xl bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.25)] border border-white/40 transition-all duration-300 relative z-30"
+            className="hidden md:block animate-hero-4 w-full max-w-4xl bg-white rounded-2xl p-2 pl-3 sm:pl-4 pr-2 sm:pr-2.5 shadow-2xl border border-slate-200/90 transition-colors relative z-30"
           >
             <div className="flex items-center relative">
               {/* 1. Destination / Điểm đến */}
@@ -515,18 +515,16 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('region')}
                   aria-expanded={activeDropdown === 'region'}
-                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-colors text-left cursor-pointer ${
                     activeDropdown === 'region'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : activeDropdown !== null
-                      ? 'opacity-75 hover:opacity-100 hover:bg-white/15'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
                     {t.hero.search.destination}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5">
                     {selectedRegions.length > 0
                       ? selectedRegions.join(', ')
                       : t.hero.search.destinationEmpty}
@@ -589,7 +587,7 @@ export function Home() {
               </div>
 
               {/* Inset Divider */}
-              <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
+              <div className="h-8 w-px bg-slate-200 shrink-0 mx-0.5" />
 
               {/* 2. Date / Ngày trải nghiệm */}
               <div className="relative flex-1 min-w-0">
@@ -597,18 +595,16 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('date')}
                   aria-expanded={activeDropdown === 'date'}
-                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-colors text-left cursor-pointer ${
                     activeDropdown === 'date'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : activeDropdown !== null
-                      ? 'opacity-75 hover:opacity-100 hover:bg-white/15'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
                     {t.hero.search.date}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
                     {selectedDate || t.hero.search.dateEmpty}
                   </span>
                 </button>
@@ -698,7 +694,7 @@ export function Home() {
               </div>
 
               {/* Inset Divider */}
-              <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
+              <div className="h-8 w-px bg-slate-200 shrink-0 mx-0.5" />
 
               {/* 3. Time Window / Khung giờ */}
               <div className="relative flex-1 min-w-0">
@@ -706,18 +702,16 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('time')}
                   aria-expanded={activeDropdown === 'time'}
-                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-colors text-left cursor-pointer ${
                     activeDropdown === 'time'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : activeDropdown !== null
-                      ? 'opacity-75 hover:opacity-100 hover:bg-white/15'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
                     {t.hero.search.time}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs tabular-nums">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
                     {selectedTime || t.hero.search.timeEmpty}
                   </span>
                 </button>
@@ -769,7 +763,7 @@ export function Home() {
               </div>
 
               {/* Inset Divider */}
-              <div className="h-8 w-[1px] bg-white/30 shrink-0 mx-0.5" />
+              <div className="h-8 w-px bg-slate-200 shrink-0 mx-0.5" />
 
               {/* 4. Guests / Số khách */}
               <div className="relative flex-1 min-w-0">
@@ -777,18 +771,16 @@ export function Home() {
                   type="button"
                   onClick={() => toggleDropdown('guests')}
                   aria-expanded={activeDropdown === 'guests'}
-                  className={`w-full flex flex-col justify-center px-4 py-2.5 rounded-xl transition-all text-left cursor-pointer ${
+                  className={`w-full flex flex-col justify-center px-4 py-2 rounded-xl transition-colors text-left cursor-pointer ${
                     activeDropdown === 'guests'
-                      ? 'bg-white/30 ring-1 ring-white/60 text-white shadow-xs'
-                      : activeDropdown !== null
-                      ? 'opacity-75 hover:opacity-100 hover:bg-white/15'
-                      : 'hover:bg-white/15'
+                      ? 'bg-slate-100 ring-1 ring-slate-300 text-slate-900'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-xs font-semibold text-white/90 block drop-shadow-xs truncate">
+                  <span className="text-[11px] font-bold text-slate-500 block truncate">
                     {t.hero.search.guests}
                   </span>
-                  <span className="text-sm font-bold text-white truncate block mt-0.5 drop-shadow-xs">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5">
                     {guests}{' '}
                     {language === 'en' ? (guests === 1 ? 'guest' : 'guests') : 'khách'}
                   </span>
@@ -869,18 +861,18 @@ export function Home() {
             <button
               type="button"
               onClick={() => setIsMobileSearchOpen(true)}
-              className="w-full h-14 bg-white/20 hover:bg-white/25 backdrop-blur-xl rounded-2xl border border-white/40 px-3.5 flex items-center justify-between gap-3 text-left transition-transform active:scale-[0.98] cursor-pointer shadow-xs"
+              className="w-full h-14 bg-white hover:bg-slate-50 rounded-2xl border border-slate-200/90 px-3.5 flex items-center justify-between gap-3 text-left transition-transform active:scale-[0.98] cursor-pointer shadow-lg"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Search className="w-5 h-5 shrink-0" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-white truncate">
+                  <div className="text-xs font-bold text-slate-900 truncate">
                     {language === 'en' ? 'Where on Da Nang Coast?' : 'Khám phá biển Đà Nẵng ở đâu?'}
                   </div>
-                  <div className="text-[11px] text-white/80 truncate flex items-center gap-1.5 mt-0.5">
-                    <span className="font-semibold text-white">
+                  <div className="text-[11px] text-slate-600 truncate flex items-center gap-1.5 mt-0.5">
+                    <span className="font-semibold text-slate-800">
                       {selectedRegions.join(', ') || t.hero.search.destinationEmpty}
                     </span>
                     <span>•</span>
@@ -900,7 +892,7 @@ export function Home() {
                   </div>
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-xl border border-white/30 text-white flex items-center justify-center shrink-0 bg-white/15">
+              <div className="w-9 h-9 rounded-xl border border-slate-200 text-slate-700 flex items-center justify-center shrink-0 bg-slate-100">
                 <SlidersHorizontal className="w-4 h-4 shrink-0" />
               </div>
             </button>

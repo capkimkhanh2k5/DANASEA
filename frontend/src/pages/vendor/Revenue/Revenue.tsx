@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { vendorSettlementService } from '../../../services/vendorSettlementService';
+import { vendorPayoutService } from '../../../services/vendorPayoutService';
 import { vendorProfileService, type VendorProfileDto } from '../../../services/vendorProfileService';
 import { vendorOrderService } from '../../../services/vendorOrderService';
 import { vendorService } from '../../../services/vendorService';
 import { vendorReportService } from '../../../services/vendorReportService';
-import { getAuthoritativeCustomer } from '../../../data/demoCustomerMap';
-import type { VendorSubOrderDto, VendorBookingItemDto } from '../../../types/vendorOrder';
+import type { VendorSubOrderDto } from '../../../types/vendorOrder';
 import { 
   Printer, 
   Download, 
@@ -85,11 +85,12 @@ export function Revenue() {
 
   // Raw DB data
   const [orders, setOrders] = useState<VendorSubOrderDto[]>([]);
-  const [bookingItems, setBookingItems] = useState<VendorBookingItemDto[]>([]);
+  const [eligibleBalance, setEligibleBalance] = useState(0);
   const [serviceNames, setServiceNames] = useState<Map<string, string>>(new Map());
   const [settlementPeriods, setSettlementPeriods] = useState<SettlementPeriod[]>([]);
   const [vendorProfile, setVendorProfile] = useState<VendorProfileDto | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     vendorProfileService.getProfile().then((p) => {
@@ -100,24 +101,41 @@ export function Revenue() {
   // Fetch live orders & settlements from DB
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const [ordersRes, bookingsRes, settleRes, servicesRes] = await Promise.allSettled([
+      const [ordersRes, eligibleRes, settleRes, servicesRes] = await Promise.allSettled([
         vendorOrderService.getVendorOrders(0, 100),
-        vendorOrderService.getVendorBookings({ page: 0, size: 100 }),
+        vendorPayoutService.getEligibleSettlements(),
         vendorSettlementService.getSettlements({ size: 20 }),
         vendorService.getMyServices(),
       ]);
 
-      if (ordersRes.status === 'fulfilled' && ordersRes.value?.content && ordersRes.value.content.length > 0) {
-        setOrders(ordersRes.value.content);
+      if (ordersRes.status === 'rejected' && settleRes.status === 'rejected') {
+        setLoadError('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra kết nối và thử lại.');
+      }
+
+      if (ordersRes.status === 'fulfilled' && ordersRes.value?.content?.length) {
+        const rawOrders = ordersRes.value.content;
+        const details = await Promise.allSettled(
+          rawOrders.map((so) => vendorOrderService.getSubOrder(so.id))
+        );
+        const enriched = rawOrders.map((so, idx) => {
+          const detail = details[idx];
+          return detail?.status === 'fulfilled' && detail.value ? { ...so, ...detail.value } : so;
+        });
+        setOrders(enriched);
       } else {
         setOrders([]);
       }
 
-      if (bookingsRes.status === 'fulfilled' && bookingsRes.value?.content) {
-        setBookingItems(bookingsRes.value.content);
+      if (eligibleRes.status === 'fulfilled') {
+        const totalEligible = (eligibleRes.value || []).reduce(
+          (acc, c) => acc + (Number(c.remainingEligibleBalance) || 0),
+          0
+        );
+        setEligibleBalance(totalEligible);
       } else {
-        setBookingItems([]);
+        setEligibleBalance(0);
       }
 
       if (servicesRes.status === 'fulfilled' && servicesRes.value) {
@@ -144,7 +162,7 @@ export function Revenue() {
         setSettlementPeriods([]);
       }
     } catch {
-      // Keep empty lists
+      setLoadError('Đã xảy ra lỗi khi tải dữ liệu doanh thu.');
     } finally {
       setIsLoading(false);
     }
@@ -154,72 +172,60 @@ export function Revenue() {
     loadData();
   }, [loadData]);
 
-  // Map sub_orders or booking_items to live cashflow transactions
+  useEffect(() => {
+    if (!showPrintModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPrintModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPrintModal]);
+
+  // Only count paid sub-orders (DAN-23) and use eligible-settlements for withdrawable balance (DAN-01)
   const transactions: CashflowTransaction[] = useMemo(() => {
-    // 1. If we have sub_orders, use them
-    if (orders.length > 0) {
-      return orders.map((o) => {
+    const PAID_ORDER_STATUSES = new Set(['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW']);
+    const REFUND_ORDER_STATUSES = new Set(['REFUNDED', 'PARTIALLY_REFUNDED']);
+
+    return orders
+      .filter((o) => {
+        const payStatus = (o.paymentStatus || '').toUpperCase();
+        if (REFUND_ORDER_STATUSES.has(o.status)) return true;
+        if (!PAID_ORDER_STATUSES.has(o.status)) return false;
+        if (payStatus && payStatus !== 'PAID') return false;
+        return true;
+      })
+      .map((o) => {
         const gross = Number(o.finalAmount ?? o.subtotalAmount ?? (o.unitPrice * (o.quantity || 1))) || 0;
-        const commission = Math.round(gross * 0.1);
-        const net = gross - commission;
-        const createdDate = o.checkedInAt ? new Date(o.checkedInAt) : new Date();
+        const rate = o.commissionRate != null ? Number(o.commissionRate) / 100 : 0.1;
+        const commission = o.commissionAmount != null ? Number(o.commissionAmount) : Math.round(gross * rate);
+        const net = o.vendorPayoutAmount != null ? Number(o.vendorPayoutAmount) : gross - commission;
+        const dateSource = o.createdAt || o.checkedInAt || o.bookingDate;
+        const createdDate = dateSource ? new Date(dateSource) : new Date();
 
         let cashStatus: CashflowTransaction['status'] = 'ESCROW';
-        if (o.status === 'CHECKED_IN' || o.status === 'COMPLETED') {
+        if (o.status === 'CHECKED_IN' || o.status === 'COMPLETED' || o.status === 'NO_SHOW') {
           cashStatus = 'AVAILABLE';
-        } else if (o.status === 'CANCELLED' || o.status === 'REFUNDED') {
+        } else if (REFUND_ORDER_STATUSES.has(o.status)) {
           cashStatus = 'REFUNDED';
         }
 
         return {
           id: o.id,
-          code: `#${formatDisplayCode(o.id, 'SUB')}`,
-          dateStr: o.checkedInAt ? o.checkedInAt.slice(0, 10) : 'Hôm nay',
+          code: `#${formatDisplayCode(o.subOrderCode || o.id, 'SUB')}`,
+          dateStr: (o.bookingDate || (dateSource ? dateSource.slice(0, 10) : '—')),
           timestamp: createdDate.getTime(),
-          serviceName: serviceNames.get(o.serviceId) || 'Dịch vụ trải nghiệm biển',
-          customerName: (o.customerName && o.customerName !== 'Khách đặt chỗ') ? o.customerName : getAuthoritativeCustomer(o.id).name,
+          serviceName: o.serviceName || serviceNames.get(o.serviceId) || 'Dịch vụ trải nghiệm biển',
+          customerName: o.customerName || 'Khách đặt chỗ',
           quantity: o.quantity || 1,
           grossAmount: gross,
-          commissionRate: 0.1,
+          commissionRate: rate,
           commissionAmount: commission,
           netAmount: net,
           status: cashStatus,
           orderStatus: o.status,
         };
       });
-    }
-
-    // 2. Authoritative Fallback: map real booking_items from PostgreSQL (/api/vendor/bookings)
-    return bookingItems.map((b) => {
-      const gross = Number(b.subtotal ?? b.price) || 0;
-      const commission = Math.round(gross * 0.1);
-      const net = gross - commission;
-      const parsedDate = b.createdAt ? new Date(b.createdAt) : (b.bookingDate ? new Date(b.bookingDate) : new Date());
-
-      let cashStatus: CashflowTransaction['status'] = 'ESCROW';
-      if (b.bookingStatus === 'CONFIRMED' || b.bookingStatus === 'CHECKED_IN') {
-        cashStatus = 'AVAILABLE';
-      } else if (b.bookingStatus === 'CANCELLED' || b.bookingStatus === 'REJECTED') {
-        cashStatus = 'REFUNDED';
-      }
-
-      return {
-        id: b.itemId || b.bookingId,
-        code: `#VE-${formatDisplayCode(b.itemId || b.bookingId, 'SUB').replace(/^SUB-/, '')}`,
-        dateStr: b.bookingDate || (b.createdAt ? b.createdAt.slice(0, 10) : 'Hôm nay'),
-        timestamp: parsedDate.getTime(),
-        serviceName: serviceNames.get(b.serviceId) || 'Dịch vụ trải nghiệm biển',
-        customerName: getAuthoritativeCustomer(b.itemId || b.bookingId).name,
-        quantity: b.quantity || 1,
-        grossAmount: gross,
-        commissionRate: 0.1,
-        commissionAmount: commission,
-        netAmount: net,
-        status: cashStatus,
-        orderStatus: b.bookingStatus,
-      };
-    });
-  }, [orders, bookingItems, serviceNames]);
+  }, [orders, serviceNames]);
 
   // Filter transactions by time range
   const timeFilteredTransactions = useMemo(() => {
@@ -237,16 +243,11 @@ export function Revenue() {
     });
   }, [transactions, timeRange]);
 
-  // Aggregate financial metrics based on selected time range
   const metrics = useMemo(() => {
     const valid = timeFilteredTransactions.filter((t) => t.status !== 'REFUNDED');
     const gross = valid.reduce((acc, t) => acc + t.grossAmount, 0);
     const net = valid.reduce((acc, t) => acc + t.netAmount, 0);
     const commission = valid.reduce((acc, t) => acc + t.commissionAmount, 0);
-
-    const available = timeFilteredTransactions
-      .filter((t) => t.status === 'AVAILABLE')
-      .reduce((acc, t) => acc + t.netAmount, 0);
 
     const inEscrow = timeFilteredTransactions
       .filter((t) => t.status === 'ESCROW')
@@ -256,10 +257,10 @@ export function Revenue() {
       gross,
       net,
       commission,
-      available,
+      available: eligibleBalance,
       inEscrow,
     };
-  }, [timeFilteredTransactions]);
+  }, [timeFilteredTransactions, eligibleBalance]);
 
   // Filtered table rows based on activeTab and searchQuery
   const filteredRows = useMemo(() => {
@@ -366,7 +367,7 @@ export function Revenue() {
                       setTimeRange(r.id);
                       setCurrentPage(1);
                     }}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                       timeRange === r.id
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
                         : 'hover:text-slate-900'
@@ -441,7 +442,7 @@ export function Revenue() {
               }}
               tabs={[
                 { id: 'ALL', label: 'Tất cả dòng tiền', count: timeFilteredTransactions.length },
-                { id: 'AVAILABLE', label: 'Khả dụng (Đã soát vé)', count: countAvailable },
+                { id: 'AVAILABLE', label: 'Đã phục vụ (Chờ đối soát)', count: countAvailable },
                 { id: 'ESCROW', label: 'Đang ký quỹ (Chờ chạy)', count: countEscrow },
                 { id: 'REFUNDED', label: 'Đã hoàn tiền', count: countRefunded },
                 { id: 'SETTLEMENTS', label: 'Kỳ đối soát định kỳ', count: settlementPeriods.length },
@@ -485,7 +486,7 @@ export function Revenue() {
                     toast.success('Đã làm mới sổ cái dòng tiền!');
                   }}
                   className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer shrink-0"
-                  title="Làm mới sổ cái"
+                  aria-label="Làm mới sổ cái"
                 >
                   <RotateCcw className="w-4 h-4 text-slate-600" />
                 </button>
@@ -508,45 +509,57 @@ export function Revenue() {
                   <tbody className="divide-y divide-slate-100 text-slate-700">
                     {isLoading ? (
                       Array.from({ length: 4 }).map((_, idx) => (
-                        <tr key={`sk-${idx}`} className="animate-pulse">
-                          <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200 rounded" /></td>
-                          <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200 rounded" /></td>
-                          <td className="py-4 px-4"><div className="h-4 w-40 bg-slate-200 rounded" /></td>
-                          <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200 rounded ml-auto" /></td>
-                          <td className="py-4 px-4 text-right"><div className="h-4 w-20 bg-slate-200 rounded ml-auto" /></td>
-                          <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200 rounded ml-auto" /></td>
-                          <td className="py-4 px-4 text-center"><div className="h-6 w-20 bg-slate-200 rounded-full mx-auto" /></td>
+                        <tr key={`sk-${idx}`}>
+                          <td className="py-4 px-4"><div className="h-4 w-20 bg-slate-200/80 rounded" /></td>
+                          <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200/80 rounded" /></td>
+                          <td className="py-4 px-4"><div className="h-4 w-40 bg-slate-200/80 rounded" /></td>
+                          <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200/80 rounded ml-auto" /></td>
+                          <td className="py-4 px-4 text-right"><div className="h-4 w-20 bg-slate-200/80 rounded ml-auto" /></td>
+                          <td className="py-4 px-4 text-right"><div className="h-4 w-24 bg-slate-200/80 rounded ml-auto" /></td>
+                          <td className="py-4 px-4 text-center"><div className="h-6 w-20 bg-slate-200/80 rounded-full mx-auto" /></td>
                         </tr>
                       ))
+                    ) : loadError ? (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center">
+                          <div className="flex flex-col items-center justify-center gap-3 max-w-sm mx-auto">
+                            <AlertCircle className="w-7 h-7 text-rose-500 stroke-[1.5]" />
+                            <p className="text-sm font-medium text-slate-700">{loadError}</p>
+                            <AtlasButton variant="outline" size="sm" onClick={loadData}>
+                              Thử lại
+                            </AtlasButton>
+                          </div>
+                        </td>
+                      </tr>
                     ) : paginatedRows.length > 0 ? (
                       paginatedRows.map((tx) => (
                         <tr key={tx.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-4 px-4 font-mono font-semibold text-slate-900 text-xs">
                             {tx.code}
                           </td>
-                          <td className="py-4 px-4 text-slate-500 font-mono text-xs">
+                          <td className="py-4 px-4 text-slate-600 tabular-nums text-xs">
                             {tx.dateStr}
                           </td>
                           <td className="py-4 px-4">
                             <div className="flex flex-col">
                               <span className="font-semibold text-slate-900 text-sm">{tx.serviceName}</span>
-                              <span className="text-xs text-slate-400 mt-0.5">
+                              <span className="text-xs text-slate-600 mt-0.5">
                                 {tx.customerName} • {tx.quantity} vé
                               </span>
                             </div>
                           </td>
-                          <td className="py-4 px-4 text-right font-mono font-medium text-slate-900 tabular-nums">
+                          <td className="py-4 px-4 text-right font-medium text-slate-900 tabular-nums">
                             +{tx.grossAmount.toLocaleString('vi-VN')} đ
                           </td>
-                          <td className="py-4 px-4 text-right font-mono text-rose-600 tabular-nums text-xs">
+                          <td className="py-4 px-4 text-right text-rose-600 tabular-nums text-xs">
                             -{tx.commissionAmount.toLocaleString('vi-VN')} đ
                           </td>
-                          <td className="py-4 px-4 text-right font-mono font-bold text-slate-900 tabular-nums">
+                          <td className="py-4 px-4 text-right font-bold text-slate-900 tabular-nums">
                             +{tx.netAmount.toLocaleString('vi-VN')} đ
                           </td>
                           <td className="py-4 px-4 text-center">
                             {tx.status === 'AVAILABLE' && (
-                              <AtlasBadge label="Khả dụng rút" variant="success" dot />
+                              <AtlasBadge label="Đã phục vụ" variant="success" dot />
                             )}
                             {tx.status === 'ESCROW' && (
                               <AtlasBadge label="Đang ký quỹ" variant="warning" dot />
@@ -648,15 +661,20 @@ export function Revenue() {
 
       {/* Print Statement Modal */}
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 flex flex-col gap-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200/80">
               <h3 className="text-base font-bold text-slate-900">
                 Biên bản đối soát & Quyết toán tài chính
               </h3>
               <button
                 onClick={() => setShowPrintModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Đóng biên bản"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -665,7 +683,7 @@ export function Revenue() {
             <SettlementStatementDocument
               cycle={{
                 code: settlementPeriods[0]?.code || '#SET-CURRENT',
-                dateRange: settlementPeriods[0]?.dateRange || '2026-11-01 – 2026-11-30',
+                dateRange: settlementPeriods[0]?.dateRange || new Date().toISOString().slice(0, 10),
                 grossAmount: metrics.gross,
                 commissionAmount: metrics.commission,
                 netAmount: metrics.net,

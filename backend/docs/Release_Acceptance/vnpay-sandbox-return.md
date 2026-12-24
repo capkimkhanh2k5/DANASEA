@@ -14,6 +14,8 @@ Không trộn hai hàng. Thiếu URL, URL thật, cổng mạng chỉ định ri
 
 - Dùng `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` của Merchant Sandbox tương ứng. Chỉ cấp secret cho Backend.
 - `VNPAY_RETURN_URL` trỏ về `/payment/vnpay-return` trên origin frontend. Dùng HTTPS trên web nhóm. Compose production có thể lấy origin từ `APP_PAYMENT_PUBLIC_BASE_URL`.
+- Trên bản triển khai `docker-compose.prod.yml` (`SPRING_PROFILES_ACTIVE=prod`), biến `APP_VNPAY_SANDBOX_RETURN_ENABLED` mặc định được Compose truyền là `true` để phục vụ demo VNPay Sandbox (vẫn chỉ kích hoạt khi khớp chính xác cặp URL Sandbox trong `VNPaySandboxConfig`, và có thể tắt bất cứ lúc nào bằng cách đặt `APP_VNPAY_SANDBOX_RETURN_ENABLED=false`).
+- Lưu ý với tài khoản VNPay Sandbox tự đăng ký qua link dev (`/devreg/`): VNPay không hỗ trợ API `querydr`/`refund`, không cấp trang Merchant Admin và không hỗ trợ tự cấu hình IPN URL (IPN do VNPay cấu hình trực tiếp cho tích hợp chính thức). Do đó, xác minh Return URL đã ký là bắt buộc trên môi trường Sandbox.
 - Với phiên Customer, GET `/api/payments/sandbox/vnpay/return` trả về trạng thái bật hoặc tắt. Đây không phải kết quả thanh toán.
 
 Backend đối chiếu chữ ký của yêu cầu gốc đã lưu và Return, khóa Payment/Order rồi gọi luồng xử lý IPN hiện có cho cả giao dịch thành công (`00/00`) lẫn giao dịch thất bại đã được VNPay ký (`vnp_TransactionStatus=02`) để giải phóng attempt và cho phép khách đổi cổng thanh toán. Đơn đến muộn dùng luồng ghi nhận yêu cầu hoàn theo từng dịch vụ con. Booking, doanh thu và quyết toán dùng chung dữ liệu mô phỏng của đồ án. Không thực chi từ báo cáo mô phỏng.

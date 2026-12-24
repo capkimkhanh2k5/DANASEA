@@ -15,7 +15,6 @@ import {
   User,
   CheckCheck,
   Clock,
-  Globe,
   LogOut,
   CalendarCheck,
   ChevronRight,
@@ -465,7 +464,26 @@ export function Header() {
         </nav>
         
         {/* Right Controls Deck - Consolidated Account Dropdown */}
-        <div className="relative shrink-0" ref={accountMenuRef}>
+        <div className="relative flex shrink-0 items-center gap-1 sm:gap-3" ref={accountMenuRef}>
+          <div
+            role="group"
+            aria-label={language === 'en' ? 'Language' : 'Ngôn ngữ'}
+            className="flex rounded-full border border-[#cddfed] bg-white p-0.5"
+          >
+            {(['vi', 'en'] as const).map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                aria-pressed={language === lang}
+                onClick={() => handleSelectLanguage(lang)}
+                className={`h-7 w-7 sm:w-8 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                  language === lang ? 'bg-[#101c27] text-white' : 'text-[#104944] hover:bg-slate-100'
+                }`}
+              >
+                {lang.toUpperCase()}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={handleToggleAccountMenu}
@@ -675,40 +693,6 @@ export function Header() {
                         <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
                       </div>
                     </button>
-                  </div>
-
-                  {/* Language Switcher Row */}
-                  <div className="px-2.5 py-1.5 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-slate-600">
-                      <Globe className="w-3.5 h-3.5 text-slate-500" />
-                      <span className="text-xs font-medium">
-                        {language === 'en' ? 'Language' : 'Ngôn ngữ'}
-                      </span>
-                    </div>
-                    <div className="flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectLanguage('vi')}
-                        className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
-                          language === 'vi'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        VI
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectLanguage('en')}
-                        className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
-                          language === 'en'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        EN
-                      </button>
-                    </div>
                   </div>
 
                   {/* Logout Row if Authenticated */}
