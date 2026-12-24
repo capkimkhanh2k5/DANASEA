@@ -342,3 +342,170 @@ describe('Admin Dashboard Operations — Settlements & Payout Requests Aggregati
   });
 });
 
+describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi-Alert & Delta Comparison', () => {
+  test('getDateRange(90) generates exactly 90 inclusive calendar days', () => {
+    const fixedNow = new Date('2026-11-14T10:00:00+07:00');
+    const range = getDateRange(90, fixedNow);
+    assert.equal(range.to, '2026-11-14');
+    assert.equal(range.from, '2026-08-17');
+  });
+
+  test('workloadGroups exposes all 6 operational queues including pending refunds sorted by SLA urgency', async () => {
+    const { workloadGroups } = await import('../dashboardModel.ts');
+    assert.equal(workloadGroups.length, 6);
+    const keys = workloadGroups.map(g => g.key);
+    assert.ok(keys.includes('disputes'));
+    assert.ok(keys.includes('refunds'));
+    assert.ok(keys.includes('services'));
+    assert.ok(keys.includes('vendors'));
+    assert.ok(keys.includes('roleApplications'));
+    assert.ok(keys.includes('settlements'));
+    assert.equal(workloadGroups[0].priority, 1);
+    assert.equal(workloadGroups[1].priority, 1);
+  });
+
+  test('aggregateCancellationReasons maps RefundReason enums to Vietnamese and merges unknown counts sorted desc', async () => {
+    const { aggregateCancellationReasons } = await import('../dashboardModel.ts');
+    const reasons = aggregateCancellationReasons([
+      {
+        periodKey: '2026-11-08',
+        totalOrders: 20,
+        completedOrders: 10,
+        cancelledOrders: 10,
+        cancellationReasonBreakdown: {
+          WEATHER: 5,
+          VENDOR_FAULT: 2,
+          CUSTOMER_CANCEL: 1,
+        },
+      },
+      {
+        periodKey: '2026-11-09',
+        totalOrders: 10,
+        completedOrders: 6,
+        cancelledOrders: 4,
+        cancellationReasonBreakdown: {
+          WEATHER: 2,
+          DISPUTE: 1,
+        },
+      },
+    ]);
+
+    assert.equal(reasons.length, 5);
+    assert.equal(reasons[0].reasonCode, 'WEATHER');
+    assert.equal(reasons[0].count, 7);
+    assert.equal(reasons[0].sharePercent, 50);
+    assert.equal(reasons[0].label, 'Thời tiết xấu / Sóng lớn');
+    const unknownEntry = reasons.find(r => r.reasonCode === 'UNKNOWN');
+    assert.ok(unknownEntry);
+    assert.equal(unknownEntry.count, 3);
+  });
+
+  test('loadAdminDashboard fetches previousRevenue, cancellationReasons, all 3 alert types, and extended topVendors metrics', async () => {
+    const { loadAdminDashboard } = await import('../dashboardData.ts');
+    const { summarizeRevenueComparison } = await import('../dashboardModel.ts');
+
+    const mockGet = async (path: string, config?: { params?: Record<string, string | number> }) => {
+      if (path === '/admin/reports/revenue') {
+        if (config?.params?.from === '2026-11-01') {
+          return {
+            data: {
+              items: [
+                { periodKey: '2026-11-01', collectedCash: 5000000, gmv: 5000000, platformCommission: 500000, refunds: 200000 },
+              ],
+            },
+          };
+        }
+        return {
+          data: {
+            items: [
+              { periodKey: '2026-11-08', collectedCash: 8000000, gmv: 8000000, platformCommission: 800000, refunds: 100000 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/bookings') {
+        return {
+          data: {
+            items: [
+              {
+                periodKey: '2026-11-08',
+                totalOrders: 10,
+                completedOrders: 7,
+                cancelledOrders: 3,
+                cancellationReasonBreakdown: { WEATHER: 2, VENDOR_FAULT: 1 },
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/vendors') {
+        return {
+          data: {
+            items: [
+              {
+                vendorId: 'v-1',
+                businessName: 'Danabeach Club',
+                badgeTier: 'TOP_RATED',
+                revenue: 8000000,
+                netPayout: 7200000,
+                totalOrders: 10,
+                completedOrders: 7,
+                cancelledOrders: 3,
+                cancellationRate: 30,
+                slotOccupancyRate: 96,
+                rating: 4.6,
+                ratingCount: 15,
+                severity: 'WARNING',
+                issues: ['HIGH_CANCELLATION', 'OVERLOADED', 'BADGE_AT_RISK'],
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/dashboard') {
+        return {
+          data: {
+            collectedCash: 8000000,
+            totalRefunds: 100000,
+            inProgressOrders: 0,
+            activeVendors: 5,
+            activeServices: 18,
+            pendingRefunds: 1,
+            vendorBadgeDistribution: { TOP_RATED: 2, VERIFIED: 2, NONE: 1 },
+            alerts: [
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'HIGH_CANCELLATION', severity: 'CRITICAL', message: 'Hủy 30%', metricValue: 30 },
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'OVERLOADED', severity: 'WARNING', message: 'Lấp đầy 96%', metricValue: 96 },
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'BADGE_AT_RISK', severity: 'WARNING', message: 'Điểm 4.6', metricValue: 4.6 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/services') {
+        return { data: [] };
+      }
+      return { data: { content: [], totalElements: 0 } };
+    };
+
+    const data = await loadAdminDashboard(
+      mockGet as Parameters<typeof loadAdminDashboard>[0],
+      { from: '2026-11-08', to: '2026-11-14' },
+      new AbortController().signal,
+    );
+
+    assert.equal(data.previousRevenue?.length, 1);
+    const cmp = summarizeRevenueComparison(data.revenue ?? [], data.previousRevenue);
+    assert.equal(cmp.current.gmv, 8000000);
+    assert.equal(cmp.previous?.gmv, 5000000);
+    assert.equal(cmp.current.payout, 7100000);
+    assert.equal(cmp.previous?.payout, 4300000);
+
+    assert.equal(data.cancellationReasons?.length, 2);
+    assert.equal(data.cancellationReasons?.[0].reasonCode, 'WEATHER');
+    assert.equal(data.allAlerts?.length, 3);
+    assert.equal(data.badgeRiskAlerts?.length, 1);
+    assert.equal(data.topVendors?.[0].slotOccupancyRate, 96);
+    assert.equal(data.topVendors?.[0].cancellationRate, 30);
+    assert.equal(data.topVendors?.[0].severity, 'WARNING');
+  });
+});
+

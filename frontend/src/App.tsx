@@ -49,6 +49,7 @@ const VendorCopilotPage = lazy(() => import("./pages/vendor/Copilot/VendorCopilo
 
 // Admin Phase 5
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard/AdminDashboard").then((m) => ({ default: m.AdminDashboard })));
+const AdminReports = lazy(() => import("./pages/admin/Reports/AdminReports").then((m) => ({ default: m.AdminReports })));
 const AdminCopilot = lazy(() => import("./pages/admin/Copilot/AdminCopilot").then((m) => ({ default: m.AdminCopilot })));
 const Users = lazy(() => import("./pages/admin/Users/Users").then((m) => ({ default: m.Users })));
 const VendorApproval = lazy(() => import("./pages/admin/VendorApproval/VendorApproval").then((m) => ({ default: m.VendorApproval })));
@@ -139,6 +140,7 @@ function App() {
           {/* QUẢN TRỊ VIÊN */}
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<AdminDashboard />} />
+            <Route path="reports" element={<AdminReports />} />
             <Route path="copilot" element={<AdminCopilot />} />
           <Route path="knowledge/:docId" element={<KnowledgeDocumentPage role="admin" />} />
           <Route path="sop/:slug" element={<KnowledgeDocumentPage role="admin" />} />

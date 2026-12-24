@@ -14,7 +14,16 @@ import type { AdminOrderSummaryResponse } from './adminOrder';
 
 // --- Backend Contract Types ---
 
-export type AlertIssueType = 'HIGH_CANCELLATION' | 'OVERLOADED' | string;
+export type AdminReportGroupBy = 'day' | 'week' | 'quarter' | 'year';
+export type AdminExportReportType = 'revenue' | 'bookings' | 'vendors';
+
+export type AlertIssueType =
+  | 'HIGH_CANCELLATION'
+  | 'OVERLOADED'
+  | 'BADGE_AT_RISK'
+  | 'LOW_RATING'
+  | 'UNDERPERFORMING'
+  | string;
 export type AlertSeverity = 'HEALTHY' | 'INFO' | 'WARNING' | 'CRITICAL' | string;
 
 export interface ReportAlertDto {
@@ -29,11 +38,18 @@ export interface ReportAlertDto {
 export interface AdminDashboardResponse {
   status: string;
   totalRevenue: number;     // Gross Merchandise Value (GMV) across all bookings
-  netPayout: number;        // Platform Commission / Sàn thực thu
+  netPayout: number;        // Platform Commission / Sàn thực thu (legacy field)
+  collectedCash?: number;
+  totalRefunds?: number;
   newOrders: number;        // Total bookings in the time period
   completedOrders: number;  // Completed bookings
+  inProgressOrders?: number;
+  activeVendors?: number;
+  activeServices?: number;
+  pendingRefunds?: number;
   completionRate: number;   // Completed rate (%)
   cancellationRate: number; // Cancellation rate (%)
+  vendorBadgeDistribution?: Record<string, number>;
   alerts: ReportAlertDto[]; // Real-time anomaly alerts
 }
 
@@ -61,6 +77,8 @@ export interface BookingReportItem {
   totalOrders: number;
   completedOrders: number;
   cancelledOrders: number;
+  inProgressOrders?: number;
+  unknownCancellationCount?: number;
   cancellationReasonBreakdown: Record<string, number>;
 }
 
@@ -75,6 +93,7 @@ export interface BookingReportResponse {
 export interface VendorPerformanceItem {
   vendorId: string;
   businessName: string;
+  badgeTier?: 'NONE' | 'VERIFIED' | 'TOP_RATED';
   revenue: number;
   netPayout: number;
   totalOrders: number;
@@ -107,7 +126,7 @@ export interface AdminDashboardQueryParams {
 export interface ReportQueryParams {
   from: string; // YYYY-MM-DD
   to: string;   // YYYY-MM-DD
-  groupBy?: 'day' | 'month';
+  groupBy?: AdminReportGroupBy;
   vendorId?: string;
 }
 

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
-import gsap from 'gsap';
+import { useMemo } from 'react';
+import { AlertTriangle, BarChart3 } from 'lucide-react';
 import { AdminState } from '../../../components/admin/AdminUI';
-import { chartDomain, formatNumber, shortDate, type DailyMetric } from './dashboardModel';
+import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
+import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
+import { formatNumber, shortDate, type DailyMetric } from './dashboardModel';
 
 interface OrderOutcomeChartProps {
   points: DailyMetric[];
@@ -12,96 +13,172 @@ interface OrderOutcomeChartProps {
 }
 
 export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutcomeChartProps) {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [activeDate, setActiveDate] = useState<string | null>(null);
-
-  // Stacked totals per day
-  const totals = points.map(p => p.completed + p.cancelled);
   const totalCompleted = points.reduce((sum, p) => sum + p.completed, 0);
+  const totalInProgress = points.reduce(
+    (sum, p) => sum + (p.inProgress ?? Math.max(0, p.bookings - p.completed - p.cancelled)),
+    0,
+  );
   const totalCancelled = points.reduce((sum, p) => sum + p.cancelled, 0);
-  const allZero = totals.every(t => t === 0);
+  const totalAll = points.reduce((sum, p) => sum + p.bookings, 0) || totalCompleted + totalInProgress + totalCancelled;
+  const cancellationRate = totalAll > 0 ? Math.round((totalCancelled / totalAll) * 1000) / 10 : 0;
+  const allZero = totalAll === 0 && totalCompleted === 0 && totalCancelled === 0;
 
-  const { min, max } = chartDomain(totals);
-  const left = 35;
-  const top = 18;
-  const width = 505;
-  const height = 138;
-  const step = width / (points.length || 1);
-  const y = (val: number) => top + height - ((val - min) / (max - min || 1)) * height;
-  const baseline = y(0);
-
-  const plot = points.map((p, index) => {
-    const x = left + step * (index + 0.5);
-    const barWidth = Math.min(24, Math.max(8, step * 0.52));
-    const completedHeight = ((p.completed) / (max - min || 1)) * height;
-    const cancelledHeight = ((p.cancelled) / (max - min || 1)) * height;
-    const completedY = baseline - completedHeight;
-    const cancelledY = completedY - cancelledHeight;
+  const option = useMemo<EChartsOption>(() => {
+    const categories = points.map(p => shortDate(p.date));
+    const completedData = points.map(p => p.completed);
+    const inProgressData = points.map(
+      p => p.inProgress ?? Math.max(0, p.bookings - p.completed - p.cancelled),
+    );
+    const cancelledData = points.map(p => p.cancelled);
+    const cancelRateData = points.map(p => {
+      const denom = p.bookings || p.completed + (p.inProgress ?? 0) + p.cancelled;
+      return denom > 0 ? Math.round((p.cancelled / denom) * 1000) / 10 : 0;
+    });
 
     return {
-      point: p,
-      x,
-      barWidth,
-      completedHeight,
-      cancelledHeight,
-      completedY,
-      cancelledY,
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: { type: 'shadow' },
+        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+        borderColor: '#334155',
+        textStyle: { color: '#F8FAFC', fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const idx = first?.dataIndex ?? -1;
+          const p = idx >= 0 ? points[idx] : undefined;
+          if (!p) return '';
+          const inProg = p.inProgress ?? Math.max(0, p.bookings - p.completed - p.cancelled);
+          const rate = cancelRateData[idx] ?? 0;
+          return [
+            `<div style="font-weight:700;margin-bottom:4px;">Ngày ${shortDate(p.date)}/${p.date.slice(0, 4)}</div>`,
+            `<div style="color:#34D399;">Hoàn thành: <strong>${formatNumber(p.completed)}</strong> đơn</div>`,
+            `<div style="color:#38BDF8;">Đang xử lý: <strong>${formatNumber(inProg)}</strong> đơn</div>`,
+            `<div style="color:#FDA4AF;">Đã hủy: <strong>${formatNumber(p.cancelled)}</strong> đơn (${rate}%)</div>`,
+          ].join('');
+        },
+      },
+      legend: {
+        top: 0,
+        right: 0,
+        textStyle: { color: '#475569', fontSize: 11.5 },
+      },
+      grid: {
+        top: 36,
+        left: 42,
+        right: 44,
+        bottom: 26,
+      },
+      xAxis: {
+        type: 'category',
+        data: categories,
+        axisLine: { lineStyle: { color: '#E2E8F0' } },
+        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+      },
+      yAxis: [
+        {
+          type: 'value',
+          minInterval: 1,
+          splitLine: { lineStyle: { color: '#F1F5F9' } },
+          axisLabel: { color: '#64748B', fontSize: 11 },
+        },
+        {
+          type: 'value',
+          min: 0,
+          max: 100,
+          splitLine: { show: false },
+          axisLabel: { color: '#DC2626', fontSize: 11, formatter: '{value}%' },
+        },
+      ],
+      series: [
+        {
+          name: 'Hoàn thành',
+          type: 'bar',
+          stack: 'orders',
+          barMaxWidth: 24,
+          itemStyle: { color: DANASEA_CHART_COLORS.emerald },
+          data: completedData,
+        },
+        {
+          name: 'Đang xử lý',
+          type: 'bar',
+          stack: 'orders',
+          barMaxWidth: 24,
+          itemStyle: { color: DANASEA_CHART_COLORS.primary },
+          data: inProgressData,
+        },
+        {
+          name: 'Đã hủy',
+          type: 'bar',
+          stack: 'orders',
+          barMaxWidth: 24,
+          itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
+          data: cancelledData,
+        },
+        {
+          name: 'Tỷ lệ hủy (%)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 5,
+          lineStyle: { width: 2, type: 'dotted', color: '#DC2626' },
+          itemStyle: { color: '#DC2626' },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#D97706', type: 'dashed', width: 1.2 },
+            label: {
+              formatter: 'Ngưỡng 20%',
+              color: '#B45309',
+              fontSize: 10,
+              position: 'insideEndTop',
+            },
+            data: [{ yAxis: 20 }],
+          },
+          data: cancelRateData,
+        },
+      ],
     };
-  });
-
-  const active = plot.find(p => p.point.date === activeDate);
-
-  useEffect(() => {
-    if (loading || error || allZero || !svgRef.current) return;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-
-    const ctx = gsap.context(() => {
-      const bars = svgRef.current?.querySelectorAll<SVGRectElement>('.admin-stacked-bar');
-      if (bars && bars.length > 0) {
-        bars.forEach((bar, i) => {
-          const targetY = parseFloat(bar.getAttribute('data-target-y') || `${baseline}`);
-          const targetHeight = parseFloat(bar.getAttribute('data-target-height') || '0');
-          gsap.fromTo(
-            bar,
-            { attr: { y: baseline, height: 0 }, opacity: 0.4 },
-            {
-              attr: { y: targetY, height: targetHeight },
-              opacity: 1,
-              duration: 0.75,
-              ease: 'power2.out',
-              delay: (i % points.length) * (points.length <= 7 ? 0.05 : 0.015),
-            }
-          );
-        });
-      }
-    }, svgRef);
-
-    return () => ctx.revert();
-  }, [points, loading, error, allZero, baseline]);
+  }, [points]);
 
   return (
     <section className="admin-card admin-dashboard-chart-block" aria-label="Biểu đồ kết quả đơn hàng">
       <div className="admin-chart-header">
         <div>
           <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BarChart3 size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} />
-            Kết quả đơn hàng
+            <BarChart3 size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} aria-hidden="true" />
+            Kết quả đơn hàng 3 trạng thái
           </h2>
-          <p className="admin-dashboard-block-sub">Phân bổ đơn hoàn thành và đơn hủy theo ngày</p>
+          <p className="admin-dashboard-block-sub">Hoàn thành · Đang xử lý · Đã hủy & tỷ lệ hủy ngày</p>
         </div>
+
         <div className="admin-chart-total-highlight">
           <div className="admin-chart-legend-row">
             <span className="admin-legend-item">
-              <span className="admin-legend-dot" style={{ backgroundColor: '#0284C7' }} />
+              <span className="admin-legend-dot" style={{ backgroundColor: '#10B981' }} />
               Hoàn thành: <strong>{formatNumber(totalCompleted)}</strong>
             </span>
             <span className="admin-legend-item">
-              <span className="admin-legend-dot" style={{ backgroundColor: '#EF4444' }} />
+              <span className="admin-legend-dot" style={{ backgroundColor: '#0284C7' }} />
+              Đang xử lý: <strong>{formatNumber(totalInProgress)}</strong>
+            </span>
+            <span className="admin-legend-item">
+              <span className="admin-legend-dot" style={{ backgroundColor: '#F43F5E' }} />
               Hủy: <strong>{formatNumber(totalCancelled)}</strong>
             </span>
           </div>
+          {!loading && !error && totalAll > 0 && (
+            <span
+              className={`admin-cancel-rate-badge ${
+                cancellationRate > 20 ? 'admin-cancel-rate-badge--danger' : 'admin-cancel-rate-badge--ok'
+              }`}
+            >
+              {cancellationRate > 20 && <AlertTriangle size={12} aria-hidden="true" />}
+              Tỷ lệ hủy kỳ: {cancellationRate}%
+            </span>
+          )}
         </div>
       </div>
 
@@ -113,149 +190,22 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
           kind="error"
           title="Không tải được báo cáo đơn hàng"
           description="Vui lòng kiểm tra kết nối và thử lại."
-          action={<button className="admin-button" onClick={onRetry}>Thử lại</button>}
+          action={<button type="button" className="admin-button" onClick={onRetry}>Thử lại</button>}
         />
       ) : allZero ? (
         <AdminState
           compact
           kind="empty"
           title="Chưa có đơn hàng trong kỳ"
-          description="Không phát sinh đơn hoàn thành hoặc hủy trong khoảng thời gian đã chọn."
+          description="Không phát sinh đơn hàng trong khoảng thời gian đã chọn."
         />
       ) : (
-        <div className="admin-chart-plot" onPointerLeave={() => setActiveDate(null)}>
-          {active && (
-            <div
-              className="admin-chart-tooltip"
-              role="tooltip"
-              style={{ left: `${Math.max(18, Math.min(82, (active.x / 560) * 100))}%` }}
-            >
-              <div className="admin-chart-tooltip-date">
-                Ngày {shortDate(active.point.date)}/{active.point.date.slice(0, 4)}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '4px' }}>
-                <span style={{ color: '#0284C7', fontWeight: 600 }}>
-                  Hoàn thành: {active.point.completed} đơn
-                </span>
-                <span style={{ color: '#EF4444', fontWeight: 600 }}>
-                  Hủy: {active.point.cancelled} đơn
-                </span>
-                <small style={{ color: '#64748B', borderTop: '1px solid #E2E8F0', paddingTop: '2px', marginTop: '2px' }}>
-                  Tổng: {active.point.completed + active.point.cancelled} đơn
-                </small>
-              </div>
-            </div>
-          )}
-          <svg
-            ref={svgRef}
-            viewBox="0 0 560 190"
-            role="group"
-            aria-label={`Biểu đồ kết quả đơn hàng ${points.length} ngày`}
-          >
-            {/* Grid lines and Y-axis labels */}
-            {[0, 1, 2, 3, 4].map(index => {
-              const val = min + ((max - min || 1) * index) / 4;
-              const yPos = y(val);
-              return (
-                <g key={index}>
-                  <line
-                    x1={left}
-                    x2={left + width}
-                    y1={yPos}
-                    y2={yPos}
-                    stroke="#E2E8F0"
-                    strokeDasharray={index === 0 ? undefined : '3 4'}
-                  />
-                  <text
-                    x={left - 8}
-                    y={yPos + 4}
-                    textAnchor="end"
-                    fill="#64748B"
-                    fontSize="11"
-                    fontFamily="inherit"
-                  >
-                    {Math.round(val)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Stacked Bars */}
-            {plot.map(({ point, x, barWidth, completedHeight, cancelledHeight, completedY, cancelledY }, index) => {
-              const isActive = activeDate === point.date;
-              return (
-                <g
-                  key={point.date}
-                  tabIndex={0}
-                  className="admin-chart-point"
-                  role="img"
-                  aria-label={`${point.date}: ${point.completed} hoàn thành, ${point.cancelled} hủy`}
-                  onFocus={() => setActiveDate(point.date)}
-                  onBlur={() => setActiveDate(null)}
-                  onPointerEnter={() => setActiveDate(point.date)}
-                  onPointerDown={() => setActiveDate(point.date)}
-                >
-                  {/* Invisible hit target covering column */}
-                  <rect
-                    className="admin-point-target"
-                    x={x - step / 2}
-                    y={top}
-                    width={step}
-                    height={height}
-                    fill="transparent"
-                  />
-
-                  {/* Completed segment (bottom) */}
-                  {completedHeight > 0 && (
-                    <rect
-                      className="admin-stacked-bar"
-                      data-target-y={completedY}
-                      data-target-height={completedHeight}
-                      x={x - barWidth / 2}
-                      y={completedY}
-                      width={barWidth}
-                      height={completedHeight}
-                      rx={cancelledHeight > 0 ? 0 : 3}
-                      fill="#0284C7"
-                      opacity={isActive ? 1 : 0.88}
-                      pointerEvents="none"
-                    />
-                  )}
-
-                  {/* Cancelled segment (top) */}
-                  {cancelledHeight > 0 && (
-                    <rect
-                      className="admin-stacked-bar"
-                      data-target-y={cancelledY}
-                      data-target-height={cancelledHeight}
-                      x={x - barWidth / 2}
-                      y={cancelledY}
-                      width={barWidth}
-                      height={cancelledHeight}
-                      rx="3"
-                      fill="#EF4444"
-                      opacity={isActive ? 1 : 0.88}
-                      pointerEvents="none"
-                    />
-                  )}
-
-                  {/* X-axis date labels */}
-                  {(points.length <= 7 || index % 5 === 0 || index === points.length - 1) && (
-                    <text
-                      x={x}
-                      y={178}
-                      textAnchor="middle"
-                      fill="#64748B"
-                      fontSize="11"
-                      fontFamily="inherit"
-                    >
-                      {shortDate(point.date)}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+        <div className="admin-echart-container">
+          <EChartBox
+            option={option}
+            className="w-full h-[240px]"
+            ariaLabel={`Biểu đồ cột chồng kết quả đơn hàng ${points.length} ngày`}
+          />
         </div>
       )}
     </section>

@@ -1,5 +1,7 @@
 import { CopilotKnowledgeSources } from '../../../components/common/CopilotKnowledgeSources';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
+import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
 import {
   Database,
   BarChart3,
@@ -92,7 +94,68 @@ export const CopilotArtifactRenderer: React.FC<ArtifactRendererProps> = ({ artif
    ========================================================================= */
 const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact }) => {
   const items = extractRevenueChartData(artifact.data);
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const option = useMemo<EChartsOption>(() => {
+    const safeItems = items ?? [];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: { type: 'shadow' },
+        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+        borderColor: '#334155',
+        textStyle: { color: '#F8FAFC', fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const item = first?.dataIndex != null ? safeItems[first.dataIndex] : undefined;
+          if (!item) return '';
+          const rows = [
+            `<div style="font-weight:700;margin-bottom:4px;">Kỳ ${item.period}</div>`,
+            `<div>GMV: <strong>${formatVND(item.gmv)}</strong></div>`,
+            `<div>Hoa hồng: <strong style="color:#38BDF8;">${formatVND(item.commission)}</strong></div>`,
+            `<div>Payout: <strong>${formatVND(item.netVendorPayout)}</strong></div>`,
+          ];
+          if (item.refunds > 0) {
+            rows.push(`<div style="color:#FDA4AF;">Hoàn tiền: <strong>${formatVND(item.refunds)}</strong></div>`);
+          }
+          return rows.join('');
+        },
+      },
+      grid: { top: 20, right: 18, bottom: 26, left: 60 },
+      xAxis: {
+        type: 'category',
+        data: safeItems.map(i => i.period),
+        axisLine: { lineStyle: { color: '#E2E8F0' } },
+        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+      },
+      yAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: '#E2E8F0', type: 'dashed' } },
+        axisLabel: {
+          color: '#64748B',
+          fontSize: 11,
+          formatter: (val: number) => formatCompactVND(val),
+        },
+      },
+      series: [
+        {
+          name: 'GMV',
+          type: 'bar',
+          barMaxWidth: 20,
+          itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [4, 4, 0, 0] },
+          data: safeItems.map(i => i.gmv),
+        },
+        {
+          name: 'Hoa hồng sàn',
+          type: 'bar',
+          barMaxWidth: 20,
+          itemStyle: { color: DANASEA_CHART_COLORS.primary, borderRadius: [4, 4, 0, 0] },
+          data: safeItems.map(i => i.commission),
+        },
+      ],
+    };
+  }, [items]);
 
   if (!items || items.length === 0) {
     return (
@@ -117,20 +180,6 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
 
   const firstPeriod = items[0]?.period || '';
   const lastPeriod = items[items.length - 1]?.period || '';
-
-  // SVG Chart dimensions - Expanded 330px height, optimized resolution
-  const maxVal = Math.max(...items.map((i) => Math.max(i.gmv, i.commission)), 10_000);
-  const svgWidth = 840;
-  const svgHeight = 330;
-  const padLeft = 65;
-  const padRight = 20;
-  const padTop = 20;
-  const padBottom = 16;
-  const plotWidth = svgWidth - padLeft - padRight;
-  const plotHeight = svgHeight - padTop - padBottom;
-  const step = plotWidth / items.length;
-
-  const yTicks = [0, maxVal * 0.25, maxVal * 0.5, maxVal * 0.75, maxVal];
 
   return (
     <div className="copilot-artifact-card">
@@ -173,146 +222,13 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
         </div>
       </div>
 
-      {/* SVG Bar Chart */}
+      {/* ECharts Bar Chart */}
       <div className="copilot-chart-wrapper">
-        <svg
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        <EChartBox
+          option={option}
           className="copilot-chart-svg"
-          preserveAspectRatio="none"
-          onMouseLeave={() => setHoveredIdx(null)}
-        >
-          {/* Grid lines and Y labels */}
-          {yTicks.map((val, idx) => {
-            const y = padTop + plotHeight - (val / maxVal) * plotHeight;
-            return (
-              <g key={idx}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={svgWidth - padRight}
-                  y2={y}
-                  stroke="#e2e8f0"
-                  strokeDasharray="2,2"
-                  strokeWidth="1"
-                />
-                <text
-                  x={padLeft - 8}
-                  y={y + 3.5}
-                  textAnchor="end"
-                  fontSize="11"
-                  fill="#94a3b8"
-                  fontFamily="sans-serif"
-                >
-                  {formatCompactVND(val)}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Background column highlight on hover */}
-          {items.map((_, idx) => {
-            const isHovered = hoveredIdx === idx;
-            if (!isHovered) return null;
-            return (
-              <rect
-                key={`hl-${idx}`}
-                x={padLeft + idx * step}
-                y={padTop}
-                width={step}
-                height={plotHeight}
-                fill="#e2e8f0"
-                opacity="0.5"
-                rx="2"
-              />
-            );
-          })}
-
-          {/* Columns & Hit Areas */}
-          {items.map((item, idx) => {
-            const barWidth = Math.min(Math.max(step * 0.38, 3), 16);
-            const xGmv = padLeft + idx * step + step * 0.5 - barWidth - 1;
-            const xCom = padLeft + idx * step + step * 0.5 + 1;
-
-            const hGmv = Math.max((item.gmv / maxVal) * plotHeight, item.gmv > 0 ? 3 : 0);
-            const yGmv = padTop + plotHeight - hGmv;
-
-            const hCom = Math.max((item.commission / maxVal) * plotHeight, item.commission > 0 ? 3 : 0);
-            const yCom = padTop + plotHeight - hCom;
-
-            const isHovered = hoveredIdx === idx;
-
-            return (
-              <g key={idx}>
-                {/* GMV Bar */}
-                {hGmv > 0 && (
-                  <rect
-                    x={xGmv}
-                    y={yGmv}
-                    width={barWidth}
-                    height={hGmv}
-                    rx="2"
-                    fill={isHovered ? '#084d5c' : '#0B5D6F'}
-                  />
-                )}
-
-                {/* Commission Bar */}
-                {hCom > 0 && (
-                  <rect
-                    x={xCom}
-                    y={yCom}
-                    width={barWidth}
-                    height={hCom}
-                    rx="2"
-                    fill={isHovered ? '#0369a1' : '#0284c7'}
-                  />
-                )}
-
-                {/* Transparent full-slice hit area for effortless hover */}
-                <rect
-                  x={padLeft + idx * step}
-                  y={padTop}
-                  width={step}
-                  height={plotHeight}
-                  fill="transparent"
-                  style={{ cursor: 'pointer' }}
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                />
-              </g>
-            );
-          })}
-        </svg>
-
-        {/* Hover inspection tooltip */}
-        {hoveredIdx !== null && items[hoveredIdx] && (
-          <div
-            className={`copilot-chart-tooltip ${
-              hoveredIdx > items.length * 0.65
-                ? 'copilot-chart-tooltip--left'
-                : 'copilot-chart-tooltip--right'
-            }`}
-          >
-            <div className="copilot-chart-tooltip-period">
-              Kỳ: <strong>{items[hoveredIdx].period}</strong>
-            </div>
-            <div className="copilot-chart-tooltip-row">
-              <span className="copilot-chart-legend-dot copilot-chart-legend-dot--gmv" />
-              <span>GMV: <strong>{formatVND(items[hoveredIdx].gmv)}</strong></span>
-            </div>
-            <div className="copilot-chart-tooltip-row">
-              <span className="copilot-chart-legend-dot copilot-chart-legend-dot--com" />
-              <span>Hoa hồng: <strong>{formatVND(items[hoveredIdx].commission)}</strong></span>
-            </div>
-            <div className="copilot-chart-tooltip-row">
-              <span className="copilot-chart-legend-dot copilot-chart-legend-dot--payout" />
-              <span>Payout: <strong>{formatVND(items[hoveredIdx].netVendorPayout)}</strong></span>
-            </div>
-            {items[hoveredIdx].refunds > 0 && (
-              <div className="copilot-chart-tooltip-row" style={{ color: '#dc2626' }}>
-                <span>Hoàn tiền: <strong>{formatVND(items[hoveredIdx].refunds)}</strong></span>
-              </div>
-            )}
-          </div>
-        )}
+          ariaLabel={`Biểu đồ doanh thu và hoa hồng sàn (${items.length} kỳ)`}
+        />
       </div>
 
       {/* Legend */}

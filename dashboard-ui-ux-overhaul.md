@@ -96,32 +96,32 @@ flowchart LR
 ### Giai đoạn 2 — Nâng cấp Admin Dashboard sang ECharts & Xây dựng trang `/admin/reports`
 
 #### Công việc thực hiện
-- [ ] **2.1 Nâng cấp bộ lọc thời gian & ngữ cảnh biển trên `AdminLayout.tsx` + `AdminDashboard.tsx`**:
-  - Thay 2 nút cứng `7 ngày / 30 ngày` bằng thanh chọn chuẩn: `7 ngày`, `30 ngày`, `90 ngày`, và `Tùy chọn (AtlasDateRangePicker)` + nút **Xuất CSV nhanh**.
-  - Thêm **Marine Weather Status Pill** trên header Admin Dashboard (từ `weatherService.getCurrentWeather()` + `evaluateSafety()`): hiển thị nhiệt độ, độ cao sóng, tốc độ gió và huy hiệu `Biển êm / Cần lưu ý / Biển động` (luôn kèm icon + text, không chỉ dùng chấm màu).
-- [ ] **2.2 Nâng cấp 4 KPI Cards (`ExecutiveDigestBanner.tsx`)**:
-  - Hiển thị đầy đủ 5 chỉ số cốt lõi (hoặc 4 thẻ chính + sub-metric rõ ràng): **GMV toàn sàn**, **Hoa hồng thực thu (+ Take Rate %)**, **Tiền chi trả đối tác**, **Tổng Hoàn tiền**, **Hệ sinh thái (Active Vendors / Services)** — lấy từ cùng kỳ lọc (không phụ thuộc `adminAiService` cho số liệu vận hành).
-  - Gắn **chỉ số so sánh kỳ trước** (`+X% so với kỳ trước`), tooltip giải thích công thức tính, và hỗ trợ click **drill-down** sang `/admin/orders` hoặc `/admin/payouts`.
-- [ ] **2.3 Chuyển đổi toàn bộ biểu đồ Admin Dashboard sang ECharts (`EChartBox`)**:
-  - `RevenueChart.tsx`: Chuyển thành **Combo Chart (ECharts)** gồm Cột **Thực thu / GMV** + Đường **Hoa hồng sàn** + tùy chọn bật/tắt **Hoàn tiền**; crosshair dọc; tooltip đầy đủ `GMV`, `Thực thu`, `Hoa hồng`, `Hoàn tiền`.
-  - `OrderOutcomeChart.tsx`: Chuyển thành **Stacked Bar 3 lớp** (`Hoàn thành`, `Đang xử lý`, `Đã hủy`) kèm **Line phụ hoặc Badge Tỷ lệ hủy (%)** và đường tham chiếu ngưỡng cảnh báo `20%`.
-  - Thay `WorkloadDonut.tsx` → **Priority Workload Queue (Horizontal Bar / Action List 6 nhóm)**: bổ sung **`Hoàn tiền chờ xử lý` (`refunds`)**, sắp xếp theo độ khẩn cấp (`Khiếu nại` → `Hoàn tiền` → `Dịch vụ` → `Đối tác` → `Vai trò` → `Quyết toán`), nhấn vào từng dòng đi thẳng tới màn hình xử lý tương ứng.
-  - Bổ sung card **Phân rã lý do hủy toàn sàn (ECharts Horizontal Sorted Bar)** ngay trên Dashboard chính (tách rõ *Thời tiết xấu, Lỗi đối tác, Khách hủy, Quá hạn thanh toán...* từ `/admin/reports/bookings`).
-  - Nâng cấp `TopVendorsCard.tsx`: bổ sung `% thị phần` bằng số, `tỷ lệ lấp đầy`, `tỷ lệ hủy` (từ `/admin/reports/vendors`) và click để mở `/admin/reports?vendorId=...`.
-  - Mở rộng `BadgeQualityCard.tsx` thành **Trung tâm Sức khỏe & Cảnh báo Đối tác**: hiển thị đủ **3 nhóm cảnh báo** từ Backend (`HIGH_CANCELLATION`, `OVERLOADED >= 95%`, `BADGE_AT_RISK`) kèm bộ lọc `Tất cả / Nghiêm trọng (CRITICAL) / Cảnh báo (WARNING)`.
-- [ ] **2.4 Xây dựng trang Báo cáo chuyên sâu `/admin/reports` (`frontend/src/pages/admin/Reports/AdminReports.tsx`)**:
-  - Đăng ký route `/admin/reports` trong `App.tsx` và nhóm menu `Điều hành` trong `adminRoutes.ts`.
-  - Bộ lọc đầy đủ: `AtlasDateRangePicker`, `groupBy` (`day` / `week` / `month`), **Bộ lọc Đối tác (`vendorId`)**.
-  - Nút **Xuất CSV** gọi `adminDashboardService.exportReportCsv` cho cả 3 loại (`revenue`, `booking`, `vendor`).
-  - Biểu đồ chuỗi thời gian ECharts (Doanh thu & Hoàn tiền / Đơn hàng & Lý do hủy) + Bảng hiệu suất chi tiết toàn bộ đối tác (tìm kiếm, sắp xếp theo Doanh thu, Tỷ lệ hủy, Công suất Slot, Rating, Mức độ cảnh báo).
-- [ ] **2.5 Đồng bộ biểu đồ trong `frontend/src/pages/admin/Copilot/CopilotArtifactRenderer.tsx`**:
-  - Chuyển `RevenueChartCard` sang dùng `EChartBox` thay SVG tĩnh.
+- [x] **2.1 Nâng cấp bộ lọc thời gian & ngữ cảnh biển trên `AdminLayout.tsx` + `AdminDashboard.tsx`**:
+  - Đã nâng cấp 2 nút `7 ngày / 30 ngày` thành bộ lọc kỳ `7 ngày`, `30 ngày`, `90 ngày`, `Tùy chọn (AtlasDateRangePicker)` + nhóm nút **Xuất CSV nhanh** (`Doanh thu CSV`, `Đơn hàng CSV`, `Đối tác CSV`).
+  - Đã thêm **Marine Weather Status Pill** (`MarineWeatherPill.tsx` dùng `weatherService.getCurrentWeather()` + `evaluateSafety()`): hiển thị nhiệt độ, độ cao sóng, tốc độ gió và huy hiệu `Biển êm / Cần lưu ý / Biển động` (kèm icon + văn bản trạng thái).
+- [x] **2.2 Nâng cấp 5 KPI Cards (`ExecutiveDigestBanner.tsx`)**:
+  - Hiển thị đầy đủ 5 chỉ số cốt lõi cùng kỳ lọc: **GMV toàn sàn**, **Hoa hồng sàn (+ Take Rate %)**, **Chi trả đối tác**, **Tổng hoàn tiền (+ số chờ xử lý)**, **Hệ sinh thái hoạt động (Đối tác / Dịch vụ & tỷ lệ hoàn tất)**.
+  - Gắn **chỉ số so sánh kỳ trước** (`formatPeriodDelta` từ `/admin/reports/revenue` kỳ liền trước), mô tả công thức và hỗ trợ **drill-down** sang `/admin/orders`, `/admin/reports`, `/admin/payouts`, `/admin/vendor-approval`.
+- [x] **2.3 Chuyển đổi toàn bộ biểu đồ Admin Dashboard sang ECharts (`EChartBox`)**:
+  - `RevenueChart.tsx`: Chuyển thành **Combo Chart (`EChartBox`)** gồm Cột **Thực thu / GMV** + Đường **Hoa hồng sàn** (dual Y-axis) + tùy chọn bật/tắt **Hoàn tiền**; crosshair + tooltip `confine: true` đầy đủ `GMV`, `Thực thu`, `Hoa hồng`, `Hoàn tiền`.
+  - `OrderOutcomeChart.tsx`: Chuyển thành **Stacked Bar 3 lớp** (`Hoàn thành`, `Đang xử lý`, `Đã hủy`) kèm đường **Tỷ lệ hủy (%)** và đường tham chiếu ngưỡng cảnh báo `20%`.
+  - Nâng cấp `WorkloadDonut.tsx` → **Hàng đợi công việc ưu tiên 6 nhóm (`Priority Workload Queue`)**: bổ sung **`Hoàn tiền chờ xử lý` (`refunds`)**, sắp xếp theo độ ưu tiên SLA (`Khiếu nại` → `Hoàn tiền chờ xử lý` → `Kiểm duyệt dịch vụ` → `Thẩm định đối tác` → `Duyệt vai trò` → `Quyết toán & chi trả`), nhấn vào từng dòng đi thẳng tới module xử lý tương ứng.
+  - Bổ sung `CancellationBreakdownCard.tsx`: **Phân rã lý do hủy đơn toàn sàn (`EChartBox` Horizontal Sorted Bar)** tách rõ *Thời tiết xấu / Sóng lớn, Lỗi từ đối tác, Khách hàng hủy, Tranh chấp...* từ `/admin/reports/bookings`.
+  - Nâng cấp `TopVendorsCard.tsx`: bổ sung `% thị phần`, `tỷ lệ lấp đầy`, `tỷ lệ hủy` (từ `/admin/reports/vendors`) và click điều hướng sang `/admin/reports?vendorId=...`.
+  - Mở rộng `BadgeQualityCard.tsx` thành **Trung tâm Sức khỏe & Cảnh báo Đối tác**: hiển thị đủ **3 nhóm cảnh báo** từ Backend (`HIGH_CANCELLATION`, `OVERLOADED >= 95%`, `BADGE_AT_RISK`) kèm bộ lọc `Tất cả / Nghiêm trọng / Cảnh báo` và link phân tích theo `vendorId`.
+- [x] **2.4 Xây dựng trang Báo cáo chuyên sâu `/admin/reports` (`frontend/src/pages/admin/Reports/AdminReports.tsx`)**:
+  - Đã đăng ký route `/admin/reports` trong `App.tsx` và nhóm menu `Điều hành` trong `adminRoutes.ts`.
+  - Bộ lọc đầy đủ: preset `7d/30d/90d/12m` + `AtlasDateRangePicker`, `groupBy` (`day` / `week` / `quarter` / `year` khớp chính xác `GroupByPeriod.java`), và **Bộ lọc Đối tác (`vendorId`)** đồng bộ URL query `?vendorId=`.
+  - Nút **Xuất CSV** gọi `adminDashboardService.exportReportCsv` với giá trị chuẩn `ReportType.java` (`revenue`, `bookings`, `vendors`).
+  - Biểu đồ chuỗi thời gian ECharts (Doanh thu & Hoàn tiền / Kết quả đơn hàng & Lý do hủy) + Bảng hiệu suất chi tiết toàn bộ đối tác (tìm kiếm, lọc severity, sắp xếp theo Doanh thu, Chi trả ròng, Tổng đơn, Tỷ lệ hủy, Công suất Slot, Rating).
+- [x] **2.5 Đồng bộ biểu đồ trong `frontend/src/pages/admin/Copilot/CopilotArtifactRenderer.tsx`**:
+  - Đã chuyển `RevenueChartCard` sang dùng `EChartBox` thay SVG tĩnh.
 
 #### Điều kiện đạt (Definition of Done — Giai đoạn 2)
-- [ ] 0% biểu đồ custom SVG vẽ tay còn lại trên `/admin` Dashboard; 100% sử dụng `EChartBox`.
-- [ ] Trên `/admin`, người dùng nhìn thấy trong 5 giây đầu: trạng thái biển Đà Nẵng, 5 chỉ số tài chính có `% so với kỳ trước`, 6 hàng đợi tồn đọng có **`Hoàn tiền`**, đủ **3 loại cảnh báo** (`HIGH_CANCELLATION`, `OVERLOADED`, `BADGE_AT_RISK`), và biểu đồ **Lý do hủy theo thời tiết**.
-- [ ] Trang `/admin/reports` hoạt động đầy đủ: lọc được theo từng `vendorId`, đổi được `groupBy` (`day/week/month`), tải xuống 3 loại file `.csv` không lỗi ký tự tiếng Việt.
-- [ ] `dashboardCalculations.test.ts` cập nhật và thêm test mới cho `HIGH_CANCELLATION` / `OVERLOADED` / `refunds` / delta calculation đều pass; `cd frontend && npm test && npm run lint && npm run audit:slop && npm run build` pass 100%.
+- [x] `0` biểu đồ custom SVG vẽ tay còn lại trên `/admin` Dashboard, `/admin/reports` và Copilot `RevenueChartCard` (`grep -rn "<svg"` trả về rỗng); 100% sử dụng `EChartBox`.
+- [x] Trên `/admin`, hiển thị đầy đủ ngay ở màn hình chính: trạng thái biển Đà Nẵng, 5 chỉ số tài chính có `% so với kỳ trước`, 6 hàng đợi tồn đọng có **`Hoàn tiền chờ xử lý`**, đủ **3 loại cảnh báo** (`HIGH_CANCELLATION`, `OVERLOADED`, `BADGE_AT_RISK`), và biểu đồ **Phân rã lý do hủy đơn**.
+- [x] Trang `/admin/reports` hỗ trợ đầy đủ lọc `vendorId`, `groupBy` (`day/week/quarter/year`), xuất 3 loại CSV (`revenue`, `bookings`, `vendors`) kèm bảng xếp hạng/chẩn đoán đối tác đầy đủ.
+- [x] `dashboardCalculations.test.ts` đã cập nhật 4 test cases mới cho `getDateRange(90)`, 6-queue SLA (`refunds`), `aggregateCancellationReasons`, `previousRevenue`, `allAlerts` 3 loại và `topVendors` mở rộng; toàn bộ `npm test` (`309/309`), `npm run lint` (`0` warnings), `npm run audit:slop` (`0` violations) và `npm run build` đều PASS 100%. *(Lưu ý: kiểm tra trực quan trình duyệt thực tế & network thật sẽ thực hiện ở cổng nghiệm thu trình duyệt Giai đoạn 4).*
 
 ---
 

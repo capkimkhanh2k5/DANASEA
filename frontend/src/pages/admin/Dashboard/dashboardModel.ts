@@ -1,10 +1,21 @@
 export interface DateRange { from: string; to: string }
+export type AdminDatePreset = '7d' | '30d' | '90d' | 'custom';
+
+export interface AdminOutletContext {
+  preset: AdminDatePreset;
+  range: DateRange;
+  setPreset: (preset: AdminDatePreset) => void;
+  setCustomRange: (range: DateRange) => void;
+}
+
 export interface BookingMetric {
   periodKey: string;
   totalOrders: number;
   completedOrders: number;
   cancelledOrders: number;
   inProgressOrders?: number;
+  cancellationReasonBreakdown?: Record<string, number>;
+  unknownCancellationCount?: number;
 }
 export interface RevenueMetric {
   periodKey: string;
@@ -33,14 +44,17 @@ export interface WorkloadGroup {
   actionLabel: string;
   path: string;
   color: string;
+  priority: 1 | 2 | 3;
+  slaLabel: string;
 }
 
 export const workloadGroups: WorkloadGroup[] = [
-  { key: 'roleApplications', label: 'Duyệt vai trò', actionLabel: 'Xem đơn duyệt vai trò', path: '/admin/role-applications', color: '#0EA5E9' },
-  { key: 'vendors', label: 'Đối tác', actionLabel: 'Xem hồ sơ đối tác', path: '/admin/vendor-approval', color: '#F59E0B' },
-  { key: 'services', label: 'Dịch vụ', actionLabel: 'Xem kiểm duyệt dịch vụ', path: '/admin/service-approval', color: '#10B981' },
-  { key: 'settlements', label: 'Quyết toán', actionLabel: 'Xem yêu cầu quyết toán', path: '/admin/payouts', color: '#64748B' },
-  { key: 'disputes', label: 'Khiếu nại', actionLabel: 'Xem hồ sơ khiếu nại', path: '/admin/disputes', color: '#EF4444' },
+  { key: 'disputes', label: 'Khiếu nại', actionLabel: 'Xử lý hồ sơ khiếu nại', path: '/admin/disputes', color: '#DC2626', priority: 1, slaLabel: 'Khẩn cấp' },
+  { key: 'refunds', label: 'Hoàn tiền chờ xử lý', actionLabel: 'Kiểm tra yêu cầu hoàn tiền', path: '/admin/orders', color: '#D97706', priority: 1, slaLabel: 'Khẩn cấp' },
+  { key: 'services', label: 'Kiểm duyệt dịch vụ', actionLabel: 'Xem dịch vụ chờ duyệt', path: '/admin/service-approval', color: '#0B5D6F', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'vendors', label: 'Thẩm định đối tác', actionLabel: 'Xem hồ sơ đối tác', path: '/admin/vendor-approval', color: '#0284C7', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'roleApplications', label: 'Duyệt vai trò', actionLabel: 'Xem đơn đăng ký vai trò', path: '/admin/role-applications', color: '#0EA5E9', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'settlements', label: 'Quyết toán & chi trả', actionLabel: 'Xem kỳ đối soát & chi trả', path: '/admin/payouts', color: '#475569', priority: 3, slaLabel: 'Định kỳ' },
 ];
 
 export function formatWorkloadPercent(count: number, total: number): string {
@@ -59,6 +73,119 @@ export const operationGroups: { key: OperationKind; label: string; title: string
   { key: 'services', label: 'Dịch vụ', title: 'dịch vụ đang chờ kiểm duyệt', description: 'Kiểm tra nội dung, điều kiện và hồ sơ an toàn trải nghiệm.', path: '/admin/service-approval', priority: 2 },
   { key: 'settlements', label: 'Quyết toán', title: 'kỳ quyết toán chưa chốt', description: 'Rà soát bảng kê và các khoản đối soát với đối tác.', path: '/admin/payouts', priority: 3 },
 ];
+
+export interface CancellationReasonItem {
+  reasonCode: string;
+  label: string;
+  count: number;
+  sharePercent: number;
+}
+
+const CANCELLATION_REASON_LABELS: Record<string, string> = {
+  WEATHER: 'Thời tiết xấu / Sóng lớn',
+  BAD_WEATHER: 'Thời tiết xấu / Sóng lớn',
+  VENDOR_FAULT: 'Lỗi từ đối tác',
+  VENDOR_CANCELLED: 'Đối tác hủy ca',
+  CUSTOMER_CANCEL: 'Khách hàng hủy',
+  CUSTOMER_REQUEST: 'Khách yêu cầu hoàn/hủy',
+  CUSTOMER_CANCELLED: 'Khách hàng hủy',
+  SYSTEM_FAULT: 'Sự cố hệ thống / Thanh toán',
+  ADMIN_OVERRIDE: 'Quản trị viên can thiệp',
+  DISPUTE: 'Tranh chấp / Khiếu nại',
+  COMPENSATION: 'Bồi hoàn dịch vụ',
+  PAYMENT_TIMEOUT: 'Quá hạn thanh toán',
+  OVERBOOKING: 'Quá tải chỗ',
+  UNKNOWN: 'Khác / Chưa phân loại',
+};
+
+export function formatCancellationReasonLabel(code: string): string {
+  const key = String(code || '').trim().toUpperCase();
+  if (!key) return CANCELLATION_REASON_LABELS.UNKNOWN;
+  if (CANCELLATION_REASON_LABELS[key]) return CANCELLATION_REASON_LABELS[key];
+  const normalized = key.replace(/_/g, ' ').toLowerCase();
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
+export function aggregateCancellationReasons(bookings: BookingMetric[]): CancellationReasonItem[] {
+  const counts = new Map<string, number>();
+
+  for (const booking of bookings) {
+    let breakdownSum = 0;
+    if (booking.cancellationReasonBreakdown) {
+      for (const [rawCode, rawCount] of Object.entries(booking.cancellationReasonBreakdown)) {
+        const count = Number(rawCount);
+        if (!Number.isFinite(count) || count <= 0) continue;
+        const code = rawCode.trim().toUpperCase() || 'UNKNOWN';
+        const canonicalCode = code === 'BAD_WEATHER' ? 'WEATHER' : code;
+        counts.set(canonicalCode, (counts.get(canonicalCode) ?? 0) + count);
+        breakdownSum += count;
+      }
+    }
+    const unknownCount = booking.unknownCancellationCount != null
+      ? Number(booking.unknownCancellationCount)
+      : Math.max(0, Number(booking.cancelledOrders || 0) - breakdownSum);
+    if (Number.isFinite(unknownCount) && unknownCount > 0) {
+      counts.set('UNKNOWN', (counts.get('UNKNOWN') ?? 0) + unknownCount);
+    }
+  }
+
+  const totalCancelled = Array.from(counts.values()).reduce((sum, v) => sum + v, 0);
+  if (totalCancelled <= 0) return [];
+
+  return Array.from(counts.entries())
+    .map(([reasonCode, count]) => ({
+      reasonCode,
+      label: formatCancellationReasonLabel(reasonCode),
+      count,
+      sharePercent: Math.round((count / totalCancelled) * 1000) / 10,
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'vi'));
+}
+
+export interface PeriodRevenueTotals {
+  gmv: number;
+  revenue: number;
+  commission: number;
+  refunds: number;
+  payout: number;
+}
+
+export interface PeriodComparisonSummary {
+  current: PeriodRevenueTotals;
+  previous: PeriodRevenueTotals | null;
+}
+
+export function summarizeRevenueList(items: RevenueMetric[]): PeriodRevenueTotals {
+  const totals = items.reduce(
+    (sum, item) => {
+      const gmv = numeric(item.gmv);
+      const revenue = numeric(item.collectedCash);
+      const commission = numeric(item.platformCommission);
+      const refunds = numeric(item.refunds);
+      return {
+        gmv: sum.gmv + gmv,
+        revenue: sum.revenue + revenue,
+        commission: sum.commission + commission,
+        refunds: sum.refunds + refunds,
+      };
+    },
+    { gmv: 0, revenue: 0, commission: 0, refunds: 0 },
+  );
+  return {
+    ...totals,
+    payout: totals.revenue - totals.commission - totals.refunds,
+  };
+}
+
+export function summarizeRevenueComparison(
+  current: RevenueMetric[],
+  previous?: RevenueMetric[] | null,
+): PeriodComparisonSummary {
+  return {
+    current: summarizeRevenueList(current),
+    previous: previous ? summarizeRevenueList(previous) : null,
+  };
+}
 
 export interface HotServiceItem {
   serviceId: string;
@@ -84,6 +211,15 @@ export interface TopVendorItem {
   revenue: number;
   completedOrders: number;
   sharePercent: number;
+  slotOccupancyRate?: number;
+  cancellationRate?: number;
+  rating?: number;
+  ratingCount?: number;
+  severity?: string;
+  issues?: string[];
+  netPayout?: number;
+  totalOrders?: number;
+  cancelledOrders?: number;
 }
 
 export interface RecentOrder {
@@ -118,6 +254,8 @@ export interface AdminOverviewTotals {
 export interface DashboardData {
   bookings: BookingMetric[] | null;
   revenue: RevenueMetric[] | null;
+  previousRevenue?: RevenueMetric[] | null;
+  cancellationReasons?: CancellationReasonItem[] | null;
   operations: OperationCounts;
   hotServices?: HotServiceItem[] | null;
   topServingVendors?: TopServingVendorItem[] | null;
@@ -130,7 +268,7 @@ export interface DashboardData {
   errors: string[];
 }
 
-export function getDateRange(days: 7 | 30, now = new Date()): DateRange {
+export function getDateRange(days: 7 | 30 | 90, now = new Date()): DateRange {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(now);

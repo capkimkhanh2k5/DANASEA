@@ -15,6 +15,8 @@ import {
   resolveDesktopSidebarWidth,
   writeAdminSidebarExpanded,
 } from '../components/admin/adminSidebarState';
+import { getPresetDateRange } from '../utils/analyticsDateRange';
+import type { AdminDatePreset, DateRange } from '../pages/admin/Dashboard/dashboardModel';
 import '../components/admin/admin.css';
 import '../components/admin/adminInteractions.css';
 
@@ -48,7 +50,21 @@ export function AdminLayout() {
     });
   };
 
-  const [days, setDays] = useState<7 | 30>(7);
+  const [preset, setPresetState] = useState<AdminDatePreset>('7d');
+  const [range, setRange] = useState<DateRange>(() => getPresetDateRange('7d'));
+
+  const setPreset = (nextPreset: AdminDatePreset) => {
+    setPresetState(nextPreset);
+    if (nextPreset !== 'custom') {
+      setRange(getPresetDateRange(nextPreset));
+    }
+  };
+
+  const setCustomRange = (nextRange: DateRange) => {
+    setPresetState('custom');
+    setRange(nextRange);
+  };
+
   const sidebarRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
 
@@ -370,24 +386,38 @@ export function AdminLayout() {
                   <div className="admin-time-segmented" role="group" aria-label="Kỳ thống kê">
                     <button
                       type="button"
-                      aria-pressed={days === 7}
-                      onClick={() => setDays(7)}
+                      aria-pressed={preset === '7d'}
+                      onClick={() => setPreset('7d')}
                     >
-                      7 ngày qua
+                      7 ngày
                     </button>
                     <button
                       type="button"
-                      aria-pressed={days === 30}
-                      onClick={() => setDays(30)}
+                      aria-pressed={preset === '30d'}
+                      onClick={() => setPreset('30d')}
                     >
-                      30 ngày qua
+                      30 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={preset === '90d'}
+                      onClick={() => setPreset('90d')}
+                    >
+                      90 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={preset === 'custom'}
+                      onClick={() => setPreset('custom')}
+                    >
+                      Tùy chọn
                     </button>
                   </div>
                 )}
               </div>
             </div>
           </header>
-          <Outlet context={{ days, setDays }} />
+          <Outlet context={{ preset, range, setPreset, setCustomRange }} />
         </div>
       </div>
     </div>

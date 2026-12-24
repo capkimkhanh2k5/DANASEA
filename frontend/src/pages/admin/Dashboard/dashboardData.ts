@@ -1,4 +1,6 @@
+import { computePreviousRange, diffDaysInclusive } from '../../../utils/analyticsDateRange.ts';
 import {
+  aggregateCancellationReasons,
   numeric,
   type AdminOverviewTotals,
   type BadgeRiskAlert,
@@ -53,6 +55,17 @@ function orderCount(value: unknown) {
   if (!Number.isSafeInteger(result) || result < 0) throw new Error('Invalid order count');
   return result;
 }
+function parseCancellationBreakdown(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0) {
+      result[k] = Math.trunc(n);
+    }
+  }
+  return result;
+}
 function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
   return reportRows(value, range).map(row => {
     const totalOrders = orderCount(row.totalOrders);
@@ -61,12 +74,22 @@ function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
     const inProgressOrders = row.inProgressOrders != null
       ? orderCount(row.inProgressOrders)
       : Math.max(0, totalOrders - completedOrders - cancelledOrders);
+    const cancellationReasonBreakdown = parseCancellationBreakdown(row.cancellationReasonBreakdown);
+    const breakdownSum = cancellationReasonBreakdown
+      ? Object.values(cancellationReasonBreakdown).reduce((sum, n) => sum + n, 0)
+      : 0;
+    const unknownCancellationCount = row.unknownCancellationCount != null
+      ? orderCount(row.unknownCancellationCount)
+      : Math.max(0, cancelledOrders - breakdownSum);
+
     return {
       periodKey: row.periodKey,
       totalOrders,
       completedOrders,
       cancelledOrders,
       inProgressOrders,
+      cancellationReasonBreakdown,
+      unknownCancellationCount,
     };
   });
 }
@@ -107,6 +130,12 @@ function parseTopServingVendors(value: unknown): TopServingVendorItem[] {
   }));
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function parseTopVendors(value: unknown): TopVendorItem[] {
   const items = list(record(value).items);
   const parsed: TopVendorItem[] = items.map(item => {
@@ -122,6 +151,15 @@ function parseTopVendors(value: unknown): TopVendorItem[] {
       revenue: numeric(row.revenue),
       completedOrders: orderCount(row.completedOrders),
       sharePercent: 0,
+      slotOccupancyRate: optionalNumber(row.slotOccupancyRate),
+      cancellationRate: optionalNumber(row.cancellationRate),
+      rating: optionalNumber(row.rating),
+      ratingCount: optionalNumber(row.ratingCount),
+      severity: typeof row.severity === 'string' ? row.severity.toUpperCase() : undefined,
+      issues: Array.isArray(row.issues) ? row.issues.map(String) : undefined,
+      netPayout: optionalNumber(row.netPayout),
+      totalOrders: optionalNumber(row.totalOrders),
+      cancelledOrders: optionalNumber(row.cancelledOrders),
     };
   });
   const activeVendors = parsed.filter(v => v.revenue > 0);
@@ -209,14 +247,19 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
       return null;
     }
   }
+
+  const prevRange = diffDaysInclusive(range.from, range.to) > 0 ? computePreviousRange(range) : null;
   const page = { page: 0, size: 1 };
   const [
-    bookings, revenue, vendors, services, refunds,
+    bookings, revenue, previousRevenue, vendors, services, refunds,
     disputesOpen, disputesReview, settlementDraft, settlementPending, payoutRequested,
     recentOrders, topVendors, roleApplications, adminOverview
   ] = await Promise.all([
     read('/admin/reports/bookings', { ...range, groupBy: 'day' }, data => parseBookings(data, range), 'kết quả đơn hàng'),
     read('/admin/reports/revenue', { ...range, groupBy: 'day' }, data => parseRevenue(data, range), 'báo cáo tiền thu'),
+    prevRange
+      ? readOptional('/admin/reports/revenue', { ...prevRange, groupBy: 'day' }, data => parseRevenue(data, prevRange))
+      : Promise.resolve(null),
     read('/admin/vendors', { ...page, status: 'PENDING' }, count, 'hồ sơ đối tác'),
     read('/admin/services', { status: 'PENDING_REVIEW' }, data => list(data).length, 'dịch vụ chờ duyệt'),
     read('/admin/refunds', { ...page, status: 'PENDING' }, count, 'yêu cầu hoàn tiền'),
@@ -240,7 +283,12 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
     : settlementDraft + settlementPending + payoutRequested;
 
   return {
-    bookings, revenue, recentOrders, errors,
+    bookings,
+    revenue,
+    previousRevenue,
+    cancellationReasons: bookings ? aggregateCancellationReasons(bookings) : null,
+    recentOrders,
+    errors,
     hotServices: null,
     topVendors: topVendors?.topVendors ?? null,
     topServingVendors: topVendors?.topServingVendors ?? null,

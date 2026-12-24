@@ -157,24 +157,36 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-/* -------------------------------------------------------------------------
-   Standalone 4-Box Executive Digest Grid (No Outer Box, Pure Vietnamese)
-   ------------------------------------------------------------------------- */
+/* =========================================================================
+   5-Box Executive Digest Grid & Period Delta
+   ========================================================================= */
 .admin-digest-cards-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 4px;
+  gap: 14px;
+  margin-bottom: 2px;
 }
 
-@media (max-width: 1280px) {
-  .admin-digest-cards-grid {
-    grid-template-columns: repeat(2, 1fr);
+.admin-digest-cards-grid--five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1400px) {
+  .admin-digest-cards-grid--five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
-  .admin-digest-cards-grid {
+@media (max-width: 900px) {
+  .admin-digest-cards-grid,
+  .admin-digest-cards-grid--five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .admin-digest-cards-grid,
+  .admin-digest-cards-grid--five {
     grid-template-columns: 1fr;
   }
 }
@@ -183,18 +195,20 @@
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 16px 18px;
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  text-decoration: none;
+  color: inherit;
 }
 
-.admin-digest-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+.admin-digest-card--interactive:hover {
+  border-color: #7bb4c2;
+  box-shadow: 0 4px 12px rgba(11, 93, 111, 0.08);
 }
 
 .admin-digest-card-head {
@@ -207,32 +221,86 @@
 .admin-digest-card-title {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  color: #64748b;
-  letter-spacing: 0.3px;
+  color: #475569;
 }
 
 .admin-digest-period-pill {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  color: #0284c7;
+  color: #0B5D6F;
   background-color: #f0f9ff;
-  border: 1px solid #e0f2fe;
+  border: 1px solid #bae6fd;
   padding: 2px 7px;
   border-radius: 999px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-digest-warn-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-digest-card-value {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: #0f172a;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.25;
+}
+
+.admin-digest-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.admin-digest-card-link {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0B5D6F;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.admin-digest-card--interactive:hover .admin-digest-card-link {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.admin-kpi-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-kpi-delta--up {
+  color: #059669;
+}
+
+.admin-kpi-delta--down {
+  color: #dc2626;
+}
+
+.admin-kpi-delta--neutral {
+  color: #64748b;
+  font-weight: 500;
 }
 
 .admin-digest-card-sub {
@@ -243,13 +311,192 @@
 
 .admin-digest-unit {
   font-size: 13px;
-  font-weight: 500;
-  color: #64748b;
+  font-weight: 600;
+  color: #475569;
 }
 
 .admin-digest-separator {
-  margin: 0 6px;
+  margin: 0 5px;
   color: #cbd5e1;
+}
+
+/* =========================================================================
+   Utility Toolbar (Marine Weather Pill, Custom Date Picker, Quick CSV)
+   ========================================================================= */
+.admin-dashboard-utility-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-dashboard-utility-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-dashboard-utility-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-weather-pill--green {
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.admin-weather-pill--yellow {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.admin-weather-pill--red {
+  background-color: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.admin-weather-pill--neutral {
+  background-color: #f8fafc;
+  border-color: #e2e8f0;
+  color: #475569;
+}
+
+.admin-weather-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-weather-sep {
+  opacity: 0.45;
+}
+
+.admin-weather-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.admin-range-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-range-summary-pill strong {
+  color: #0f172a;
+}
+
+.admin-csv-quick-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-button--compact {
+  min-height: 31px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.admin-chart-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.admin-chart-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-filter-chip {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.admin-filter-chip--active {
+  background-color: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+
+.admin-cancel-rate-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-cancel-rate-badge--ok {
+  background-color: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.admin-cancel-rate-badge--danger {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.admin-echart-container {
+  width: 100%;
+  min-height: 220px;
+}
+
+.admin-echart-container--tall {
+  min-height: 270px;
 }
 
 /* -------------------------------------------------------------------------
@@ -848,6 +1095,344 @@
   min-width: 36px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.admin-ranking-row--link {
+  text-decoration: none;
+  color: inherit;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.admin-ranking-row--link:hover {
+  background-color: #f8fafc;
+  border-color: #bae6fd;
+}
+
+.admin-ranking-sub-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-metric-chip--warn {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.admin-metric-chip--danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.admin-ranking-share-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0B5D6F;
+  background-color: #f0f9ff;
+  border: 1px solid #e0f2fe;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================================
+   Priority Workload Queue (6 SLA Groups)
+   ========================================================================= */
+.admin-queue-total-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #f0f9ff;
+  border: 1px solid #bae6fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-queue-total-pill strong {
+  font-size: 15px;
+  color: #0B5D6F;
+}
+
+.admin-queue-total-pill span {
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.admin-priority-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-priority-queue-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-priority-queue-row:hover {
+  background-color: #ffffff;
+  border-color: #0284c7;
+}
+
+.admin-priority-queue-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-priority-queue-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.admin-priority-queue-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.admin-sla-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.admin-sla-pill--urgent {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.admin-sla-pill--normal {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.admin-sla-pill--routine {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.admin-priority-queue-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-priority-queue-count {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.admin-priority-queue-pct {
+  font-size: 11.5px;
+  color: #64748b;
+  min-width: 38px;
+  text-align: right;
+}
+
+.admin-priority-queue-arrow {
+  color: #64748b;
+}
+
+.admin-priority-bar-track {
+  width: 100%;
+  height: 5px;
+  background-color: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.admin-priority-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.admin-queue-unknown-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 11.5px;
+}
+
+/* Alert center filter pills & drill links */
+.admin-alert-filter-group {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.admin-alert-filter-group button {
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #475569;
+  cursor: pointer;
+}
+
+.admin-alert-filter-group button[aria-pressed='true'] {
+  background-color: #0B5D6F;
+  border-color: #0B5D6F;
+  color: #ffffff;
+}
+
+.admin-badge-risk-item--critical {
+  background-color: #fef2f2;
+  border-color: #fecaca;
+}
+
+.admin-badge-risk-item--critical .admin-badge-risk-item-top strong {
+  color: #991b1b;
+}
+
+.admin-badge-risk-item--critical > span {
+  color: #7f1d1d;
+}
+
+.admin-badge-risk-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-badge-risk-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.admin-alert-drill-link {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0B5D6F;
+  text-decoration: none;
+}
+
+.admin-alert-drill-link:hover {
+  text-decoration: underline;
+}
+
+/* =========================================================================
+   /admin/reports Page Layout
+   ========================================================================= */
+.admin-reports-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+}
+
+.admin-reports-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-reports-select {
+  height: 33px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.admin-reports-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.admin-reports-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-reports-table th {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.admin-reports-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #0f172a;
+  vertical-align: middle;
+}
+
+.admin-reports-table tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+.admin-reports-row--selected {
+  background-color: #f0f9ff;
+}
+
+.admin-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
 }
 
 /* -------------------------------------------------------------------------
