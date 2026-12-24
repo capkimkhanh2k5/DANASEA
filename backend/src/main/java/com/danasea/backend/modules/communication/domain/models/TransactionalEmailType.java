@@ -5,6 +5,8 @@ import lombok.Getter;
 @Getter
 public enum TransactionalEmailType {
     BOOKING_CONFIRMED(TransactionalEmailFamily.BOOKING),
+    BOOKING_CONTACT_VERIFY(TransactionalEmailFamily.BOOKING),
+    BOOKING_CONTACT_TICKET(TransactionalEmailFamily.BOOKING),
     VENDOR_BOOKING_CONFIRMED(TransactionalEmailFamily.BOOKING),
     TRIP_REMINDER_24H(TransactionalEmailFamily.TRIP),
     TRIP_MEETING_CHANGED(TransactionalEmailFamily.TRIP),

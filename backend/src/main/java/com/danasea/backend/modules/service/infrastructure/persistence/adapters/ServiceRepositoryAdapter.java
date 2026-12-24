@@ -333,6 +333,7 @@ public class ServiceRepositoryAdapter implements ServiceRepositoryPort {
         // Defer price range filtering so active Flash Sale effectivePrice can satisfy minPrice/maxPrice.
         SearchServicesCriteria sqlCriteria = SearchServicesCriteria.builder()
                 .categoryId(filter.getCategoryId())
+                .ids(filter.getIds())
                 .keyword(filter.getKeyword())
                 .lat(filter.getLat())
                 .lng(filter.getLng())

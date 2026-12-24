@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 
 import { toast } from "../../../store/useToastStore";
-import { extractErrorMessage } from "../../../utils/errorHandler";
+import { checkinErrorMessage, extractErrorMessage } from "../../../utils/errorHandler";
 import { formatDisplayCode, matchesDisplayCodeOrId } from "../../../utils/displayCode";
 import type { VendorServiceDto, VendorServiceSlotDto } from "../../../types/vendorService";
 import type {
@@ -48,6 +48,7 @@ import type {
 export type { SubOrderStatus };
 
 const STATUS_BADGE_MAP: Record<SubOrderStatus, { label: string; variant: "success" | "warning" | "danger" | "info" | "neutral" }> = {
+  HOLD: { label: "Đang giữ chỗ", variant: "warning" },
   PENDING: { label: "Chờ thanh toán", variant: "warning" },
   PENDING_PAYMENT: { label: "Chờ thanh toán", variant: "warning" },
   CONFIRMED: { label: "Đã xác nhận", variant: "info" },
@@ -72,6 +73,7 @@ const PAID_ACTIVE_STATUSES = new Set<SubOrderStatus>([
 function mapBookingStatusToOrderStatus(status?: BookingStatus | string | null): SubOrderStatus {
   switch ((status || "").toUpperCase()) {
     case "HOLD":
+      return "HOLD";
     case "PENDING_PAYMENT":
     case "PENDING":
       return "PENDING_PAYMENT";
@@ -110,6 +112,7 @@ export interface OrderItem {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  customerNotes?: string | null;
   timeSlot: string;
   dateStr: string;
   guestCount: number;
@@ -135,6 +138,7 @@ export function VendorOrders() {
   const [selectedShift, setSelectedShift] = useState<"ALL" | "MORNING" | "AFTERNOON">("ALL");
   const [showFinancials, setShowFinancials] = useState(false);
   const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [loadWarning, setLoadWarning] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -182,6 +186,8 @@ export function VendorOrders() {
     case "UNPAID":
     case "PENDING":
       return "Chờ thanh toán";
+    case "NO_REFUND":
+      return "Đã hủy, không hoàn tiền";
     case "REFUNDED":
     case "PARTIALLY_REFUNDED":
       return "Đã hoàn tiền";
@@ -193,6 +199,7 @@ export function VendorOrders() {
 };
   const loadData = useCallback(async () => {
     setLoadError(null);
+    setLoadWarning("");
     try {
       const [ordersRes, bookingsRes, myServices] = await Promise.allSettled([
         vendorOrderService.getVendorOrders(0, 100),
@@ -208,8 +215,19 @@ export function VendorOrders() {
 
       const subOrdersRaw: VendorSubOrderDto[] =
         ordersRes.status === "fulfilled" ? ordersRes.value.content || [] : [];
+      const failures = [ordersRes, bookingsRes, myServices].filter(result => result.status === "rejected");
+      if (ordersRes.status === "fulfilled") {
+        for (let page = 1; page < ordersRes.value.totalPages; page++) {
+          subOrdersRaw.push(...(await vendorOrderService.getVendorOrders(page, 100)).content);
+        }
+      }
       const bookingItems: VendorBookingItemDto[] =
         bookingsRes.status === "fulfilled" ? bookingsRes.value.content || [] : [];
+      if (bookingsRes.status === "fulfilled") {
+        for (let page = 1; page < bookingsRes.value.totalPages; page++) {
+          bookingItems.push(...(await vendorOrderService.getVendorBookings({ page, size: 100 })).content);
+        }
+      }
       const servicesList: VendorServiceDto[] =
         myServices.status === "fulfilled" ? myServices.value || [] : [];
 
@@ -217,9 +235,16 @@ export function VendorOrders() {
       const subOrderDetails = await Promise.allSettled(
         subOrdersRaw.map((so) => vendorOrderService.getSubOrder(so.id))
       );
+      const incomplete = subOrderDetails.some((res, i) =>
+        res.status === "rejected" || res.value?.id !== subOrdersRaw[i].id || !res.value.masterOrderId);
+      if (failures.length || incomplete) {
+        const failed = failures[0] ?? subOrderDetails.find(res => res.status === "rejected");
+        const status = failed?.reason?.response?.status;
+        setLoadWarning("Không thể tải đầy đủ dữ liệu đơn hàng" + (status ? " (HTTP " + status + ")" : ""));
+      }
       const subOrders: VendorSubOrderDto[] = subOrdersRaw.map((so, idx) => {
         const res = subOrderDetails[idx];
-        return res && res.status === "fulfilled" && res.value ? { ...so, ...res.value } : so;
+        return res && res.status === "fulfilled" && res.value?.id === so.id && res.value.masterOrderId ? { ...so, ...res.value } : so;
       });
 
       const serviceMap = new Map<string, VendorServiceDto>();
@@ -240,9 +265,9 @@ export function VendorOrders() {
 
         const srv = serviceMap.get(so.serviceId);
         const total = Number(so.finalAmount ?? so.subtotalAmount ?? linkedBooking?.subtotal ?? 0);
-        const rate = so.commissionRate != null ? Number(so.commissionRate) : 10;
-        const commission = so.commissionAmount != null ? Number(so.commissionAmount) : Math.round(total * (rate / 100));
-        const payout = so.vendorPayoutAmount != null ? Number(so.vendorPayoutAmount) : total - commission;
+        const rate = so.commissionRate != null ? Number(so.commissionRate) : 0;
+        const commission = so.commissionAmount != null ? Number(so.commissionAmount) : 0;
+        const payout = so.vendorPayoutAmount != null ? Number(so.vendorPayoutAmount) : 0;
 
         const bTime = so.bookingTime || linkedBooking?.bookingTime;
         const slotTime = bTime && so.endTime
@@ -260,9 +285,10 @@ export function VendorOrders() {
           serviceId: so.serviceId,
           slotId: so.slotId || linkedBooking?.slotId || undefined,
           serviceTitle: so.serviceName || so.serviceTitle || srv?.name || "Dịch vụ thể thao biển",
-          customerName: so.customerName || "Khách đặt chỗ",
+          customerName: so.customerName || "Chưa có họ tên",
           customerPhone: so.customerPhone || "Chưa cập nhật",
           customerEmail: so.customerEmail || undefined,
+          customerNotes: so.customerNotes,
           timeSlot: slotTime,
           dateStr: so.bookingDate || linkedBooking?.bookingDate || "Chưa cập nhật",
           guestCount: so.quantity || linkedBooking?.quantity || 1,
@@ -282,19 +308,12 @@ export function VendorOrders() {
       // 2. Append orphan booking items (e.g. HOLD / PENDING_PAYMENT not yet converted to SubOrder)
       bookingItems.forEach((b) => {
         if (matchedBookingItemIds.has(b.itemId)) return;
-        const matchedSub = subOrders.find(
-          (so) =>
-            !so.bookingItemId &&
-            so.serviceId === b.serviceId &&
-            so.slotId === b.slotId &&
-            so.quantity === b.quantity
-        );
-        if (matchedSub) return;
+        if (ordersRes.status === "rejected" && b.bookingStatus !== "HOLD") return;
 
         const srv = serviceMap.get(b.serviceId);
         const total = Number(b.subtotal || b.price * b.quantity || 0);
-        const commission = Math.round(total * 0.1);
-        const payout = total - commission;
+        const commission = 0;
+        const payout = 0;
         const mappedStatus = mapBookingStatusToOrderStatus(b.bookingStatus);
         const slotTime = b.bookingTime ? b.bookingTime.slice(0, 5) : "Chưa cập nhật";
 
@@ -304,16 +323,16 @@ export function VendorOrders() {
           orderNumber: `DNS-${(b.bookingId || b.itemId).replace(/-/g, "").slice(-5).toUpperCase()}`,
           bookingItemId: b.itemId,
           serviceId: b.serviceId,
-          slotId: b.slotId || undefined,
+          slotId: b.slotId ?? undefined,
           serviceTitle: srv?.name || "Dịch vụ thể thao biển",
-          customerName: "Khách đặt chỗ",
-          customerPhone: "Chưa cập nhật",
+          customerName: "Lượt đặt chưa có đơn hàng",
+          customerPhone: "",
           timeSlot: slotTime,
           dateStr: b.bookingDate || "Chưa cập nhật",
           guestCount: b.quantity || 1,
           unitPrice: b.price || total / Math.max(1, b.quantity || 1),
           totalAmount: total,
-          commissionRate: 10,
+          commissionRate: 0,
           commissionAmount: commission,
           payoutAmount: payout,
           status: mappedStatus,
@@ -326,8 +345,8 @@ export function VendorOrders() {
 
       setOrders(mergedList);
     } catch (err) {
-      console.error("[VendorOrders] Load error:", err);
-      setLoadError("Đã xảy ra lỗi khi tải đơn hàng.");
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setLoadError("Không thể tải dữ liệu đơn hàng" + (status ? " (HTTP " + status + ")" : ""));
       setOrders([]);
     } finally {
       setIsLoading(false);
@@ -427,20 +446,7 @@ export function VendorOrders() {
       });
       toast.success(`Check-in thành công đơn #${formatDisplayCode(verifyRes.subOrderId || rawInput, 'SUB')}!`);
     } catch (err: unknown) {
-      let errMsg = extractErrorMessage(err);
-      const targetSubOrderId = rawInput.includes(":") ? rawInput.split(":")[0] : rawInput;
-      const matchedOrder = orders.find(
-        (o) => o.id.toUpperCase() === targetSubOrderId.toUpperCase() || o.orderNumber.toUpperCase() === targetSubOrderId.toUpperCase()
-      );
-
-      // Clarify premature check-in error vs concluded slot
-      if (errMsg.includes("đã kết thúc") || errMsg.includes("SLOT_ALREADY_CONCLUDED")) {
-        if (matchedOrder && matchedOrder.dateStr) {
-          errMsg = `Chưa đến thời gian soát vé. Cổng soát vé chỉ mở trước giờ khởi hành 2 tiếng (Ca: ${matchedOrder.timeSlot} ngày ${matchedOrder.dateStr}).`;
-        } else {
-          errMsg = "Khung giờ dịch vụ chưa mở cổng soát vé hoặc đã kết thúc (Cổng soát vé mở từ trước ca 2 tiếng đến sau ca 30 phút).";
-        }
-      }
+      const errMsg = checkinErrorMessage(err);
 
       if (errMsg.includes("đã được sử dụng") || errMsg.includes("ALREADY_USED") || errMsg.includes("used at")) {
         setScannerResult({
@@ -633,10 +639,13 @@ export function VendorOrders() {
                 ? {
                     ...o,
                     status: (detail.status as OrderItem['status']) || o.status,
-                    totalAmount: detail.finalAmount ?? o.totalAmount,
+                    totalAmount: detail.finalAmount ?? detail.subtotalAmount ?? o.totalAmount,
+                    commissionAmount: detail.commissionAmount ?? o.commissionAmount,
+                    payoutAmount: detail.vendorPayoutAmount ?? o.payoutAmount,
                     customerName: detail.customerName || o.customerName,
                     customerPhone: detail.customerPhone || o.customerPhone,
                     customerEmail: detail.customerEmail || o.customerEmail,
+                    customerNotes: detail.customerNotes,
                     checked_in_at: detail.checkedInAt || o.checked_in_at,
                     paymentMethod: resolvePaymentDisplay(detail.paymentProvider, detail.paymentStatus),
                   }
@@ -646,7 +655,7 @@ export function VendorOrders() {
         }
       })
       .catch((err) => {
-        console.warn('[VendorOrders] Could not refresh suborder detail from server:', err);
+        toast.error("Không thể cập nhật chi tiết đơn hàng. " + extractErrorMessage(err));
       });
   }, [drawerOrderId, isDrawerSubOrder]);
 
@@ -854,6 +863,11 @@ export function VendorOrders() {
 
           {/* Responsive Table Body */}
           <div className="overflow-x-auto flex-1 scrollbar-thin">
+            {loadWarning && (
+              <div role="alert" className="p-3 text-amber-800">
+                {loadWarning} <button className="underline" onClick={fetchOrdersAndBookings}>Thử lại</button>
+              </div>
+            )}
             <table className="w-full text-left text-sm border-collapse table-auto">
               <thead>
                 <tr className="bg-[#f8f9fa] text-slate-600 text-xs font-semibold border-b border-slate-200/80">
@@ -980,8 +994,8 @@ export function VendorOrders() {
 
                         {/* Net Amount if toggled */}
                         {showFinancials && (
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums font-bold text-sm text-slate-900">
-                            {order.payoutAmount.toLocaleString("vi-VN")} đ
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono font-bold text-sm text-slate-900">
+                            {order.isSubOrder ? order.payoutAmount.toLocaleString("vi-VN") + " đ" : "—"}
                           </td>
                         )}
 
@@ -1173,13 +1187,16 @@ export function VendorOrders() {
                 </div>
               </div>
 
+              {!drawerOrder.isSubOrder ? (
+                <p className="text-sm text-slate-600">Lượt đặt chưa có đơn hàng. Chưa có thông tin thanh toán và quyết toán.</p>
+              ) : <>
               {/* Customer Info Card */}
               <div className="p-4 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-2.5 text-xs">
                 <span className="font-semibold text-slate-500 uppercase tracking-wider text-[11px] block">
                   Thông tin khách hàng
                 </span>
                 <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Họ tên du khách:</span>
+                  <span className="text-slate-500">Người liên hệ:</span>
                   <strong className="text-slate-900 font-medium">{drawerOrder.customerName}</strong>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100">
@@ -1189,12 +1206,16 @@ export function VendorOrders() {
                 {drawerOrder.customerEmail && (
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-500">Email:</span>
-                    <span className="text-slate-700 font-mono">{drawerOrder.customerEmail}</span>
+                    <span className="text-slate-700 font-mono break-all">{drawerOrder.customerEmail}</span>
                   </div>
                 )}
                 <div className="flex justify-between py-1">
                   <span className="text-slate-500">Thanh toán:</span>
                   <span className="font-medium text-slate-800">{drawerOrder.paymentMethod || "Chưa ghi nhận"}</span>
+                </div>
+                <div className="border-t border-slate-100 pt-2">
+                  <span className="text-slate-500">Ghi chú của khách</span>
+                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{drawerOrder.customerNotes || <span className="text-slate-400">Không có</span>}</p>
                 </div>
               </div>
 
@@ -1229,6 +1250,7 @@ export function VendorOrders() {
                 </div>
               </div>
 
+              </>}
               {/* Check-in Admission Record */}
               {drawerOrder.checked_in_at ? (
                 <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-emerald-900 text-xs font-medium flex items-center gap-2.5">

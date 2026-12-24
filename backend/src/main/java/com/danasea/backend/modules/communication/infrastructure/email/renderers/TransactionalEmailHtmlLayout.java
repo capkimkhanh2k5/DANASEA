@@ -118,6 +118,11 @@ public final class TransactionalEmailHtmlLayout {
         return null;
     }
 
+    static String qrImageUrl(String qrPayload) {
+        return "https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data="
+                + URLEncoder.encode(qrPayload, StandardCharsets.UTF_8);
+    }
+
     /**
      * Builds the MoMo-inspired E-Ticket confirmation HTML email with QR code,
      * 3-column item details, Google Maps link, customer info card, and footer.
@@ -129,8 +134,7 @@ public final class TransactionalEmailHtmlLayout {
         String qrPayload = (view.qrData() != null && !view.qrData().isBlank())
                 ? view.qrData()
                 : view.orderCode();
-        String qrImageUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data="
-                + URLEncoder.encode(qrPayload, StandardCharsets.UTF_8);
+        String qrImageUrl = qrImageUrl(qrPayload);
 
         StringBuilder content = new StringBuilder();
 
@@ -147,106 +151,7 @@ public final class TransactionalEmailHtmlLayout {
                                 + escapeHtml(view.confirmedAtText()) + "</strong>. Chi tiết vé của bạn như sau:")
                 .append("</p></div>");
 
-        // 2. CARD 1: E-TICKET CARD (QR + Departure + Services + Location + Total)
-        content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" ")
-                .append("style=\"background-color:#ffffff;border:1px solid #cbd5e1;border-radius:16px;overflow:hidden;margin-bottom:18px;\">")
-                .append("<tr><td style=\"padding:24px 20px;\">");
-
-        // Centered Booking Code & QR Code
-        content.append("<div style=\"text-align:center;\">")
-                .append("<div style=\"font-size:14px;font-weight:600;color:#475569;\">")
-                .append(isEn ? "Booking Code" : "Mã đặt vé")
-                .append("</div>")
-                .append("<div style=\"font-size:24px;font-weight:800;color:#0d9488;letter-spacing:1.2px;margin:6px 0 16px 0;\">")
-                .append(escapeHtml(view.orderCode()))
-                .append("</div>")
-                .append("<div style=\"display:inline-block;padding:12px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;\">")
-                .append("<img src=\"").append(qrImageUrl).append("\" width=\"200\" height=\"200\" alt=\"QR Check-in\" style=\"display:block;margin:0 auto;\"/>")
-                .append("</div>")
-                .append("<div style=\"font-size:13px;color:#64748b;margin-top:12px;\">")
-                .append(isEn
-                        ? "Present this QR code at the meeting point or to our staff for check-in"
-                        : "Đem mã QR này đến điểm tập kết hoặc nhân viên soát vé để nhận vé")
-                .append("</div>")
-                .append("</div>");
-
-        // Primary Departure Time
-        if (view.primaryDepartureTime() != null && !view.primaryDepartureTime().isBlank()) {
-            content.append("<div style=\"border-top:1px solid #e2e8f0;margin:18px 0;\"></div>")
-                    .append("<div style=\"text-align:center;\">")
-                    .append("<div style=\"font-size:13px;color:#64748b;\">")
-                    .append(isEn ? "Departure Time" : "Thời gian khởi hành")
-                    .append("</div>")
-                    .append("<div style=\"font-size:16px;font-weight:700;color:#0f172a;margin-top:4px;\">")
-                    .append(escapeHtml(view.primaryDepartureTime()))
-                    .append("</div>")
-                    .append("</div>");
-        }
-
-        // Service Items
-        if (view.items() != null) {
-            for (TicketItemView item : view.items()) {
-                content.append("<div style=\"border-top:1px solid #e2e8f0;margin:18px 0;\"></div>")
-                        // Service title
-                        .append("<div style=\"font-size:13px;color:#64748b;\">")
-                        .append(isEn ? "Experience / Tour" : "Dịch vụ / Tour")
-                        .append("</div>")
-                        .append("<div style=\"font-size:17px;font-weight:700;color:#0f172a;margin:4px 0 14px 0;\">")
-                        .append(escapeHtml(item.serviceName()))
-                        .append("</div>")
-                        // 3-Column Row: Sub-order Code | Quantity | Status
-                        .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:14px;\">")
-                        .append("<tr>")
-                        .append("<td width=\"34%\" valign=\"top\" style=\"padding-right:8px;\">")
-                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Ticket ID" : "Mã vé").append("</div>")
-                        .append("<div style=\"font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;\">").append(escapeHtml(item.subOrderCode())).append("</div>")
-                        .append("</td>")
-                        .append("<td width=\"33%\" valign=\"top\" style=\"padding-right:8px;\">")
-                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Quantity" : "Số lượng").append("</div>")
-                        .append("<div style=\"font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;\">").append(escapeHtml(item.quantityLabel())).append("</div>")
-                        .append("</td>")
-                        .append("<td width=\"33%\" valign=\"top\" align=\"right\">")
-                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Status" : "Trạng thái").append("</div>")
-                        .append("<div style=\"font-size:13px;font-weight:700;color:").append(item.isConfirmed() ? "#059669" : "#dc2626").append(";margin-top:3px;\">")
-                        .append(escapeHtml(item.statusLabel()))
-                        .append("</div>")
-                        .append("</td>")
-                        .append("</tr></table>");
-
-                // Departure time per item if multiple items
-                if (view.items().size() > 1 && item.departureTime() != null) {
-                    content.append("<div style=\"margin-bottom:12px;\">")
-                            .append("<span style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Slot time: " : "Ca khởi hành: ").append("</span>")
-                            .append("<strong style=\"font-size:13px;color:#0f172a;\">").append(escapeHtml(item.departureTime())).append("</strong>")
-                            .append("</div>");
-                }
-
-                // Meeting Point + Visual Map Card with Location Dot
-                content.append("<div style=\"border-top:1px dashed #e2e8f0;padding-top:12px;\">")
-                        .append("<div style=\"font-size:12px;color:#64748b;\">")
-                        .append(isEn ? "Meeting Point" : "Điểm tập kết / Bến đón")
-                        .append("</div>")
-                        .append("<div style=\"font-size:15px;font-weight:700;color:#0f172a;margin-top:3px;\">")
-                        .append(escapeHtml(item.locationName() != null && !item.locationName().isBlank() ? item.locationName() : "Đà Nẵng"))
-                        .append("</div>");
-                if (item.address() != null && !item.address().isBlank()
-                        && !item.address().equalsIgnoreCase(item.locationName())) {
-                    content.append("<div style=\"font-size:13px;color:#475569;margin-top:2px;\">")
-                            .append(escapeHtml(item.address()))
-                            .append("</div>");
-                }
-                if (item.googleMapsUrl() != null && !item.googleMapsUrl().isBlank()) {
-                    String mapCid = resolveMapCidFromUrl(item.googleMapsUrl());
-                    content.append("<div style=\"margin-top:10px;\">")
-                            .append("<a href=\"").append(escapeHtml(item.googleMapsUrl())).append("\" target=\"_blank\" rel=\"noopener\" style=\"display:block;text-decoration:none;\">")
-                            .append("<img src=\"cid:").append(mapCid).append("\" width=\"480\" alt=\"")
-                            .append(isEn ? "Location Map" : "Bản đồ vị trí điểm tập kết")
-                            .append("\" style=\"display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #cbd5e1;\"/>")
-                            .append("</a></div>");
-                }
-                content.append("</div>");
-            }
-        }
+        appendTicketCard(content, view.orderCode(), qrImageUrl, view.primaryDepartureTime(), view.items(), isEn, false);
 
         // Payment Breakdown & Total Row
         content.append("<div style=\"border-top:1px solid #e2e8f0;margin:18px 0 14px 0;\"></div>")
@@ -349,6 +254,129 @@ public final class TransactionalEmailHtmlLayout {
                 view.customerEmail(),
                 view.lang()
         );
+    }
+
+    static String buildCheckinTicketHtml(String title, String contactName, String orderCode, String qrData,
+                                         List<TicketItemView> items, String supportPhone, SupportedLanguage lang) {
+        boolean isEn = lang == SupportedLanguage.EN;
+        StringBuilder content = new StringBuilder();
+        content.append("<p style=\"font-size:15px;line-height:1.6;color:#334155;overflow-wrap:anywhere;\">")
+                .append(isEn ? "Hello" : "Xin chào");
+        if (contactName != null && !contactName.isBlank()) {
+            content.append(" <strong>").append(escapeHtml(contactName)).append("</strong>");
+        }
+        content.append(isEn ? ",</p><p>Your ticket is ready. Please arrive 15–20 minutes before departure and keep your QR code private.</p>"
+                : ",</p><p>Vé của bạn đã sẵn sàng. Vui lòng có mặt tại điểm hẹn trước giờ khởi hành 15–20 phút và giữ mã QR cho riêng bạn.</p>");
+        String departure = items.size() == 1 ? items.get(0).departureTime() : null;
+        appendTicketCard(content, orderCode, qrImageUrl(qrData), departure, items, isEn, true);
+        content.append("</td></tr></table>");
+        return wrapMasterShell(title, title, Theme.SUCCESS, content.toString(), supportPhone, null, lang);
+    }
+
+    // The caller closes the card after any role-specific content.
+    private static void appendTicketCard(StringBuilder content, String orderCode, String qrImageUrl,
+                                         String primaryDepartureTime, List<TicketItemView> items, boolean isEn, boolean ticketOnly) {
+        content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" ")
+                .append("style=\"background-color:#ffffff;border:1px solid #cbd5e1;border-radius:16px;overflow:hidden;margin-bottom:18px;\">")
+                .append("<tr><td style=\"padding:24px ").append(ticketOnly ? "14px" : "20px").append(";\">");
+
+        // Centered Booking Code & QR Code
+        content.append("<div style=\"text-align:center;\">")
+                .append("<div style=\"font-size:14px;font-weight:600;color:#475569;\">")
+                .append(isEn ? "Booking Code" : "Mã đặt vé")
+                .append("</div>")
+                .append("<div style=\"font-size:24px;font-weight:800;color:#0d9488;letter-spacing:1.2px;margin:6px 0 16px 0;\">")
+                .append(escapeHtml(orderCode))
+                .append("</div>")
+                .append("<div style=\"display:inline-block;padding:12px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;\">")
+                .append("<img src=\"").append(qrImageUrl).append("\" width=\"200\" height=\"200\" alt=\"QR Check-in\" style=\"display:block;margin:0 auto;\"/>")
+                .append("</div>")
+                .append("<div style=\"font-size:13px;color:#64748b;margin-top:12px;\">")
+                .append(ticketOnly
+                        ? (isEn ? "Show this QR code to staff at the meeting point."
+                                : "Tại điểm hẹn, hãy đưa mã QR này cho nhân viên quét để check-in.")
+                        : (isEn ? "Present this QR code at the meeting point or to our staff for check-in"
+                                : "Đem mã QR này đến điểm tập kết hoặc nhân viên soát vé để nhận vé"))
+                .append("</div>")
+                .append("</div>");
+
+        // Primary Departure Time
+        if (primaryDepartureTime != null && !primaryDepartureTime.isBlank()) {
+            content.append("<div style=\"border-top:1px solid #e2e8f0;margin:18px 0;\"></div>")
+                    .append("<div style=\"text-align:center;\">")
+                    .append("<div style=\"font-size:13px;color:#64748b;\">")
+                    .append(isEn ? "Departure Time" : "Thời gian khởi hành")
+                    .append("</div>")
+                    .append("<div style=\"font-size:16px;font-weight:700;color:#0f172a;margin-top:4px;\">")
+                    .append(escapeHtml(primaryDepartureTime))
+                    .append("</div>")
+                    .append("</div>");
+        }
+
+        // Service Items
+        if (items != null) {
+            for (TicketItemView item : items) {
+                content.append("<div style=\"border-top:1px solid #e2e8f0;margin:18px 0;\"></div>")
+                        // Service title
+                        .append("<div style=\"font-size:13px;color:#64748b;\">")
+                        .append(isEn ? "Experience / Tour" : "Dịch vụ / Tour")
+                        .append("</div>")
+                        .append("<div style=\"font-size:17px;font-weight:700;color:#0f172a;margin:4px 0 14px 0;\">")
+                        .append(escapeHtml(item.serviceName()))
+                        .append("</div>")
+                        // 3-Column Row: Sub-order Code | Quantity | Status
+                        .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:14px;\">")
+                        .append("<tr>")
+                        .append("<td width=\"34%\" valign=\"top\" style=\"padding-right:8px;\">")
+                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Ticket ID" : "Mã vé").append("</div>")
+                        .append("<div style=\"font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;\">").append(escapeHtml(item.subOrderCode())).append("</div>")
+                        .append("</td>")
+                        .append("<td width=\"33%\" valign=\"top\" style=\"padding-right:8px;\">")
+                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Quantity" : "Số lượng").append("</div>")
+                        .append("<div style=\"font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;\">").append(escapeHtml(item.quantityLabel())).append("</div>")
+                        .append("</td>")
+                        .append("<td width=\"33%\" valign=\"top\" align=\"right\">")
+                        .append("<div style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Status" : "Trạng thái").append("</div>")
+                        .append("<div style=\"font-size:13px;font-weight:700;color:").append(item.isConfirmed() ? "#059669" : "#dc2626").append(";margin-top:3px;\">")
+                        .append(escapeHtml(item.statusLabel()))
+                        .append("</div>")
+                        .append("</td>")
+                        .append("</tr></table>");
+
+                // Departure time per item if multiple items
+                if (items.size() > 1 && item.departureTime() != null) {
+                    content.append("<div style=\"margin-bottom:12px;\">")
+                            .append("<span style=\"font-size:12px;color:#64748b;\">").append(isEn ? "Slot time: " : "Ca khởi hành: ").append("</span>")
+                            .append("<strong style=\"font-size:13px;color:#0f172a;\">").append(escapeHtml(item.departureTime())).append("</strong>")
+                            .append("</div>");
+                }
+
+                // Meeting Point + Visual Map Card with Location Dot
+                content.append("<div style=\"border-top:1px dashed #e2e8f0;padding-top:12px;\">")
+                        .append("<div style=\"font-size:12px;color:#64748b;\">")
+                        .append(isEn ? "Meeting Point" : "Điểm tập kết / Bến đón")
+                        .append("</div>")
+                        .append("<div style=\"font-size:15px;font-weight:700;color:#0f172a;margin-top:3px;\">")
+                        .append(escapeHtml(item.locationName() != null && !item.locationName().isBlank() ? item.locationName() : "Đà Nẵng"))
+                        .append("</div>");
+                if (item.address() != null && !item.address().isBlank()
+                        && !item.address().equalsIgnoreCase(item.locationName())) {
+                    content.append("<div style=\"font-size:13px;color:#475569;margin-top:2px;\">")
+                            .append(escapeHtml(item.address()))
+                            .append("</div>");
+                }
+                if (item.googleMapsUrl() != null && !item.googleMapsUrl().isBlank()) {
+                    String mapCid = resolveMapCidFromUrl(item.googleMapsUrl());
+                    content.append("<div style=\"margin-top:10px;\">")
+                            .append("<a href=\"").append(escapeHtml(item.googleMapsUrl())).append("\" target=\"_blank\" rel=\"noopener\" style=\"display:block;text-decoration:none;\">")
+                            .append("<img src=\"cid:").append(mapCid).append("\" width=\"480\" alt=\"")
+                            .append(isEn ? "Location Map" : "Bản đồ vị trí điểm tập kết")
+                            .append("\" style=\"display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #cbd5e1;\"/>")
+                            .append("</a></div>");
+                }
+                content.append("</div>");
+            }
+        }
     }
 
     /**

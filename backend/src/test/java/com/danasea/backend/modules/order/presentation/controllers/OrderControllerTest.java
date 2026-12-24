@@ -36,6 +36,7 @@ import com.danasea.backend.modules.order.application.dtos.GetCancellationPreview
 import com.danasea.backend.modules.order.application.dtos.GetCustomerOrdersQuery;
 import com.danasea.backend.modules.order.application.dtos.GetOrderDetailQuery;
 import com.danasea.backend.modules.order.application.dtos.MasterOrderDetailResult;
+import com.danasea.backend.modules.order.application.dtos.SubOrderDetailResult;
 import com.danasea.backend.modules.order.application.dtos.OrderRefundResult;
 import com.danasea.backend.modules.order.application.dtos.RequestRefundCommand;
 import com.danasea.backend.modules.order.application.usecases.CreateOrderUseCase;
@@ -80,6 +81,37 @@ class OrderControllerTest {
 
     @Mock
     private OrderPaymentService orderPaymentService;
+
+    @Mock
+    private com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository slots;
+
+    @Test
+    void pastSlotIsDisplayedAndMissingSlotDoesNotBorrowTime() {
+        mockSecurityUser(customerId, "ROLE_CUSTOMER");
+        var serviceId = UUID.randomUUID();
+        var oldSlot = UUID.randomUUID();
+        var first = new SubOrderDetailResult(subOrderId, UUID.randomUUID(), masterOrderId, null, serviceId,
+                slotId, 1, null, null, null, null, null, null, false, null, null);
+        var second = new SubOrderDetailResult(UUID.randomUUID(), UUID.randomUUID(), masterOrderId, null, serviceId,
+                oldSlot, 1, null, null, null, null, null, null, false, null, null);
+        var slot = new com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity();
+        slot.setId(slotId);
+        slot.setServiceId(serviceId);
+        slot.setDate(java.time.LocalDate.of(2024, 12, 28));
+        slot.setStartTime(java.time.LocalTime.of(8, 0));
+        slot.setEndTime(java.time.LocalTime.of(10, 0));
+        when(slots.findAllById(java.util.Set.of(slotId, oldSlot))).thenReturn(List.of(slot));
+        var order = new MasterOrderDetailResult(masterOrderId, UUID.randomUUID(), customerId,
+                MasterOrderStatus.PENDING_PAYMENT, PaymentOrderStatus.UNPAID, BigDecimal.TEN,
+                BigDecimal.ZERO, null, null, "key", null, List.of(first, second));
+        when(getCustomerOrdersUseCase.execute(any(GetCustomerOrdersQuery.class)))
+                .thenReturn(new OrderPagedResult<>(List.of(order), 0, 20, 1L, 1));
+        var items = orderController.getMyOrders(0, 20).getBody().content().get(0).items();
+        assertEquals(slotId, items.get(0).departure().slotId());
+        assertEquals(slot.getDate(), items.get(0).departure().date());
+        assertEquals(slot.getEndTime(), items.get(0).departure().endTime());
+        org.junit.jupiter.api.Assertions.assertNull(items.get(1).departure());
+    }
 
     @InjectMocks
     private OrderController orderController;

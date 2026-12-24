@@ -10,6 +10,8 @@ import lombok.Data;
 @Builder
 public class ServiceSummaryResult {
     private UUID id;
+    private UUID categoryId;
+    private Integer duration;
     private UUID vendorId;
     private BadgeTier vendorBadgeTier;
     private String name;

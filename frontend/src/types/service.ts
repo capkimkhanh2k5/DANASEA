@@ -30,6 +30,8 @@ export interface PublicVendorPromotionDto {
 }
 
 export interface ServiceSummaryDto {
+  duration?: number | null;
+  categoryId?: string | null;
   id: string;
   vendorId?: string;
   vendorBadgeTier?: BadgeTier;

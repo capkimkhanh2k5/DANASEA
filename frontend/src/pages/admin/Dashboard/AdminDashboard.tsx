@@ -6,7 +6,6 @@ import '../../../components/admin/admin.css';
 import '../../../components/admin/adminInteractions.css';
 import './Dashboard.css';
 import { getDateRange, mergeDailyReports, shortDate, summarizeMetrics } from './dashboardModel';
-import { KpiOverview } from './KpiOverview';
 import { OrderOutcomeChart } from './OrderOutcomeChart';
 import { RevenueChart } from './RevenueChart';
 import { useAdminDashboard } from './useAdminDashboard';
@@ -41,7 +40,6 @@ export function AdminDashboard() {
   };
 
   const rangeLabel = `${shortDate(range.from)} – ${shortDate(range.to)}/${range.to.slice(0, 4)}`;
-  const bookingUnavailable = loading || !data?.bookings;
   const revenueUnavailable = loading || !data?.revenue;
 
   return (
@@ -88,26 +86,12 @@ export function AdminDashboard() {
             unavailable={revenueUnavailable}
           />
 
-          {/* =========================================================================
-              HÀNG 1: Block 1 (KPI Overview ~38%) + Block 2 (Revenue Trend ~62%)
-              ========================================================================= */}
-          <div className="admin-dashboard-row-1">
-            {/* Block 1: Bốn KPI nhỏ gọn (2x2 grid) */}
-            <KpiOverview
-              metrics={metrics}
-              loading={loading}
-              bookingUnavailable={bookingUnavailable}
-              revenueUnavailable={revenueUnavailable}
-            />
-
-            {/* Block 2: Xu hướng doanh thu (Line/Area Chart, không đường hoa hồng) */}
-            <RevenueChart
-              points={points}
-              loading={loading}
-              error={!data?.revenue}
-              onRetry={refresh}
-            />
-          </div>
+          <RevenueChart
+            points={points}
+            loading={loading}
+            error={!data?.revenue}
+            onRetry={refresh}
+          />
 
           {/* =========================================================================
               HÀNG 2: Kết quả đơn hàng (~58%) + Công việc chờ xử lý (~42%)

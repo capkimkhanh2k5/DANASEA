@@ -6,6 +6,7 @@ public record UserProfileResponse(
         UUID id,
         String email,
         String fullName,
+        String phone,
         String avatarUrl,
         String locale,
         String role,

@@ -32,7 +32,7 @@ public class CaptureTransactionalEmailSender implements TransactionalEmailSender
             return EmailSendResult.permanentRejection("INVALID_EMAIL", "Rendered email is null");
         }
 
-        log.info("[CAPTURE MODE] Capturing transactional email to {}: subject='{}'", email.to(), email.subject());
+        log.info("[CAPTURE MODE] Capturing transactional email");
 
         try {
             boolean hasHtml = email.htmlBody() != null && !email.htmlBody().isBlank();
@@ -59,10 +59,10 @@ public class CaptureTransactionalEmailSender implements TransactionalEmailSender
             }
 
             mailSender.send(mimeMessage);
-            log.info("[CAPTURE MODE] Email successfully delivered to mail sink for intended recipient {}", email.to());
+            log.info("[CAPTURE MODE] Email successfully delivered to mail sink for intended recipient");
             return EmailSendResult.accepted();
         } catch (Exception e) {
-            log.warn("[CAPTURE MODE] Failed to send email to mail sink: {}. Capturing in logs only.", e.getMessage());
+            log.warn("[CAPTURE MODE] Failed to send email to mail sink");
             // In capture mode, if sink is down or not running, we still record as ACCEPTED to allow tests/local without sink
             return EmailSendResult.accepted();
         }

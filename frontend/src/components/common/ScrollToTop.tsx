@@ -9,13 +9,18 @@ import { scrollToHashAnchor } from "./scrollAnchor";
 export function ScrollToTop() {
   const { pathname, search, hash } = useLocation();
 
+  // Filters update the URL in place. Pagination handles its own scroll.
+  const scrollSearch = pathname === "/search" && !hash
+    ? new URLSearchParams(search).get("q")
+    : search;
+
   useEffect(() => {
     if (hash) {
       return scrollToHashAnchor(hash);
     }
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     return undefined;
-  }, [pathname, search, hash]);
+  }, [pathname, scrollSearch, hash]);
 
   return null;
 }

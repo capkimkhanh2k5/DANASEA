@@ -3,6 +3,7 @@ package com.danasea.backend.modules.service.application.dtos;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import lombok.AllArgsConstructor;
@@ -16,6 +17,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class SearchServicesCriteria {
     private UUID categoryId;
+    private List<UUID> ids;
     private String keyword;
     private BigDecimal minPrice;
     private BigDecimal maxPrice;

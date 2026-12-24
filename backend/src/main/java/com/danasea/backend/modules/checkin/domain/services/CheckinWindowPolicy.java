@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.configs.properties.CheckinProperties;
 import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException;
+import com.danasea.backend.modules.checkin.domain.exceptions.InvalidCheckinStateException.Reason;
 import com.danasea.backend.modules.service.domain.models.OperationType;
 import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
@@ -72,7 +73,7 @@ public class CheckinWindowPolicy {
         // 1. Mở check-in: start - opensBefore (mặc định 2 giờ)
         OffsetDateTime opensAt = start.minus(properties.opensBefore());
         if (now.isBefore(opensAt)) {
-            throw new InvalidCheckinStateException("Check-in is not open yet. It opens at " + opensAt + ".");
+            throw new InvalidCheckinStateException(Reason.CHECKIN_NOT_OPEN, "Check-in is not open yet. It opens at " + opensAt + ".");
         }
 
         boolean isLate = false;
@@ -93,7 +94,7 @@ public class CheckinWindowPolicy {
             absoluteClosesAt = start.minusMinutes(15);
 
             if (now.isAfter(absoluteClosesAt)) {
-                throw new InvalidCheckinStateException(
+                throw new InvalidCheckinStateException(Reason.CHECKIN_CLOSED,
                         String.format("Check-in is closed at %s (15 minutes before scheduled start %s). Customer missed check-in deadline. Please contact hotline / vendor.",
                                 absoluteClosesAt, start));
             } else if (now.isAfter(standardClosesAt)) {
@@ -123,7 +124,7 @@ public class CheckinWindowPolicy {
             absoluteClosesAt = end;
 
             if (!now.isBefore(absoluteClosesAt)) {
-                throw new InvalidCheckinStateException(
+                throw new InvalidCheckinStateException(Reason.SLOT_ALREADY_CONCLUDED,
                         String.format("The service slot ended at %s. Check-in is permanently closed.", end));
             }
 

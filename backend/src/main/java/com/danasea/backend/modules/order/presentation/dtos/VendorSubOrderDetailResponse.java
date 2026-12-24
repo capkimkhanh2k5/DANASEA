@@ -47,6 +47,7 @@ public class VendorSubOrderDetailResponse {
     private String customerName;
     private String customerPhone;
     private String customerEmail;
+    private String customerNotes;
 
     // D. Financials
     private Integer quantity;

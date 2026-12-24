@@ -72,7 +72,8 @@ class TransactionalEmailWorkerTest {
                 renderer,
                 smtpSender,
                 captureSender,
-                properties
+                properties,
+                org.mockito.Mockito.mock(com.danasea.backend.modules.communication.infrastructure.email.GuestTicketConfirmation.class)
         );
     }
 

@@ -8,6 +8,7 @@
  */
 
 export type SubOrderStatus =
+  | 'HOLD'
   | 'PENDING'
   | 'PENDING_PAYMENT'
   | 'CONFIRMED'
@@ -59,6 +60,7 @@ export interface VendorSubOrderDto {
   customerName?: string;
   customerPhone?: string;
   customerEmail?: string;
+  customerNotes?: string | null;
   bookingDate?: string;
   bookingTime?: string;
   endTime?: string;

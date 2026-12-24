@@ -19,6 +19,18 @@ public class MasterOrder extends BaseDomainModel {
 
     private UUID bookingId;
     private UUID customerId;
+
+    @ToString.Exclude
+    private String contactName;
+
+    @ToString.Exclude
+    private String contactPhone;
+
+    @ToString.Exclude
+    private String contactEmail;
+
+    @ToString.Exclude
+    private String customerNotes;
     private String orderCode;
     private MasterOrderStatus status;
     private PaymentOrderStatus paymentStatus;

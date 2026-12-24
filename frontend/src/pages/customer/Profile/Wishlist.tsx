@@ -12,10 +12,12 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { useWishlistStore } from "../../../store/useWishlistStore";
-import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import type { ServiceSummaryDto } from "../../../types/service";
+import { categoryService } from "../../../services/categoryService";
+import type { CategoryDto } from "../../../types/category";
+import { wishlistPrice } from "../../../utils/customerRules";
 import { getTourUrl } from "../../../utils/seo";
 
 interface WishlistItem {
@@ -24,86 +26,67 @@ interface WishlistItem {
   name: string;
   nameEn?: string;
   categoryId?: string;
-  category?: string;
   locationName: string;
-  price: number;
-  originalPrice: number;
+  price?: number;
+  originalPrice?: number;
   imageUrl: string;
   rating: number;
 }
 
-const CATEGORY_FILTERS = [
-  { id: 'all', name: 'Tất cả', nameEn: 'All' },
-  { id: 'cheo-sup-kayak', name: 'Chèo SUP & Kayak', nameEn: 'SUP & Kayak' },
-  { id: 'lan-ngam-san-ho', name: 'Lặn ngắm san hô', nameEn: 'Snorkeling & Diving' },
-  { id: 'cano-du-bay', name: 'Cano & Dù bay', nameEn: 'Speedboat & Parasailing' },
-  { id: 'mo-to-nuoc-jetski', name: 'Mô tô nước Jetski', nameEn: 'Jetski Riding' },
-  { id: 'du-thuyen-ngam-hoang-hon', name: 'Du thuyền & Tour đảo', nameEn: 'Yacht & Island Tour' },
-  { id: 'cau-ca-muc', name: 'Câu cá & Câu mực', nameEn: 'Fishing & Squid' },
-  { id: 'hoc-luot-song', name: 'Lướt sóng', nameEn: 'Surfing' },
-  { id: 'truot-phao-chuoi', name: 'Trượt phao chuối', nameEn: 'Banana Boat' },
-];
-
-function matchesCategory(itemCategory: string | undefined, categoryId: string): boolean {
-  if (categoryId === 'all') return true;
-  if (!itemCategory) return false;
-  const val = itemCategory.toLowerCase();
-
-  switch (categoryId) {
-    case 'cheo-sup-kayak':
-      return val.includes('sup') || val.includes('kayak') || val === 'cat-1' || val === 'cat-4';
-    case 'lan-ngam-san-ho':
-      return val.includes('lặn') || val.includes('san hô') || val.includes('diving') || val.includes('snorkel') || val === 'cat-3';
-    case 'cano-du-bay':
-      return (val.includes('cano') && !val.includes('san hô')) || val.includes('dù bay') || val.includes('parasailing') || val === 'cat-2';
-    case 'mo-to-nuoc-jetski':
-      return val.includes('jetski') || val.includes('mô tô') || val.includes('moto');
-    case 'du-thuyen-ngam-hoang-hon':
-      return val.includes('du thuyền') || val.includes('yacht') || val.includes('tour đảo') || val.includes('hoàng hôn') || val === 'cat-5';
-    case 'cau-ca-muc':
-      return val.includes('câu cá') || val.includes('câu mực') || val.includes('fishing');
-    case 'hoc-luot-song':
-      return val.includes('lướt sóng') || val.includes('surf');
-    case 'truot-phao-chuoi':
-      return val.includes('phao chuối') || val.includes('banana');
-    default:
-      return val === categoryId.toLowerCase();
-  }
+function flattenCategories(categories: CategoryDto[]): CategoryDto[] {
+  return categories.flatMap(cat => [cat, ...flattenCategories(cat.children ?? [])]);
 }
-
 export function Wishlist() {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
-  const { wishlistIds, serverItems, removeFromWishlist, fetchWishlistFromServer } = useWishlistStore();
-  const { isAuthenticated } = useAuthStore();
+  const { wishlistIds, serverItems, removeFromWishlist } = useWishlistStore();
   const [catalogServices, setCatalogServices] = useState<ServiceSummaryDto[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
 
+  // CustomerLayout syncs the wishlist. Identical sync responses need no catalog refetch.
+  const savedIds = wishlistIds.join(',');
+
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [clock, setClock] = useState(Date.now);
   useEffect(() => {
-    if (isAuthenticated) {
-      fetchWishlistFromServer();
-    }
-  }, [isAuthenticated, fetchWishlistFromServer]);
+    let active = true;
+    categoryService.getCategories().then(data => {
+      if (active) setCategories([...new Map(flattenCategories(data).map(c => [c.id, c])).values()]);
+    }).catch(() => { if (active) setCategories([]); });
+    return () => { active = false; };
+  }, [language]);
 
   useEffect(() => {
-    let isMounted = true;
-    serviceCatalogService.getServices({ size: 100 })
-      .then((res) => {
-        if (isMounted) {
-          setCatalogServices(res.content || []);
-        }
-      })
-      .catch((err) => {
-        console.warn('[Wishlist] Không thể tải danh mục từ backend:', err);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingCatalog(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    let active = true;
+    async function loadSaved() {
+      setIsLoadingCatalog(true);
+      const services: ServiceSummaryDto[] = [];
+      const ids = savedIds.split(',').filter(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id));
+      for (let i = 0; active && i < ids.length; i += 50) {
+        const batch = ids.slice(i, i + 50);
+        const page = await serviceCatalogService.getServices({ ids: batch, size: batch.length }).catch(() => null);
+        services.push(...(page?.content ?? []));
+      }
+      if (active) {
+        setClock(Date.now());
+        setCatalogServices(services);
+        setIsLoadingCatalog(false);
+      }
+    }
+    void loadSaved();
+    return () => { active = false; };
+  }, [savedIds, language]);
+
+  useEffect(() => {
+    const nextChange = Math.min(...catalogServices.flatMap(service =>
+      (service.flashSales ?? []).flatMap(s => [Date.parse(s.startsAt), Date.parse(s.endsAt)])
+    ).filter(time => time > clock));
+    if (!Number.isFinite(nextChange)) return;
+    const timer = window.setTimeout(() => setClock(Date.now()),
+      Math.min(2147483647, Math.max(0, nextChange - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [catalogServices, clock]);
   
   // State for active filter
   const [activeFilter, setActiveFilter] = useState("all");
@@ -130,7 +113,7 @@ export function Wishlist() {
       el.removeEventListener('scroll', checkScroll);
       window.removeEventListener('resize', checkScroll);
     };
-  }, [checkScroll]);
+  }, [checkScroll, categories]);
 
   const handleScroll = (direction: 'left' | 'right') => {
     if (!scrollRef.current) return;
@@ -141,55 +124,25 @@ export function Wishlist() {
     });
   };
 
-  // Compile all known experiences across live backend catalog, server wishlist, and mock fallbacks
-  const allAvailableServices = useMemo<WishlistItem[]>(() => {
-    const items: WishlistItem[] = [];
-    const seenIds = new Set<string>();
-
-    // 0. From live Backend catalog (highest priority: real photos, prices, ratings)
-    catalogServices.forEach((s) => {
-      if (!seenIds.has(s.id)) {
-        seenIds.add(s.id);
-        const p = s.price || 0;
-        items.push({
-          id: s.id,
-          slug: s.slug,
-          name: s.name,
-          nameEn: s.nameEn,
-          category: 'Thể thao biển Đà Nẵng',
-          locationName: s.address || 'Đà Nẵng',
-          price: p,
-          originalPrice: Math.round(p * 1.15),
-          imageUrl: s.primaryImageUrl || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=800&q=80',
-          rating: s.averageRating && s.averageRating > 0 ? Number(s.averageRating.toFixed(1)) : 0,
-        });
-      }
+  const wishlist = useMemo<WishlistItem[]>(() => {
+    const catalog = new Map(catalogServices.map(service => [service.id, service]));
+    const saved = new Map(serverItems.map(item => [item.serviceId, item]));
+    return wishlistIds.map(id => {
+      const service = catalog.get(id);
+      const fallback = saved.get(id);
+      return {
+        id,
+        slug: service?.slug,
+        name: service?.name || fallback?.serviceName || (isEn ? "Saved service" : "Dịch vụ đã lưu"),
+        nameEn: service?.nameEn,
+        categoryId: service?.categoryId ?? undefined,
+        locationName: service?.address || 'Đà Nẵng',
+        ...wishlistPrice(service, clock),
+        imageUrl: service?.primaryImageUrl || fallback?.primaryImageUrl || '',
+        rating: Number(service?.averageRating?.toFixed(1) ?? 0),
+      };
     });
-
-    // 0.1 From server synced wishlist items
-    serverItems.forEach((si) => {
-      if (!seenIds.has(si.serviceId)) {
-        seenIds.add(si.serviceId);
-        items.push({
-          id: si.serviceId,
-          name: si.serviceName,
-          category: 'Đã lưu trên máy chủ',
-          locationName: 'Đà Nẵng',
-          price: 0,
-          originalPrice: 0,
-          imageUrl: si.primaryImageUrl || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=800&q=80',
-          rating: 0,
-        });
-      }
-    });
-
-    return items;
-  }, [catalogServices, serverItems]);
-
-  // Synchronized wishlist matching saved IDs
-  const wishlist = useMemo(() => {
-    return allAvailableServices.filter(item => wishlistIds.includes(item.id));
-  }, [allAvailableServices, wishlistIds]);
+  }, [catalogServices, serverItems, wishlistIds, clock, isEn]);
 
   const handleRemove = (e: React.MouseEvent, item: WishlistItem) => {
     e.stopPropagation();
@@ -203,9 +156,9 @@ export function Wishlist() {
 
   // Compute filtered wishlist
   const filteredWishlist = useMemo(() => {
-    if (activeFilter === "all") return wishlist;
-    return wishlist.filter(item => matchesCategory(item.categoryId || item.category, activeFilter));
-  }, [wishlist, activeFilter]);
+    if (!categories.some(cat => cat.id === activeFilter)) return wishlist;
+    return wishlist.filter(item => item.categoryId === activeFilter);
+  }, [wishlist, activeFilter, categories]);
 
   return (
     <main className="w-full pt-20 bg-white min-h-[calc(100vh-80px)] flex-1">
@@ -257,7 +210,7 @@ export function Wishlist() {
                 className="flex items-center gap-2 overflow-x-auto py-1 scroll-smooth flex-nowrap w-full scrollbar-none"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
-                {CATEGORY_FILTERS.map((cat) => {
+                {[{ id: 'all', name: 'Tất cả', nameEn: 'All' }, ...categories].map((cat) => {
                   const isActive = activeFilter === cat.id;
                   return (
                     <button
@@ -270,7 +223,7 @@ export function Wishlist() {
                           : "bg-slate-50 text-slate-700 hover:text-slate-900 hover:bg-slate-100 border border-slate-200/80"
                       }`}
                     >
-                      {isEn ? cat.nameEn : cat.name}
+                      {isEn ? cat.nameEn || cat.name : cat.name}
                     </button>
                   );
                 })}
@@ -293,7 +246,7 @@ export function Wishlist() {
           </div>
 
           {/* Active Wishlist Grid - Airbnb Property Cards */}
-          {isLoadingCatalog && wishlistIds.length > 0 && wishlist.length === 0 ? (
+          {isLoadingCatalog && wishlistIds.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
               {[1, 2, 3].map((idx) => (
                 <div key={idx} className="flex flex-col bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs animate-pulse">
@@ -314,7 +267,8 @@ export function Wishlist() {
           ) : filteredWishlist.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
               {filteredWishlist.map((service) => {
-                const servicePrice = service.price || 0;
+                const servicePrice = service.price;
+                const category = categories.find(cat => cat.id === service.categoryId);
                 return (
                   <article
                     key={service.id}
@@ -324,15 +278,15 @@ export function Wishlist() {
                     {/* Card Photo & Actions */}
                     <div className="relative w-full aspect-[4/3] overflow-hidden bg-slate-100">
                       <img
-                        src={service.imageUrl}
+                        src={service.imageUrl || undefined}
                         alt={service.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                       />
                       
                       {/* Floating Guest Favorite / Category Badge */}
-                      <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-900 border border-slate-200/70 shadow-xs">
-                        {isEn ? 'Marine Experience' : (service.category || 'Trải nghiệm biển')}
-                      </div>
+                      {category && <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-900 border border-slate-200/70 shadow-xs">
+                        {isEn ? category.nameEn || category.name : category.name}
+                      </div>}
 
                       {/* Heart Button - Airbnb Circular Icon */}
                       <button 
@@ -368,18 +322,18 @@ export function Wishlist() {
                       {/* Card Footer: Price & Reserve Button */}
                       <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-auto">
                         <div className="flex flex-col">
-                          {service.originalPrice > servicePrice && (
+                          {servicePrice != null && service.originalPrice != null && service.originalPrice > servicePrice && (
                             <span className="text-[11px] text-slate-400 line-through">
                               {service.originalPrice.toLocaleString('vi-VN')}₫
                             </span>
                           )}
                           <div className="flex items-baseline gap-1">
                             <span className="text-base font-bold text-[#991b1b] tabular-nums">
-                              {servicePrice.toLocaleString('vi-VN')}₫
+                              {servicePrice == null ? (isEn ? "Price unavailable" : "Chưa có giá") : servicePrice.toLocaleString('vi-VN') + '₫'}
                             </span>
-                            <span className="text-xs text-slate-500 font-normal">
+                            {servicePrice != null && <span className="text-xs text-slate-500 font-normal">
                               {isEn ? '/ person' : '/ người'}
-                            </span>
+                            </span>}
                           </div>
                         </div>
 

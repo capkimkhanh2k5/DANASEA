@@ -60,6 +60,13 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
+import com.danasea.backend.modules.booking.infrastructure.persistence.repositories.JpaBookingItemRepository;
+import com.danasea.backend.modules.booking.infrastructure.persistence.entities.BookingItemJpaEntity;
 import java.util.UUID;
 
 @Slf4j
@@ -76,6 +83,8 @@ public class OrderController {
     private final GetOrderReceiptUseCase getOrderReceiptUseCase;
     private final PdfReceiptGenerator pdfReceiptGenerator;
     private final LocalizedContentSelector localizedContentSelector;
+    private final JpaServiceSlotRepository serviceSlots;
+    private final JpaBookingItemRepository bookingItems;
 
     @Autowired
     public OrderController(
@@ -87,7 +96,10 @@ public class OrderController {
             @Autowired(required = false) OrderPaymentService orderPaymentService,
             @Autowired(required = false) GetOrderReceiptUseCase getOrderReceiptUseCase,
             @Autowired(required = false) PdfReceiptGenerator pdfReceiptGenerator,
-            @Autowired(required = false) LocalizedContentSelector localizedContentSelector) {
+            @Autowired(required = false) LocalizedContentSelector localizedContentSelector,
+            JpaServiceSlotRepository serviceSlots, JpaBookingItemRepository bookingItems) {
+        this.serviceSlots = serviceSlots;
+        this.bookingItems = bookingItems;
         this.createOrderUseCase = createOrderUseCase;
         this.getOrderDetailUseCase = getOrderDetailUseCase;
         this.getCustomerOrdersUseCase = getCustomerOrdersUseCase;
@@ -107,7 +119,7 @@ public class OrderController {
             GetCancellationPreviewUseCase getCancellationPreviewUseCase,
             OrderPaymentService orderPaymentService) {
         this(createOrderUseCase, getOrderDetailUseCase, getCustomerOrdersUseCase,
-                requestRefundUseCase, getCancellationPreviewUseCase, orderPaymentService, null, null, null);
+                requestRefundUseCase, getCancellationPreviewUseCase, orderPaymentService, null, null, null, null, null);
     }
 
     public OrderController(
@@ -117,7 +129,7 @@ public class OrderController {
             RequestRefundUseCase requestRefundUseCase,
             GetCancellationPreviewUseCase getCancellationPreviewUseCase) {
         this(createOrderUseCase, getOrderDetailUseCase, getCustomerOrdersUseCase,
-                requestRefundUseCase, getCancellationPreviewUseCase, null, null, null, null);
+                requestRefundUseCase, getCancellationPreviewUseCase, null, null, null, null, null, null);
     }
 
     @PostMapping
@@ -127,9 +139,10 @@ public class OrderController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         UUID userId = currentUserId();
         MasterOrderDetailResult result = createOrderUseCase.execute(
-                new CreateOrderCommand(userId, request.bookingId(), idempotencyKey, request.discountCode()));
+                new CreateOrderCommand(userId, request.bookingId(), idempotencyKey, request.discountCode(),
+                        request.contactName(), request.contactPhone(), request.contactEmail(), request.customerNotes()));
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(toOrderResponse(result));
+                .body(toOrderResponse(result, Map.of()));
     }
 
     @GetMapping
@@ -139,8 +152,9 @@ public class OrderController {
             @RequestParam(name = "size", defaultValue = "20") int size) {
         OrderPagedResult<MasterOrderDetailResult> paged = getCustomerOrdersUseCase.execute(
                 new GetCustomerOrdersQuery(currentUserId(), page, size));
+        var departures = departuresFor(paged.content());
         List<OrderResponse> content = paged.content().stream()
-                .map(this::toOrderResponse)
+                .map(order -> toOrderResponse(order, departures))
                 .toList();
         return ResponseEntity.ok(new OrderPageResponse<>(
                 content,
@@ -156,7 +170,7 @@ public class OrderController {
     public ResponseEntity<OrderResponse> getOrder(@PathVariable("id") UUID id) {
         MasterOrderDetailResult result = getOrderDetailUseCase.execute(
                 new GetOrderDetailQuery(currentUserId(), id, isAdmin()));
-        return ResponseEntity.ok(toOrderResponse(result));
+        return ResponseEntity.ok(toOrderResponse(result, departuresFor(List.of(result))));
     }
 
     @PostMapping("/{id}/refund-request")
@@ -242,12 +256,44 @@ public class OrderController {
         return ResponseEntity.ok(receipt);
     }
 
-    private OrderResponse toOrderResponse(MasterOrderDetailResult r) {
+    // Resolve only the customer's own orders, including past and closed slots.
+    private Map<UUID, SubOrderResponse.Departure> departuresFor(List<MasterOrderDetailResult> orders) {
+        var subs = orders.stream().filter(order -> order.subOrders() != null)
+                .flatMap(order -> order.subOrders().stream()).toList();
+        if (subs.isEmpty() || serviceSlots == null) return Map.of();
+        var slotIds = new java.util.HashMap<UUID, UUID>();
+        var missing = subs.stream().filter(sub -> sub.slotId() == null)
+                .map(SubOrderDetailResult::bookingItemId).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, BookingItemJpaEntity> fallback = missing.isEmpty() ? Map.of() :
+                bookingItems.findAllById(missing).stream().collect(Collectors.toMap(BookingItemJpaEntity::getId, item -> item));
+        for (var sub : subs) {
+            UUID slotId = sub.slotId();
+            if (slotId == null && sub.bookingItemId() != null) {
+                var item = fallback.get(sub.bookingItemId());
+                if (item != null && Objects.equals(item.getServiceId(), sub.serviceId())) slotId = item.getSlotId();
+            }
+            if (slotId != null) slotIds.put(sub.id(), slotId);
+        }
+        if (slotIds.isEmpty()) return Map.of();
+        var slots = serviceSlots.findAllById(new java.util.HashSet<>(slotIds.values())).stream()
+                .collect(Collectors.toMap(ServiceSlotJpaEntity::getId, slot -> slot));
+        var result = new java.util.HashMap<UUID, SubOrderResponse.Departure>();
+        for (var sub : subs) {
+            var slot = slots.get(slotIds.get(sub.id()));
+            if (slot != null && Objects.equals(slot.getServiceId(), sub.serviceId())) {
+                result.put(sub.id(), new SubOrderResponse.Departure(slot.getId(), slot.getDate(),
+                        slot.getStartTime(), slot.getEndTime()));
+            }
+        }
+        return result;
+    }
+
+    private OrderResponse toOrderResponse(MasterOrderDetailResult r, Map<UUID, SubOrderResponse.Departure> departures) {
         if (r == null) {
             return null;
         }
         List<SubOrderResponse> items = r.subOrders() == null ? List.of() : r.subOrders().stream()
-                .map(this::toSubOrderResponse).toList();
+                .map(sub -> toSubOrderResponse(sub, sub.id() == null ? null : departures.get(sub.id()))).toList();
         return new OrderResponse(
                 r.id(),
                 r.bookingId(),
@@ -258,11 +304,12 @@ public class OrderController {
                 items,
                 r.createdAt(),
                 r.createdAt(),
-                r.paymentDeadline()
+                r.paymentDeadline(), r.orderCode(),
+                r.contactName(), r.contactPhone(), r.contactEmail(), r.customerNotes()
         );
     }
 
-    private SubOrderResponse toSubOrderResponse(SubOrderDetailResult s) {
+    private SubOrderResponse toSubOrderResponse(SubOrderDetailResult s, SubOrderResponse.Departure departure) {
         String waiverContent = null;
         String waiverLanguage = null;
         boolean fallbackUsed = false;
@@ -300,7 +347,7 @@ public class OrderController {
                 s.waiverAcceptedAt(),
                 s.waiverAcceptedBy(),
                 s.waiverAcceptedLanguage(),
-                s.cancellationPolicyVersion()
+                s.cancellationPolicyVersion(), null, departure
         );
     }
 

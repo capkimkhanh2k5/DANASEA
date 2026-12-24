@@ -24,7 +24,11 @@ public record MasterOrderDetailResult(
         String idempotencyKey,
         OffsetDateTime createdAt,
         List<SubOrderDetailResult> subOrders,
-        String orderCode
+        String orderCode,
+        String contactName,
+        String contactPhone,
+        String contactEmail,
+        String customerNotes
 ) {
     public MasterOrderDetailResult(
             UUID id,
@@ -42,7 +46,7 @@ public record MasterOrderDetailResult(
     ) {
         this(id, bookingId, customerId, status, paymentStatus, totalAmount, discountAmount,
                 discountCodeId, paymentDeadline, idempotencyKey, createdAt, subOrders,
-                DisplayCodeFormatter.format(id, "ORD"));
+                DisplayCodeFormatter.format(id, "ORD"), null, null, null, null);
     }
 
     public static MasterOrderDetailResult fromDomain(MasterOrder order) {
@@ -69,7 +73,8 @@ public record MasterOrderDetailResult(
                 order.getIdempotencyKey(),
                 order.getCreatedAt(),
                 subOrderResults,
-                effectiveOrderCode
+                effectiveOrderCode,
+                order.getContactName(), order.getContactPhone(), order.getContactEmail(), order.getCustomerNotes()
         );
     }
 }
