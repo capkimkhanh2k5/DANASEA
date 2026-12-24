@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
-import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2 } from "lucide-react";
+import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2, AlertCircle } from "lucide-react";
 import { 
   AtlasPageHeader, 
   AtlasMetricCard, 
@@ -67,18 +67,21 @@ export function Promotions() {
   const pageSize = 8;
   const [filterStatus, setFilterStatus] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Vouchers List
   const [promotions, setPromotions] = useState<PromoCode[]>([]);
 
   const fetchPromotions = useCallback(async () => {
+    setLoadError(null);
     try {
       setIsLoading(true);
       const res = await vendorPromotionService.getPromotions(0, 50);
       setPromotions(res.content.map(toPromoCode));
     } catch (err) {
       console.error("[Promotions] Lỗi tải mã khuyến mãi:", err);
+      setLoadError("Không thể tải danh sách mã khuyến mãi. Vui lòng thử lại.");
       setPromotions([]);
     } finally {
       setIsLoading(false);
@@ -93,6 +96,16 @@ export function Promotions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<PromoCode | null>(null);
   const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (isModalOpen && !isSaving) setIsModalOpen(false);
+      else if (selectedVoucherHistory) setSelectedVoucherHistory(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isModalOpen, isSaving, selectedVoucherHistory]);
 
   // Form Fields
   const [code, setCode] = useState("");
@@ -161,6 +174,10 @@ export function Promotions() {
     }
     if (value <= 0) {
       setSaveError("Giá trị giảm giá phải lớn hơn 0!");
+      return;
+    }
+    if (type === "PERCENTAGE" && value > 100) {
+      setSaveError("Giảm giá theo phần trăm không được vượt quá 100%!");
       return;
     }
 
@@ -336,7 +353,7 @@ export function Promotions() {
               showToast("Đã làm mới danh sách ưu đãi!");
             }}
             className="h-10 w-10 flex items-center justify-center rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 shadow-xs transition-colors cursor-pointer shrink-0"
-            title="Làm mới sổ ưu đãi"
+            aria-label="Làm mới sổ ưu đãi"
           >
             <RotateCcw className="w-4 h-4 text-slate-600" />
           </button>
@@ -346,29 +363,41 @@ export function Promotions() {
         <div className="overflow-x-auto flex-1 scrollbar-thin">
           <table className="w-full text-left border-collapse table-auto text-sm">
             <thead>
-              <tr className="bg-[#f8f9fa] text-slate-500 text-xs font-semibold border-b border-slate-200/80">
-                <th className="py-3.5 px-4 w-[200px]">MÃ ƯU ĐÃI</th>
-                <th className="py-3.5 px-4 w-[160px]">LOẠI CHIẾT KHẤU</th>
-                <th className="py-3.5 px-4 text-right w-[140px]">GIÁ TRỊ</th>
-                <th className="py-3.5 px-4 w-[150px]">GIỚI HẠN</th>
-                <th className="py-3.5 px-4">HIỆU LỰC</th>
-                <th className="py-3.5 px-4 text-center w-[130px]">TRẠNG THÁI</th>
-                <th className="py-3.5 px-4 text-center w-[100px]">THAO TÁC</th>
+              <tr className="bg-[#f8f9fa] text-slate-600 text-xs font-semibold border-b border-slate-200/80">
+                <th className="py-3.5 px-4 w-[200px]">Mã ưu đãi</th>
+                <th className="py-3.5 px-4 w-[160px]">Loại chiết khấu</th>
+                <th className="py-3.5 px-4 text-right w-[140px]">Giá trị</th>
+                <th className="py-3.5 px-4 w-[150px]">Giới hạn</th>
+                <th className="py-3.5 px-4">Hiệu lực</th>
+                <th className="py-3.5 px-4 text-center w-[130px]">Trạng thái</th>
+                <th className="py-3.5 px-4 text-center w-[100px]">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {isLoading ? (
                 Array.from({ length: 3 }).map((_, idx) => (
-                  <tr key={`sk-${idx}`} className="animate-pulse">
-                    <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200 rounded" /></td>
-                    <td className="py-4 px-3"><div className="h-4 w-24 bg-slate-200 rounded" /></td>
-                    <td className="py-4 px-3 text-right"><div className="h-4 w-20 bg-slate-200 rounded ml-auto" /></td>
-                    <td className="py-4 px-3"><div className="h-4 w-20 bg-slate-200 rounded" /></td>
-                    <td className="py-4 px-3"><div className="h-4 w-28 bg-slate-200 rounded" /></td>
-                    <td className="py-4 px-3 text-center"><div className="h-6 w-20 bg-slate-200 rounded-full mx-auto" /></td>
-                    <td className="py-4 px-4 text-center"><div className="h-8 w-16 bg-slate-200 rounded-lg mx-auto" /></td>
+                  <tr key={`sk-${idx}`}>
+                    <td className="py-4 px-4"><div className="h-4 w-28 bg-slate-200/80 rounded" /></td>
+                    <td className="py-4 px-3"><div className="h-4 w-24 bg-slate-200/80 rounded" /></td>
+                    <td className="py-4 px-3 text-right"><div className="h-4 w-20 bg-slate-200/80 rounded ml-auto" /></td>
+                    <td className="py-4 px-3"><div className="h-4 w-20 bg-slate-200/80 rounded" /></td>
+                    <td className="py-4 px-3"><div className="h-4 w-28 bg-slate-200/80 rounded" /></td>
+                    <td className="py-4 px-3 text-center"><div className="h-6 w-20 bg-slate-200/80 rounded-full mx-auto" /></td>
+                    <td className="py-4 px-4 text-center"><div className="h-8 w-16 bg-slate-200/80 rounded-lg mx-auto" /></td>
                   </tr>
                 ))
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center">
+                    <div className="flex flex-col items-center justify-center gap-3 max-w-sm mx-auto">
+                      <AlertCircle className="w-7 h-7 text-rose-500 stroke-[1.5]" />
+                      <p className="text-sm font-medium text-slate-700">{loadError}</p>
+                      <AtlasButton variant="outline" size="sm" onClick={fetchPromotions}>
+                        Thử lại
+                      </AtlasButton>
+                    </div>
+                  </td>
+                </tr>
               ) : paginatedPromotions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-16 text-center">
@@ -407,12 +436,12 @@ export function Promotions() {
                         {p.type === "PERCENTAGE" ? "Phần trăm (%)" : "Số tiền cố định"}
                       </span>
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono font-bold text-sm text-slate-900 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-bold text-sm text-slate-900 tabular-nums">
                       {p.type === "PERCENTAGE" ? `${p.value}%` : `${p.value.toLocaleString("vi-VN")} đ`}
                     </td>
                     <td className="py-3.5 px-3">
                       <div className="flex flex-col gap-1 w-28">
-                        <span className="text-xs font-mono font-bold text-slate-800 tabular-nums">{p.usedCount} / {p.maxUses ?? "Không giới hạn"}</span>
+                        <span className="text-xs font-bold text-slate-800 tabular-nums">{p.usedCount} / {p.maxUses ?? "Không giới hạn"}</span>
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div
                             className="h-full bg-slate-900 rounded-full"
@@ -421,7 +450,7 @@ export function Promotions() {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-3 text-xs text-slate-600 font-mono">
+                    <td className="py-3.5 px-3 text-xs text-slate-600 tabular-nums">
                       <div>{p.validFrom.split("T")[0] || "—"} – {p.validTo.split("T")[0] || "—"}</div>
                     </td>
                     <td className="py-3.5 px-3 text-center">
@@ -439,15 +468,15 @@ export function Promotions() {
                       <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => setSelectedVoucherHistory(p)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Lịch sử áp dụng"
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                          aria-label="Lịch sử áp dụng"
                         >
                           <History className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleOpenEdit(p)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Sửa mã"
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                          aria-label="Sửa mã"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
@@ -473,7 +502,11 @@ export function Promotions() {
       {/* USAGE HISTORY MODAL */}
       {selectedVoucherHistory && createPortal(
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200/90 space-y-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200/90 space-y-4"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-slate-700" />
@@ -483,29 +516,43 @@ export function Promotions() {
               </div>
               <button
                 onClick={() => setSelectedVoucherHistory(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Đóng lịch sử"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
-              <span className="text-slate-600">Tổng số lượt đã dùng: <strong className="text-slate-900 font-mono tabular-nums">{selectedVoucherHistory.usedCount}</strong> / {selectedVoucherHistory.maxUses ?? "Không giới hạn"}</span>
-              <AtlasBadge label="VENDOR" variant="neutral" />
+              <span className="text-slate-600">Tổng số lượt đã dùng: <strong className="text-slate-900 tabular-nums">{selectedVoucherHistory.usedCount}</strong> / {selectedVoucherHistory.maxUses ?? "Không giới hạn"}</span>
+              <AtlasBadge label={selectedVoucherHistory.isActive ? "Đang mở" : "Tạm tắt"} variant={selectedVoucherHistory.isActive ? "success" : "neutral"} />
             </div>
 
-            <div className="max-h-60 overflow-y-auto flex flex-col divide-y divide-slate-100 text-xs">
-              <div className="py-3 flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-900 font-mono text-sm">#SUB-89412-01</span>
-                  <div className="text-xs text-slate-500 mt-0.5">Khách đặt tour • Dịch vụ biển</div>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-emerald-600 font-mono text-sm">-{selectedVoucherHistory.value}%</span>
-                  <div className="text-xs text-slate-400 font-mono mt-0.5">2026-11-02</div>
-                </div>
+            {selectedVoucherHistory.usedCount === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-600 border border-dashed border-slate-200 rounded-xl">
+                Chưa có lượt áp dụng nào cho mã này.
               </div>
-            </div>
+            ) : (
+              <div className="p-3.5 rounded-xl border border-slate-200/80 text-xs space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Mức giảm áp dụng:</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {selectedVoucherHistory.type === "PERCENTAGE"
+                      ? `${selectedVoucherHistory.value}%`
+                      : `${selectedVoucherHistory.value.toLocaleString("vi-VN")} đ`}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Thời gian hiệu lực:</span>
+                  <span className="text-slate-700 tabular-nums">
+                    {selectedVoucherHistory.validFrom.split("T")[0] || "—"} – {selectedVoucherHistory.validTo.split("T")[0] || "—"}
+                  </span>
+                </div>
+                <p className="text-slate-600 pt-1 border-t border-slate-100">
+                  Hệ thống ghi nhận tổng cộng {selectedVoucherHistory.usedCount} lượt quy đổi hợp lệ.
+                </p>
+              </div>
+            )}
 
             <div className="flex justify-end pt-3 border-t border-slate-100">
               <AtlasButton
@@ -524,7 +571,11 @@ export function Promotions() {
       {/* CREATE / EDIT PROMOTION MODAL */}
       {isModalOpen && createPortal(
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-full overflow-y-auto p-6 shadow-xl border border-slate-200/90 space-y-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl max-w-lg w-full max-h-full overflow-y-auto p-6 shadow-xl border border-slate-200/90 space-y-4"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 font-display">
                 {editing ? "Chỉnh sửa mã khuyến mãi" : "Tạo mã khuyến mãi mới"}
@@ -532,13 +583,14 @@ export function Promotions() {
               <button
                 disabled={isSaving}
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Đóng biểu mẫu"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveVoucher} className="space-y-4 text-sm">
+            <form key={editing?.id ?? "new"} onSubmit={handleSaveVoucher} className="space-y-4 text-sm">
               <div>
                 <label className="text-xs text-slate-700 font-semibold block mb-1">
                   Mã Code (Chữ hoa &amp; số, không khoảng trắng) *
