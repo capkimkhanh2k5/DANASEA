@@ -199,6 +199,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
   Widget _buildCountdownTimer() {
     final isEn = AppLanguage.instance.code == 'en';
     switch (_countdown.mode) {
+      case FlashSaleCountdownMode.monthsDays:
       case FlashSaleCountdownMode.daysOnly:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -214,9 +215,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
             ],
           ),
           child: Text(
-            isEn
-                ? '${_countdown.days} days left'
-                : 'Còn ${_countdown.days} ngày',
+            _countdown.formatCompactLabel(languageCode: isEn ? 'en' : 'vi'),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 11.5,

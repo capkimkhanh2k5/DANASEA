@@ -190,6 +190,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
   Widget _buildHeroCountdown() {
     final isEn = AppLanguage.instance.code == 'en';
     switch (_countdown.mode) {
+      case FlashSaleCountdownMode.monthsDays:
       case FlashSaleCountdownMode.daysOnly:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
@@ -218,9 +219,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                isEn
-                    ? '${_countdown.days} days left'
-                    : 'Còn ${_countdown.days} ngày',
+                _countdown.formatHeaderLabel(languageCode: isEn ? 'en' : 'vi'),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,

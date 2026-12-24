@@ -95,12 +95,15 @@ export function FlashSaleThumbnailBadge({
     countdown,
     language === 'en' ? 'en' : 'vi',
   );
+  const hasCustomMaxWidth = /\bmax-w-/.test(className);
 
   return (
     <div
-      className={`inline-flex items-center max-w-full rounded-full overflow-hidden shadow-sm ring-1 ring-white/30 backdrop-blur-md ${className}`.trim()}
+      className={`inline-flex items-center ${hasCustomMaxWidth ? '' : 'max-w-full'} rounded-full overflow-hidden shadow-sm ring-1 ring-white/30 backdrop-blur-md ${className}`
+        .replace(/\s+/g, ' ')
+        .trim()}
     >
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-gradient-to-r from-[#ee4d2d]/90 to-[#d73211]/88 text-white text-[11.5px] font-extrabold leading-none tracking-tight whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 shrink-0 px-2 py-1 bg-gradient-to-r from-[#ee4d2d]/90 to-[#d73211]/88 text-white text-[11.5px] font-extrabold leading-none tracking-tight whitespace-nowrap">
         <Zap className="w-3 h-3 fill-amber-300 text-amber-300 shrink-0" />
         <span>
           {language === 'en'
@@ -113,10 +116,10 @@ export function FlashSaleThumbnailBadge({
           role="timer"
           aria-live="off"
           aria-label={t.flashSale.countdownAriaLabel}
-          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-950/45 text-white text-[11.5px] font-bold leading-none tabular-nums whitespace-nowrap [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]"
+          className="inline-flex items-center gap-1 min-w-0 px-2 py-1 bg-slate-950/45 text-white text-[11.5px] font-bold leading-none tabular-nums whitespace-nowrap [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]"
         >
           <Clock className="w-3 h-3 text-amber-300 shrink-0" />
-          <span>{compactTime}</span>
+          <span className="truncate">{compactTime}</span>
         </span>
       )}
     </div>

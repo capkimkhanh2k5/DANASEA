@@ -1,10 +1,13 @@
 export type FlashSaleCountdownMode =
+  | 'months_days'
   | 'days_only'
   | 'days_hours_minutes'
   | 'hours_minutes_seconds';
 
 export interface FlashSaleCountdownState {
   mode: FlashSaleCountdownMode;
+  months: number;
+  remainingDays: number;
   days: number;
   hours: number;
   minutes: number;
@@ -18,6 +21,7 @@ export interface ServerClockSyncOptions {
   fromCache?: boolean;
 }
 
+const DAYS_PER_MONTH = 30;
 const SECONDS_PER_DAY = 86400;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_MINUTE = 60;
@@ -135,7 +139,8 @@ export function resolveEarliestFlashSaleEndTime(
 
 /**
  * Computes adaptive Flash Sale countdown breakdown based on remaining time:
- * - >= 7 days: days_only
+ * - >= 30 days: months_days
+ * - 7..29 days: days_only
  * - 1..6 days: days_hours_minutes
  * - < 24 hours: hours_minutes_seconds
  */
@@ -146,6 +151,8 @@ export function computeFlashSaleCountdown(
   if (!Number.isFinite(targetTimeMs) || targetTimeMs <= nowMs) {
     return {
       mode: 'hours_minutes_seconds',
+      months: 0,
+      remainingDays: 0,
       days: 0,
       hours: 0,
       minutes: 0,
@@ -156,18 +163,22 @@ export function computeFlashSaleCountdown(
 
   const totalSeconds = Math.floor((targetTimeMs - nowMs) / 1000);
   const days = Math.floor(totalSeconds / SECONDS_PER_DAY);
+  const months = Math.floor(days / DAYS_PER_MONTH);
+  const remainingDays = days % DAYS_PER_MONTH;
   const hours = Math.floor((totalSeconds % SECONDS_PER_DAY) / SECONDS_PER_HOUR);
   const minutes = Math.floor((totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
   const seconds = totalSeconds % SECONDS_PER_MINUTE;
 
   const mode: FlashSaleCountdownMode =
-    days >= 7
-      ? 'days_only'
-      : days >= 1
-        ? 'days_hours_minutes'
-        : 'hours_minutes_seconds';
+    days >= DAYS_PER_MONTH
+      ? 'months_days'
+      : days >= 7
+        ? 'days_only'
+        : days >= 1
+          ? 'days_hours_minutes'
+          : 'hours_minutes_seconds';
 
-  return { mode, days, hours, minutes, seconds, totalSeconds };
+  return { mode, months, remainingDays, days, hours, minutes, seconds, totalSeconds };
 }
 
 /**
@@ -184,6 +195,16 @@ export function formatFlashSaleCompactLabel(
   const ss = String(state.seconds).padStart(2, '0');
 
   switch (state.mode) {
+    case 'months_days':
+      if (language === 'en') {
+        if (state.remainingDays > 0) {
+          return `${state.months}mo ${state.remainingDays}d left`;
+        }
+        return `${state.months} ${state.months === 1 ? 'month' : 'months'} left`;
+      }
+      return state.remainingDays > 0
+        ? `${state.months} tháng ${state.remainingDays} ngày`
+        : `Còn ${state.months} tháng`;
     case 'days_only':
       return language === 'en' ? `${state.days} days left` : `Còn ${state.days} ngày`;
     case 'days_hours_minutes':
@@ -204,6 +225,8 @@ export function isSameFlashSaleCountdownDisplay(
 ): boolean {
   if (a.mode !== b.mode) return false;
   switch (a.mode) {
+    case 'months_days':
+      return a.months === b.months && a.remainingDays === b.remainingDays;
     case 'days_only':
       return a.days === b.days;
     case 'days_hours_minutes':
