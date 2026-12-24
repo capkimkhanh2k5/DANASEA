@@ -13,6 +13,7 @@ export interface FlashSaleRecord {
   startsAt: string;
   endsAt: string;
   quota: number;
+  maxPerUser?: number | null;
   budget: number;
   originalUnitPrice: number | null;
   policyId: string | null;
@@ -81,6 +82,7 @@ export interface FlashSaleTermsPayload {
   startsAt: string;
   endsAt: string;
   quota: number;
+  maxPerUser?: number | null;
   budget: number;
 }
 
@@ -136,6 +138,7 @@ export interface FlashSaleCampaignItemPayload {
   optionId: string;
   unitSubsidy: number;
   quota: number;
+  maxPerUser?: number | null;
   budget: number;
 }
 

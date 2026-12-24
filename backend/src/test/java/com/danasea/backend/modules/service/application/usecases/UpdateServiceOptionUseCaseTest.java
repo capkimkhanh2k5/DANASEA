@@ -23,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.danasea.backend.modules.service.domain.exceptions.ActiveFlashSaleOptionLockedException;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
 import com.danasea.backend.modules.service.domain.exceptions.UnauthorizedServiceAccessException;
 import com.danasea.backend.modules.service.domain.exceptions.VendorNotApprovedException;
@@ -31,6 +32,7 @@ import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.PricingUnit;
 import com.danasea.backend.modules.service.domain.models.Service;
 import com.danasea.backend.modules.service.domain.models.ServiceOption;
+import com.danasea.backend.modules.service.domain.ports.ActiveFlashSaleOptionPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceOptionRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.VendorPort;
@@ -49,6 +51,9 @@ class UpdateServiceOptionUseCaseTest {
 
     @Mock
     private VendorPort vendorPort;
+
+    @Mock
+    private ActiveFlashSaleOptionPort activeFlashSaleOptionPort;
 
     private UpdateServiceOptionUseCase useCase;
 
@@ -377,6 +382,73 @@ class UpdateServiceOptionUseCaseTest {
 
         assertThat(response.maxPaxPerPackage()).isEqualTo(0);
         verify(serviceOptionRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("active enabled Flash Sale locks price changes and deactivation while allowing unchanged price or text updates")
+    void activeFlashSaleLocksPriceAndDeactivation() {
+        UpdateServiceOptionUseCase guardedUseCase = new UpdateServiceOptionUseCase(
+                serviceRepository, serviceOptionRepository, vendorPort, activeFlashSaleOptionPort);
+        authorize();
+
+        ServiceOption activeOption = ServiceOption.builder()
+                .id(optionId)
+                .serviceId(serviceId)
+                .name("Kayak Shared")
+                .optionType(OptionType.SHARED)
+                .pricingUnit(PricingUnit.PER_PERSON)
+                .price(new BigDecimal("200000.00"))
+                .status(OptionStatus.ACTIVE)
+                .build();
+        when(serviceOptionRepository.findById(optionId)).thenReturn(Optional.of(activeOption));
+        when(activeFlashSaleOptionPort.hasActiveEnabledFlashSale(optionId)).thenReturn(true);
+
+        // Changing price while Flash Sale ENABLED is blocked
+        UpdateServiceOptionRequest priceChangeReq = new UpdateServiceOptionRequest(
+                null, new BigDecimal("250000.00"), null, null, null);
+        assertThatThrownBy(() -> guardedUseCase.execute(userId, serviceId, optionId, priceChangeReq))
+                .isInstanceOf(ActiveFlashSaleOptionLockedException.class);
+
+        // Deactivating while Flash Sale ENABLED is blocked
+        UpdateServiceOptionRequest deactivateReq = new UpdateServiceOptionRequest(
+                null, null, null, null, OptionStatus.INACTIVE);
+        assertThatThrownBy(() -> guardedUseCase.execute(userId, serviceId, optionId, deactivateReq))
+                .isInstanceOf(ActiveFlashSaleOptionLockedException.class);
+
+        // Option with null original price setting price while Flash Sale ENABLED is blocked
+        ServiceOption nullPriceOption = ServiceOption.builder()
+                .id(optionId)
+                .serviceId(serviceId)
+                .name("Null Price")
+                .optionType(OptionType.SHARED)
+                .pricingUnit(PricingUnit.PER_PERSON)
+                .price(null)
+                .status(OptionStatus.INACTIVE)
+                .build();
+        when(serviceOptionRepository.findById(optionId)).thenReturn(Optional.of(nullPriceOption));
+        assertThatThrownBy(() -> guardedUseCase.execute(userId, serviceId, optionId, priceChangeReq))
+                .isInstanceOf(ActiveFlashSaleOptionLockedException.class);
+
+        // Sending INACTIVE when already INACTIVE and price=null does not trigger lock
+        when(serviceOptionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        UpdateServiceOptionRequest sameInactiveReq = new UpdateServiceOptionRequest(
+                "Updated Name", null, null, null, OptionStatus.INACTIVE);
+        ServiceOptionResponse resInactive = guardedUseCase.execute(userId, serviceId, optionId, sameInactiveReq);
+        assertThat(resInactive.name()).isEqualTo("Updated Name");
+
+        // Sending same price (compareTo == 0) and ACTIVE status does not trigger lock
+        when(serviceOptionRepository.findById(optionId)).thenReturn(Optional.of(activeOption));
+        UpdateServiceOptionRequest samePriceActiveReq = new UpdateServiceOptionRequest(
+                "Renamed", new BigDecimal("200000"), null, null, OptionStatus.ACTIVE);
+        ServiceOptionResponse resActive = guardedUseCase.execute(userId, serviceId, optionId, samePriceActiveReq);
+        assertThat(resActive.name()).isEqualTo("Renamed");
+
+        // When no active Flash Sale exists, price change and deactivation succeed
+        when(activeFlashSaleOptionPort.hasActiveEnabledFlashSale(optionId)).thenReturn(false);
+        ServiceOptionResponse unlocked = guardedUseCase.execute(userId, serviceId, optionId,
+                new UpdateServiceOptionRequest(null, new BigDecimal("260000"), null, null, OptionStatus.INACTIVE));
+        assertThat(unlocked.price()).isEqualByComparingTo("260000");
+        assertThat(unlocked.status()).isEqualTo(OptionStatus.INACTIVE);
     }
 
     private void vendor() {

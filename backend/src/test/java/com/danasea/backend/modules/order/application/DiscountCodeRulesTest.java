@@ -136,6 +136,7 @@ class DiscountCodeRulesTest {
         DiscountCodeJpaEntity percentage100 = validPlatformEntity();
         percentage100.setDiscountType(DiscountType.PERCENTAGE);
         percentage100.setDiscountValue(new BigDecimal("100.00"));
+        percentage100.setMaxDiscountAmount(new BigDecimal("50000.00"));
         percentage100.setValidFrom(now);
         percentage100.setValidTo(now.plusDays(1));
         DiscountCodeRules.validate(percentage100);
@@ -226,6 +227,11 @@ class DiscountCodeRulesTest {
         DiscountCodeJpaEntity negativeValue = validPlatformEntity();
         negativeValue.setDiscountValue(new BigDecimal("-5.00"));
 
+        DiscountCodeJpaEntity pct100WithoutCap = validPlatformEntity();
+        pct100WithoutCap.setDiscountType(DiscountType.PERCENTAGE);
+        pct100WithoutCap.setDiscountValue(new BigDecimal("100.00"));
+        pct100WithoutCap.setMaxDiscountAmount(null);
+
         DiscountCodeJpaEntity over100Pct = validPlatformEntity();
         over100Pct.setDiscountType(DiscountType.PERCENTAGE);
         over100Pct.setDiscountValue(new BigDecimal("100.01"));
@@ -277,6 +283,7 @@ class DiscountCodeRulesTest {
                 Arguments.of("null discountValue", "INVALID_DISCOUNT", nullValue),
                 Arguments.of("zero discountValue", "INVALID_DISCOUNT", zeroValue),
                 Arguments.of("negative discountValue", "INVALID_DISCOUNT", negativeValue),
+                Arguments.of("percentage 100 without cap", "DISCOUNT_PERCENTAGE_CAP_REQUIRED", pct100WithoutCap),
                 Arguments.of("percentage > 100", "DISCOUNT_PERCENTAGE_INVALID", over100Pct),
                 Arguments.of("validTo == validFrom", "DISCOUNT_DATE_RANGE_INVALID", equalDates),
                 Arguments.of("validTo < validFrom", "DISCOUNT_DATE_RANGE_INVALID", reversedDates),

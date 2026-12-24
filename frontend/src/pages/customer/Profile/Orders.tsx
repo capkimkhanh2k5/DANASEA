@@ -825,7 +825,7 @@ export function Orders() {
 
   // Helper formatting functions
   const formatVnd = (amount?: number) => {
-    return (amount ?? 0).toLocaleString("vi-VN") + "đ";
+    return Math.round(amount ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 0 }) + "đ";
   };
 
   const formatPolicyDescription = (rawPolicy?: string | null, percentage?: number) => {
@@ -1249,6 +1249,17 @@ export function Orders() {
                           <span className="text-xl text-[#991b1b] font-extrabold tabular-nums">
                             {formatVnd(masterOrder.finalAmount ?? masterOrder.totalAmount)}
                           </span>
+                          {((masterOrder.flashSaleDiscountAmount ?? 0) > 0 || (masterOrder.voucherDiscountAmount ?? 0) > 0) && (
+                            <span className="text-[11px] text-emerald-700 block font-medium tabular-nums">
+                              {(masterOrder.flashSaleDiscountAmount ?? 0) > 0 &&
+                                `Flash Sale -${formatVnd(masterOrder.flashSaleDiscountAmount)}`}
+                              {(masterOrder.flashSaleDiscountAmount ?? 0) > 0 && (masterOrder.voucherDiscountAmount ?? 0) > 0
+                                ? ' · '
+                                : ''}
+                              {(masterOrder.voucherDiscountAmount ?? 0) > 0 &&
+                                `Voucher -${formatVnd(masterOrder.voucherDiscountAmount)}`}
+                            </span>
+                          )}
                         </div>
 
                         {/* Master Order Action Buttons */}

@@ -210,6 +210,7 @@ export function AdminFlashSales() {
   const [discountMode, setDiscountMode] = useState<FlashSaleDiscountMode>('FIXED');
   const [discountValue, setDiscountValue] = useState('');
   const [bulkQuota, setBulkQuota] = useState('');
+  const [bulkMaxPerUser, setBulkMaxPerUser] = useState('');
   const [bulkStartsAtLocal, setBulkStartsAtLocal] = useState('');
   const [bulkEndsAtLocal, setBulkEndsAtLocal] = useState('');
   const [singleBudget, setSingleBudget] = useState('');
@@ -813,6 +814,7 @@ export function AdminFlashSales() {
     setDiscountMode('FIXED');
     setDiscountValue('');
     setBulkQuota('');
+    setBulkMaxPerUser('');
     setBulkStartsAtLocal(defaults.startsAtLocal);
     setBulkEndsAtLocal(defaults.endsAtLocal);
     setSingleBudget('');
@@ -1081,6 +1083,7 @@ export function AdminFlashSales() {
       discountMode,
       discountValue,
       quotaRaw: bulkQuota,
+      maxPerUserRaw: bulkMaxPerUser,
       startsAtLocal: bulkStartsAtLocal,
       endsAtLocal: bulkEndsAtLocal,
       singleBudgetOverrideRaw: selectedCreateOptions.length === 1 ? effectiveSingleBudget : undefined,
@@ -1122,6 +1125,7 @@ export function AdminFlashSales() {
           optionId: i.payload.optionId,
           unitSubsidy: i.payload.unitSubsidy,
           quota: i.payload.quota,
+          maxPerUser: i.payload.maxPerUser ?? null,
           budget: i.payload.budget,
         })),
       });
@@ -1404,6 +1408,7 @@ export function AdminFlashSales() {
       discountMode,
       discountValue,
       quotaRaw: bulkQuota,
+      maxPerUserRaw: bulkMaxPerUser,
       startsAtLocal: bulkStartsAtLocal,
       endsAtLocal: bulkEndsAtLocal,
       singleBudgetOverrideRaw: selectedCreateOptions.length === 1 ? effectiveSingleBudget : undefined,
@@ -1417,6 +1422,7 @@ export function AdminFlashSales() {
     discountMode,
     discountValue,
     bulkQuota,
+    bulkMaxPerUser,
     bulkStartsAtLocal,
     bulkEndsAtLocal,
     effectiveSingleBudget,
@@ -1861,6 +1867,7 @@ export function AdminFlashSales() {
                                           <td className="admin-flash-sales__num">
                                             <div>
                                               {childDetail.usage?.quantity ?? 0} / {fsChild.quota} suất
+                                              {fsChild.maxPerUser != null ? ` · Tối đa ${fsChild.maxPerUser}/khách` : ''}
                                             </div>
                                             <div className="admin-flash-sales__cell-sub">
                                               {formatVnd(childDetail.usage?.budget ?? 0)} / {formatVnd(fsChild.budget)}
@@ -2102,6 +2109,7 @@ export function AdminFlashSales() {
                         <td className="admin-flash-sales__num">
                           <div>
                             {item.detail.usage?.quantity ?? 0} / {fs.quota} suất (còn {getSafeRemainingQuota(item.detail)})
+                            {fs.maxPerUser != null ? ` · Tối đa ${fs.maxPerUser}/khách` : ''}
                           </div>
                           <div className="admin-flash-sales__cell-sub">
                             {formatVnd(item.detail.usage?.budget ?? 0)} / {formatVnd(fs.budget)}
@@ -2396,6 +2404,12 @@ export function AdminFlashSales() {
                     <span className="admin-flash-sales__kv-label">Giữ chỗ / Hoàn lại</span>
                     <span className="admin-flash-sales__kv-value">
                       {d.usage?.reservedQuantity ?? 0} / {d.usage?.releasedQuantity ?? 0} suất
+                    </span>
+                  </div>
+                  <div className="admin-flash-sales__kv-item">
+                    <span className="admin-flash-sales__kv-label">Giới hạn mỗi khách</span>
+                    <span className="admin-flash-sales__kv-value">
+                      {fs.maxPerUser != null ? `Tối đa ${fs.maxPerUser} suất/khách` : 'Không giới hạn'}
                     </span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
@@ -2728,6 +2742,20 @@ export function AdminFlashSales() {
                     />
                   </div>
 
+                  <div className="admin-flash-sales__field">
+                    <label htmlFor="bulk-max-per-user">Giới hạn mỗi khách (tùy chọn)</label>
+                    <input
+                      id="bulk-max-per-user"
+                      type="number"
+                      min={1}
+                      step={1}
+                      className="admin-flash-sales__input"
+                      value={bulkMaxPerUser}
+                      onChange={e => setBulkMaxPerUser(e.target.value)}
+                      placeholder="Không giới hạn"
+                    />
+                  </div>
+
                   {singleSelectedOption ? (
                     <div className="admin-flash-sales__field admin-flash-sales__field--full">
                       <label htmlFor="bulk-single-budget">Tổng ngân sách trợ giá (VNĐ)</label>
@@ -3023,6 +3051,20 @@ export function AdminFlashSales() {
                   value={formState.quota}
                   onChange={e => setFormState(prev => ({ ...prev, quota: e.target.value }))}
                   placeholder="Ví dụ: 20"
+                />
+              </div>
+
+              <div className="admin-flash-sales__field">
+                <label htmlFor="fs-max-per-user">Giới hạn mỗi khách (tùy chọn)</label>
+                <input
+                  id="fs-max-per-user"
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="admin-flash-sales__input"
+                  value={formState.maxPerUser}
+                  onChange={e => setFormState(prev => ({ ...prev, maxPerUser: e.target.value }))}
+                  placeholder="Không giới hạn"
                 />
               </div>
 

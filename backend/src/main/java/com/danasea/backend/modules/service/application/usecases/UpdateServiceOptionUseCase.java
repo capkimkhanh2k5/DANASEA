@@ -2,28 +2,50 @@ package com.danasea.backend.modules.service.application.usecases;
 
 import java.util.UUID;
 
+import com.danasea.backend.modules.service.domain.exceptions.ActiveFlashSaleOptionLockedException;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
 import com.danasea.backend.modules.service.domain.exceptions.VendorNotApprovedException;
+import com.danasea.backend.modules.service.domain.models.OptionStatus;
 import com.danasea.backend.modules.service.domain.models.OptionType;
 import com.danasea.backend.modules.service.domain.models.Service;
 import com.danasea.backend.modules.service.domain.models.ServiceOption;
+import com.danasea.backend.modules.service.domain.ports.ActiveFlashSaleOptionPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceOptionRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.VendorPort;
 import com.danasea.backend.modules.service.presentation.dtos.ServiceOptionResponse;
 import com.danasea.backend.modules.service.presentation.dtos.UpdateServiceOptionRequest;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
-@RequiredArgsConstructor
 public class UpdateServiceOptionUseCase {
 
     private final ServiceRepositoryPort serviceRepository;
     private final ServiceOptionRepositoryPort serviceOptionRepository;
     private final VendorPort vendorPort;
+    private final ActiveFlashSaleOptionPort activeFlashSaleOptionPort;
+
+    @Autowired
+    public UpdateServiceOptionUseCase(
+            ServiceRepositoryPort serviceRepository,
+            ServiceOptionRepositoryPort serviceOptionRepository,
+            VendorPort vendorPort,
+            @Autowired(required = false) ActiveFlashSaleOptionPort activeFlashSaleOptionPort) {
+        this.serviceRepository = serviceRepository;
+        this.serviceOptionRepository = serviceOptionRepository;
+        this.vendorPort = vendorPort;
+        this.activeFlashSaleOptionPort = activeFlashSaleOptionPort;
+    }
+
+    public UpdateServiceOptionUseCase(
+            ServiceRepositoryPort serviceRepository,
+            ServiceOptionRepositoryPort serviceOptionRepository,
+            VendorPort vendorPort) {
+        this(serviceRepository, serviceOptionRepository, vendorPort, null);
+    }
 
     @Transactional
     public ServiceOptionResponse execute(UUID userId, UUID serviceId, UUID optionId, UpdateServiceOptionRequest request) {
@@ -44,6 +66,17 @@ public class UpdateServiceOptionUseCase {
 
         if (!serviceId.equals(option.getServiceId())) {
             throw new IllegalArgumentException("Option does not belong to the specified service");
+        }
+
+        boolean priceChanged = request.price() != null
+                && (option.getPrice() == null || request.price().compareTo(option.getPrice()) != 0);
+        boolean statusDeactivated = request.status() != null
+                && request.status() != OptionStatus.ACTIVE
+                && request.status() != option.getStatus();
+        if ((priceChanged || statusDeactivated)
+                && activeFlashSaleOptionPort != null
+                && activeFlashSaleOptionPort.hasActiveEnabledFlashSale(optionId)) {
+            throw new ActiveFlashSaleOptionLockedException();
         }
 
         if (request.name() != null && !request.name().isBlank()) {

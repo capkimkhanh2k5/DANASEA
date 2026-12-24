@@ -3,9 +3,11 @@ package com.danasea.backend.modules.booking.application.usecases;
 import com.danasea.backend.modules.booking.domain.events.BookingHoldExpiredEvent;
 import com.danasea.backend.modules.booking.domain.models.InventoryLockItem;
 import com.danasea.backend.modules.booking.domain.ports.BookingRepositoryPort;
+import com.danasea.backend.modules.booking.domain.ports.FlashSaleBookingPort;
 import com.danasea.backend.modules.booking.domain.ports.InventoryLockPort;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,8 +19,13 @@ public class ExpireBookingHoldUseCase {
     private final BookingRepositoryPort bookings;
     private final InventoryLockPort inventory;
     private final ApplicationEventPublisher events;
+    private FlashSaleBookingPort flashSale;
     public ExpireBookingHoldUseCase(BookingRepositoryPort bookings,InventoryLockPort inventory,ApplicationEventPublisher events) {
         this.bookings=bookings; this.inventory=inventory; this.events=events;
+    }
+    @Autowired(required = false)
+    public void setFlashSale(FlashSaleBookingPort flashSale) {
+        this.flashSale = flashSale;
     }
     @Transactional
     public void execute(UUID id,OffsetDateTime now) {
@@ -30,6 +37,9 @@ public class ExpireBookingHoldUseCase {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() { inventory.releaseHolds(id,locks); }
         });
+        if (flashSale != null) {
+            flashSale.evictCacheForBooking(id);
+        }
         events.publishEvent(new BookingHoldExpiredEvent(id,now));
     }
 }

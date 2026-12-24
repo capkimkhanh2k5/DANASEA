@@ -167,6 +167,9 @@ export function validatePromotionForm(data: PromotionFormData): { valid: boolean
   }
   if (data.discountType === 'PERCENTAGE') {
     const maxCap = parseOptionalMoneyAmount(data.maxDiscountAmount);
+    if (data.discountValue === 100 && maxCap === null) {
+      return { valid: false, error: 'Mã giảm 100% bắt buộc phải nhập mức giảm tối đa' };
+    }
     if (maxCap !== null && (!Number.isFinite(maxCap) || maxCap < 1000)) {
       return { valid: false, error: 'Mức giảm tối đa phải từ 1.000 VNĐ trở lên' };
     }

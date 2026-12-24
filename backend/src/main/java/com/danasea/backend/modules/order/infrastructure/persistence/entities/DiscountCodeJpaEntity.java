@@ -9,6 +9,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import lombok.Getter;
@@ -16,6 +18,7 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Locale;
 import java.util.UUID;
 
 @Entity
@@ -83,5 +86,13 @@ public class DiscountCodeJpaEntity extends BaseJpaEntity {
 
     @Column(name = "is_active")
     private Boolean isActive = true;
+
+    @PrePersist
+    @PreUpdate
+    void normalizeCode() {
+        if (this.code != null) {
+            this.code = this.code.trim().toUpperCase(Locale.ROOT);
+        }
+    }
 
 }

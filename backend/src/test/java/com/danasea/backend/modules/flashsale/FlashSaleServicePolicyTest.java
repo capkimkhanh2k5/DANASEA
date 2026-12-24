@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
 import com.danasea.backend.modules.flashsale.application.FlashSaleService;
+import com.danasea.backend.modules.flashsale.application.FlashSaleService.Terms;
 import com.danasea.backend.modules.flashsale.application.FlashSaleStore;
 import com.danasea.backend.modules.flashsale.domain.FlashSale;
 import com.danasea.backend.modules.flashsale.domain.FlashSaleException;
@@ -19,6 +20,7 @@ import com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolic
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -227,5 +229,69 @@ class FlashSaleServicePolicyTest {
         );
         assertThat(reserved.commissionRate()).isEqualByComparingTo("0.100000");
         assertThat(reserved.subsidyAmount()).isEqualByComparingTo("40000");
+    }
+
+    @Test
+    @DisplayName("maxPerUser enforces per-customer limit when set and allows null unlimited")
+    void maxPerUserValidationAndReservation() {
+        UUID serviceId = UUID.randomUUID();
+        UUID optionId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-24T02:00:00Z");
+        service.setClock(Clock.fixed(now, ZoneOffset.UTC));
+
+        OffsetDateTime start = OffsetDateTime.ofInstant(now.minusSeconds(60), ZoneOffset.UTC);
+        OffsetDateTime end = OffsetDateTime.ofInstant(now.plusSeconds(3600), ZoneOffset.UTC);
+
+        when(store.option(serviceId, optionId)).thenReturn(new FlashSaleStore.Option(
+                serviceId, optionId, vendorId, new BigDecimal("500000"), "PER_PACKAGE", "Tour", null, true
+        ));
+
+        // Invalid maxPerUser <= 0 or > quota
+        Terms zeroPerUser = new Terms(serviceId, optionId, new BigDecimal("25000"), start, end, 10, new BigDecimal("250000"), 0);
+        assertThatThrownBy(() -> service.create(zeroPerUser, actorId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("INVALID_FLASH_SALE_TERMS");
+
+        Terms overQuotaPerUser = new Terms(serviceId, optionId, new BigDecimal("25000"), start, end, 5, new BigDecimal("125000"), 6);
+        assertThatThrownBy(() -> service.create(overQuotaPerUser, actorId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("INVALID_FLASH_SALE_TERMS");
+
+        // Valid maxPerUser = 2 on enabled sale
+        Policy policy = new Policy(null, vendorId, 1, new BigDecimal("0.10"), new BigDecimal("0.80"),
+                BigDecimal.ZERO, BigDecimal.ZERO, "PLATFORM_CONFIG");
+        UUID saleId = UUID.randomUUID();
+        FlashSale enabledLimited = new FlashSale(
+                saleId, serviceId, optionId, "DRAFT",
+                new BigDecimal("25000"), start.toInstant(), end.toInstant(),
+                10, new BigDecimal("250000"), null, null, actorId, null, null, 2
+        ).enabled(new BigDecimal("500000"), policy);
+        when(store.sale(saleId, true)).thenReturn(enabledLimited);
+        when(store.enabledSales()).thenReturn(List.of(enabledLimited));
+        when(store.usage(saleId)).thenReturn(FlashSaleStore.Usage.empty());
+        when(store.usageByCustomer(saleId, customerId)).thenReturn(1);
+
+        var offers = service.active();
+        assertThat(offers).hasSize(1);
+        assertThat(offers.get(0).maxPerUser()).isEqualTo(2);
+
+        // Requesting 2 when already used 1 (1 + 2 > 2) fails with FLASH_SALE_USER_LIMIT_EXCEEDED
+        assertThatThrownBy(() -> service.reserve(
+                saleId, serviceId, optionId, new BigDecimal("500000"), "PER_PACKAGE",
+                2, UUID.randomUUID(), UUID.randomUUID(), customerId))
+                .isInstanceOf(FlashSaleException.class)
+                .hasMessageContaining("FLASH_SALE_USER_LIMIT_EXCEEDED");
+
+        // Requesting 1 when already used 1 (1 + 1 == 2) succeeds
+        UUID bookingId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        var ok = service.reserve(
+                saleId, serviceId, optionId, new BigDecimal("500000"), "PER_PACKAGE",
+                1, bookingId, itemId, customerId);
+        assertThat(ok.quantity()).isEqualTo(1);
+        verify(store).allocate(saleId, bookingId, itemId, customerId, "PER_PACKAGE", ok);
     }
 }

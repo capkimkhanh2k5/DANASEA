@@ -1,11 +1,14 @@
 import { apiClient } from './apiClient';
 import { flowLogger } from '../utils/flowLogger';
+import { unwrapPublicPlatformVouchers } from '../pages/customer/Checkout/checkoutPricing';
 import type {
   CreateOrderRequest,
   OrderResponse,
   OrderPageResponse,
   DiscountPreviewRequest,
   DiscountPreviewResponse,
+  PublicDiscountCodePageResponse,
+  PublicDiscountCodeResponse,
   AcceptSubOrderWaiverRequest,
   SubOrderWaiverAcceptanceResponse,
   CancellationPreviewResponse,
@@ -20,6 +23,23 @@ import type {
 } from '../types/order';
 
 export const orderService = {
+  /**
+   * Get active public platform vouchers
+   * GET /api/discount-codes/public
+   */
+  async getPublicPlatformVouchers(params?: {
+    categoryId?: string;
+    serviceId?: string;
+    size?: number;
+  }): Promise<PublicDiscountCodeResponse[]> {
+    const response = await apiClient.get<
+      PublicDiscountCodePageResponse | PublicDiscountCodeResponse[]
+    >('/discount-codes/public', {
+      params,
+    });
+    return unwrapPublicPlatformVouchers(response.data);
+  },
+
   /**
    * Preview discount code for a held booking
    * POST /api/checkout/discount-preview

@@ -812,4 +812,108 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
       ['camp-1']
     );
   });
+
+  test('validates optional maxPerUser across single and bulk Flash Sale forms', () => {
+    const nowMs = Date.parse('2026-12-24T00:00:00Z');
+    const validUnlimited = validateFlashSaleForm({
+      serviceId: 'srv-1',
+      optionId: 'opt-1',
+      unitSubsidy: '50000',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      quota: '10',
+      maxPerUser: '',
+      budget: '500000',
+    }, nowMs);
+    assert.equal(validUnlimited.valid, true);
+    assert.equal(validUnlimited.payload?.maxPerUser, null);
+
+    const validLimited = validateFlashSaleForm({
+      serviceId: 'srv-1',
+      optionId: 'opt-1',
+      unitSubsidy: '50000',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      quota: '10',
+      maxPerUser: '2',
+      budget: '500000',
+    }, nowMs);
+    assert.equal(validLimited.valid, true);
+    assert.equal(validLimited.payload?.maxPerUser, 2);
+
+    const zeroLimit = validateFlashSaleForm({
+      serviceId: 'srv-1',
+      optionId: 'opt-1',
+      unitSubsidy: '50000',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      quota: '10',
+      maxPerUser: '0',
+      budget: '500000',
+    }, nowMs);
+    assert.equal(zeroLimit.valid, false);
+
+    const exceedingQuota = validateFlashSaleForm({
+      serviceId: 'srv-1',
+      optionId: 'opt-1',
+      unitSubsidy: '50000',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      quota: '5',
+      maxPerUser: '6',
+      budget: '250000',
+    }, nowMs);
+    assert.equal(exceedingQuota.valid, false);
+
+    const opt = enrichEligibleOptions([
+      {
+        serviceId: 'srv-1',
+        optionId: 'opt-1',
+        vendorId: 'ven-1',
+        price: 200000,
+        pricingUnit: 'PER_PERSON',
+        name: 'Tour Lặn Biển',
+        eligible: true,
+      },
+    ], new Map(), new Map(), new Map())[0];
+    const previewMap = new Map([
+      [
+        opt.optionKey,
+        {
+          optionKey: opt.optionKey,
+          unitSubsidy: 50000,
+          budget: 250000,
+          response: null,
+          errorCode: 'COMMISSION_POLICY_MISSING',
+          hasTimeOverlap: false,
+        },
+      ],
+    ]);
+    const bulkBad = buildBulkFlashSalePayloads({
+      selectedOptions: [opt],
+      previewsByKey: previewMap,
+      discountMode: 'FIXED',
+      discountValue: '50000',
+      quotaRaw: '5',
+      maxPerUserRaw: '8',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      nowMs,
+    });
+    assert.equal(bulkBad.valid, false);
+
+    const bulkGood = buildBulkFlashSalePayloads({
+      selectedOptions: [opt],
+      previewsByKey: previewMap,
+      discountMode: 'FIXED',
+      discountValue: '50000',
+      quotaRaw: '5',
+      maxPerUserRaw: '2',
+      startsAtLocal: '2026-12-26T09:00',
+      endsAtLocal: '2026-12-29T21:00',
+      nowMs,
+    });
+    assert.equal(bulkGood.valid, true);
+    assert.equal(bulkGood.items[0]?.payload.maxPerUser, 2);
+  });
 });

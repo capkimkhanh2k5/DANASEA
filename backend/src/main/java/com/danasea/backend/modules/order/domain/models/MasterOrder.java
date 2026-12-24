@@ -36,6 +36,8 @@ public class MasterOrder extends BaseDomainModel {
     private PaymentOrderStatus paymentStatus;
     private BigDecimal totalAmount;
     private BigDecimal discountAmount;
+    private BigDecimal flashSaleDiscountAmount;
+    private BigDecimal voucherDiscountAmount;
     private UUID discountCodeId;
     private OffsetDateTime paymentDeadline;
     private String idempotencyKey;

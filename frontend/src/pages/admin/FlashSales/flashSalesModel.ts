@@ -26,6 +26,7 @@ export interface FlashSaleFormState {
   startsAtLocal: string;
   endsAtLocal: string;
   quota: string;
+  maxPerUser: string;
   budget: string;
 }
 
@@ -240,6 +241,7 @@ export function buildDefaultFlashSaleForm(defaultOption?: FlashSaleEligibleOptio
     startsAtLocal: isoToVnDateTimeLocal(startIso),
     endsAtLocal: isoToVnDateTimeLocal(endIso),
     quota: '',
+    maxPerUser: '',
     budget: '',
   };
 }
@@ -253,6 +255,7 @@ export function buildFormFromDetail(detail: AdminFlashSaleDetail): FlashSaleForm
     startsAtLocal: isoToVnDateTimeLocal(fs.startsAt),
     endsAtLocal: isoToVnDateTimeLocal(fs.endsAt),
     quota: String(fs.quota),
+    maxPerUser: fs.maxPerUser != null ? String(fs.maxPerUser) : '',
     budget: String(fs.budget),
   };
 }
@@ -349,6 +352,18 @@ export function validateFlashSaleForm(
     return { valid: false, error: 'Hạn mức số lượng phải là số nguyên dương lớn hơn 0.' };
   }
 
+  let maxPerUser: number | null = null;
+  if (form.maxPerUser.trim()) {
+    const parsedMaxPerUser = Number(form.maxPerUser.trim());
+    if (!Number.isInteger(parsedMaxPerUser) || parsedMaxPerUser <= 0) {
+      return { valid: false, error: 'Giới hạn mỗi khách phải là số nguyên dương lớn hơn 0.' };
+    }
+    if (parsedMaxPerUser > quota) {
+      return { valid: false, error: 'Giới hạn mỗi khách không được vượt quá tổng hạn mức số lượng.' };
+    }
+    maxPerUser = parsedMaxPerUser;
+  }
+
   const budget = Number(form.budget);
   if (!form.budget.trim() || !Number.isFinite(budget) || budget <= 0) {
     return { valid: false, error: 'Vui lòng nhập tổng ngân sách lớn hơn 0.' };
@@ -385,6 +400,7 @@ export function validateFlashSaleForm(
       startsAt,
       endsAt,
       quota,
+      maxPerUser,
       budget,
     },
   };
@@ -825,6 +841,7 @@ export function buildBulkFlashSalePayloads(params: {
   discountMode: FlashSaleDiscountMode;
   discountValue: string;
   quotaRaw: string;
+  maxPerUserRaw?: string;
   startsAtLocal: string;
   endsAtLocal: string;
   singleBudgetOverrideRaw?: string;
@@ -860,6 +877,19 @@ export function buildBulkFlashSalePayloads(params: {
   const quota = Number(params.quotaRaw);
   if (!params.quotaRaw.trim() || !Number.isInteger(quota) || quota <= 0) {
     return { valid: false, error: 'Hạn mức số lượng mỗi gói phải là số nguyên dương lớn hơn 0.', items: [] };
+  }
+
+  let maxPerUser: number | null = null;
+  const maxPerUserRaw = params.maxPerUserRaw?.trim() ?? '';
+  if (maxPerUserRaw) {
+    const parsedMaxPerUser = Number(maxPerUserRaw);
+    if (!Number.isInteger(parsedMaxPerUser) || parsedMaxPerUser <= 0) {
+      return { valid: false, error: 'Giới hạn mỗi khách phải là số nguyên dương lớn hơn 0.', items: [] };
+    }
+    if (parsedMaxPerUser > quota) {
+      return { valid: false, error: 'Giới hạn mỗi khách không được vượt quá tổng hạn mức số lượng.', items: [] };
+    }
+    maxPerUser = parsedMaxPerUser;
   }
 
   const startsAt = vnDateTimeLocalToIso(params.startsAtLocal);
@@ -917,6 +947,7 @@ export function buildBulkFlashSalePayloads(params: {
         startsAt,
         endsAt,
         quota,
+        maxPerUser,
         budget,
       },
     });

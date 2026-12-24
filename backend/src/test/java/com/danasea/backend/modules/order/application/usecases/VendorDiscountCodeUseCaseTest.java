@@ -189,13 +189,24 @@ class VendorDiscountCodeUseCaseTest {
     }
 
     @Test
-    @DisplayName("createVendorDiscountCode accepts percentage 100 and rejects percentage 101")
+    @DisplayName("createVendorDiscountCode accepts percentage 100 with cap, rejects 100 without cap, and rejects percentage 101")
     void createVendorDiscountCodePercentageBoundary() {
         when(discountCodeRepository.existsByCodeIgnoreCase("PCT100")).thenReturn(false);
         when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        CreateDiscountCodeRequest req100 = validCreateRequest("PCT100", DiscountType.PERCENTAGE, new BigDecimal("100.00"));
-        assertThat(useCase.createVendorDiscountCode(vendorId, req100).discountValue()).isEqualByComparingTo("100.00");
+        CreateDiscountCodeRequest req100WithCap = new CreateDiscountCodeRequest(
+                "PCT100", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, null, null,
+                DiscountType.PERCENTAGE, new BigDecimal("100.00"), BigDecimal.ZERO, new BigDecimal("50000.00"),
+                100, 2, null, null, true);
+        DiscountCodeResponse res100 = useCase.createVendorDiscountCode(vendorId, req100WithCap);
+        assertThat(res100.discountValue()).isEqualByComparingTo("100.00");
+        assertThat(res100.maxDiscountAmount()).isEqualByComparingTo("50000.00");
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("PCT100_NOCAP")).thenReturn(false);
+        CreateDiscountCodeRequest req100NoCap = validCreateRequest("PCT100_NOCAP", DiscountType.PERCENTAGE, new BigDecimal("100.00"));
+        assertThatThrownBy(() -> useCase.createVendorDiscountCode(vendorId, req100NoCap))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_CAP_REQUIRED");
 
         when(discountCodeRepository.existsByCodeIgnoreCase("PCT101")).thenReturn(false);
         CreateDiscountCodeRequest req101 = validCreateRequest("PCT101", DiscountType.PERCENTAGE, new BigDecimal("100.01"));
@@ -203,7 +214,7 @@ class VendorDiscountCodeUseCaseTest {
                 .isInstanceOf(InvalidDiscountException.class)
                 .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_INVALID");
 
-        verify(discountCodeRepository, never()).save(argThat(e -> "PCT101".equals(e.getCode())));
+        verify(discountCodeRepository, never()).save(argThat(e -> "PCT101".equals(e.getCode()) || "PCT100_NOCAP".equals(e.getCode())));
     }
 
     @ParameterizedTest
@@ -443,6 +454,37 @@ class VendorDiscountCodeUseCaseTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Service ownership lookup is not configured.");
     }
+
+    @Test
+    @DisplayName("updateVendorDiscountCode rejects updating percentage to 100 without max cap and rejects clearing cap on 100% voucher")
+    void updateVendorDiscountCodeRejects100PercentWithoutMaxCap() {
+        DiscountCodeJpaEntity pctEntity = createValidVendorEntity();
+        pctEntity.setDiscountType(DiscountType.PERCENTAGE);
+        pctEntity.setDiscountValue(new BigDecimal("15.00"));
+        pctEntity.setMaxDiscountAmount(null);
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(pctEntity));
+
+        UpdateDiscountCodeRequest to100WithoutCap = new UpdateDiscountCodeRequest(
+                new BigDecimal("100.00"), null, null, null, null, null, null, null);
+        assertThatThrownBy(() -> useCase.updateVendorDiscountCode(vendorId, discountId, to100WithoutCap))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_CAP_REQUIRED");
+
+        DiscountCodeJpaEntity pct100Entity = createValidVendorEntity();
+        pct100Entity.setDiscountType(DiscountType.PERCENTAGE);
+        pct100Entity.setDiscountValue(new BigDecimal("100.00"));
+        pct100Entity.setMaxDiscountAmount(new BigDecimal("50000.00"));
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(pct100Entity));
+
+        UpdateDiscountCodeRequest clearCapOn100 = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, false, true, false);
+        assertThatThrownBy(() -> useCase.updateVendorDiscountCode(vendorId, discountId, clearCapOn100))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_CAP_REQUIRED");
+
+        verify(discountCodeRepository, never()).save(any());
+    }
+
     @Test
     void updateVendorDiscountCodeMaxUsesBoundary() {
         DiscountCodeJpaEntity entity = createValidVendorEntity();

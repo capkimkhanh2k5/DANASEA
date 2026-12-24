@@ -16,14 +16,22 @@ import com.danasea.backend.modules.booking.domain.models.Booking;
 import com.danasea.backend.modules.booking.domain.models.BookingStatus;
 import com.danasea.backend.modules.booking.domain.models.InventoryLockItem;
 import com.danasea.backend.modules.booking.domain.ports.BookingRepositoryPort;
+import com.danasea.backend.modules.booking.domain.ports.FlashSaleBookingPort;
 import com.danasea.backend.modules.booking.domain.ports.InventoryLockPort;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @RequiredArgsConstructor
 public class CancelBookingHoldUseCase {
 
     private final BookingRepositoryPort bookingRepository;
     private final InventoryLockPort inventoryLockPort;
+    private FlashSaleBookingPort flashSale;
+
+    @Autowired(required = false)
+    public void setFlashSale(FlashSaleBookingPort flashSale) {
+        this.flashSale = flashSale;
+    }
 
     @Transactional
     public BookingHoldResult execute(CancelBookingHoldCommand command) {
@@ -64,6 +72,9 @@ public class CancelBookingHoldUseCase {
         }
 
         Booking saved = bookingRepository.save(booking);
+        if (flashSale != null) {
+            flashSale.evictCacheForBooking(booking.getId());
+        }
         return mapToResult(saved);
     }
 

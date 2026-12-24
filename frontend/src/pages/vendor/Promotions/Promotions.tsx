@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
+import { validateVendorPromotionInput } from "./vendorPromotionValidation";
 import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2, AlertCircle, Info } from "lucide-react";
 import {
   getVietnamTodayString,
@@ -18,8 +19,8 @@ import {
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
 
 const optionalLimits = [
-  { name: "minOrderAmount", label: "Đơn tối thiểu (đ)", min: 0, step: 0.01 },
-  { name: "maxDiscountAmount", label: "Giảm tối đa (đ)", min: 0.01, step: 0.01 },
+  { name: "minOrderAmount", label: "Đơn tối thiểu (đ)", min: 0, step: 1 },
+  { name: "maxDiscountAmount", label: "Giảm tối đa (đ)", min: 1000, step: 1 },
   { name: "maxUsesPerUser", label: "Lượt mỗi khách", min: 1, step: 1 },
 ] as const;
 
@@ -175,35 +176,31 @@ export function Promotions() {
   const handleSaveVoucher = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaveError("");
-    if (!code.trim()) {
-      setSaveError("Vui lòng nhập mã khuyến mãi!");
-      return;
-    }
-    if (value <= 0) {
-      setSaveError("Giá trị giảm giá phải lớn hơn 0!");
-      return;
-    }
-    if (type === "PERCENTAGE" && value > 100) {
-      setSaveError("Giảm giá theo phần trăm không được vượt quá 100%!");
-      return;
-    }
-    if (validFrom && validTo && validTo < validFrom) {
-      setSaveError("Ngày hết hạn phải từ ngày bắt đầu trở đi!");
+    const fields = new FormData(e.currentTarget);
+    const limit = (name: typeof optionalLimits[number]["name"]) => {
+      const raw = fields.get(name);
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      return trimmed ? Number(trimmed) : undefined;
+    };
+    const minOrderAmount = limit("minOrderAmount");
+    const maxDiscountAmount = limit("maxDiscountAmount");
+    const maxUsesPerUser = limit("maxUsesPerUser");
+    const validationError = validateVendorPromotionInput({
+      code,
+      type,
+      value,
+      validFrom,
+      validTo,
+      maxDiscountAmount,
+    });
+    if (validationError) {
+      setSaveError(validationError);
       return;
     }
 
     try {
       setIsSaving(true);
       if (editing) {
-        const fields = new FormData(e.currentTarget);
-        const limit = (name: typeof optionalLimits[number]["name"]) => {
-          const raw = fields.get(name);
-          const trimmed = typeof raw === "string" ? raw.trim() : "";
-          return trimmed ? Number(trimmed) : undefined;
-        };
-        const minOrderAmount = limit("minOrderAmount");
-        const maxDiscountAmount = limit("maxDiscountAmount");
-        const maxUsesPerUser = limit("maxUsesPerUser");
         // Keep the original timestamps when only the discount or usage limit changes.
         const updated = await vendorPromotionService.updatePromotion(editing.id, {
           discountValue: value,
@@ -242,7 +239,10 @@ export function Promotions() {
           scope: 'VENDOR',
           discountType: type,
           discountValue: value,
+          minOrderAmount,
+          maxDiscountAmount,
           maxUses: maxUses || undefined,
+          maxUsesPerUser,
           validFrom: validFrom ? toVietnamStartOfDayIso(validFrom) : undefined,
           validTo: validTo ? toVietnamEndOfDayIso(validTo) : undefined,
           isActive: isActive,
@@ -685,24 +685,22 @@ export function Promotions() {
                 />
               </div>
 
-              {editing && (
-                <div className="grid grid-cols-3 gap-3">
-                  {optionalLimits.map(({ name, label, min, step }) => (
-                    <label key={name} className="text-xs text-slate-700 font-semibold">
-                      {label}
-                      <input
-                        type="number"
-                        name={name}
-                        min={min}
-                        step={step}
-                        defaultValue={editing[name] ?? ""}
-                        placeholder="Không giới hạn"
-                        className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-3 gap-3">
+                {optionalLimits.map(({ name, label, min, step }) => (
+                  <label key={name} className="text-xs text-slate-700 font-semibold">
+                    {label}
+                    <input
+                      type="number"
+                      name={name}
+                      min={min}
+                      step={step}
+                      defaultValue={editing?.[name] ?? ""}
+                      placeholder="Không giới hạn"
+                      className="mt-1 w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono"
+                    />
+                  </label>
+                ))}
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

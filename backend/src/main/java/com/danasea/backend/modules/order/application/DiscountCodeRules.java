@@ -65,6 +65,11 @@ public final class DiscountCodeRules {
                 && code.getDiscountValue().compareTo(BigDecimal.valueOf(100)) > 0) {
             invalid("DISCOUNT_PERCENTAGE_INVALID", "Percentage discount cannot exceed 100.");
         }
+        if (code.getDiscountType() == DiscountType.PERCENTAGE
+                && code.getDiscountValue().compareTo(BigDecimal.valueOf(100)) == 0
+                && code.getMaxDiscountAmount() == null) {
+            invalid("DISCOUNT_PERCENTAGE_CAP_REQUIRED", "100% percentage discounts require a maximum discount cap.");
+        }
         if (code.getValidFrom() != null && code.getValidTo() != null
                 && !code.getValidTo().isAfter(code.getValidFrom())) {
             invalid("DISCOUNT_DATE_RANGE_INVALID", "Discount end time must be after its start time.");

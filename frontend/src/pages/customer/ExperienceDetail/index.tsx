@@ -1220,6 +1220,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           {language === 'en'
                             ? `${activePromotion.flashSale.remainingQuota} deals left`
                             : `Còn ${activePromotion.flashSale.remainingQuota} suất`}
+                          {activePromotion.flashSale.maxPerUser != null
+                            ? (language === 'en'
+                              ? ` · Max ${activePromotion.flashSale.maxPerUser}/guest`
+                              : ` · Tối đa ${activePromotion.flashSale.maxPerUser}/khách`)
+                            : ''}
                         </span>
                       </div>
                     )}

@@ -173,6 +173,16 @@ describe('promotionsModel — category scope, timezone +07:00 & limits', () => {
     );
     assert.equal(lowCap.valid, false);
 
+    const hundredWithoutCap = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 100, maxDiscountAmount: '' })
+    );
+    assert.equal(hundredWithoutCap.valid, false);
+
+    const hundredWithCap = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 100, maxDiscountAmount: '150000' })
+    );
+    assert.equal(hundredWithCap.valid, true);
+
     assert.equal(parseOptionalMoneyAmount('  '), null);
     assert.equal(parseOptionalMoneyAmount('250000'), 250000);
   });

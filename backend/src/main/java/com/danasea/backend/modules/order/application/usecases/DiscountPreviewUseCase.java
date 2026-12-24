@@ -125,6 +125,7 @@ public class DiscountPreviewUseCase {
         // 4. Chuẩn bị danh sách CandidateItem
         List<CandidateItem> candidateItems = new ArrayList<>();
         Map<UUID, UUID> serviceCategoryCache = new HashMap<>();
+        BigDecimal flashSaleDiscountTotal = BigDecimal.ZERO;
         for (BookingOrderView.BookingItemOrderView item : booking.items()) {
             var promotion = flashSale != null ? flashSale.snapshot(item.bookingItemId()).orElse(null) : null;
             BigDecimal rate = promotion != null
@@ -148,6 +149,9 @@ public class DiscountPreviewUseCase {
                 }
             }
             BigDecimal subtotal = item.price().multiply(BigDecimal.valueOf(item.quantity()));
+            if (promotion != null && promotion.subsidyAmount() != null) {
+                flashSaleDiscountTotal = flashSaleDiscountTotal.add(promotion.subsidyAmount());
+            }
             candidateItems.add(new CandidateItem(
                     item.bookingItemId(),
                     item.vendorId(),
@@ -155,7 +159,10 @@ public class DiscountPreviewUseCase {
                     subtotal,
                     rate,
                     categoryId,
-                    promotion != null
+                    promotion != null,
+                    promotion != null ? promotion.originalAmount() : null,
+                    promotion != null ? promotion.commissionAmount() : null,
+                    promotion != null ? promotion.vendorReceivable() : null
             ));
         }
 
@@ -222,6 +229,9 @@ public class DiscountPreviewUseCase {
         BigDecimal originalTotal = candidateItems.stream()
                 .map(CandidateItem::subtotalAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal preFlashSaleTotal = originalTotal.add(flashSaleDiscountTotal);
+        BigDecimal voucherDiscount = result.totalDiscountAmount();
+        BigDecimal combinedDiscount = flashSaleDiscountTotal.add(voucherDiscount);
 
         return new DiscountPreviewResponse(
                 true,
@@ -233,7 +243,11 @@ public class DiscountPreviewUseCase {
                 originalTotal,
                 result.totalDiscountAmount(),
                 result.finalPayableAmount(),
-                itemBreakdown
+                itemBreakdown,
+                preFlashSaleTotal,
+                flashSaleDiscountTotal,
+                voucherDiscount,
+                combinedDiscount
         );
     }
 }
