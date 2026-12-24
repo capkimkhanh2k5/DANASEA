@@ -359,6 +359,32 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
       }
       const grouping = list(facts.participantsPerPackage).filter((value) => numeric(value) !== undefined);
       if (grouping.length) add(copy('Số khách từng gói', 'Guests per package'), grouping.join(' + '));
+      const weatherTier = string(facts.weatherForecastTier);
+      const weatherAssessment = object(facts.weatherAssessment);
+      const weatherStatus = string(weatherAssessment.status)?.toUpperCase();
+      const alertLevel = string(weatherAssessment.alertLevel)?.toUpperCase();
+      const isProvisionalWeather = weatherAssessment.provisional === true
+        || weatherTier === 'PROVISIONAL_9_TO_16_DAYS'
+        || weatherStatus === 'PROVISIONAL';
+      let weatherLabel: string | undefined;
+      if (weatherStatus === 'UNSAFE' || alertLevel === 'RED') {
+        weatherLabel = copy('Cảnh báo ĐỎ (không an toàn)', 'RED alert (unsafe)');
+      } else if (weatherStatus === 'WAITING_FOR_FORECAST' || weatherTier === 'WAITING_FOR_FORECAST_BEYOND_16_DAYS') {
+        weatherLabel = copy('Chưa có dự báo (>16 ngày — giám sát T-24h & T-2h)', 'Forecast pending (>16 days — monitored at T-24h & T-2h)');
+      } else if (weatherStatus === 'CAUTION' || alertLevel === 'YELLOW') {
+        weatherLabel = copy('Vàng (cần lưu ý)', 'YELLOW (caution)');
+      } else if (isProvisionalWeather) {
+        weatherLabel = copy('Xanh (dự báo tạm tính ngày 9–16)', 'GREEN (provisional days 9–16)');
+      } else if (alertLevel === 'GREEN' || weatherStatus === 'ACCEPTABLE') {
+        weatherLabel = copy('Xanh (phù hợp)', 'GREEN (favorable)');
+      } else if (weatherStatus === 'NOT_REQUIRED') {
+        weatherLabel = copy('Không yêu cầu đánh giá biển', 'Marine check not required');
+      } else if (weatherStatus) {
+        weatherLabel = copy('Chưa xác minh — kiểm tra lại trước giờ đi', 'Unverified — recheck before departure');
+      }
+      if (weatherLabel) {
+        add(copy('Thời tiết biển', 'Marine weather'), weatherLabel);
+      }
       return { title: copy('Thông tin đặt chỗ', 'Booking details'), rows,
         note: copy('Kiểm tra giá, phân nhóm và bấm Xác nhận bên dưới khi sẵn sàng (chưa thu tiền tự động).', 'Review pricing and grouping and click Confirm below when ready (no automatic charge).') };
     }

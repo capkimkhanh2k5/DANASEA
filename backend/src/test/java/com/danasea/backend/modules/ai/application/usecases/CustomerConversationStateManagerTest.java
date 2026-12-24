@@ -90,4 +90,19 @@ class CustomerConversationStateManagerTest {
         ToolCall unchanged = manager.maybeRouteSlotWeatherCall(serviceCall);
         assertThat(unchanged.getName()).isEqualTo("get_service_detail");
     }
+
+    @Test
+    void extractsDatesOnFirstTurnWhenSavedCriteriaIsNull() throws Exception {
+        var manager = new CustomerConversationStateManager(
+                mock(ChatHistoryService.class), mapper, () -> null);
+
+        ObjectNode state = mapper.createObjectNode();
+        var detailCall = new ToolCall("d1", "get_service_detail", "{\"service_id\":\"#SRV-CD0C7A8D\"}");
+
+        String mergedJson = manager.mergeCriteria(detailCall, state, "Kiểm tra dịch vụ #SRV-CD0C7A8D ngày 25/01/2027");
+        JsonNode mergedCriteria = mapper.readTree(mergedJson).path("criteria");
+
+        assertThat(mergedCriteria.path("from").asText()).isEqualTo("2027-01-25");
+        assertThat(mergedCriteria.path("to").asText()).isEqualTo("2027-01-25");
+    }
 }

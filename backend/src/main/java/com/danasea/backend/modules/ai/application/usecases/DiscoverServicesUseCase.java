@@ -179,6 +179,17 @@ public class DiscoverServicesUseCase {
                 ? DecisionResult.unavailable(DecisionTask.INTENT, "EMPTY_QUERY_OR_DEADLINE")
                 : decisions.decide(DecisionTask.INTENT, Map.of("message", context.query()));
         List<String> limitations = new ArrayList<>(List.of("CURRENT_INVENTORY_REVALIDATED_AT_BOOKING", "CATALOG_SCAN_LIMIT_10000", "PAGINATION_CAN_CHANGE_WITH_INVENTORY"));
+        LocalDate today = LocalDate.now(TravelContext.ZONE);
+        if (context.to().isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
+            limitations.add("WEATHER_FORECAST_UNAVAILABLE_BEYOND_16_DAYS");
+            if (context.weatherSafeOnly()) {
+                limitations.add("WEATHER_SAFE_FILTER_UNVERIFIED_BEYOND_16_DAYS");
+            }
+        }
+        if (!context.to().isBefore(today.plusDays(TravelContext.PROVISIONAL_WEATHER_START_DAYS))
+                && !context.from().isAfter(today.plusDays(TravelContext.WEATHER_FORECAST_HORIZON_DAYS))) {
+            limitations.add("WEATHER_FORECAST_PROVISIONAL_DAYS_9_TO_16");
+        }
         limitations.addAll(extraLimitations);
         limitations.addAll(context.criteria().unsupportedConstraints());
         if (TravelQueryParser.asksAboutPromotion(context.query())

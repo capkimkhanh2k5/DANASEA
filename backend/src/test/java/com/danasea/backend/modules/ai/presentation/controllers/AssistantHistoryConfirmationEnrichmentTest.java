@@ -129,7 +129,7 @@ class AssistantHistoryConfirmationEnrichmentTest {
                 }
                 """;
         AiMessageJpaEntity original = assistantMessage(originalPayload);
-        when(messageRepository.findByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
+        when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
                 .thenReturn(List.of(original));
         when(confirmationOutcomePort.completedByConversation(conversationId, userId))
                 .thenReturn(Map.of("card-1", Map.of(
@@ -173,7 +173,7 @@ class AssistantHistoryConfirmationEnrichmentTest {
                 }
                 """;
         AiMessageJpaEntity original = assistantMessage(payload);
-        when(messageRepository.findByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
+        when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
                 .thenReturn(List.of(original));
         when(confirmationOutcomePort.completedByConversation(conversationId, userId))
                 .thenReturn(Map.of(
@@ -211,13 +211,79 @@ class AssistantHistoryConfirmationEnrichmentTest {
                 }
                 """;
         AiMessageJpaEntity original = assistantMessage(payload);
-        when(messageRepository.findByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
+        when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
                 .thenReturn(List.of(original));
 
         ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
 
         assertThat(response.getBody()).containsExactly(original);
         verify(confirmationOutcomePort, never()).completedByConversation(any(), any());
+    }
+
+    @Test
+    void historyFiltersOutToolAndIntermediateEmptyAssistantRows() {
+        AiMessageJpaEntity userMsg = new AiMessageJpaEntity();
+        userMsg.setId(UUID.randomUUID());
+        userMsg.setConversationId(conversationId);
+        userMsg.setRole(AiMessageRole.USER);
+        userMsg.setContent("Đề xuất hoạt động ngày 2/1/2027");
+        userMsg.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity intermediateToolCallMsg = new AiMessageJpaEntity();
+        intermediateToolCallMsg.setId(UUID.randomUUID());
+        intermediateToolCallMsg.setConversationId(conversationId);
+        intermediateToolCallMsg.setRole(AiMessageRole.ASSISTANT);
+        intermediateToolCallMsg.setContent(null);
+        intermediateToolCallMsg.setToolCalls("[{\"id\":\"call_1\",\"name\":\"ai_smart_search\"}]");
+        intermediateToolCallMsg.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity blankAssistantMsg = new AiMessageJpaEntity();
+        blankAssistantMsg.setId(UUID.randomUUID());
+        blankAssistantMsg.setConversationId(conversationId);
+        blankAssistantMsg.setRole(AiMessageRole.ASSISTANT);
+        blankAssistantMsg.setContent("   ");
+        blankAssistantMsg.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity toolMsg = new AiMessageJpaEntity();
+        toolMsg.setId(UUID.randomUUID());
+        toolMsg.setConversationId(conversationId);
+        toolMsg.setRole(AiMessageRole.TOOL);
+        toolMsg.setContent("{\"status\":\"AVAILABLE\"}");
+        toolMsg.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity blankPayloadAssistant = new AiMessageJpaEntity();
+        blankPayloadAssistant.setId(UUID.randomUUID());
+        blankPayloadAssistant.setConversationId(conversationId);
+        blankPayloadAssistant.setRole(AiMessageRole.ASSISTANT);
+        blankPayloadAssistant.setContent("   ");
+        blankPayloadAssistant.setResponsePayload("{\"responseStatus\":\"ANSWERED\",\"cards\":[]}");
+        blankPayloadAssistant.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity emptyArrayToolCallsMsg = new AiMessageJpaEntity();
+        emptyArrayToolCallsMsg.setId(UUID.randomUUID());
+        emptyArrayToolCallsMsg.setConversationId(conversationId);
+        emptyArrayToolCallsMsg.setRole(AiMessageRole.ASSISTANT);
+        emptyArrayToolCallsMsg.setContent("Xin chào! Tôi có thể hỗ trợ gì cho bạn?");
+        emptyArrayToolCallsMsg.setToolCalls("[]");
+        emptyArrayToolCallsMsg.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity cardOnlyAssistant = new AiMessageJpaEntity();
+        cardOnlyAssistant.setId(UUID.randomUUID());
+        cardOnlyAssistant.setConversationId(conversationId);
+        cardOnlyAssistant.setRole(AiMessageRole.ASSISTANT);
+        cardOnlyAssistant.setContent("");
+        cardOnlyAssistant.setResponsePayload("{\"cards\":[{\"id\":\"c1\",\"type\":\"SERVICE_LIST\"}]}");
+        cardOnlyAssistant.setCreatedAt(OffsetDateTime.now());
+
+        AiMessageJpaEntity realAssistant = assistantMessage("{\"cards\":[]}");
+
+        when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
+                .thenReturn(List.of(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, blankPayloadAssistant, toolMsg, blankAssistantMsg, intermediateToolCallMsg, userMsg));
+
+        ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
+
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(response.getBody()).containsExactly(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, userMsg);
     }
 
     private AiMessageJpaEntity assistantMessage(String payload) {

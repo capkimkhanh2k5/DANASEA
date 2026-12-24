@@ -176,10 +176,55 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
     }
   }
 
+  String? _weatherLabel(Map facts) {
+    final tier = facts['weatherForecastTier']?.toString();
+    final assessment = facts['weatherAssessment'] is Map
+        ? facts['weatherAssessment'] as Map
+        : const {};
+    final status = assessment['status']?.toString().toUpperCase();
+    final alertLevel = assessment['alertLevel']?.toString().toUpperCase();
+    final provisional =
+        assessment['provisional'] == true ||
+        tier == 'PROVISIONAL_9_TO_16_DAYS' ||
+        status == 'PROVISIONAL';
+    if (status == 'UNSAFE' || alertLevel == 'RED') {
+      return en ? 'RED alert (unsafe)' : 'Cảnh báo ĐỎ (không an toàn)';
+    }
+    if (status == 'WAITING_FOR_FORECAST' ||
+        tier == 'WAITING_FOR_FORECAST_BEYOND_16_DAYS') {
+      return en
+          ? 'Forecast pending (>16 days — monitored at T-24h & T-2h)'
+          : 'Chưa có dự báo (>16 ngày — giám sát T-24h & T-2h)';
+    }
+    if (status == 'CAUTION' || alertLevel == 'YELLOW') {
+      return en ? 'YELLOW (caution)' : 'Vàng (cần lưu ý)';
+    }
+    if (provisional) {
+      return en
+          ? 'GREEN (provisional days 9–16)'
+          : 'Xanh (dự báo tạm tính ngày 9–16)';
+    }
+    if (alertLevel == 'GREEN' || status == 'ACCEPTABLE') {
+      return en ? 'GREEN (favorable)' : 'Xanh (phù hợp)';
+    }
+    if (status == 'NOT_REQUIRED') {
+      return en
+          ? 'Marine check not required'
+          : 'Không yêu cầu đánh giá biển';
+    }
+    if (status != null && status.isNotEmpty) {
+      return en
+          ? 'Unverified — recheck before departure'
+          : 'Chưa xác minh — kiểm tra lại trước giờ đi';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final raw = widget.raw;
     final facts = raw['facts'] is Map ? raw['facts'] as Map : const {};
+    final weatherLabel = _weatherLabel(facts);
     final target = confirmationTarget(raw);
     final status = outcome['status'] ?? raw['status'];
     final success = status == 'success';
@@ -206,7 +251,9 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
               ),
             if (total != null)
               Text('${en ? "Group total" : "Tổng cả nhóm"}: $total ₫'),
-            if (!ended && outcome['message'] != null)
+            if (weatherLabel != null)
+              Text('${en ? "Marine weather" : "Thời tiết biển"}: $weatherLabel'),
+            if (!ended && status != 'weather_unsafe' && outcome['message'] != null)
               Text(outcome['message'].toString()),
             if (error != null)
               Text(
@@ -257,6 +304,14 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
               ],
             ] else if (status == 'out_of_stock')
               Text(en ? 'Sold out' : 'Đã hết chỗ')
+            else if (status == 'weather_unsafe')
+              Text(
+                outcome['message']?.toString() ??
+                    (en
+                        ? 'Weather alert (RED) — cannot hold.'
+                        : 'Cảnh báo thời tiết ĐỎ — chưa thể giữ chỗ.'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              )
             else if (status == 'alternative_needed' &&
                 alternative is Map &&
                 alternative['id'] is String) ...[

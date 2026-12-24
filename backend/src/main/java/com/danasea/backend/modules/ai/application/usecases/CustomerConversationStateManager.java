@@ -146,7 +146,7 @@ final class CustomerConversationStateManager {
                 });
             }
 
-            if (saved != null && message != null && !message.isBlank()) {
+            if (message != null && !message.isBlank()) {
                 if (supplied == null || (!supplied.has("from") && !supplied.has("to"))) {
                     try {
                         LocalDate[] dates = TravelQueryParser.dates(message);

@@ -35,6 +35,7 @@ export interface ActivityCardData {
   price: number;
   originalPrice?: number | null;
   flashSalePercent?: number;
+  flashSaleEndTime?: string | null;
   vendorVoucherLabelVi?: string | null;
   vendorVoucherLabelEn?: string | null;
   estimatedAfterVoucherPrice?: number | null;

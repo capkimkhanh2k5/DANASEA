@@ -146,6 +146,7 @@ public class CustomerFeatureTool implements ToolExecutor {
 
     private ObjectNode planItinerary(UUID userId, JsonNode args, SupportedLanguage language) throws Exception {
         TravelContext criteria = criteria(args);
+        criteria.validatePlanningDates();
         PlanningDiagnostics diagnostics;
         Preview preview;
         try {
@@ -180,6 +181,9 @@ public class CustomerFeatureTool implements ToolExecutor {
         UUID itineraryId = resolveItineraryId(userId, args, "itineraryId");
         long expectedVersion = version(args);
         TravelContext replacement = args.hasNonNull("criteria") ? criteria(args) : null;
+        if (replacement != null) {
+            replacement.validatePlanningDates();
+        }
         Set<UUID> excludedServices = Set.copyOf(optionalServiceIds(args, "excludedServiceIds"));
         Set<UUID> excludedSlots = Set.copyOf(optionalSlotIds(args, "excludedSlotIds"));
         Integer targetItemIndex = args.hasNonNull("targetItemIndex") ? boundedInt(args, "targetItemIndex", 1, 20) : null;

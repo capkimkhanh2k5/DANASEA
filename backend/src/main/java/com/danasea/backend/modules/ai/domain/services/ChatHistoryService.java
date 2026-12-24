@@ -18,10 +18,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 @RequiredArgsConstructor
 public class ChatHistoryService {
+
+    private static final ObjectMapper PAYLOAD_MAPPER = JsonMapper.builder().build();
 
     private final JpaAiConversationRepository conversationRepository;
     private final JpaAiMessageRepository messageRepository;
@@ -160,7 +165,55 @@ public class ChatHistoryService {
             int limit) {
         int boundedLimit = Math.max(1, Math.min(limit, 100));
         return getConversationForUser(conversationId, userId)
-                .map(conversation -> getRecentMessages(conversation.getId(), boundedLimit));
+                .map(conversation -> messageRepository
+                        .findVisibleByConversationIdOrderByCreatedAtDesc(
+                                conversation.getId(),
+                                PageRequest.of(0, boundedLimit))
+                        .stream()
+                        .filter(ChatHistoryService::isVisibleHistoryMessage)
+                        .toList());
+    }
+
+    /**
+     * Filters out internal TOOL records and intermediate ASSISTANT tool-call steps with no user-facing content.
+     */
+    public static boolean isVisibleHistoryMessage(AiMessageJpaEntity message) {
+        if (message == null || message.getRole() == null) {
+            return false;
+        }
+        if (message.getRole() == AiMessageRole.USER) {
+            return true;
+        }
+        if (message.getRole() != AiMessageRole.ASSISTANT) {
+            return false;
+        }
+        String rawToolCalls = message.getToolCalls();
+        if (rawToolCalls != null) {
+            String trimmedToolCalls = rawToolCalls.trim();
+            if (!trimmedToolCalls.isEmpty() && !"[]".equals(trimmedToolCalls)) {
+                return false;
+            }
+        }
+        boolean hasText = message.getContent() != null && !message.getContent().isBlank();
+        return hasText || hasDisplayablePayload(message.getResponsePayload());
+    }
+
+    private static boolean hasDisplayablePayload(String payload) {
+        if (payload == null || payload.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode root = PAYLOAD_MAPPER.readTree(payload);
+            if (root != null && root.isObject()) {
+                JsonNode cards = root.get("cards");
+                if (cards != null && cards.isArray()) {
+                    return !cards.isEmpty();
+                }
+            }
+            return true;
+        } catch (Exception ignored) {
+            return true;
+        }
     }
 
     @Transactional(readOnly = true)

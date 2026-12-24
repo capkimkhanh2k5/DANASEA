@@ -350,6 +350,8 @@ Hai item phải nhận hai đơn vị khác nhau và tính giá hai gói. Nhóm 
 - [x] POST /api/payments/paypal/capture (capture đơn PayPal sau khi khách duyệt thanh toán)
 - [x] GET /api/payments/webhook/vnpay (IPN callback dạng GET từ VNPay)
 - [x] POST /api/payments/webhook/vnpay (IPN callback dạng POST từ VNPay)
+- [x] GET /api/payments/sandbox/vnpay/return (kiểm tra cơ chế xác minh Return của VNPay Sandbox có được bật hay không)
+- [x] POST /api/payments/sandbox/vnpay/return (xác minh kết quả thanh toán do VNPay Sandbox trả về)
 - [x] POST /api/payments/webhook/momo (route còn tồn tại nhưng từ chối xử lý vì chưa tích hợp MoMo)
 - [x] POST /api/payments/webhook/paypal (webhook chuẩn PayPal với transmission headers)
 - [x] POST /api/payments/webhook/internal/{provider} (chỉ profile `test`, cần ADMIN và HMAC; không tồn tại ở dev/production)
