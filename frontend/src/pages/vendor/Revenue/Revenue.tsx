@@ -8,7 +8,7 @@ import {
   type VendorCashflowItemDto,
 } from '../../../services/vendorReportService';
 import { getPresetDateRange, type IsoDateRange } from '../../../utils/analyticsDateRange';
-import { buildCashflowWaterfallSummary } from '../utils/vendorAnalyticsHelpers';
+import { CashflowAllocationCard } from './CashflowAllocationCard';
 import {
   Printer,
   Download,
@@ -31,8 +31,6 @@ import {
   AtlasPagination,
 } from '../../../components/vendor/atlas/AtlasDesignSystem';
 import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
-import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
-import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
 import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { toast } from '../../../store/useToastStore';
 import { formatDisplayCode } from '../../../utils/displayCode';
@@ -80,15 +78,6 @@ export interface SettlementPeriod {
   payoutDate: string;
   status: 'PAID' | 'PENDING';
   itemsCount: number;
-}
-
-function formatCompactAxis(value: number): string {
-  if (!Number.isFinite(value) || value === 0) return '0';
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} tỷ`;
-  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (abs >= 1_000) return `${Math.round(value / 1_000)}k`;
-  return String(value);
 }
 
 export function Revenue() {
@@ -263,98 +252,6 @@ export function Revenue() {
       inEscrow,
     };
   }, [timeFilteredTransactions, eligibleBalance, revenueItems.length, reportSummary]);
-
-  const waterfallSummary = useMemo(
-    () =>
-      buildCashflowWaterfallSummary({
-        gmv: metrics.gmv,
-        discount: metrics.discount,
-        collectedCash: metrics.gross,
-        refunds: metrics.refunds,
-        commission: metrics.commission,
-        inEscrow: metrics.inEscrow,
-        available: metrics.available,
-      }),
-    [metrics],
-  );
-
-  const waterfallOption = useMemo<EChartsOption>(() => {
-    const steps = waterfallSummary.steps;
-    const colorMap: Record<string, string> = {
-      total: DANASEA_CHART_COLORS.teal,
-      subtotal: DANASEA_CHART_COLORS.primary,
-      deduction: DANASEA_CHART_COLORS.rose,
-      escrow: DANASEA_CHART_COLORS.amber,
-      available: DANASEA_CHART_COLORS.emerald,
-    };
-
-    return {
-      tooltip: {
-        trigger: 'axis',
-        confine: true,
-        axisPointer: { type: 'shadow' },
-        backgroundColor: '#0f172a',
-        borderWidth: 0,
-        textStyle: { color: '#f8fafc', fontSize: 12 },
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const first = list[0] as { dataIndex?: number } | undefined;
-          const step = first?.dataIndex != null ? steps[first.dataIndex] : undefined;
-          if (!step) return '';
-          const sign = step.signedAmount < 0 ? '-' : '';
-          return `<div style="font-weight:700;margin-bottom:3px">${step.label}</div><div>Giá trị: <strong>${sign}${Math.abs(step.signedAmount).toLocaleString('vi-VN')} đ</strong></div>`;
-        },
-      },
-      grid: { top: 28, right: 16, bottom: 28, left: 54 },
-      xAxis: {
-        type: 'category',
-        data: steps.map((s) => s.label),
-        axisLine: { lineStyle: { color: '#cbd5e1' } },
-        axisLabel: { color: '#334155', fontSize: 11.5, fontWeight: 600, hideOverlap: true },
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: '#f1f5f9' } },
-        axisLabel: { color: '#64748b', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },
-      },
-      series: [
-        {
-          name: 'Mốc nền',
-          type: 'bar',
-          stack: 'cashflow',
-          silent: true,
-          itemStyle: { borderColor: 'transparent', color: 'transparent' },
-          emphasis: { itemStyle: { borderColor: 'transparent', color: 'transparent' } },
-          data: steps.map((s) => s.base),
-        },
-        {
-          name: 'Dòng tiền',
-          type: 'bar',
-          stack: 'cashflow',
-          barMaxWidth: 42,
-          label: {
-            show: true,
-            position: 'top',
-            color: '#0f172a',
-            fontSize: 11,
-            fontWeight: 600,
-            formatter: (params: { dataIndex: number }) => {
-              const s = steps[params.dataIndex];
-              if (!s || s.barValue === 0) return '0';
-              return `${s.signedAmount < 0 ? '-' : ''}${formatCompactAxis(s.barValue)}`;
-            },
-          },
-          data: steps.map((s) => ({
-            value: s.barValue,
-            itemStyle: {
-              color: colorMap[s.kind] ?? DANASEA_CHART_COLORS.primary,
-              borderRadius: [5, 5, 0, 0],
-            },
-          })),
-        },
-      ],
-    };
-  }, [waterfallSummary]);
 
   const filteredRows = useMemo(() => {
     if (activeTab === 'SETTLEMENTS') return [];
@@ -540,54 +437,27 @@ export function Revenue() {
           />
         </div>
 
-        {/* ECharts Cashflow Waterfall Bridge */}
-        <section
-          aria-label="Biểu đồ hành trình dòng tiền đối tác"
-          className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Hành trình dòng tiền: GMV → Giảm giá → Thực thu → Hoàn tiền → Hoa hồng → Ký quỹ → Khả dụng
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                Kỳ lọc {range.from} → {range.to} · Thực nhận sau khấu trừ:{' '}
-                <strong className="text-emerald-700">
-                  {waterfallSummary.netAfterDeductions.toLocaleString('vi-VN')} đ
-                </strong>
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D6F]" />
-                <span>GMV / Thực thu</span>
-                <MetricInfoTooltip metricKey="GMV" align="right" />
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]" />
-                Khấu trừ & Hoàn
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]" />
-                Đang ký quỹ
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#10B981]" />
-                Khả dụng rút
-              </span>
-            </div>
-          </div>
-
-          {isLoading ? (
-            <div className="w-full h-[250px] rounded-xl bg-slate-100 animate-pulse" />
-          ) : (
-            <EChartBox
-              option={waterfallOption}
-              className="w-full h-[250px]"
-              ariaLabel="Biểu đồ thác nước dòng tiền đối tác từ GMV đến số dư khả dụng rút"
-            />
-          )}
-        </section>
+        {/* 2-Tier 100% Cashflow Allocation Bar */}
+        <CashflowAllocationCard
+          from={range.from}
+          to={range.to}
+          isLoading={isLoading}
+          metrics={{
+            gmv: metrics.gmv,
+            discount: metrics.discount,
+            collectedCash: metrics.gross,
+            refunds: metrics.refunds,
+            commission: metrics.commission,
+            netPayout: metrics.net,
+            inEscrow: metrics.inEscrow,
+            available: metrics.available,
+          }}
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setCurrentPage(1);
+          }}
+        />
 
         {/* Cashflow Ledger Table */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col">

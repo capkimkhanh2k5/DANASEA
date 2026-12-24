@@ -88,6 +88,49 @@ export interface CashflowWaterfallSummary {
   netAfterDeductions: number;
 }
 
+export type CashflowAllocationTargetTab = "AVAILABLE" | "ESCROW" | "SETTLEMENTS";
+
+export interface CashflowAllocationInput {
+  gmv: number;
+  discount: number;
+  collectedCash: number;
+  refunds: number;
+  commission: number;
+  netPayout?: number;
+  inEscrow: number;
+  available: number;
+}
+
+export interface CashflowAllocationSegment {
+  key: "net" | "commission" | "discount" | "refunds" | "available" | "pendingSettlement" | "inEscrow";
+  label: string;
+  amount: number;
+  signedAmount: number;
+  pct: number;
+  color: string;
+  targetTab?: CashflowAllocationTargetTab;
+}
+
+export interface CashflowAllocationTier {
+  total: number;
+  segments: CashflowAllocationSegment[];
+}
+
+export interface CashflowAllocationModel {
+  gmv: number;
+  discount: number;
+  collectedCash: number;
+  refunds: number;
+  commission: number;
+  netPayout: number;
+  inEscrow: number;
+  available: number;
+  pendingSettlement: number;
+  netRetentionRate: number;
+  gmvComposition: CashflowAllocationTier;
+  settlementStatus: CashflowAllocationTier;
+}
+
 /**
  * Clamp occupancy percentage strictly within [0, 100], returning 0 when capacity <= 0.
  */
@@ -392,5 +435,126 @@ export function reconcileCrossScreenRevenue(input: {
     collectedDiff,
     netDiff,
     isReconciled: collectedDiff === 0 && netDiff === 0,
+  };
+}
+
+function roundPct(part: number, total: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0 || part <= 0) return 0;
+  return Math.round((part / total) * 1000) / 10;
+}
+
+/**
+ * Build 2-tier 100% Cashflow Allocation & Settlement Status model for Vendor Revenue:
+ * Tier 1: GMV breakdown into Net Payout, Platform Commission, Discounts, and Refunds.
+ * Tier 2: Net cash disbursement status across Available Balance, Pending Settlement, and Escrow.
+ */
+export function buildCashflowAllocationModel(
+  input: CashflowAllocationInput,
+): CashflowAllocationModel {
+  const gmv = Math.max(0, Math.round(Number(input.gmv) || 0));
+  const discount = Math.max(0, Math.round(Number(input.discount) || 0));
+  const collectedCash = Math.max(0, Math.round(Number(input.collectedCash) || 0));
+  const refunds = Math.max(0, Math.round(Number(input.refunds) || 0));
+  const commission = Math.max(0, Math.round(Number(input.commission) || 0));
+  const inEscrow = Math.max(0, Math.round(Number(input.inEscrow) || 0));
+  const available = Math.max(0, Math.round(Number(input.available) || 0));
+
+  const discountGap = gmv > collectedCash ? gmv - collectedCash : discount;
+  const netAfterDeductions = collectedCash - refunds - commission;
+  const resolvedNet =
+    input.netPayout != null && Number.isFinite(Number(input.netPayout))
+      ? Math.round(Number(input.netPayout))
+      : netAfterDeductions;
+
+  const positiveNet = Math.max(0, resolvedNet);
+  const gmvTotal = gmv;
+
+  const gmvSegments: CashflowAllocationSegment[] = [
+    {
+      key: "net",
+      label: "Thực nhận Net",
+      amount: positiveNet,
+      signedAmount: resolvedNet,
+      pct: roundPct(positiveNet, gmvTotal),
+      color: "#059669",
+    },
+    {
+      key: "commission",
+      label: "Hoa hồng sàn",
+      amount: commission,
+      signedAmount: -commission,
+      pct: roundPct(commission, gmvTotal),
+      color: "#F59E0B",
+    },
+    {
+      key: "discount",
+      label: "Giảm giá / Voucher",
+      amount: discountGap,
+      signedAmount: -discountGap,
+      pct: roundPct(discountGap, gmvTotal),
+      color: "#64748B",
+    },
+    {
+      key: "refunds",
+      label: "Hoàn tiền",
+      amount: refunds,
+      signedAmount: -refunds,
+      pct: roundPct(refunds, gmvTotal),
+      color: "#F43F5E",
+    },
+  ];
+
+  const pendingSettlement = Math.max(0, positiveNet - inEscrow);
+  const statusTotal = available + pendingSettlement + inEscrow;
+
+  const settlementSegments: CashflowAllocationSegment[] = [
+    {
+      key: "available",
+      label: "Khả dụng rút ngay",
+      amount: available,
+      signedAmount: available,
+      pct: roundPct(available, statusTotal),
+      color: "#0284C7",
+      targetTab: "SETTLEMENTS",
+    },
+    {
+      key: "pendingSettlement",
+      label: "Chờ đối soát định kỳ",
+      amount: pendingSettlement,
+      signedAmount: pendingSettlement,
+      pct: roundPct(pendingSettlement, statusTotal),
+      color: "#10B981",
+      targetTab: "AVAILABLE",
+    },
+    {
+      key: "inEscrow",
+      label: "Đang ký quỹ / Chờ chạy",
+      amount: inEscrow,
+      signedAmount: inEscrow,
+      pct: roundPct(inEscrow, statusTotal),
+      color: "#F59E0B",
+      targetTab: "ESCROW",
+    },
+  ];
+
+  return {
+    gmv,
+    discount: discountGap,
+    collectedCash,
+    refunds,
+    commission,
+    netPayout: resolvedNet,
+    inEscrow,
+    available,
+    pendingSettlement,
+    netRetentionRate: roundPct(positiveNet, gmvTotal),
+    gmvComposition: {
+      total: gmvTotal,
+      segments: gmvSegments,
+    },
+    settlementStatus: {
+      total: statusTotal,
+      segments: settlementSegments,
+    },
   };
 }

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   bucketHourlyCapacity,
+  buildCashflowAllocationModel,
   buildCashflowWaterfallSummary,
   buildContinuousDailyTrend,
   buildRatingDistribution5To1,
@@ -225,5 +226,95 @@ describe("vendorAnalyticsHelpers — Phase 4 No-Show rate & cross-screen 0 VND r
     });
     assert.equal(drift.collectedDiff, 1_000);
     assert.equal(drift.isReconciled, false);
+  });
+});
+
+describe("vendorAnalyticsHelpers — 2-tier 100% Cashflow Allocation model", () => {
+  it("computes accurate Tier 1 GMV composition and Tier 2 pending settlement shares for live Danabeach-like period", () => {
+    const model = buildCashflowAllocationModel({
+      gmv: 2_300_000,
+      discount: 165_000,
+      collectedCash: 2_135_000,
+      refunds: 0,
+      commission: 230_000,
+      netPayout: 1_905_000,
+      inEscrow: 0,
+      available: 0,
+    });
+
+    assert.equal(model.netRetentionRate, 82.8);
+    assert.equal(model.gmvComposition.total, 2_300_000);
+    assert.deepEqual(
+      model.gmvComposition.segments.map((s) => [s.key, s.amount, s.pct]),
+      [
+        ["net", 1_905_000, 82.8],
+        ["commission", 230_000, 10],
+        ["discount", 165_000, 7.2],
+        ["refunds", 0, 0],
+      ],
+    );
+    assert.equal(model.pendingSettlement, 1_905_000);
+    assert.equal(model.settlementStatus.total, 1_905_000);
+    assert.deepEqual(
+      model.settlementStatus.segments.map((s) => [s.key, s.amount, s.pct]),
+      [
+        ["available", 0, 0],
+        ["pendingSettlement", 1_905_000, 100],
+        ["inEscrow", 0, 0],
+      ],
+    );
+  });
+
+  it("handles mixed wallet state with available balance, escrow, and refunds", () => {
+    const model = buildCashflowAllocationModel({
+      gmv: 20_000_000,
+      discount: 1_000_000,
+      collectedCash: 19_000_000,
+      refunds: 2_000_000,
+      commission: 1_700_000,
+      inEscrow: 4_500_000,
+      available: 5_000_000,
+    });
+
+    assert.equal(model.netPayout, 15_300_000);
+    assert.equal(model.netRetentionRate, 76.5);
+    assert.equal(model.pendingSettlement, 10_800_000);
+    assert.equal(model.settlementStatus.total, 20_300_000);
+    assert.deepEqual(
+      model.gmvComposition.segments.map((s) => [s.key, s.pct]),
+      [
+        ["net", 76.5],
+        ["commission", 8.5],
+        ["discount", 5],
+        ["refunds", 10],
+      ],
+    );
+    assert.deepEqual(
+      model.settlementStatus.segments.map((s) => [s.key, s.amount, s.pct]),
+      [
+        ["available", 5_000_000, 24.6],
+        ["pendingSettlement", 10_800_000, 53.2],
+        ["inEscrow", 4_500_000, 22.2],
+      ],
+    );
+  });
+
+  it("returns zero percentages without NaN on an empty zero-transaction period", () => {
+    const model = buildCashflowAllocationModel({
+      gmv: 0,
+      discount: 0,
+      collectedCash: 0,
+      refunds: 0,
+      commission: 0,
+      netPayout: 0,
+      inEscrow: 0,
+      available: 0,
+    });
+
+    assert.equal(model.netRetentionRate, 0);
+    assert.equal(model.gmvComposition.total, 0);
+    assert.equal(model.settlementStatus.total, 0);
+    assert.ok(model.gmvComposition.segments.every((s) => s.pct === 0 && !Number.isNaN(s.pct)));
+    assert.ok(model.settlementStatus.segments.every((s) => s.pct === 0 && !Number.isNaN(s.pct)));
   });
 });
