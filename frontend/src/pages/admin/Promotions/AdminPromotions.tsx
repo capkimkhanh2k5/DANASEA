@@ -1,3 +1,4 @@
+import '../../OfferList.css';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -42,7 +43,7 @@ import {
   validatePromotionForm,
   savePromotion,
   togglePromotionActive,
-  isPromotionExpired,
+  promotionStatus,
   isPromotionDepleted,
   getVietnamTodayString,
   getLastDayOfMonth,
@@ -83,6 +84,30 @@ function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
     compensationDisruptionId: d.compensationDisruptionId ?? null,
   };
 }
+
+function AmountInput({ money = true, ...props }: React.ComponentProps<'input'> & { money?: boolean }) {
+  const amount = props.value;
+  return (
+    <div className="admin-promotions__amount">
+      <input {...props} type="number" />
+      {money && amount !== '' && amount != null && (
+        <span aria-hidden="true">{Number(amount).toLocaleString('vi-VN')} ₫</span>
+      )}
+    </div>
+  );
+}
+
+function displayDate(value?: string | null) {
+  return toVietnamDateString(value).split('-').reverse().join('/') || '—';
+}
+
+const statusLabels = {
+  active: 'Đang áp dụng',
+  upcoming: 'Sắp áp dụng',
+  inactive: 'Tạm dừng',
+  expired: 'Đã hết hạn',
+  depleted: 'Hết lượt',
+};
 
 export function AdminPromotions() {
   const location = useLocation();
@@ -162,29 +187,9 @@ export function AdminPromotions() {
 
   // Metrics Calculation
   const metrics = useMemo(() => {
-    const total = promotions.length;
-    let active = 0;
-    let inactive = 0;
-    let expired = 0;
-    let depleted = 0;
-
-    promotions.forEach(p => {
-      const isExp = isPromotionExpired(p);
-      const isDep = isPromotionDepleted(p);
-      if (isExp) {
-        expired++;
-      }
-      if (isDep) {
-        depleted++;
-      }
-      if (p.isActive && !isExp && !isDep) {
-        active++;
-      } else if (!p.isActive && !isExp && !isDep) {
-        inactive++;
-      }
-    });
-
-    return { total, active, inactive, expired, depleted };
+    const counts = { total: promotions.length, active: 0, upcoming: 0, inactive: 0, expired: 0, depleted: 0 };
+    promotions.forEach(p => { counts[promotionStatus(p)]++; });
+    return counts;
   }, [promotions]);
 
   const activeCategories = useMemo(
@@ -444,11 +449,12 @@ export function AdminPromotions() {
           setCurrentPage(1);
         }}
         items={[
-          { value: 'all', label: 'Tất cả chương trình', count: metrics.total },
-          { value: 'active', label: 'Đang áp dụng', count: metrics.active },
-          { value: 'inactive', label: 'Tạm dừng', count: metrics.inactive },
-          { value: 'expired', label: 'Đã hết hạn', count: metrics.expired },
-          { value: 'depleted', label: 'Hết lượt', count: metrics.depleted },
+          { value: 'all', label: 'Tất cả', count: metrics.total },
+          { value: 'active', label: statusLabels.active, count: metrics.active },
+          { value: 'upcoming', label: statusLabels.upcoming, count: metrics.upcoming },
+          { value: 'inactive', label: statusLabels.inactive, count: metrics.inactive },
+          { value: 'expired', label: statusLabels.expired, count: metrics.expired },
+          { value: 'depleted', label: statusLabels.depleted, count: metrics.depleted },
         ]}
       />
 
@@ -459,7 +465,7 @@ export function AdminPromotions() {
           <input
             type="text"
             className="admin-promotions__search-input"
-            placeholder="Tìm theo mã voucher (VD: DANASEA50)..."
+            placeholder="Tìm theo mã ưu đãi…"
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -548,7 +554,7 @@ export function AdminPromotions() {
           </div>
         ) : (
           <div className="admin-promotions__table-container">
-            <table className="admin-promotions__table">
+            <table className="admin-promotions__table offer-list">
               <thead>
                 <tr>
                   <th>Mã ưu đãi & Phạm vi</th>
@@ -561,9 +567,8 @@ export function AdminPromotions() {
               </thead>
               <tbody>
                 {paginatedPromotions.map((promo) => {
-                  const isExpired = isPromotionExpired(promo);
+                  const status = promotionStatus(promo);
                   const isDepleted = isPromotionDepleted(promo);
-                  const isConcluded = isExpired || isDepleted;
                   const progressPct = Math.min(
                     100,
                     Math.round((promo.usedCount / (promo.maxUses || 1)) * 100)
@@ -572,7 +577,7 @@ export function AdminPromotions() {
                   return (
                     <tr key={promo.id} className="admin-promotions__row">
                       {/* Code & Scope */}
-                      <td>
+                      <td data-label="">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                           <span className="admin-promotions__code-chip">
                             <Tag size={14} aria-hidden="true" />
@@ -605,11 +610,11 @@ export function AdminPromotions() {
                       </td>
 
                       {/* Discount Amount */}
-                      <td>
+                      <td data-label="Mức giảm">
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                           <span className="admin-promotions__discount-val">
                             {promo.discountType === 'FIXED'
-                              ? `${promo.discountValue.toLocaleString('vi-VN')} đ`
+                              ? `${promo.discountValue.toLocaleString('vi-VN')} ₫`
                               : `${promo.discountValue}%`}
                           </span>
                           <span className="admin-promotions__discount-type">
@@ -620,12 +625,12 @@ export function AdminPromotions() {
                             <span className="admin-promotions__sub-meta">
                               {[
                                 promo.minOrderAmount && promo.minOrderAmount > 0
-                                  ? `Đơn từ ${promo.minOrderAmount.toLocaleString('vi-VN')}đ`
+                                  ? `Đơn từ ${promo.minOrderAmount.toLocaleString('vi-VN')} ₫`
                                   : null,
                                 promo.discountType === 'PERCENTAGE' &&
                                 promo.maxDiscountAmount &&
                                 promo.maxDiscountAmount > 0
-                                  ? `Tối đa ${promo.maxDiscountAmount.toLocaleString('vi-VN')}đ`
+                                  ? `Tối đa ${promo.maxDiscountAmount.toLocaleString('vi-VN')} ₫`
                                   : null,
                               ]
                                 .filter(Boolean)
@@ -636,7 +641,7 @@ export function AdminPromotions() {
                       </td>
 
                       {/* Usage Progress */}
-                      <td>
+                      <td data-label="Lượt sử dụng">
                         <div className="admin-promotions__usage">
                           <div className="admin-promotions__usage-text">
                             <span>
@@ -656,35 +661,29 @@ export function AdminPromotions() {
                       </td>
 
                       {/* Date Range */}
-                      <td>
+                      <td data-label="Thời hạn">
                         <div className="admin-promotions__date-range">
                           <Calendar size={15} style={{ color: 'var(--admin-muted, #737373)' }} aria-hidden="true" />
                           <span className="admin-promotions__date">
-                            {toVietnamDateString(promo.validFrom)} → {toVietnamDateString(promo.validTo)}
+                            {displayDate(promo.validFrom)} → {displayDate(promo.validTo)}
                           </span>
                         </div>
                       </td>
 
                       {/* Status Badge */}
-                      <td>
-                        {isConcluded ? (
-                          <AdminBadge tone="neutral">
-                            {isDepleted ? 'HẾT LƯỢT' : 'HẾT HẠN'}
-                          </AdminBadge>
-                        ) : promo.isActive ? (
-                          <AdminBadge tone="teal">ĐANG ÁP DỤNG</AdminBadge>
-                        ) : (
-                          <AdminBadge tone="amber">TẠM DỪNG</AdminBadge>
-                        )}
+                      <td data-label="Trạng thái" data-status={status}>
+                        <AdminBadge tone={status === 'active' ? 'teal' : status === 'inactive' ? 'amber' : 'neutral'}>
+                          {statusLabels[status]}
+                        </AdminBadge>
                       </td>
 
                       {/* Actions */}
-                      <td style={{ textAlign: 'center' }}>
+                      <td data-label="" style={{ textAlign: 'center' }}>
                         <div className="admin-promotions__actions">
                           {canAdminEditPromotion(promo) && (
                             <button
                               type="button"
-                              className="admin-action-icon-btn"
+                              className="admin-action-icon-btn admin-promotions__edit"
                               aria-label={`Chỉnh sửa mã ưu đãi ${promo.code}`}
                               title="Chỉnh sửa mã ưu đãi"
                               onClick={() => handleOpenEditDrawer(promo)}
@@ -692,10 +691,10 @@ export function AdminPromotions() {
                               <Pencil size={15} aria-hidden="true" />
                             </button>
                           )}
-                          {canAdminTogglePromotion(promo) && (
+                          {status !== 'expired' && canAdminTogglePromotion(promo) && (
                             <button
                               type="button"
-                              className={`admin-action-icon-btn ${promo.isActive ? 'admin-action-icon-btn--danger' : ''}`}
+                              className={`admin-action-icon-btn ${promo.isActive ? 'admin-promotions__pause' : 'admin-promotions__play'}`}
                               aria-label={promo.isActive ? `Tạm tắt mã ưu đãi ${promo.code}` : `Kích hoạt mã ưu đãi ${promo.code}`}
                               title={promo.isActive ? 'Tạm tắt mã ưu đãi' : 'Kích hoạt lại mã ưu đãi'}
                               onClick={() => handleRequestToggle(promo)}
@@ -737,7 +736,7 @@ export function AdminPromotions() {
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         variant="drawer"
-        title={editingPromo ? `Chỉnh sửa mã ưu đãi: ${editingPromo.code}` : 'Tạo mới Mã khuyến mãi'}
+        title={editingPromo ? `Chỉnh sửa mã ưu đãi: ${editingPromo.code}` : 'Tạo mã khuyến mãi'}
         description="Cấu hình phạm vi áp dụng, mức chiết khấu, hạn mức và thời gian triển khai cho khách hàng."
         footer={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
@@ -758,7 +757,7 @@ export function AdminPromotions() {
           {/* Promotion Code */}
           <div className="admin-promotions__form-group">
             <label className="admin-promotions__form-label">
-              MÃ ƯU ĐÃI (PROMO CODE) *
+              Mã ưu đãi (PROMO CODE) *
               <span className="admin-promotions__form-hint">Chữ hoa & số, không dấu cách</span>
             </label>
             <input
@@ -775,7 +774,7 @@ export function AdminPromotions() {
           {/* Scope Selector */}
           <div className="admin-promotions__form-group">
             <label className="admin-promotions__form-label">
-              PHẠM VI ÁP DỤNG *
+              Phạm vi áp dụng *
               <span className="admin-promotions__form-hint">
                 {editingPromo ? 'Cố định sau khi tạo' : 'Chọn toàn sàn hoặc giới hạn 1 danh mục'}
               </span>
@@ -832,7 +831,7 @@ export function AdminPromotions() {
 
           {/* Discount Type */}
           <div className="admin-promotions__form-group">
-            <label className="admin-promotions__form-label">LOẠI HÌNH CHIẾT KHẤU *</label>
+            <label className="admin-promotions__form-label">Loại hình chiết khấu *</label>
             <div className="admin-promotions__type-buttons">
               <button
                 type="button"
@@ -867,13 +866,13 @@ export function AdminPromotions() {
           {/* Discount Value with Quick Presets */}
           <div className="admin-promotions__form-group">
             <label className="admin-promotions__form-label">
-              MỨC GIẢM ({formData.discountType === 'FIXED' ? 'VNĐ' : '%'}) *
+              Mức giảm ({formData.discountType === 'FIXED' ? 'VNĐ' : '%'}) *
               <span className="admin-promotions__form-hint">
                 {formData.discountType === 'PERCENTAGE' ? 'Khoảng từ 1% - 100%' : 'Tối thiểu 1.000 VNĐ'}
               </span>
             </label>
-            <input
-              type="number"
+            <AmountInput
+              money={formData.discountType === 'FIXED'}
               className="admin-promotions__input"
               value={formData.discountValue}
               onChange={(e) => {
@@ -922,10 +921,9 @@ export function AdminPromotions() {
           <div className="admin-promotions__date-grid">
             <div className="admin-promotions__form-group">
               <label className="admin-promotions__form-label">
-                ĐƠN TỐI THIỂU (VNĐ)
+                Đơn tối thiểu (VNĐ)
               </label>
-              <input
-                type="number"
+              <AmountInput
                 className="admin-promotions__input"
                 placeholder="Không giới hạn"
                 min={0}
@@ -938,10 +936,9 @@ export function AdminPromotions() {
             {formData.discountType === 'PERCENTAGE' && (
               <div className="admin-promotions__form-group">
                 <label className="admin-promotions__form-label">
-                  GIẢM TỐI ĐA (VNĐ)
+                  Giảm tối đa (VNĐ)
                 </label>
-                <input
-                  type="number"
+                <AmountInput
                   className="admin-promotions__input"
                   placeholder="Không trần giảm"
                   min={1000}
@@ -957,7 +954,7 @@ export function AdminPromotions() {
           <div className="admin-promotions__date-grid">
             <div className="admin-promotions__form-group">
               <label className="admin-promotions__form-label">
-                GIỚI HẠN LƯỢT DÙNG *
+                Giới hạn lượt dùng *
                 <span className="admin-promotions__form-hint">Tối thiểu 1</span>
               </label>
               <input
@@ -972,7 +969,7 @@ export function AdminPromotions() {
 
             <div className="admin-promotions__form-group">
               <label className="admin-promotions__form-label">
-                LƯỢT MỖI KHÁCH
+                Lượt mỗi khách
                 <span className="admin-promotions__form-hint">Trống = không giới hạn</span>
               </label>
               <input
@@ -989,7 +986,7 @@ export function AdminPromotions() {
 
           {/* Date Range */}
           <div className="admin-promotions__form-group">
-            <label className="admin-promotions__form-label">THỜI GIAN HIỆU LỰC (GIỜ VIỆT NAM UTC+7)</label>
+            <label className="admin-promotions__form-label">Thời gian hiệu lực (giờ Việt Nam UTC+7)</label>
             <div className="admin-promotions__date-grid">
               <div>
                 <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', display: 'block', marginBottom: 4 }}>

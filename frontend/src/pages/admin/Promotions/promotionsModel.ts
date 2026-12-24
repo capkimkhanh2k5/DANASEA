@@ -13,7 +13,7 @@ export {
   toVietnamStartOfDayIso,
 };
 
-export type PromotionStatusFilter = 'all' | 'active' | 'inactive' | 'expired' | 'depleted';
+export type PromotionStatusFilter = 'all' | 'active' | 'upcoming' | 'inactive' | 'expired' | 'depleted';
 export type PromotionTypeFilter = 'all' | DiscountType;
 export type PromotionTargetScope = 'ALL' | 'CATEGORY';
 
@@ -24,6 +24,13 @@ export function isPromotionExpired(promo: DiscountCode): boolean {
 
 export function isPromotionDepleted(promo: DiscountCode): boolean {
   return promo.maxUses > 0 && promo.usedCount >= promo.maxUses;
+}
+
+export function promotionStatus(promo: DiscountCode): Exclude<PromotionStatusFilter, 'all'> {
+  if (isPromotionExpired(promo)) return 'expired';
+  if (isPromotionDepleted(promo)) return 'depleted';
+  if (!promo.isActive) return 'inactive';
+  return promo.validFrom && Date.parse(promo.validFrom) > Date.now() ? 'upcoming' : 'active';
 }
 
 export function isCompensationOrPersonalVoucher(promo: DiscountCode): boolean {
@@ -69,17 +76,7 @@ export function filterPromotions(
       matchesScope = promo.categoryId === categoryFilter;
     }
 
-    let matchesStatus = true;
-    if (status === 'active') {
-      matchesStatus = promo.isActive && !isPromotionExpired(promo) && !isPromotionDepleted(promo);
-    } else if (status === 'inactive') {
-      matchesStatus = !promo.isActive && !isPromotionExpired(promo) && !isPromotionDepleted(promo);
-    } else if (status === 'expired') {
-      matchesStatus = isPromotionExpired(promo);
-    } else if (status === 'depleted') {
-      matchesStatus = isPromotionDepleted(promo);
-    }
-
+    const matchesStatus = status === 'all' || promotionStatus(promo) === status;
     return matchesSearch && matchesType && matchesScope && matchesStatus;
   });
 }
