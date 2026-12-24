@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V70",
+  "reviewedMigrations": "V1-V71",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -3339,6 +3339,30 @@
           [
             "order_code",
             "character varying(24)",
+            false,
+            ""
+          ],
+          [
+            "contact_name",
+            "character varying(150)",
+            false,
+            ""
+          ],
+          [
+            "contact_phone",
+            "character varying(30)",
+            false,
+            ""
+          ],
+          [
+            "contact_email",
+            "character varying(254)",
+            false,
+            ""
+          ],
+          [
+            "customer_notes",
+            "text",
             false,
             ""
           ]
