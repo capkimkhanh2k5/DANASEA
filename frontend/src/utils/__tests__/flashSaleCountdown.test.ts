@@ -19,6 +19,44 @@ const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
+test('formats 189 days 5 hours as months_days with 6 months and 9 remaining days', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z');
+  const target = now + 189 * DAY + 5 * HOUR;
+  const result = computeFlashSaleCountdown(target, now);
+
+  assert.equal(result.mode, 'months_days');
+  assert.equal(result.months, 6);
+  assert.equal(result.remainingDays, 9);
+  assert.equal(result.days, 189);
+  assert.equal(result.hours, 5);
+});
+
+test('uses months_days at exact 30-day and 60-day boundaries', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z');
+
+  const m1 = computeFlashSaleCountdown(now + 30 * DAY, now);
+  assert.equal(m1.mode, 'months_days');
+  assert.equal(m1.months, 1);
+  assert.equal(m1.remainingDays, 0);
+  assert.equal(m1.days, 30);
+
+  const m2 = computeFlashSaleCountdown(now + 60 * DAY, now);
+  assert.equal(m2.mode, 'months_days');
+  assert.equal(m2.months, 2);
+  assert.equal(m2.remainingDays, 0);
+  assert.equal(m2.days, 60);
+});
+
+test('uses days_only below 30 days at 29d 23h 59m 59s', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z');
+  const result = computeFlashSaleCountdown(now + 29 * DAY + 23 * HOUR + 59 * MIN + 59 * SEC, now);
+
+  assert.equal(result.mode, 'days_only');
+  assert.equal(result.months, 0);
+  assert.equal(result.remainingDays, 29);
+  assert.equal(result.days, 29);
+});
+
 test('formats 352 hours (14d 16h) as days_only with 14 days', () => {
   const now = Date.parse('2026-12-22T10:00:00Z');
   const target = now + 352 * HOUR;
@@ -109,6 +147,16 @@ test('resolveEarliestFlashSaleEndTime picks earliest future endTime and ignores 
 
 test('isSameFlashSaleCountdownDisplay compares only visible fields per mode', () => {
   const now = Date.parse('2026-12-22T10:00:00Z');
+
+  // months_days ignores hours/minutes/seconds changes within the same month/day
+  const m6a = computeFlashSaleCountdown(now + 189 * DAY + 5 * HOUR, now);
+  const m6b = computeFlashSaleCountdown(now + 189 * DAY + 1 * HOUR + 30 * SEC, now);
+  const m6c = computeFlashSaleCountdown(now + 188 * DAY + 23 * HOUR, now);
+  const m1 = computeFlashSaleCountdown(now + 30 * DAY, now);
+  const d29 = computeFlashSaleCountdown(now + 29 * DAY + 23 * HOUR, now);
+  assert.equal(isSameFlashSaleCountdownDisplay(m6a, m6b), true);
+  assert.equal(isSameFlashSaleCountdownDisplay(m6a, m6c), false);
+  assert.equal(isSameFlashSaleCountdownDisplay(m1, d29), false);
 
   // days_only ignores hours/minutes/seconds changes
   const d14a = computeFlashSaleCountdown(now + 14 * DAY + 16 * HOUR, now);
@@ -210,6 +258,18 @@ test('isFlashSaleActive and resolveEarliestFutureEndTimeMs handle active and exp
 
 test('formatFlashSaleCompactLabel formats VI and EN strings for all modes and expired state', () => {
   const now = Date.parse('2026-12-22T10:00:00Z');
+
+  const monthsDays = computeFlashSaleCountdown(now + 189 * DAY + 5 * HOUR, now);
+  assert.equal(formatFlashSaleCompactLabel(monthsDays, 'vi'), '6 tháng 9 ngày');
+  assert.equal(formatFlashSaleCompactLabel(monthsDays, 'en'), '6mo 9d left');
+
+  const oneMonth = computeFlashSaleCountdown(now + 30 * DAY, now);
+  assert.equal(formatFlashSaleCompactLabel(oneMonth, 'vi'), 'Còn 1 tháng');
+  assert.equal(formatFlashSaleCompactLabel(oneMonth, 'en'), '1 month left');
+
+  const twoMonths = computeFlashSaleCountdown(now + 60 * DAY + 2 * HOUR, now);
+  assert.equal(formatFlashSaleCompactLabel(twoMonths, 'vi'), 'Còn 2 tháng');
+  assert.equal(formatFlashSaleCompactLabel(twoMonths, 'en'), '2 months left');
 
   const daysOnly = computeFlashSaleCountdown(now + 14 * DAY + 3 * HOUR, now);
   assert.equal(formatFlashSaleCompactLabel(daysOnly, 'vi'), 'Còn 14 ngày');

@@ -149,11 +149,30 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
               <Clock className="w-4 h-4 text-slate-500 shrink-0" />
               <span>{t.flashSale.ended}</span>
             </div>
-          ) : timeLeft.mode === 'days_only' ? (
+          ) : timeLeft.mode === 'months_days' || timeLeft.mode === 'days_only' ? (
             <div className="flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-amber-700 shrink-0" />
               <span className="font-bold text-[13px] text-slate-900 tabular-nums">
-                {t.flashSale.daysLeft.replace('{count}', String(timeLeft.days))}
+                {timeLeft.mode === 'months_days'
+                  ? timeLeft.remainingDays > 0
+                    ? t.flashSale.monthsDaysLeft
+                        .replace('{months}', String(timeLeft.months))
+                        .replace(
+                          '{monthUnit}',
+                          timeLeft.months === 1 ? t.flashSale.monthUnit : t.flashSale.monthUnitPlural,
+                        )
+                        .replace('{days}', String(timeLeft.remainingDays))
+                        .replace(
+                          '{dayUnit}',
+                          timeLeft.remainingDays === 1 ? t.flashSale.dayUnit : t.flashSale.dayUnitPlural,
+                        )
+                    : t.flashSale.monthsLeft
+                        .replace('{months}', String(timeLeft.months))
+                        .replace(
+                          '{monthUnit}',
+                          timeLeft.months === 1 ? t.flashSale.monthUnit : t.flashSale.monthUnitPlural,
+                        )
+                  : t.flashSale.daysLeft.replace('{count}', String(timeLeft.days))}
               </span>
             </div>
           ) : (

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 enum FlashSaleCountdownMode {
+  monthsDays,
   daysOnly,
   daysHoursMinutes,
   hoursMinutesSeconds,
@@ -15,6 +16,8 @@ class _FlashSaleTickLifecycleObserver with WidgetsBindingObserver {
 }
 
 class FlashSaleCountdown {
+  static const int daysPerMonth = 30;
+
   final FlashSaleCountdownMode mode;
   final int days;
   final int hours;
@@ -29,6 +32,9 @@ class FlashSaleCountdown {
     required this.seconds,
   });
 
+  int get months => days ~/ daysPerMonth;
+  int get remainingDays => days % daysPerMonth;
+
   factory FlashSaleCountdown.fromDuration(Duration remaining) {
     final safe = remaining.isNegative ? Duration.zero : remaining;
     final totalSeconds = safe.inSeconds;
@@ -38,7 +44,9 @@ class FlashSaleCountdown {
     final seconds = totalSeconds % 60;
 
     final FlashSaleCountdownMode mode;
-    if (days >= 7) {
+    if (days >= daysPerMonth) {
+      mode = FlashSaleCountdownMode.monthsDays;
+    } else if (days >= 7) {
       mode = FlashSaleCountdownMode.daysOnly;
     } else if (days >= 1) {
       mode = FlashSaleCountdownMode.daysHoursMinutes;
@@ -174,6 +182,16 @@ class FlashSaleCountdown {
     if (isExpired) return '';
     final isEn = languageCode == 'en';
     switch (mode) {
+      case FlashSaleCountdownMode.monthsDays:
+        if (isEn) {
+          if (remainingDays > 0) {
+            return '${months}mo ${remainingDays}d left';
+          }
+          return '$months ${months == 1 ? 'month' : 'months'} left';
+        }
+        return remainingDays > 0
+            ? '$months tháng $remainingDays ngày'
+            : 'Còn $months tháng';
       case FlashSaleCountdownMode.daysOnly:
         return isEn ? '$days days left' : 'Còn $days ngày';
       case FlashSaleCountdownMode.daysHoursMinutes:
@@ -186,6 +204,25 @@ class FlashSaleCountdown {
         final ss = seconds.toString().padLeft(2, '0');
         return '$hh:$mm:$ss';
     }
+  }
+
+  String formatHeaderLabel({String languageCode = 'vi'}) {
+    if (isExpired) return '';
+    final isEn = languageCode == 'en';
+    if (mode == FlashSaleCountdownMode.monthsDays) {
+      if (isEn) {
+        final monthUnit = months == 1 ? 'month' : 'months';
+        if (remainingDays > 0) {
+          final dayUnit = remainingDays == 1 ? 'day' : 'days';
+          return '$months $monthUnit $remainingDays $dayUnit left';
+        }
+        return '$months $monthUnit left';
+      }
+      return remainingDays > 0
+          ? 'Còn $months tháng $remainingDays ngày'
+          : 'Còn $months tháng';
+    }
+    return formatCompactLabel(languageCode: languageCode);
   }
 
   static DateTime? resolveEarliestFutureEndTime(
@@ -218,6 +255,8 @@ class FlashSaleCountdown {
   bool sameDisplayAs(FlashSaleCountdown other) {
     if (mode != other.mode) return false;
     switch (mode) {
+      case FlashSaleCountdownMode.monthsDays:
+        return months == other.months && remainingDays == other.remainingDays;
       case FlashSaleCountdownMode.daysOnly:
         return days == other.days;
       case FlashSaleCountdownMode.daysHoursMinutes:
