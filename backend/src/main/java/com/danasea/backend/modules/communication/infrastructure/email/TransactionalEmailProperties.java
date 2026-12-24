@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,10 +42,21 @@ public class TransactionalEmailProperties {
     private Map<String, String> opsEmails = new HashMap<>();
 
     public String getOpsEmail(String function) {
-        if (opsEmails == null || function == null) {
+        if (opsEmails == null || function == null || function.isBlank()) {
             return null;
         }
-        return opsEmails.get(function.toLowerCase());
+        String normalized = function.trim().toLowerCase(Locale.ROOT);
+        String specific = opsEmails.get(normalized);
+        if (specific != null && !specific.isBlank()) {
+            return specific.trim();
+        }
+        if (!"default".equals(normalized)) {
+            String fallback = opsEmails.get("default");
+            if (fallback != null && !fallback.isBlank()) {
+                return fallback.trim();
+            }
+        }
+        return null;
     }
 
     public EmailDeliveryMode getDeliveryMode() {

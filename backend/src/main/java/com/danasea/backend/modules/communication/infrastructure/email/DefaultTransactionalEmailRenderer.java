@@ -10,6 +10,7 @@ import com.danasea.backend.modules.communication.application.email.Transactional
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.email.renderers.BookingEmailRenderer;
 import com.danasea.backend.modules.communication.infrastructure.email.renderers.CaseAndAccountEmailRenderer;
+import com.danasea.backend.modules.communication.infrastructure.email.renderers.OpsAlertEmailRenderer;
 import com.danasea.backend.modules.communication.infrastructure.email.renderers.RefundVoucherEmailRenderer;
 import com.danasea.backend.modules.communication.infrastructure.email.renderers.TransactionalEmailHtmlLayout;
 import com.danasea.backend.modules.communication.infrastructure.email.renderers.TripChangeEmailRenderer;
@@ -27,6 +28,7 @@ public class DefaultTransactionalEmailRenderer implements TransactionalEmailRend
     private final RefundVoucherEmailRenderer refundVoucherEmailRenderer;
     private final CaseAndAccountEmailRenderer caseAndAccountEmailRenderer;
     private final TripReviewEmailRenderer tripReviewEmailRenderer;
+    private final OpsAlertEmailRenderer opsAlertEmailRenderer;
 
     public DefaultTransactionalEmailRenderer(
             @Autowired(required = false) BookingEmailRenderer bookingEmailRenderer,
@@ -34,7 +36,8 @@ public class DefaultTransactionalEmailRenderer implements TransactionalEmailRend
             @Autowired(required = false) TripChangeEmailRenderer tripChangeEmailRenderer,
             @Autowired(required = false) RefundVoucherEmailRenderer refundVoucherEmailRenderer,
             @Autowired(required = false) CaseAndAccountEmailRenderer caseAndAccountEmailRenderer,
-            @Autowired(required = false) TripReviewEmailRenderer tripReviewEmailRenderer
+            @Autowired(required = false) TripReviewEmailRenderer tripReviewEmailRenderer,
+            @Autowired(required = false) OpsAlertEmailRenderer opsAlertEmailRenderer
     ) {
         this.bookingEmailRenderer = bookingEmailRenderer;
         this.tripReminderEmailRenderer = tripReminderEmailRenderer;
@@ -42,6 +45,7 @@ public class DefaultTransactionalEmailRenderer implements TransactionalEmailRend
         this.refundVoucherEmailRenderer = refundVoucherEmailRenderer;
         this.caseAndAccountEmailRenderer = caseAndAccountEmailRenderer;
         this.tripReviewEmailRenderer = tripReviewEmailRenderer;
+        this.opsAlertEmailRenderer = opsAlertEmailRenderer;
     }
 
     @Override
@@ -63,6 +67,9 @@ public class DefaultTransactionalEmailRenderer implements TransactionalEmailRend
         }
         if (tripReviewEmailRenderer != null && tripReviewEmailRenderer.supports(entity.getType())) {
             return tripReviewEmailRenderer.render(entity, recipient);
+        }
+        if (opsAlertEmailRenderer != null && opsAlertEmailRenderer.supports(entity.getType())) {
+            return opsAlertEmailRenderer.render(entity, recipient);
         }
 
         String subject = "[DANASEA] Notification: " + entity.getType().name();

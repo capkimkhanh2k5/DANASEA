@@ -24,6 +24,8 @@ public enum TransactionalEmailType {
     PASSWORD_CHANGED(TransactionalEmailFamily.ACCOUNT),
     OPS_FINANCIAL_ALERT(TransactionalEmailFamily.OPS),
     OPS_DISRUPTION_ALERT(TransactionalEmailFamily.OPS),
+    OPS_DISPUTE_OPENED(TransactionalEmailFamily.OPS),
+    OPS_SUPPORT_REQUESTED(TransactionalEmailFamily.OPS),
     SETTLEMENT_FINALIZED(TransactionalEmailFamily.SETTLEMENT);
 
     private final TransactionalEmailFamily family;
