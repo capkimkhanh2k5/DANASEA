@@ -1,4 +1,5 @@
 import { BookingStepper } from "../../../components/customer/BookingStepper";
+import { QrCodeImage } from "../../../components/common/QrCodeImage";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -443,10 +444,9 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
             ) : activeQr.data?.qrToken ? (
               <>
                 <div className="rounded-2xl border border-slate-200 bg-white p-3">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(
-                      activeQr.data.qrToken,
-                    )}`}
+                  <QrCodeImage
+                    value={activeQr.data.qrToken}
+                    size={280}
                     alt={isEn ? "Check-in QR code" : "Mã QR check-in"}
                     className="h-64 w-64 object-contain"
                   />

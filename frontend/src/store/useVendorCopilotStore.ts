@@ -417,3 +417,9 @@ export const useVendorCopilotStore = create<VendorCopilotState>((set, get) => ({
     });
   },
 }));
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('danasea:auth-logout', () => {
+    useVendorCopilotStore.getState().resetStore();
+  });
+}

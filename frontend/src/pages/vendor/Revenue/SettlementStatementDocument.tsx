@@ -172,8 +172,8 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
 
         {/* Căn cứ pháp lý */}
         <p className="text-[11px] text-slate-600 italic leading-relaxed text-justify">
-          Căn cứ Hợp đồng hợp tác cung ứng dịch vụ thể thao &amp; trải nghiệm biển trên Nền tảng DANASea; 
-          Hôm nay, ngày {dayStr}/{monthStr}/{yearStr}, tại Văn phòng Điều hành Nền tảng DANASea, hai bên tiến hành lập Biên bản đối soát doanh thu chi tiết như sau:
+          Căn cứ Hợp đồng hợp tác cung ứng dịch vụ thể thao &amp; trải nghiệm biển trên Nền tảng DANASEA; 
+          Hôm nay, ngày {dayStr}/{monthStr}/{yearStr}, tại Văn phòng Điều hành Nền tảng DANASEA, hai bên tiến hành lập Biên bản đối soát doanh thu chi tiết như sau:
         </p>
 
         {/* Thông tin Bên A & Bên B */}
@@ -185,7 +185,7 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
             <p><span className="text-slate-500">Đơn vị:</span> <strong className="font-semibold text-slate-800">CÔNG TY CỔ PHẦN CÔNG NGHỆ &amp; DU LỊCH BIỂN DANASEA</strong></p>
             <p><span className="text-slate-500">Đại diện:</span> Ban Điều phối Vận hành &amp; Quyết toán</p>
             <p><span className="text-slate-500">Địa chỉ:</span> 51 Võ Nguyên Giáp, P. Mỹ An, Q. Ngũ Hành Sơn, TP. Đà Nẵng</p>
-            <p><span className="text-slate-500">Hotline:</span> 0905 112 233 • MST: 0402198888</p>
+            <p><span className="text-slate-500">Hotline:</span> 1900 6868 • Email: support@danasea.vn • MST: 0402198888</p>
           </div>
 
           <div className="space-y-1">
@@ -280,16 +280,16 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 py-1">
             <div className="p-2 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-500 text-[10px] block">Doanh thu gộp (Gross)</span>
-              <span className="font-mono font-bold text-slate-900 text-sm">{cycle.grossAmount.toLocaleString('vi-VN')} VNĐ</span>
+              <span className="font-mono font-bold text-slate-900 text-sm">{cycle.grossAmount.toLocaleString('vi-VN')} VND</span>
             </div>
             <div className="p-2 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-500 text-[10px] block">Phí sàn &amp; cảng vụ</span>
-              <span className="font-mono font-bold text-amber-700 text-sm">-{cycle.commissionAmount.toLocaleString('vi-VN')} VNĐ</span>
+              <span className="font-mono font-bold text-amber-700 text-sm">-{cycle.commissionAmount.toLocaleString('vi-VN')} VND</span>
             </div>
             <div className="p-2 bg-white rounded-lg border border-sky-200 bg-sky-50/50">
               <span className="text-sky-700 text-[10px] block font-semibold">Số tiền thực nhận đối tác (Net)</span>
               <span className={`font-mono font-extrabold text-sm ${cycle.netAmount < 0 ? 'text-rose-700' : 'text-sky-900'}`}>
-                {cycle.netAmount.toLocaleString('vi-VN')} VNĐ
+                {cycle.netAmount.toLocaleString('vi-VN')} VND
               </span>
             </div>
           </div>
@@ -298,13 +298,13 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
               {safetyRebate > 0 && (
                 <div className="p-2 bg-emerald-50/70 rounded-lg border border-emerald-200 flex items-center justify-between">
                   <span className="text-emerald-800 text-[11px] font-medium">Thưởng hoàn phí an toàn</span>
-                  <span className="font-mono font-bold text-emerald-700">+{safetyRebate.toLocaleString('vi-VN')} VNĐ</span>
+                  <span className="font-mono font-bold text-emerald-700">+{safetyRebate.toLocaleString('vi-VN')} VND</span>
                 </div>
               )}
               {vendorFaultDeducted > 0 && (
                 <div className="p-2 bg-rose-50/70 rounded-lg border border-rose-200 flex items-center justify-between">
                   <span className="text-rose-800 text-[11px] font-medium">Khấu trừ bồi thường lỗi đối tác</span>
-                  <span className="font-mono font-bold text-rose-700">-{vendorFaultDeducted.toLocaleString('vi-VN')} VNĐ</span>
+                  <span className="font-mono font-bold text-rose-700">-{vendorFaultDeducted.toLocaleString('vi-VN')} VND</span>
                 </div>
               )}
             </div>
@@ -336,7 +336,12 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
               {cycle.status === 'PAID' ? (
                 <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-500 text-emerald-700 text-xs font-bold bg-emerald-50 shadow-2xs">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>ĐÃ XÁC THỰC SỐ QUA HỆ THỐNG DANASEA CORE</span>
+                  <span>ĐÃ XÁC THỰC SỐ &amp; CHI TRẢ QUA DANASEA CORE</span>
+                </div>
+              ) : cycle.status === 'FINALIZED' ? (
+                <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-400 text-sky-800 text-xs font-bold bg-sky-50 shadow-2xs">
+                  <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
+                  <span>ĐÃ CHỐT ĐỐI SOÁT — CHỜ CHI TRẢ</span>
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 text-slate-700 text-xs font-semibold bg-slate-50">

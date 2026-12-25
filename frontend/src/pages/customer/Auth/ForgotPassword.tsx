@@ -137,6 +137,7 @@ export function ForgotPassword() {
   const hasUppercase = /[A-Z]/.test(newPass);
   const hasNumber = /[0-9]/.test(newPass);
   const hasSpecial = /[@$!%*?&]/.test(newPass);
+  const hasOnlyAllowedChars = /^[A-Za-z\d@$!%*?&]*$/.test(newPass);
 
   const passedCriteria = [hasMinLength, hasLowercase, hasUppercase, hasNumber, hasSpecial].filter(Boolean).length;
 
@@ -159,8 +160,12 @@ export function ForgotPassword() {
       return;
     }
 
-    if (passedCriteria < 5) {
-      setErrorMsg(isEn ? "New password does not satisfy all 5 required security criteria." : "Mật khẩu mới chưa đáp ứng đầy đủ 5 tiêu chí an toàn bắt buộc.");
+    if (passedCriteria < 5 || !hasOnlyAllowedChars) {
+      setErrorMsg(
+        isEn
+          ? "New password must meet all 5 criteria and only use allowed special characters (@$!%*?&)."
+          : "Mật khẩu mới chưa đạt đủ 5 tiêu chí hoặc chứa ký tự đặc biệt không được hỗ trợ (chỉ dùng @$!%*?&)."
+      );
       return;
     }
 

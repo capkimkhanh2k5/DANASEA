@@ -32,6 +32,11 @@ export function VendorMessages() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
+  const lastSequenceRef = useRef<number>(0);
 
   // Load Vendor Conversations & Order metadata to match customer names
   const loadConversations = useCallback(async (silent = false) => {
@@ -85,22 +90,48 @@ export function VendorMessages() {
     return () => clearInterval(interval);
   }, [loadConversations]);
 
-  // Load message history (paginate through pages so conversations >50 msgs always show latest messages)
-  const loadMessages = useCallback(async (convId: string) => {
+  // Load message history (supports incremental delta via afterSequence and guards stale switches)
+  const loadMessages = useCallback(async (convId: string, incremental = false) => {
     try {
+      if (incremental && lastSequenceRef.current > 0) {
+        const delta = await communicationService.getMessages(convId, {
+          afterSequence: lastSequenceRef.current,
+        });
+        if (activeConvIdRef.current !== convId) return;
+        if (Array.isArray(delta) && delta.length > 0) {
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...delta.filter((m) => !seen.has(m.id))];
+          });
+          lastSequenceRef.current = delta.reduce(
+            (max, m) => Math.max(max, Number(m.sequence) || 0),
+            lastSequenceRef.current
+          );
+        }
+        return;
+      }
+
       const collected: MessageItem[] = [];
       let page = 0;
       const PAGE_SIZE = 50;
-      while (page < 10) {
+      while (page < 50) {
         const chunk = await communicationService.getMessages(convId, { page, size: PAGE_SIZE });
+        if (activeConvIdRef.current !== convId) return;
         if (!Array.isArray(chunk) || chunk.length === 0) break;
         collected.push(...chunk);
         if (chunk.length < PAGE_SIZE) break;
         page += 1;
       }
+      if (activeConvIdRef.current !== convId) return;
       setMessages(collected);
+      lastSequenceRef.current = collected.reduce(
+        (max, m) => Math.max(max, Number(m.sequence) || 0),
+        0
+      );
     } catch {
-      toast.error('Không thể tải tin nhắn hội thoại.');
+      if (!incremental && activeConvIdRef.current === convId) {
+        toast.error('Không thể tải tin nhắn hội thoại.');
+      }
     }
   }, []);
 
@@ -108,11 +139,12 @@ export function VendorMessages() {
   useEffect(() => {
     if (!activeConvId) return;
 
-    loadMessages(activeConvId);
+    lastSequenceRef.current = 0;
+    void loadMessages(activeConvId, false);
 
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void loadMessages(activeConvId);
+        void loadMessages(activeConvId, true);
       }
     }, 3500);
 
@@ -138,7 +170,8 @@ export function VendorMessages() {
 
     try {
       const saved = await communicationService.sendMessage(activeConvId, textToSend);
-      setMessages((prev) => [...prev, saved]);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       // Update snippet in conversation list
       setConversations((prev) =>
         prev.map((c) =>
@@ -160,7 +193,8 @@ export function VendorMessages() {
     setSending(true);
     try {
       const saved = await communicationService.sendMessage(activeConvId, '\u{1F44D}'); // taste-skill-ignore
-      setMessages((prev) => [...prev, saved]);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvId
@@ -197,7 +231,8 @@ export function VendorMessages() {
       const textPayload = inputMessage.trim() || '[Hình ảnh]';
       setInputMessage('');
       const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
-      setMessages((prev) => [...prev, saved]);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvId

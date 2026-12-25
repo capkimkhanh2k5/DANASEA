@@ -1769,6 +1769,7 @@ export function Schedule() {
                         type="button"
                         onClick={() => {
                           setNewUnits((prev) => {
+                            const nextUnitNumber = prev.reduce((max, u) => Math.max(max, u.unitNumber), 0) + 1;
                             const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
                             const nextAvail = equipmentList.find(
                               (item) => !assignedIds.has(item.id) && !getEquipmentBusyConflict(item.id, newDate, newStartTime, newEndTime)
@@ -1776,10 +1777,10 @@ export function Schedule() {
                             if (nextAvail) {
                               return [
                                 ...prev,
-                                { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
+                                { unitNumber: nextUnitNumber, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
                               ];
                             }
-                            return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
+                            return [...prev, { unitNumber: nextUnitNumber, capacity: 5 }];
                           });
                         }}
                         className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
@@ -2020,6 +2021,7 @@ export function Schedule() {
                         onClick={() => {
                           setEditUnits((prev) => {
                             const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
+                            const nextUnitNumber = prev.reduce((max, u) => Math.max(max, u.unitNumber), 0) + 1;
                             const nextAvail = equipmentList.find(
                               (item) =>
                                 !assignedIds.has(item.id) &&
@@ -2034,10 +2036,10 @@ export function Schedule() {
                             if (nextAvail) {
                               return [
                                 ...prev,
-                                { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
+                                { unitNumber: nextUnitNumber, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
                               ];
                             }
-                            return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
+                            return [...prev, { unitNumber: nextUnitNumber, capacity: 5 }];
                           });
                         }}
                         className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"

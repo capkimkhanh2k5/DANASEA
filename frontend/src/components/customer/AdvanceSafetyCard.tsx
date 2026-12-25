@@ -8,6 +8,8 @@ interface AdvanceSafetyCardProps {
   bookingDate?: string;
   latitude?: number | null;
   longitude?: number | null;
+  categoryId?: string | null;
+  categorySlug?: string | null;
   language: 'vi' | 'en';
 }
 
@@ -16,6 +18,8 @@ export function AdvanceSafetyCard({
   bookingDate,
   latitude,
   longitude,
+  categoryId,
+  categorySlug,
   language,
 }: AdvanceSafetyCardProps) {
   const isEn = language === 'en';
@@ -47,6 +51,8 @@ export function AdvanceSafetyCard({
           bookingDate,
           ...(typeof latitude === 'number' ? { latitude } : {}),
           ...(typeof longitude === 'number' ? { longitude } : {}),
+          ...(categoryId ? { categoryId } : {}),
+          ...(categorySlug ? { categorySlug } : {}),
         };
 
     weatherService
@@ -76,7 +82,7 @@ export function AdvanceSafetyCard({
     return () => {
       active = false;
     };
-  }, [slotId, bookingDate, latitude, longitude, isEn, retryNonce]);
+  }, [slotId, bookingDate, latitude, longitude, categoryId, categorySlug, isEn, retryNonce]);
 
   if (!slotId && !bookingDate) return null;
 
@@ -122,7 +128,7 @@ export function AdvanceSafetyCard({
   const isExplicitlyUnsafe = data.safe === false || data.isSafe === false;
   const isProvisionalOrUnknown =
     rawLevel === 'UNKNOWN' ||
-    Boolean(data.isProvisional) ||
+    Boolean(data.provisional || data.isProvisional) ||
     Boolean((data as { stale?: boolean }).stale) ||
     (rawLevel !== 'RED' && rawLevel !== 'YELLOW' && rawLevel !== 'GREEN' && isExplicitlyUnsafe);
   const isRed = rawLevel === 'RED';

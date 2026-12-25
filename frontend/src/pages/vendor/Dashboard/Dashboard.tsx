@@ -170,14 +170,15 @@ export function Dashboard() {
     const totalBooked = breakdown?.summary.totalBookedSeats ?? (dateRange === "TODAY" ? slots.reduce((s, x) => s + x.booked, 0) : 0);
     const totalCapacity = breakdown?.summary.totalCapacity ?? (dateRange === "TODAY" ? slots.reduce((s, x) => s + x.capacity, 0) : 0);
     const checkedIn = breakdown?.summary.checkedInCount ?? 0;
+    const paidOrActiveOrders = breakdown?.summary.paidOrderCount ?? metrics?.newOrders ?? 0;
     return {
       title,
       totalBooked,
       totalCapacity,
       occupancyRate: clampOccupancyRate(totalBooked, totalCapacity),
       checkedIn,
-      pending: Math.max(0, (metrics?.newOrders ?? breakdown?.summary.paidOrderCount ?? 0) - checkedIn),
-      orderCount: metrics?.newOrders ?? breakdown?.summary.paidOrderCount ?? 0,
+      pending: Math.max(0, paidOrActiveOrders - checkedIn),
+      orderCount: paidOrActiveOrders,
     };
   }, [dateRange, breakdown, slots, metrics]);
 
@@ -306,7 +307,7 @@ export function Dashboard() {
       <TodayDepartureManifest
         slots={slots}
         isLoading={isLoading}
-        checkedInTotal={dateRange === "TODAY" ? customerMetrics.checkedIn : 0}
+        checkedInTotal={dateRange === "TODAY" ? customerMetrics.checkedIn : undefined}
         totalBookedToday={slots.reduce((sum, s) => sum + s.booked, 0)}
         onQuickCheckin={openCheckinModal}
       />

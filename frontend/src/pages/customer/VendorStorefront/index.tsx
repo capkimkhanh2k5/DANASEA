@@ -28,47 +28,64 @@ export function VendorStorefront() {
   const [page, setPage] = useState<number>(0);
   const [totalElements, setTotalElements] = useState<number>(0);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [prevVendorId, setPrevVendorId] = useState<string | undefined>(vendorId);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
+  if (prevVendorId !== vendorId) {
+    setPrevVendorId(vendorId);
+    setPage(0);
+    setSortBy('newest');
+  }
+
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const fetchData = useCallback(() => {
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
     if (!vendorId) {
       setLoadError(isEn ? 'Vendor ID is missing.' : 'Thiếu mã đối tác.');
       setIsLoading(false);
       return;
     }
 
+    let active = true;
     setIsLoading(true);
     setLoadError(null);
 
-    try {
-      const [profileRes, servicesRes, flashRes] = await Promise.all([
-        serviceCatalogService.getPublicVendorProfile(vendorId),
-        serviceCatalogService.getPublicVendorServices(vendorId, {
-          sortBy,
-          page,
-          size: PAGE_SIZE,
-        }),
-        flashSaleService.getActiveFlashSales().catch(() => [] as ActiveFlashSaleItem[]),
-      ]);
-      setVendor(profileRes);
-      setServices(servicesRes.content || []);
-      setActiveFlashSales((flashRes || []).filter((fs) => isFlashSaleActive(fs.endTime)));
-      setTotalElements(servicesRes.totalElements ?? servicesRes.total ?? 0);
-    } catch {
-      setLoadError(
-        isEn
-          ? 'Could not load partner storefront. Please try again.'
-          : 'Không thể tải trang đối tác. Vui lòng thử lại.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [vendorId, sortBy, page, isEn]);
+    Promise.all([
+      serviceCatalogService.getPublicVendorProfile(vendorId),
+      serviceCatalogService.getPublicVendorServices(vendorId, {
+        sortBy,
+        page,
+        size: PAGE_SIZE,
+      }),
+      flashSaleService.getActiveFlashSales().catch(() => [] as ActiveFlashSaleItem[]),
+    ])
+      .then(([profileRes, servicesRes, flashRes]) => {
+        if (!active) return;
+        setVendor(profileRes);
+        setServices(servicesRes.content || []);
+        setActiveFlashSales((flashRes || []).filter((fs) => isFlashSaleActive(fs.endTime)));
+        setTotalElements(servicesRes.totalElements ?? servicesRes.total ?? 0);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoadError(
+          isEn
+            ? 'Could not load partner storefront. Please try again.'
+            : 'Không thể tải trang đối tác. Vui lòng thử lại.'
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    return () => {
+      active = false;
+    };
+  }, [vendorId, sortBy, page, isEn, reloadNonce]);
 
   const totalPages = Math.max(1, Math.ceil(totalElements / PAGE_SIZE));
   const initials = (vendor?.businessName || 'DP')

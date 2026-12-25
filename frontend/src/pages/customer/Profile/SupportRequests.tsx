@@ -13,22 +13,31 @@ import {
 import { orderService } from '../../../services/orderService';
 import type { OrderResponse } from '../../../types/order';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { getVietnamTodayString } from '../../../utils/vietnamTime';
+
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
 
 const ORDER_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
   PENDING_PAYMENT: { vi: 'Chờ thanh toán', en: 'Pending payment' },
-  CONFIRMED: { vi: 'Đã xác nhận', en: 'Confirmed' },
+  PAID: { vi: 'Đã thanh toán', en: 'Paid' },
   PARTIALLY_COMPLETED: { vi: 'Hoàn tất một phần', en: 'Partially completed' },
   COMPLETED: { vi: 'Hoàn tất', en: 'Completed' },
   CANCELLED: { vi: 'Đã hủy', en: 'Cancelled' },
-  REFUNDED: { vi: 'Đã hoàn tiền', en: 'Refunded' },
 };
 
 const STATUS_LABELS: Record<string, { vi: string; en: string; cls: string }> = {
-  OPEN: { vi: 'Đang chờ xử lý', en: 'Open', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
-  IN_PROGRESS: { vi: 'Đang xem xét', en: 'In progress', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  WAITING_REVIEW: { vi: 'Đang chờ xử lý', en: 'Waiting review', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  IN_REVIEW: { vi: 'Đang xem xét', en: 'In review', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   RESOLVED: { vi: 'Đã xử lý', en: 'Resolved', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  DECLINED: { vi: 'Bị từ chối', en: 'Declined', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
   CANCELLED: { vi: 'Đã hủy', en: 'Cancelled', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
+
+const CANCELLABLE_SUPPORT_STATUSES = new Set(['WAITING_REVIEW', 'IN_REVIEW']);
 
 export function SupportRequests() {
   const { isAuthenticated } = useAuthStore();
@@ -48,6 +57,8 @@ export function SupportRequests() {
   const [preview, setPreview] = useState<SupportRequestPreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const todayStr = getVietnamTodayString();
+  const maxDesiredDateStr = addDaysToYmd(todayStr, 90);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -97,6 +108,20 @@ export function SupportRequests() {
   const handlePreview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderId || !message.trim()) return;
+    if (kind === 'CHANGE_REQUEST') {
+      if (!desiredDate) {
+        toast.warning(isEn ? 'Please select a desired date.' : 'Vui lòng chọn ngày mong muốn đổi lịch.');
+        return;
+      }
+      if (desiredDate < todayStr || desiredDate > maxDesiredDateStr) {
+        toast.warning(
+          isEn
+            ? 'Desired date must be between today and 90 days ahead.'
+            : 'Ngày mong muốn phải từ hôm nay đến tối đa 90 ngày tới.'
+        );
+        return;
+      }
+    }
     setSubmitting(true);
     setPreview(null);
     try {
@@ -108,8 +133,9 @@ export function SupportRequests() {
         confirmed: false,
       });
       setPreview(res);
-    } catch {
-      toast.error(isEn ? 'Could not validate request.' : 'Không thể kiểm tra điều kiện gửi yêu cầu.');
+    } catch (err: unknown) {
+      const serverMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(serverMsg || (isEn ? 'Could not validate request.' : 'Không thể kiểm tra điều kiện gửi yêu cầu.'));
     } finally {
       setSubmitting(false);
     }
@@ -230,10 +256,13 @@ export function SupportRequests() {
           {kind === 'CHANGE_REQUEST' && (
             <div className="max-w-xs">
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                {isEn ? 'Desired date' : 'Ngày mong muốn'}
+                {isEn ? 'Desired date' : 'Ngày mong muốn'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="date"
+                required
+                min={todayStr}
+                max={maxDesiredDateStr}
                 value={desiredDate}
                 onChange={(e) => {
                   setDesiredDate(e.target.value);
@@ -303,7 +332,7 @@ export function SupportRequests() {
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={submitting || !orderId || !message.trim()}
+                disabled={submitting || !orderId || !message.trim() || (kind === 'CHANGE_REQUEST' && !desiredDate)}
                 className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {submitting ? (isEn ? 'Checking...' : 'Đang kiểm tra...') : (isEn ? 'Check eligibility' : 'Kiểm tra & Xem trước')}
@@ -349,7 +378,11 @@ export function SupportRequests() {
           ) : (
             <div className="space-y-3">
               {requests.map((req) => {
-                const badge = STATUS_LABELS[req.status] || STATUS_LABELS.OPEN;
+                const badge = STATUS_LABELS[req.status] ?? {
+                  vi: req.status,
+                  en: req.status,
+                  cls: 'bg-slate-100 text-slate-700 border-slate-200',
+                };
                 return (
                   <article
                     key={req.id}
@@ -369,7 +402,7 @@ export function SupportRequests() {
                             : (isEn ? 'Staff assistance' : 'Nhân viên hỗ trợ')}
                         </span>
                       </div>
-                      {req.status === 'OPEN' && (
+                      {CANCELLABLE_SUPPORT_STATUSES.has(req.status) && (
                         <button
                           type="button"
                           disabled={cancellingId === req.id}

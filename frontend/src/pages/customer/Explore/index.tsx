@@ -582,6 +582,7 @@ export function Explore() {
       <AiRecommendationsSection language={language} />
 
       {/* 2. Single-Row 3D Stage Coverflow Carousel */}
+      {!isLoading && !loadError && allExperiences.length > 0 && (
       <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-20 select-none">
         {/* Section Header */}
         <div className="mb-8">
@@ -776,6 +777,7 @@ export function Explore() {
           })}
         </div>
       </section>
+      )}
 
       {/* 4. Ghé Thăm Nhiều Nhất (Most Visited) */}
       {topVisitedList.length > 0 && (

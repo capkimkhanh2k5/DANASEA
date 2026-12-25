@@ -105,8 +105,27 @@ function mapBackendEquipment(
   };
 }
 
+function generateUuidV4(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function Equipment() {
   const [items, setItems] = useState<EquipmentItem[]>([]);
+  const [vendorServices, setVendorServices] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -124,6 +143,7 @@ export function Equipment() {
         vendorEquipmentService.getEquipment(),
       ]);
       const svcList = (servicesRes || []).map((s) => ({ id: s.id, name: s.name }));
+      setVendorServices(svcList);
       setItems((backendList || []).map((eq) => mapBackendEquipment(eq, svcList)));
     } catch (err) {
       setItems([]);
@@ -163,7 +183,7 @@ export function Equipment() {
   const handleOpenMaintenance = (item: EquipmentItem) => {
     setMaintenanceItem(item);
     const now = new Date();
-    setMaintId(typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `maint-${now.getTime()}`);
+    setMaintId(generateUuidV4());
     const startSoon = new Date(now.getTime() + 15 * 60 * 1000);
     const tom = new Date(startSoon.getTime() + 86400000);
     setMaintStart(formatLocalDateTimeInput(startSoon));
@@ -180,7 +200,7 @@ export function Equipment() {
     try {
       const res = await vendorEquipmentService.scheduleMaintenance(
         maintenanceItem.id,
-        maintId || crypto.randomUUID(),
+        maintId || generateUuidV4(),
         {
           start: maintStart,
           end: maintEnd,
@@ -259,7 +279,7 @@ export function Equipment() {
         compatibilityGroup: newCategory === "VESSEL" ? newCompatibilityGroup : newCategory,
         capacity,
       });
-      setItems((prev) => [mapBackendEquipment(created, []), ...prev]);
+      setItems((prev) => [mapBackendEquipment(created, vendorServices), ...prev]);
       toast.success("Đã thêm thiết bị mới.");
       setIsModalOpen(false);
     } catch (err) {
@@ -290,6 +310,26 @@ export function Equipment() {
           </AtlasButton>
         }
       />
+
+      {maintAffectedCount !== null && maintAffectedCount > 0 && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>Lưu ý bảo dưỡng gần nhất: {maintAffectedCount} đơn đặt bị ảnh hưởng cần điều phối.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMaintAffectedCount(null)}
+            aria-label="Đóng thông báo"
+            className="p-1 rounded-lg hover:bg-amber-100 text-amber-700 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AtlasMetricCard
@@ -572,15 +612,8 @@ export function Equipment() {
                     <option value="JET_SKI">Mô tô nước (JET_SKI)</option>
                     <option value="PARASAIL_BOAT">Tàu dù bay (PARASAIL_BOAT)</option>
                     <option value="YACHT">Du thuyền (YACHT)</option>
-                    <option value="KAYAK">Kayak / SUP (KAYAK)</option>
                   </select>
                 </div>
-              )}
-
-              {maintAffectedCount !== null && maintAffectedCount > 0 && (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  Lưu ý gần nhất: {maintAffectedCount} đơn đặt bị ảnh hưởng khi bảo dưỡng.
-                </p>
               )}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">

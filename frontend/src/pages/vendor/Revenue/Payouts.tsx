@@ -143,8 +143,8 @@ export function Payouts() {
       return;
     }
 
-    if (numericAmount < 1) {
-      showToast("Số tiền rút phải lớn hơn 0 đ!", "error");
+    if (numericAmount < 1000) {
+      showToast("Số tiền rút tối thiểu là 1.000 VND!", "error");
       return;
     }
 
@@ -315,7 +315,7 @@ export function Payouts() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-xs font-semibold text-slate-700">
-                    Số tiền yêu cầu rút (VNĐ) *
+                    Số tiền yêu cầu rút (VND) *
                   </label>
                   <button
                     type="button"
@@ -330,7 +330,7 @@ export function Payouts() {
                   <input
                     type="number"
                     required
-                    min={1}
+                    min={1000}
                     max={maxCycleBalance}
                     value={payoutAmount}
                     onChange={(e) => setPayoutAmount(e.target.value)}

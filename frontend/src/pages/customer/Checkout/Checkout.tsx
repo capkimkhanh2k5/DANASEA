@@ -91,6 +91,7 @@ interface CheckoutPaymentError {
       code?: string;
       errorCode?: string;
       message?: string;
+      missingSubOrders?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
       missingWaivers?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
     };
   };
@@ -607,7 +608,8 @@ function CheckoutSession() {
           payRes = await submitIntent();
         } catch (error) {
           const data = (error as CheckoutPaymentError).response?.data;
-          if ((data?.errorCode ?? data?.code) === "WAIVER_ACCEPTANCE_REQUIRED" && Array.isArray(data?.missingWaivers)) {
+          const missingWaivers = data?.missingSubOrders ?? data?.missingWaivers;
+          if ((data?.errorCode ?? data?.code) === "WAIVER_ACCEPTANCE_REQUIRED" && Array.isArray(missingWaivers)) {
             if (!waiverAccepted) {
               setIsProcessingPayment(false);
               setPaymentError(
@@ -618,11 +620,11 @@ function CheckoutSession() {
               return;
             }
             await Promise.all(
-              data.missingWaivers.map((m) =>
+              missingWaivers.map((m) =>
                 orderService.acceptSubOrderWaiver(m.subOrderId, {
                   accepted: true,
                   version: m.waiverVersion || 1,
-                  language: isEn ? 'EN' : (m.contentLanguage || 'VI'),
+                  language: (isEn ? 'EN' : (m.contentLanguage || 'VI')).toUpperCase(),
                 })
               )
             );
@@ -1145,11 +1147,14 @@ function CheckoutSession() {
                   {!pendingOrderId && bookingHold?.bookingId && !isHoldExpired && (
                     <button
                       type="button"
+                      disabled={isProcessingPayment}
                       onClick={() => {
-                        void bookingService.cancelBookingHold(bookingHold.bookingId).catch(() => {});
-                        navigate(isBookingMode ? '/explore' : '/cart');
+                        void (async () => {
+                          await bookingService.cancelBookingHold(bookingHold.bookingId).catch(() => {});
+                          navigate(isBookingMode ? '/explore' : '/cart');
+                        })();
                       }}
-                      className="w-full py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="w-full py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {isEn ? "Release hold & go back" : "Hủy giữ chỗ & quay lại"}
                     </button>

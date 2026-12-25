@@ -129,6 +129,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   // Booking selections
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [detailEpoch, setDetailEpoch] = useState<number>(0);
   const [isOptionPickerOpen, setIsOptionPickerOpen] = useState<boolean>(false);
   const optionPickerRef = useRef<HTMLDivElement>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -215,14 +216,16 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
         setService(data);
 
-        // Preserve editing cart item's option if valid; otherwise pick the first option
-        const preferredOptionId =
-          editingCartItem?.optionId && data.options?.some((o) => o.id === editingCartItem.optionId)
+        // Preserve current or editing cart item's option if still valid across locale changes
+        setSelectedOptionId((prev) => {
+          if (prev && data.options?.some((o) => o.id === prev)) {
+            return prev;
+          }
+          return editingCartItem?.optionId && data.options?.some((o) => o.id === editingCartItem.optionId)
             ? editingCartItem.optionId
             : (data.options && data.options.length > 0 ? data.options[0].id : null);
-        if (preferredOptionId) {
-          setSelectedOptionId(preferredOptionId);
-        }
+        });
+        setDetailEpoch((n) => n + 1);
       })
       .catch((err) => {
         console.warn('[ExperienceDetail] Lỗi nạp dịch vụ từ BE:', err);
@@ -272,7 +275,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => {
       isMounted = false;
     };
-  }, [service?.id, selectedOptionId, editingCartItem?.slotId]);
+  }, [service?.id, selectedOptionId, editingCartItem?.slotId, detailEpoch]);
 
   // Customer Reviews state & fetch effect using resolved service.id (UUID)
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
@@ -842,7 +845,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-y-2 gap-x-4 text-sm text-slate-700">
-                {service.reviewCount && service.reviewCount > 0 ? (
+                {service.averageRating != null && service.reviewCount && service.reviewCount > 0 ? (
                   <div className="flex items-center gap-1.5 text-slate-900 font-bold">
                     <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
                     <span className="tabular-nums">{service.averageRating.toFixed(1)}</span>
@@ -1241,7 +1244,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <div className="flex items-center gap-1.5 text-2xl font-black text-slate-900 tracking-tight">
                           <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
                           <span className="tabular-nums">
-                            {service.averageRating.toFixed(2)}
+                            {(service.averageRating ?? 0).toFixed(2)}
                           </span>
                         </div>
                         <span className="text-slate-300 text-xl font-light">·</span>
@@ -1739,6 +1742,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         bookingDate={selectedDate}
                         latitude={service?.latitude}
                         longitude={service?.longitude}
+                        categoryId={service?.categoryId}
                         language={language}
                       />
                     )}

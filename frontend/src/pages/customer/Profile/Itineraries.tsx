@@ -25,9 +25,23 @@ import {
 } from '../../../services/aiService';
 import { getVietnamTodayString } from '../../../utils/vietnamTime';
 
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+function diffDaysYmd(fromYmd: string, toYmd: string): number {
+  const [y1, m1, d1] = fromYmd.split('-').map(Number);
+  const [y2, m2, d2] = toYmd.split('-').map(Number);
+  if (!y1 || !m1 || !d1 || !y2 || !m2 || !d2) return 0;
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
+}
+
 const LIFECYCLE_LABELS: Record<string, { vi: string; en: string; cls: string }> = {
   DRAFT: { vi: 'Bản nháp', en: 'Draft', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
   ACCEPTED: { vi: 'Đã chốt', en: 'Accepted', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  STALE: { vi: 'Cần cập nhật lại', en: 'Needs update', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   ARCHIVED: { vi: 'Đã lưu trữ', en: 'Archived', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
 };
 
@@ -45,6 +59,8 @@ export function Itineraries() {
   const [query, setQuery] = useState('');
   const [totalBudget, setTotalBudget] = useState('');
   const [partySize, setPartySize] = useState(2);
+  const todayStr = getVietnamTodayString();
+  const maxWindowDateStr = addDaysToYmd(todayStr, 16);
   const [fromDate, setFromDate] = useState(() => getVietnamTodayString());
   const [toDate, setToDate] = useState(() => getVietnamTodayString());
   const [weatherSafeOnly, setWeatherSafeOnly] = useState(true);
@@ -101,14 +117,38 @@ export function Itineraries() {
     useSavedPreferences: true,
   });
 
+  const validateDateWindow = (): boolean => {
+    const start = fromDate || todayStr;
+    const end = toDate || start;
+    if (start < todayStr || end > maxWindowDateStr) {
+      toast.warning(
+        isEn
+          ? 'Dates must be within the next 16 days starting from today.'
+          : 'Ngày lập lịch trình phải từ hôm nay và không quá 16 ngày tới.'
+      );
+      return false;
+    }
+    if (end < start) {
+      toast.warning(isEn ? 'End date cannot be earlier than start date.' : 'Ngày kết thúc không được nhỏ hơn ngày bắt đầu.');
+      return false;
+    }
+    if (diffDaysYmd(start, end) > 14) {
+      toast.warning(isEn ? 'Itinerary span cannot exceed 14 days.' : 'Khoảng ngày lịch trình tối đa là 14 ngày.');
+      return false;
+    }
+    return true;
+  };
+
   const handlePreview = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateDateWindow()) return;
     setPreviewing(true);
     setPreview(null);
     try {
       const res = await aiService.previewItinerary(buildCriteria());
       setPreview(res);
-      if (res.alternatives.length === 0) {
+      const hasFeasiblePlan = res.alternatives.some((alt) => (alt.plan?.items?.length ?? 0) > 0);
+      if (!hasFeasiblePlan) {
         toast.info(isEn ? 'No feasible plans found for these criteria.' : 'Chưa tìm được phương án phù hợp với tiêu chí này.');
       }
     } catch {
@@ -134,6 +174,7 @@ export function Itineraries() {
   };
 
   const handleCreateDirect = async () => {
+    if (!validateDateWindow()) return;
     setPreviewing(true);
     try {
       const created = await aiService.createItinerary(buildCriteria(), `itn-${Date.now()}`);
@@ -146,11 +187,20 @@ export function Itineraries() {
     }
   };
 
+  const refreshExpandedRevisions = async (itineraryId: string) => {
+    if (expandedId !== itineraryId) return;
+    const revs = await aiService.getItineraryRevisions(itineraryId).catch(() => null);
+    if (revs) {
+      setRevisions((prev) => ({ ...prev, [itineraryId]: revs }));
+    }
+  };
+
   const handleAccept = async (item: AiItineraryItem) => {
     setBusyId(item.id);
     try {
       const updated = await aiService.acceptItinerary(item.id, item.version);
       setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+      await refreshExpandedRevisions(item.id);
       toast.success(isEn ? 'Itinerary accepted.' : 'Đã xác nhận lịch trình.');
     } catch {
       toast.error(isEn ? 'Could not accept itinerary.' : 'Không thể chốt lịch trình.');
@@ -164,6 +214,7 @@ export function Itineraries() {
     try {
       const updated = await aiService.archiveItinerary(item.id, item.version);
       setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+      await refreshExpandedRevisions(item.id);
       toast.success(isEn ? 'Itinerary archived.' : 'Đã lưu trữ lịch trình.');
     } catch {
       toast.error(isEn ? 'Could not archive itinerary.' : 'Không thể lưu trữ lịch trình.');
@@ -176,8 +227,12 @@ export function Itineraries() {
     setBusyId(item.id);
     try {
       await aiService.replanItinerary(item.id, { expectedVersion: item.version });
-      const nextProps = await aiService.getItineraryProposals(item.id);
+      const [nextProps, nextRevs] = await Promise.all([
+        aiService.getItineraryProposals(item.id),
+        aiService.getItineraryRevisions(item.id),
+      ]);
       setProposals((prev) => ({ ...prev, [item.id]: nextProps }));
+      setRevisions((prev) => ({ ...prev, [item.id]: nextRevs }));
       setExpandedId(item.id);
       toast.success(isEn ? 'New replan proposal generated.' : 'Đã tạo đề xuất điều chỉnh lịch trình.');
     } catch {
@@ -210,8 +265,12 @@ export function Itineraries() {
     try {
       const updated = await aiService.acceptProposal(item.id, proposalId, item.version);
       setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
-      const nextProps = await aiService.getItineraryProposals(item.id);
+      const [nextProps, nextRevs] = await Promise.all([
+        aiService.getItineraryProposals(item.id),
+        aiService.getItineraryRevisions(item.id),
+      ]);
       setProposals((prev) => ({ ...prev, [item.id]: nextProps }));
+      setRevisions((prev) => ({ ...prev, [item.id]: nextRevs }));
       toast.success(isEn ? 'Proposal applied.' : 'Đã áp dụng đề xuất.');
     } catch {
       toast.error(isEn ? 'Could not apply proposal.' : 'Không thể áp dụng đề xuất.');
@@ -295,8 +354,16 @@ export function Itineraries() {
               </label>
               <input
                 type="date"
+                min={todayStr}
+                max={maxWindowDateStr}
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  setFromDate(nextFrom);
+                  if (nextFrom && toDate && nextFrom > toDate) {
+                    setToDate(nextFrom);
+                  }
+                }}
                 className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm tabular-nums text-slate-900"
               />
             </div>
@@ -307,7 +374,8 @@ export function Itineraries() {
               </label>
               <input
                 type="date"
-                min={fromDate}
+                min={fromDate || todayStr}
+                max={maxWindowDateStr}
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm tabular-nums text-slate-900"
@@ -384,39 +452,61 @@ export function Itineraries() {
               {isEn ? 'Preview alternatives (not reserved yet)' : 'Phương án xem trước (chưa giữ chỗ)'}
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {preview.alternatives.map((alt) => (
-                <div
-                  key={alt.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono text-slate-600">{alt.id}</span>
-                      <span className="text-sm font-extrabold text-slate-900 tabular-nums">
-                        {Number(alt.plan.totalPrice || 0).toLocaleString('vi-VN')} ₫
-                      </span>
-                    </div>
-                    <ul className="space-y-1.5 text-xs text-slate-700">
-                      {alt.plan.items.map((it, idx) => (
-                        <li key={`${it.serviceId}-${idx}`} className="flex justify-between gap-2">
-                          <span className="truncate font-medium">{it.serviceName}</span>
-                          <span className="tabular-nums text-slate-500 shrink-0">{formatDateTimeShort(it.start)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={savingAltId === alt.id}
-                    onClick={() => void handleSaveAlternative(alt.id)}
-                    className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              {preview.alternatives.map((alt) => {
+                const altItems = alt.plan?.items || [];
+                const isFeasible = altItems.length > 0;
+                const constraints = alt.plan?.unresolvedConstraints || [];
+                return (
+                  <div
+                    key={alt.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3"
                   >
-                    {savingAltId === alt.id
-                      ? (isEn ? 'Saving...' : 'Đang lưu...')
-                      : (isEn ? 'Save this plan' : 'Lưu phương án này')}
-                  </button>
-                </div>
-              ))}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-mono text-slate-600">{alt.id}</span>
+                        {isFeasible && (
+                          <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                            {Number(alt.plan.totalPrice || 0).toLocaleString('vi-VN')} ₫
+                          </span>
+                        )}
+                      </div>
+                      {isFeasible ? (
+                        <ul className="space-y-1.5 text-xs text-slate-700">
+                          {altItems.map((it, idx) => (
+                            <li key={`${it.serviceId}-${idx}`} className="flex justify-between gap-2">
+                              <span className="truncate font-medium">{it.serviceName}</span>
+                              <span className="tabular-nums text-slate-500 shrink-0">{formatDateTimeShort(it.start)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 space-y-1">
+                          <p className="font-semibold">
+                            {isEn
+                              ? 'No bookable activities match these constraints.'
+                              : 'Không tìm thấy ca khả dụng phù hợp với điều kiện này.'}
+                          </p>
+                          {constraints.length > 0 && (
+                            <p className="text-[11px] text-amber-800">{constraints.join(' · ')}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {isFeasible && (
+                      <button
+                        type="button"
+                        disabled={savingAltId === alt.id}
+                        onClick={() => void handleSaveAlternative(alt.id)}
+                        className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingAltId === alt.id
+                          ? (isEn ? 'Saving...' : 'Đang lưu...')
+                          : (isEn ? 'Save this plan' : 'Lưu phương án này')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

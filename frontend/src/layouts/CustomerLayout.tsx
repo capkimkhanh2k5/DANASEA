@@ -68,12 +68,19 @@ export function CustomerLayout() {
     const handleMessagesRead = () => {
       refreshUnread();
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshUnread();
+      }
+    };
     window.addEventListener("danasea:messages-read", handleMessagesRead);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       active = false;
       window.removeEventListener("danasea:messages-read", handleMessagesRead);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [isAuthenticated, location.pathname]);
+  }, [isAuthenticated]);
 
   const isCartLatest = cartTs > wishlistTs && Boolean(cartToast);
   const activeToastMessage = isCartLatest ? cartToast : wishlistToast;

@@ -41,6 +41,21 @@ interface VendorProfileView {
   documents: VendorDocumentDto[];
 }
 
+function getLatestDocumentByType(
+  documents: VendorDocumentDto[] | undefined,
+  docType: VendorDocumentDto['docType']
+): VendorDocumentDto | undefined {
+  if (!documents || documents.length === 0) return undefined;
+  return documents
+    .filter((d) => d.docType === docType)
+    .sort((a, b) => {
+      const timeA = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const timeB = b.createdAt ? Date.parse(b.createdAt) : 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return b.id.localeCompare(a.id);
+    })[0];
+}
+
 export function Profile() {
   const { user: authUser, accessToken } = useAuthStore();
   const [profile, setProfile] = useState<VendorProfileView | null>(null);
@@ -223,7 +238,7 @@ export function Profile() {
     }
     const docTypes: Array<'BUSINESS_LICENSE' | 'SAFETY_CERT'> = ['BUSINESS_LICENSE', 'SAFETY_CERT'];
     const hasRejectedLatest = docTypes.some((type) => {
-      const latest = [...(profile?.documents || [])].reverse().find((d) => d.docType === type);
+      const latest = getLatestDocumentByType(profile?.documents, type);
       return latest?.status === 'REJECTED';
     });
     if (hasRejectedLatest) {
@@ -272,8 +287,8 @@ export function Profile() {
       toast.error('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(newPassword)) {
-      toast.error('Mật khẩu mới cần tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.');
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/.test(newPassword)) {
+      toast.error('Mật khẩu mới cần tối thiểu 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt (@ $ ! % * ? &).');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -517,7 +532,7 @@ export function Profile() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {docConfigs.map(({ type, title, fallbackName }) => {
-                const doc = [...profile.documents].reverse().find((d) => d.docType === type);
+                const doc = getLatestDocumentByType(profile.documents, type);
                 const displayName = doc?.fileName || (doc ? fallbackName : 'Chưa tải lên');
                 const uploading = isUploadingDoc === type;
 

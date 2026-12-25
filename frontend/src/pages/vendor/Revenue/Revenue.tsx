@@ -38,12 +38,11 @@ import { useAuthStore } from '../../../store/useAuthStore';
 
 const EXCLUDED_REASON_LABELS: Record<string, string> = {
   FULL_REFUND: 'Đã hoàn tiền toàn phần',
-  REFUNDED: 'Đã hoàn tiền',
-  CANCELLED: 'Đơn đã hủy',
-  DISPUTED: 'Đang tranh chấp',
-  VENDOR_FAULT: 'Hủy do lỗi đối tác',
-  WEATHER_CANCELLED: 'Hủy do thời tiết',
-  ALREADY_SETTLED: 'Đã đối soát kỳ trước',
+  ACTIVE_DISPUTE: 'Đang có khiếu nại mở',
+  DISPUTE_WINDOW_OPEN: 'Đang trong thời hạn khiếu nại',
+  PENDING_REFUND: 'Đang chờ xử lý hoàn tiền',
+  ACTIVE_DISRUPTION: 'Đang xử lý sự cố chuyến đi',
+  NOT_ELIGIBLE: 'Chưa đủ điều kiện quyết toán',
 };
 
 function formatExcludedReason(reason?: string | null): string | undefined {
@@ -618,7 +617,7 @@ export function Revenue() {
                             {tx.commissionAmount > 0 ? `-${tx.commissionAmount.toLocaleString('vi-VN')} đ` : '0 đ'}
                           </td>
                           <td className={`py-4 px-4 text-right font-bold tabular-nums ${tx.status === 'REFUNDED' || tx.netAmount < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
-                            {tx.status === 'REFUNDED' && tx.netAmount >= 0 ? '-' : tx.netAmount > 0 ? '+' : ''}
+                            {tx.status === 'REFUNDED' && tx.netAmount > 0 ? '-' : tx.netAmount > 0 ? '+' : ''}
                             {tx.netAmount.toLocaleString('vi-VN')} đ
                           </td>
                           <td className="py-4 px-4 text-center">
@@ -741,11 +740,11 @@ export function Revenue() {
       </div>
 
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 print:static print:inset-auto print:bg-white print:p-0 print:block">
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-0 p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:p-0 p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 print:hidden">
               <h3 className="text-base font-bold text-slate-900">
@@ -766,10 +765,12 @@ export function Revenue() {
 
             <SettlementStatementDocument
               cycle={{
-                code: selectedSettlementDetail?.settlementCode || selectedSettlementDetail?.id || settlementPeriods[0]?.code || '#SET-CURRENT',
+                code: selectedSettlementDetail
+                  ? (selectedSettlementDetail.settlementCode || selectedSettlementDetail.id)
+                  : `#CF-${range.from.replace(/-/g, '')}`,
                 dateRange: selectedSettlementDetail
                   ? `${selectedSettlementDetail.periodStart} – ${selectedSettlementDetail.periodEnd}`
-                  : settlementPeriods[0]?.dateRange || `${range.from} – ${range.to}`,
+                  : `${range.from} – ${range.to}`,
                 grossAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.grossAmount) || 0 : metrics.gross,
                 commissionAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.commissionAmount) || 0 : metrics.commission,
                 netAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.netPayableAmount) || 0 : metrics.net,

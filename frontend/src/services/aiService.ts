@@ -587,10 +587,12 @@ export const aiService = {
     alternativeId: string,
     idempotencyKey?: string
   ): Promise<AiItineraryItem> {
+    const rawKey = (idempotencyKey?.trim() || `save-${previewId}-${alternativeId}`).replace(/[^A-Za-z0-9._:-]/g, '-');
+    const resolvedKey = (rawKey.length >= 8 ? rawKey : `${rawKey}-danasea`).slice(0, 128);
     const res = await apiClient.post<AiItineraryItem>(
       `/ai/itineraries/previews/${encodeURIComponent(previewId)}/save`,
       { alternativeId },
-      { headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined }
+      { headers: { 'Idempotency-Key': resolvedKey } }
     );
     return res.data;
   },

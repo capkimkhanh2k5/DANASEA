@@ -88,6 +88,7 @@ export function Auth() {
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpSessionExpiresAt, setOtpSessionExpiresAt] = useState<number | null>(null);
   const [pendingUser, setPendingUser] = useState<User | null>(null);
+  const [shouldSyncFullNameAfterOtp, setShouldSyncFullNameAfterOtp] = useState(false);
 
   // In-Place Forgot Password States (Facebook-style recovery)
   const [forgotStep, setForgotStep] = useState<"email" | "otp" | "success">("email");
@@ -183,6 +184,7 @@ export function Auth() {
   const forgotHasUppercase = /[A-Z]/.test(forgotNewPass);
   const forgotHasNumber = /[0-9]/.test(forgotNewPass);
   const forgotHasSpecial = /[@$!%*?&]/.test(forgotNewPass);
+  const forgotHasOnlyAllowedChars = /^[A-Za-z\d@$!%*?&]*$/.test(forgotNewPass);
   const forgotCriteriaCount = [
     forgotHasMinLength,
     forgotHasLowercase,
@@ -285,6 +287,7 @@ export function Auth() {
               locale: language,
             };
             setPendingUser(userModel);
+            setShouldSyncFullNameAfterOtp(false);
             setRegEmail(resData?.email || trimmedEmail);
             setActiveTab('register');
             setRegStep('otp');
@@ -511,6 +514,7 @@ export function Auth() {
       };
 
       setPendingUser(userModel);
+      setShouldSyncFullNameAfterOtp(Boolean(trimmedFullName));
       setPendingToken(authRes.accessToken);
 
       try {
@@ -625,7 +629,7 @@ export function Auth() {
       if (pendingUser) {
         setIsAuthFlowActive(true);
         setAuth({ ...pendingUser, isEmailVerified: true }, useAuthStore.getState().accessToken || '');
-        if (pendingUser.fullName && pendingUser.fullName.trim()) {
+        if (shouldSyncFullNameAfterOtp && pendingUser.fullName && pendingUser.fullName.trim()) {
           try {
             await authService.updateProfile({ fullName: pendingUser.fullName.trim() });
           } catch {
@@ -636,6 +640,7 @@ export function Auth() {
             );
           }
         }
+        setShouldSyncFullNameAfterOtp(false);
         await syncProfile();
       }
 
@@ -785,12 +790,12 @@ export function Auth() {
       return;
     }
 
-    if (forgotCriteriaCount < 5) {
+    if (forgotCriteriaCount < 5 || !forgotHasOnlyAllowedChars) {
       setBanner('custom_error');
       setErrorMessage(
         isEn
-          ? 'New password does not meet all 5 required security criteria.'
-          : 'Mật khẩu mới chưa đáp ứng đầy đủ 5 tiêu chí an toàn bắt buộc.'
+          ? 'New password must satisfy all 5 criteria and only use allowed special characters (@$!%*?&).'
+          : 'Mật khẩu mới chưa đạt đủ 5 tiêu chí hoặc chứa ký tự ngoài nhóm cho phép (@$!%*?&).'
       );
       return;
     }
@@ -991,8 +996,8 @@ export function Auth() {
                     <p className="text-xs text-rose-700 mt-0.5 leading-relaxed">
                       {errorMessage ||
                         (isEn
-                          ? 'Your account has been suspended. Please contact DANASEA Administration (hotline: 1900 8468) to unlock.'
-                          : 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 1900 8468) để được hỗ trợ mở khóa.')}
+                          ? 'Your account has been suspended. Please contact DANASEA Administration (hotline: 1900 6868) to unlock.'
+                          : 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 1900 6868) để được hỗ trợ mở khóa.')}
                     </p>
                   </div>
                 </div>

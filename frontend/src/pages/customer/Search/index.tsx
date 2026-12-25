@@ -558,17 +558,24 @@ export function Search() {
       setLoadError(null);
 
       try {
-        const singleCategoryId =
+        const matchedSingleCategory =
           selectedCategorySlugs.length === 1
             ? flatCategories.find(
                 (c) => c.slug === selectedCategorySlugs[0] || c.id === selectedCategorySlugs[0]
-              )?.id
+              )
             : undefined;
+        // Only send leaf categoryId to BE; parent categories are expanded on the client
+        // because BE matches categoryId strictly without child expansion.
+        const singleCategoryId =
+          matchedSingleCategory &&
+          (!matchedSingleCategory.children || matchedSingleCategory.children.length === 0)
+            ? matchedSingleCategory.id
+            : undefined;
+        // Keyword (accent-insensitive + address) and priceMax (preserve slider ceiling)
+        // are filtered client-side to avoid BE accent-sensitive misses and slider storms.
         const queryParams: ServiceQueryParams = {
           size: 50,
-          ...(keywordParam.trim() ? { keyword: keywordParam.trim() } : {}),
           ...(singleCategoryId ? { categoryId: singleCategoryId } : {}),
-          ...(priceMax !== null ? { maxPrice: priceMax } : {}),
           ...(minRating > 0 ? { minRating } : {}),
           ...(onlyTopRatedVendors ? { badgeTier: 'TOP_RATED' } : {}),
           ...(onlyOnSale ? { onSale: true } : {}),
@@ -678,7 +685,7 @@ export function Search() {
 
     fetchServices();
     return () => { isMounted = false; };
-  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, selectedTime, guests, keywordParam, selectedCategorySlugs, flatCategories, priceMax, minRating, retryNonce]);
+  }, [sortBy, onlyTopRatedVendors, onlyOnSale, language, selectedDate, selectedTime, guests, selectedCategorySlugs, flatCategories, minRating, retryNonce]);
 
   // Toggle helpers for Traveloka Multi-Checkboxes
   const toggleArea = (area: string) => {

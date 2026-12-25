@@ -43,10 +43,16 @@ interface PromoCode extends Pick<PromotionResponse, "minOrderAmount" | "maxDisco
 }
 
 function toPromoCode(p: PromotionResponse): PromoCode {
+  const isPlatform = p.scope === "PLATFORM";
+  const hasSpecificService = Boolean(p.serviceId);
   return {
     id: p.id,
     code: p.code,
-    description: p.scope === "VENDOR" ? "Toàn bộ dịch vụ của gian hàng" : "Dịch vụ chỉ định",
+    description: isPlatform
+      ? "Mã khuyến mãi toàn nền tảng"
+      : hasSpecificService
+      ? "Áp dụng cho dịch vụ chỉ định"
+      : "Toàn bộ dịch vụ của gian hàng",
     type: p.discountType,
     scope: p.scope,
     sponsorType: p.sponsorType,
@@ -60,7 +66,7 @@ function toPromoCode(p: PromotionResponse): PromoCode {
     validFrom: p.validFrom ?? "",
     validTo: p.validTo ?? "",
     isActive: p.isActive,
-    tag: p.scope === "VENDOR" ? "Toàn bộ gian hàng" : "Chỉ định",
+    tag: isPlatform ? "Nền tảng" : hasSpecificService ? "Theo dịch vụ" : "Toàn bộ gian hàng",
   };
 }
 
@@ -675,12 +681,12 @@ export function Promotions() {
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                   >
                     <option value="PERCENTAGE">Theo Phần trăm (%)</option>
-                    <option value="FIXED">Số tiền cố định (VNĐ)</option>
+                    <option value="FIXED">Số tiền cố định (VND)</option>
                   </select>
                 </div>
                 <div>
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
-                    Giá trị giảm ({type === "PERCENTAGE" ? "%" : "VNĐ"}) *
+                    Giá trị giảm ({type === "PERCENTAGE" ? "%" : "VND"}) *
                   </label>
                     <input
                     type="number"

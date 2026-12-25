@@ -321,8 +321,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
           <h2 className={headingStyle}>3. Exercising Data Subject Rights</h2>
           <p>
             3.1 Under applicable Vietnamese data protection law, you may inspect or update profile details in your account, manage personalization preferences, or submit a request to access, restrict, or delete personal data by emailing{' '}
-            <a href="mailto:hotro@danasea.vn" className="font-semibold text-sky-700 underline">
-              hotro@danasea.vn
+            <a href="mailto:support@danasea.vn" className="font-semibold text-sky-700 underline">
+              support@danasea.vn
             </a>
             . The privacy team will explain the verification process. Response and completion periods depend on the request and applicable rules, including Article 5 of Decree No. 356/2025/ND-CP.
           </p>
@@ -367,8 +367,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
         <h2 className={headingStyle}>3. Gửi yêu cầu về dữ liệu cá nhân</h2>
         <p>
           3.1 Theo quy định pháp luật về bảo vệ dữ liệu cá nhân, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật/tắt cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, hạn chế xử lý hay xóa dữ liệu tới{' '}
-          <a href="mailto:hotro@danasea.vn" className="font-semibold text-sky-700 underline">
-            hotro@danasea.vn
+          <a href="mailto:support@danasea.vn" className="font-semibold text-sky-700 underline">
+            support@danasea.vn
           </a>
           . Bộ phận phụ trách sẽ hướng dẫn xác minh chính chủ. Thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng, gồm Điều 5 Nghị định 356/2025/NĐ-CP.
         </p>

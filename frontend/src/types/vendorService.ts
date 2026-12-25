@@ -62,6 +62,7 @@ export interface VendorServiceDto {
   weatherSensitive: boolean;
   minWindKmh: number | null;
   maxWaveM: number | null;
+  operationType?: string;
   avgRating: number | null;
   ratingCount: number;
   viewCount: number;

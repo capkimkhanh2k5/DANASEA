@@ -31,6 +31,10 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [vendorNames, setVendorNames] = useState<Record<string, string>>({});
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
@@ -75,10 +79,14 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   }, [isOpen, loadConversations]);
 
   // Load messages for active conversation
-  const loadMessages = useCallback(async (convId: string) => {
+  const loadMessages = useCallback(async (convId: string, notifyRead = false) => {
     try {
       const msgs = await communicationService.getMessages(convId);
+      if (activeConvIdRef.current !== convId) return;
       setMessages(msgs);
+      if (notifyRead) {
+        window.dispatchEvent(new CustomEvent('danasea:messages-read'));
+      }
     } catch {
       // Silent error handler
     }
@@ -88,16 +96,16 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   useEffect(() => {
     if (!activeConvId || !isOpen) return;
 
-    loadMessages(activeConvId);
+    void loadMessages(activeConvId, true);
 
     const pollIfVisible = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      loadMessages(activeConvId);
+      void loadMessages(activeConvId, false);
     };
 
     const interval = setInterval(pollIfVisible, 3500);
     const handleVisibility = () => {
-      if (!document.hidden) loadMessages(activeConvId);
+      if (!document.hidden) void loadMessages(activeConvId, false);
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -123,11 +131,9 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
   const handleSelectConversation = (id: string) => {
     setActiveConvId(id);
-    loadMessages(id);
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
     );
-    window.dispatchEvent(new CustomEvent('danasea:messages-read'));
   };
 
   const executeSend = async (content: string) => {

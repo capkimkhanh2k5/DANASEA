@@ -1,4 +1,5 @@
 import { bookingService } from "../../../services/bookingService";
+import { QrCodeImage } from "../../../components/common/QrCodeImage";
 import { activeDispute, disputeBlock } from "../../../utils/customerRules";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -156,14 +157,7 @@ export function Orders() {
   const [reviewComment, setReviewComment] = useState("");
   const [reviewImagesInput, setReviewImagesInput] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>(() => {
-    try {
-      const saved = localStorage.getItem("danasea_customer_reviews");
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>({});
 
   // Dispute Modal state
   const [disputingSubOrder, setDisputingSubOrder] = useState<SubOrderResponse | null>(null);
@@ -245,7 +239,7 @@ export function Orders() {
         }
       }).catch(() => {});
 
-      (res.content || []).forEach((ord) => {
+      allOrders.forEach((ord) => {
         const st = (ord.status || "").toUpperCase();
         if (st === "PENDING_PAYMENT" || st === "UNPAID" || st === "EXPIRED") return;
         // Query refund history only for orders that can actually have refunds
@@ -285,15 +279,7 @@ export function Orders() {
           pageRes.content.forEach((r) => {
             if (r.subOrderId) map[r.subOrderId] = r;
           });
-          setReviewsMap((prev) => {
-            const next = { ...prev, ...map };
-            try {
-              localStorage.setItem("danasea_customer_reviews", JSON.stringify(next));
-            } catch {
-              // ignore
-            }
-            return next;
-          });
+          setReviewsMap(map);
         }
       }).catch(() => {
         // Non-critical, ignore
@@ -758,15 +744,7 @@ export function Orders() {
         });
         toast.success(isEn ? "Review submitted successfully!" : "Gửi đánh giá trải nghiệm thành công!");
       }
-      setReviewsMap((prev) => {
-        const next = { ...prev, [reviewingSubOrder.id]: result };
-        try {
-          localStorage.setItem("danasea_customer_reviews", JSON.stringify(next));
-        } catch {
-          // Storage can be unavailable; keep the review in component state.
-        }
-        return next;
-      });
+      setReviewsMap((prev) => ({ ...prev, [reviewingSubOrder.id]: result }));
       setReviewingSubOrder(null);
     } catch (err: unknown) {
       const apiMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -1900,10 +1878,9 @@ export function Orders() {
                   )}
 
                   {!qrLoading && !qrError && qrData && (
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(
-                        qrData.qrToken
-                      )}`}
+                    <QrCodeImage
+                      value={qrData.qrToken}
+                      size={320}
                       alt="QR Check-in Toàn Đơn"
                       className="w-56 h-56 object-contain"
                     />
@@ -2090,10 +2067,9 @@ export function Orders() {
                   )}
 
                   {!qrLoading && !qrError && qrData && (
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(
-                        qrData.qrToken
-                      )}`}
+                    <QrCodeImage
+                      value={qrData.qrToken}
+                      size={320}
                       alt="QR Check-in"
                       className="w-56 h-56 object-contain"
                     />

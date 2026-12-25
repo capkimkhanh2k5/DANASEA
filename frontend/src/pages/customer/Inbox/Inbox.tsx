@@ -29,7 +29,7 @@ import {
   Paperclip,
 } from "lucide-react";
 
-const SUPPORT_HOTLINE_DISPLAY = "1900 8468";
+const SUPPORT_HOTLINE_DISPLAY = "1900 6868";
 
 export function Inbox() {
   const LIKE_REACTION = String.fromCodePoint(0x1f44d);
@@ -54,6 +54,10 @@ export function Inbox() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [vendorNames, setVendorNames] = useState<Record<string, string>>({});
   const [activeConvId, setActiveConvId] = useState<string | null>(() => convIdQuery);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const lastSequenceRef = useRef<number>(0);
   const [inputMessage, setInputMessage] = useState("");
@@ -138,6 +142,7 @@ export function Inbox() {
           ? { afterSequence: lastSequenceRef.current }
           : undefined;
       const msgs = await communicationService.getMessages(convId, params);
+      if (activeConvIdRef.current !== convId) return;
       if (incremental && lastSequenceRef.current > 0) {
         if (msgs.length > 0) {
           setMessages((prev) => {
@@ -147,6 +152,7 @@ export function Inbox() {
         }
       } else {
         setMessages(msgs);
+        window.dispatchEvent(new CustomEvent('danasea:messages-read'));
       }
       const maxSeq = msgs.reduce((max, m) => Math.max(max, Number(m.sequence) || 0), lastSequenceRef.current);
       lastSequenceRef.current = maxSeq;
@@ -423,7 +429,6 @@ export function Inbox() {
                           }`}
                           onClick={() => {
                             setActiveConvId(conv.id);
-                            loadMessages(conv.id);
                             setConversations((prev) =>
                               prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
                             );

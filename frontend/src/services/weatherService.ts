@@ -106,6 +106,7 @@ export const weatherService = {
     endTime?: string;
     latitude?: number;
     longitude?: number;
+    categoryId?: string;
     categorySlug?: string;
   }): Promise<AdvanceBookingSafetyResponse> {
     const response = await apiClient.get<AdvanceBookingSafetyResponse>(

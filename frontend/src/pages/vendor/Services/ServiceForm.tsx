@@ -115,6 +115,8 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   );
   const [waiverContentEn, setWaiverContentEn] = useState<string>('');
   const [operationType, setOperationType] = useState<string>('FIXED_DEPARTURE');
+  const [operationTypeHydrated, setOperationTypeHydrated] = useState<boolean>(false);
+  const [operationTypeTouched, setOperationTypeTouched] = useState<boolean>(false);
   const [weatherSensitive, setWeatherSensitive] = useState<boolean>(true);
   const [aiBackup, setAiBackup] = useState<{
     nameVi: string;
@@ -230,6 +232,13 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       setWaiverContent(svc.waiverContent || '');
       setWaiverContentEn(svc.waiverContentEn || '');
       setWeatherSensitive(Boolean(svc.weatherSensitive));
+      if (svc.operationType === 'FIXED_DEPARTURE' || svc.operationType === 'DURATION_BASED') {
+        setOperationType(svc.operationType);
+        setOperationTypeHydrated(true);
+      } else {
+        setOperationTypeHydrated(false);
+      }
+      setOperationTypeTouched(false);
       setMinWindKmh(svc.minWindKmh);
       setMaxWaveM(svc.maxWaveM);
       setImages(svc.images || []);
@@ -341,6 +350,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
           waiverRequired,
           waiverContent: waiverContent.trim() || undefined,
           waiverContentEn: waiverContentEn.trim() || undefined,
+          ...(operationTypeHydrated || operationTypeTouched ? { operationType } : {}),
           weatherSensitive,
           minWindKmh: minWindKmh != null ? minWindKmh : undefined,
           maxWaveM: maxWaveM != null ? maxWaveM : undefined,
@@ -566,7 +576,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       return;
     }
     if (!Number.isInteger(optPrice) || optPrice <= 0) {
-      toast.warning('Đơn giá phải là số nguyên VNĐ lớn hơn 0.');
+      toast.warning('Đơn giá phải là số nguyên VND lớn hơn 0.');
       return;
     }
     if (optType === 'PRIVATE' && (!optMaxPax || optMaxPax <= 0)) {
@@ -913,17 +923,20 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                         </label>
                         <select
                           value={operationType}
-                          onChange={(e) => setOperationType(e.target.value)}
+                          onChange={(e) => {
+                            setOperationType(e.target.value);
+                            setOperationTypeTouched(true);
+                          }}
                           className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none bg-white cursor-pointer"
                         >
                           <option value="FIXED_DEPARTURE">Khởi hành cố định</option>
-                          <option value="ON_DEMAND">Theo yêu cầu khách</option>
+                          <option value="DURATION_BASED">Theo lượt / thời lượng (SUP, Jetski...)</option>
                         </select>
                       </div>
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Đơn giá niêm yết (VNĐ) <span className="text-rose-500">*</span>
+                          Đơn giá niêm yết (VND) <span className="text-rose-500">*</span>
                         </label>
                         <input 
                           type="number"
@@ -1584,7 +1597,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {optPricingUnit === 'PER_PACKAGE' ? 'Đơn giá trọn gói (VNĐ):' : 'Đơn giá theo người (VNĐ):'} <span className="text-rose-500">*</span>
+                    {optPricingUnit === 'PER_PACKAGE' ? 'Đơn giá trọn gói (VND):' : 'Đơn giá theo người (VND):'} <span className="text-rose-500">*</span>
                   </label>
                   <input 
                     type="number"
