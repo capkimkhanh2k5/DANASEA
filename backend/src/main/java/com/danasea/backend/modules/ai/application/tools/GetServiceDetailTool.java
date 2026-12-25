@@ -70,6 +70,8 @@ public class GetServiceDetailTool implements ToolExecutor {
                 result.put("categoryId", service.categoryId()); result.put("categoryName", sanitize(service.categoryName()));
                 result.put("latitude", service.latitude()); result.put("longitude", service.longitude());
                 result.put("averageRating", service.averageRating()); result.put("reviewCount", service.reviewCount());
+                result.put("durationMinutes", service.durationMinutes());
+                result.put("primaryImageUrl", service.primaryImageUrl());
                 result.put("options", service.options()); result.put("priceBasis", "ACTIVE_OPTION_PARTY_TOTAL");
                 result.put("partySize", context.partySize()); result.put("from", context.from()); result.put("to", context.to());
                 result.put("weatherForecastTier", TravelContext.resolveWeatherForecastTier(context.from(), context.to()));
@@ -95,7 +97,12 @@ public class GetServiceDetailTool implements ToolExecutor {
             result.put("reviewCount", detail.getReviewCount());
             result.put("categoryId", detail.getCategoryId());
             result.put("categoryName", sanitize(detail.getCategoryName()));
-            result.put("imageUrls", sanitize(detail.getImageUrls()));
+            List<String> sanitizedImages = sanitize(detail.getImageUrls());
+            result.put("imageUrls", sanitizedImages);
+            result.put("primaryImageUrl", sanitizedImages.stream()
+                    .filter(url -> url != null && !url.isBlank())
+                    .findFirst()
+                    .orElse(null));
             result.put("availableSlots", sanitize(detail.getAvailableSlots()));
             result.put("options", detail.getOptions() == null ? List.of() : detail.getOptions().stream().map(option -> {
                 Map<String, Object> value = new LinkedHashMap<>();

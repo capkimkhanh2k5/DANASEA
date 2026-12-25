@@ -27,7 +27,17 @@ public class CompareServicesUseCase {
     public record Row(UUID serviceId, String serviceName, String availability, UUID selectedOptionId,
                       String pricingUnit, Integer quantity, BigDecimal unitPrice, BigDecimal partyTotal,
                       Integer durationMinutes, BigDecimal rating, int reviewCount, Double distanceKm,
-                      String benefits, int bookableSlots, List<String> advantages, List<String> limitations) {}
+                      String benefits, int bookableSlots, List<String> advantages, List<String> limitations,
+                      String primaryImageUrl) {
+        public Row(UUID serviceId, String serviceName, String availability, UUID selectedOptionId,
+                   String pricingUnit, Integer quantity, BigDecimal unitPrice, BigDecimal partyTotal,
+                   Integer durationMinutes, BigDecimal rating, int reviewCount, Double distanceKm,
+                   String benefits, int bookableSlots, List<String> advantages, List<String> limitations) {
+            this(serviceId, serviceName, availability, selectedOptionId, pricingUnit, quantity, unitPrice,
+                    partyTotal, durationMinutes, rating, reviewCount, distanceKm, benefits, bookableSlots,
+                    advantages, limitations, null);
+        }
+    }
     public record Difference(String field, Map<UUID, Object> values, String source) {}
     public record BestFit(UUID serviceId, UUID optionId, List<String> reasons, String method, boolean bookingAuthorized) {}
     public record Result(List<PublishedService> services, List<String> comparedFields,
@@ -62,7 +72,8 @@ public class CompareServicesUseCase {
             rows.add(new Row(service.id(), service.name(), option == null ? "UNAVAILABLE" : "AVAILABLE", option == null ? null : option.id(),
                     option == null ? null : option.pricingUnit(), option == null ? null : option.quantity(), option == null ? null : option.unitPrice(),
                     option == null ? null : option.partyTotal(), service.durationMinutes(), service.averageRating(), service.reviewCount(), distance,
-                    option == null ? null : option.benefits(), option == null ? 0 : option.slots().size(), List.copyOf(advantages), List.copyOf(limits)));
+                    option == null ? null : option.benefits(), option == null ? 0 : option.slots().size(), List.copyOf(advantages), List.copyOf(limits),
+                    service.primaryImageUrl()));
         }
         Row fit = rows.stream().filter(row -> row.selectedOptionId() != null)
                 .min(Comparator.comparing(Row::partyTotal).thenComparing(Row::distanceKm, Comparator.nullsLast(Double::compareTo)).thenComparing(Row::serviceId)).orElse(null);
