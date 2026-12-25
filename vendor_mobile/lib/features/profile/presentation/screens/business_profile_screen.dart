@@ -101,10 +101,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                   children: [
                     Row(
                       children: [
-                        const SymbolicVendorAvatar(
+                        SymbolicVendorAvatar(
                           radius: 29,
                           animate: false,
-                          showVerifiedBadge: true,
+                          showVerifiedBadge: _db.currentVendor.verificationStatus == VendorVerificationStatus.approved,
                         ),
                         const SizedBox(width: 12),
                         Expanded(

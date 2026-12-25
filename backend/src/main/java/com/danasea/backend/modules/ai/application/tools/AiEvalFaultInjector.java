@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
@@ -25,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
+@Profile("!prod")
 public class AiEvalFaultInjector {
 
     private static final String INVALID_SERVICE_DETAIL_JSON = "{invalid_json: \"service_detail_corrupted\"";

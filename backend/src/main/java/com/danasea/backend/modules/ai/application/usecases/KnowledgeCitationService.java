@@ -450,7 +450,11 @@ final class KnowledgeCitationService {
                     ? "prepare a listing use listing optimizer insurance age safety documents"
                     : "chuan bi bai dang listing optimizer bao hiem do tuoi";
         }
-        if ("vendor_review_reply_draft".equals(tool)) {
+        if ("vendor_review_reply_draft".equals(tool)
+                || (("vendor_review_coaching".equals(tool) || "vendor_text_assessment".equals(tool))
+                        && CopilotRequest.matches(CopilotRequest.words(
+                                "quy dinh|quy tac|tra loi|phan hoi|khieu nai|xin sdt|so dien thoai|sdt|goi rieng|den tien|boi thuong|"
+                                        + "policy|rules?|reply|respond|phone|compensat\\w*|dispute|settlement"), text))) {
             return english
                     ? "respond to reviews dispute settlement"
                     : "phan hoi danh gia khieu nai quyet toan";

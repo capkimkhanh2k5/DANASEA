@@ -1,5 +1,7 @@
 package com.danasea.backend.modules.ai;
 
+import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
+
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
 import com.danasea.backend.modules.ai.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
@@ -218,12 +220,12 @@ public class BookingConfirmationFlowTest {
     }
 
     @Test
-    @DisplayName("Tier 2 - B4.2: Card already CONFIRMED throws IllegalStateException")
-    void testRevalidateBooking_CardAlreadyConfirmed_ThrowsIllegalStateException() {
+    @DisplayName("Tier 2 - B4.2: Card already CONFIRMED throws AiStateConflictException")
+    void testRevalidateBooking_CardAlreadyConfirmed_ThrowsAiStateConflictException() {
         pendingCard.setStatus("CONFIRMED");
         when(cardStorePort.findById("card-pending-1")).thenReturn(Optional.of(pendingCard));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> {
+        AiStateConflictException ex = assertThrows(AiStateConflictException.class, () -> {
             confirmBookingUseCase.execute("card-pending-1", userId, sessionId);
         });
 
@@ -232,12 +234,12 @@ public class BookingConfirmationFlowTest {
     }
 
     @Test
-    @DisplayName("Tier 2 - B4.3: Card already CANCELLED throws IllegalStateException")
-    void testRevalidateBooking_CardAlreadyCancelled_ThrowsIllegalStateException() {
+    @DisplayName("Tier 2 - B4.3: Card already CANCELLED throws AiStateConflictException")
+    void testRevalidateBooking_CardAlreadyCancelled_ThrowsAiStateConflictException() {
         pendingCard.setStatus("CANCELLED");
         when(cardStorePort.findById("card-pending-1")).thenReturn(Optional.of(pendingCard));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> {
+        AiStateConflictException ex = assertThrows(AiStateConflictException.class, () -> {
             confirmBookingUseCase.execute("card-pending-1", userId, sessionId);
         });
 

@@ -244,7 +244,7 @@ class AiKnowledgeMigrationIntegrationTest {
         assertTrue(adapter.findApprovedDocument("customer-booking-check-in", "vi", KnowledgeAccessScope.guest()).isPresent());
 
         KnowledgeSearchResult privacySearch = adapter.search(new KnowledgeSearchQuery(
-                "capkhanh246@gmail.com thoi han luu tru 1 nam va xoa du lieu ca nhan",
+                "support@danasea.vn thoi han luu tru 1 nam va xoa du lieu ca nhan",
                 SupportedLanguage.VI,
                 KnowledgeAccessScope.guest(),
                 5));

@@ -17,6 +17,7 @@ import {
 } from '../components/admin/adminSidebarState';
 import { getPresetDateRange } from '../utils/analyticsDateRange';
 import type { AdminDatePreset, DateRange } from '../pages/admin/Dashboard/dashboardModel';
+import type { MonitorWindow } from '../types/adminAiMonitor';
 import '../components/admin/admin.css';
 import '../components/admin/adminInteractions.css';
 
@@ -52,6 +53,7 @@ export function AdminLayout() {
 
   const [preset, setPresetState] = useState<AdminDatePreset>('7d');
   const [range, setRange] = useState<DateRange>(() => getPresetDateRange('7d'));
+  const [aiMonitorWindow, setAiMonitorWindow] = useState<MonitorWindow>('7d');
 
   const setPreset = (nextPreset: AdminDatePreset) => {
     setPresetState(nextPreset);
@@ -376,10 +378,36 @@ export function AdminLayout() {
                     </button>
                   </div>
                 )}
+
+                {location.pathname === '/admin/ai-monitor' && (
+                  <div className="admin-time-segmented" role="group" aria-label="Kỳ giám sát AI">
+                    <button
+                      type="button"
+                      aria-pressed={aiMonitorWindow === '7d'}
+                      onClick={() => setAiMonitorWindow('7d')}
+                    >
+                      7 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={aiMonitorWindow === '30d'}
+                      onClick={() => setAiMonitorWindow('30d')}
+                    >
+                      30 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={aiMonitorWindow === '12m'}
+                      onClick={() => setAiMonitorWindow('12m')}
+                    >
+                      12 tháng
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </header>
-          <Outlet context={{ preset, range, setPreset, setCustomRange }} />
+          <Outlet context={{ preset, range, setPreset, setCustomRange, aiMonitorWindow, setAiMonitorWindow }} />
         </div>
       </div>
     </div>

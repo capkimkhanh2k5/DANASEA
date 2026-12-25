@@ -42,7 +42,14 @@ public final class CliProxyDto {
         }
     }
 
-    public record ChatResponse(List<Choice> choices) {
+    public record Usage(Integer prompt_tokens, Integer completion_tokens, Integer total_tokens) {
+    }
+
+    public record ChatResponse(List<Choice> choices, Usage usage) {
+        public ChatResponse(List<Choice> choices) {
+            this(choices, null);
+        }
+
         public record Choice(Message message, String finish_reason) {
             public Choice(Message message) { this(message, null); }
         }

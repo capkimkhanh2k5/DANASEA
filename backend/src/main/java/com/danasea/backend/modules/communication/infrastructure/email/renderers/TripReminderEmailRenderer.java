@@ -10,7 +10,10 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,12 +21,16 @@ import org.springframework.stereotype.Component;
 
 import com.danasea.backend.modules.account.infrastructure.persistence.repositories.JpaUserRepository;
 import com.danasea.backend.modules.booking.domain.models.Booking;
+import com.danasea.backend.modules.communication.application.email.EmailInlineAsset;
 import com.danasea.backend.modules.communication.application.email.RenderedEmail;
 import com.danasea.backend.modules.communication.application.email.ResolvedRecipient;
 import com.danasea.backend.modules.communication.application.email.TransactionalEmailRenderer;
 import com.danasea.backend.modules.communication.domain.exceptions.SupersededEmailException;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
+import com.danasea.backend.modules.communication.infrastructure.email.EmailInlineAssetHelper;
 import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailProperties;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailDesignTokens;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailTemplates;
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.email.repositories.JpaTransactionalEmailDeliveryRepository;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
@@ -182,11 +189,11 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
             );
         }
 
-        // 5. Build Content
+        // 5. Build Content (never regenerate QR here so existing ticket QR stays valid)
         SupportedLanguage language = SupportedLanguage.fromTag(recipient.locale()).orElse(SupportedLanguage.VI);
         ServiceJpaEntity service = serviceRepository.findById(slot.getServiceId()).orElse(null);
 
-        String serviceName = "Dịch vụ Danasea";
+        String serviceName = "DANASEA Service";
         if (service != null) {
             if (language == SupportedLanguage.EN && service.getNameEn() != null && !service.getNameEn().isBlank()) {
                 serviceName = service.getNameEn();
@@ -196,21 +203,36 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
         }
 
         String departureTimeStr = formatDeparture(slot.getDate(), slot.getStartTime());
-
-        // Contact Phone Resolution:
-        // Priority: 1) Slot contact (none currently) -> 2) Vendor public phone -> 3) Verified Danasea hotline -> 4) None
         String contactPhone = resolveContactPhone(service);
-
-        // Coordinates Resolution
         String coordinatesStr = resolveCoordinates(service);
-
-        // Meeting Point Resolution
         String meetingPointStr = resolveMeetingPoint(service);
+        String locationTitle = (service != null && service.getLocationName() != null && !service.getLocationName().isBlank())
+                ? service.getLocationName().trim()
+                : meetingPointStr;
+        String addressLine = (service != null && service.getAddress() != null && !service.getAddress().isBlank())
+                ? service.getAddress().trim()
+                : null;
+        Double lat = (service != null && service.getLatitude() != null) ? service.getLatitude().doubleValue() : null;
+        Double lng = (service != null && service.getLongitude() != null) ? service.getLongitude().doubleValue() : null;
 
         UUID primaryOrderId = customerSubOrders.getFirst().getMasterOrderId();
-        String orderUrl = properties.getPublicBaseUrl() + "/profile/orders?orderId=" + primaryOrderId;
+        String orderUrl = properties.normalizedPublicBaseUrl() + "/profile/orders?orderId=" + primaryOrderId;
 
-        return buildEmail(customerId, recipient, language, serviceName, departureTimeStr, meetingPointStr, coordinatesStr, contactPhone, orderUrl);
+        return buildEmail(
+                customerId,
+                recipient,
+                language,
+                serviceName,
+                departureTimeStr,
+                meetingPointStr,
+                locationTitle,
+                addressLine,
+                lat,
+                lng,
+                coordinatesStr,
+                contactPhone,
+                orderUrl
+        );
     }
 
     private String resolveContactPhone(ServiceJpaEntity service) {
@@ -260,6 +282,10 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
             String serviceName,
             String departureTimeStr,
             String meetingPointStr,
+            String locationTitle,
+            String addressLine,
+            Double lat,
+            Double lng,
             String coordinatesStr,
             String contactPhone,
             String orderUrl
@@ -297,33 +323,44 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
         sb.append(messages.get("email.trip_reminder_24h.cta", language, orderUrl)).append("\n\n");
         sb.append(messages.get("email.common.footer", language));
 
-        String textBody = sb.toString();
-        String htmlSource = textBody;
-        if (coordinatesStr != null) {
-            String[] parts = coordinatesStr.split(", ");
-            String rawCoordLine = messages.get("email.trip_reminder_24h.label.coordinates", language, parts[0], parts[1]);
-            String mapsUrl = TransactionalEmailHtmlLayout.buildGoogleMapsUrl(null, null, coordinatesStr);
-            String mapLine = (language == SupportedLanguage.EN ? "- Google Maps: " : "- Chỉ đường bản đồ: ") + mapsUrl;
-            htmlSource = htmlSource.replace(rawCoordLine, mapLine);
+        Map<String, EmailInlineAsset> inlineAssets = new LinkedHashMap<>();
+        String mapCid = null;
+        Optional<EmailInlineAsset> mapAsset = EmailInlineAssetHelper.resolveMapAssetIfAvailable(lat, lng);
+        if (mapAsset.isPresent()) {
+            mapCid = mapAsset.get().contentId();
+            inlineAssets.put(mapCid, mapAsset.get());
         }
-        String badgeLabel = language == SupportedLanguage.EN ? "24h Trip Reminder" : "Nhắc lịch khởi hành";
-        String ctaLabel = language == SupportedLanguage.EN ? "View Ticket & Meeting Point" : "Xem vé & Điểm hẹn trên DANASEA";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                badgeLabel,
-                TransactionalEmailHtmlLayout.Theme.OCEAN,
-                htmlSource,
-                ctaLabel,
-                orderUrl,
-                properties.getSupportPhone(),
-                language
+
+        String mapsUrl = EmailDesignTokens.buildGoogleMapsUrl(
+                lat, lng,
+                meetingPointStr != null ? meetingPointStr : (coordinatesStr != null ? coordinatesStr : null)
+        );
+
+        String htmlBody = EmailTemplates.tripReminder24h(
+                new EmailTemplates.TripReminderView(
+                        subject,
+                        greetingName,
+                        serviceName,
+                        departureTimeStr,
+                        locationTitle,
+                        addressLine,
+                        coordinatesStr,
+                        mapsUrl,
+                        mapCid,
+                        contactPhone,
+                        orderUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        language
+                )
         );
 
         return RenderedEmail.builder()
                 .to(recipient.email())
                 .subject(subject)
-                .textBody(textBody)
+                .textBody(sb.toString())
                 .htmlBody(htmlBody)
+                .inlineAssets(inlineAssets)
                 .build();
     }
 
@@ -335,7 +372,6 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
     }
 
     private UUID extractSlotId(String businessKey) {
-        // format: slot:<slotId>:start:<instant-utc>:24h
         try {
             String[] parts = businessKey.split(":");
             return UUID.fromString(parts[1]);
@@ -345,7 +381,6 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
     }
 
     private Instant extractDepartureInstant(String businessKey) {
-        // format: slot:<slotId>:start:<instant-utc>:24h
         try {
             int startIdx = businessKey.indexOf(":start:") + 7;
             int endIdx = businessKey.lastIndexOf(":24h");
@@ -357,7 +392,6 @@ public class TripReminderEmailRenderer implements TransactionalEmailRenderer {
     }
 
     private UUID extractCustomerId(String recipientKey) {
-        // format: USER:<customerId>
         try {
             if (recipientKey.startsWith("USER:")) {
                 return UUID.fromString(recipientKey.substring(5));

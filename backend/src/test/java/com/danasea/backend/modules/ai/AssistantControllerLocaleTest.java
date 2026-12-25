@@ -51,8 +51,8 @@ class AssistantControllerLocaleTest {
         conversation.setId(conversationId);
         conversation.setLocale("vi");
         when(rateLimiter.isAllowed(null, "127.0.0.1", TrustTier.UNVERIFIED)).thenReturn(true);
-        when(chatHistoryService.getOrCreateConversation(eq(conversationId), eq(null), any()))
-                .thenReturn(conversation);
+        when(chatHistoryService.getOrCreateConversationWithGuestAuth(eq(conversationId), eq(null), any(), any()))
+                .thenReturn(new ChatHistoryService.GuestConversationResult(conversation, null, false));
 
         LlmResponse enResponse = new LlmResponse();
         enResponse.setContent("Hello! How can I help?");

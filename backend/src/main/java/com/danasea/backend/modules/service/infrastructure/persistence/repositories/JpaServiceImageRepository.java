@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.service.infrastructure.persistence.repositories;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public interface JpaServiceImageRepository extends JpaRepository<ServiceImageJpa
     List<ServiceImageJpaEntity> findByServiceId(UUID serviceId);
 
     List<ServiceImageJpaEntity> findByServiceIdOrderBySortOrderAsc(UUID serviceId);
+
+    List<ServiceImageJpaEntity> findByServiceIdInOrderByServiceIdAscSortOrderAsc(Collection<UUID> serviceIds);
 
     void deleteByServiceId(UUID serviceId);
 

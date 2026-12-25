@@ -1,13 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, AlertTriangle, RefreshCw, XCircle, ChevronDown } from 'lucide-react';
+import {
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  XCircle,
+  ChevronDown,
+  Compass,
+  Clock,
+  Star,
+  ChevronRight,
+} from 'lucide-react';
 import {
   aiService,
   type AssistantAction,
   type AssistantCard,
   type BookingConfirmOutcome,
 } from '../../services/aiService';
-import { extractCustomerKnowledgeGroups, summarizeAssistantCard } from './assistantCardSummary';
+import {
+  extractCustomerKnowledgeGroups,
+  extractServiceCards,
+  summarizeAssistantCard,
+} from './assistantCardSummary';
 import { useAiModalStore } from '../../store/useAiModalStore';
 import {
   checkoutPathForHold,
@@ -50,6 +64,27 @@ const extractApiError = (err: unknown, language: 'vi' | 'en') => {
   return (
     e.response?.data?.message ||
     (language === 'en' ? 'Action failed. Please try again.' : 'Thao tác chưa hoàn tất. Vui lòng thử lại.')
+  );
+};
+
+const ServiceThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = Boolean(src && failedSrc !== src);
+
+  return (
+    <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 border border-slate-200/70 bg-[#eff4f5] flex items-center justify-center">
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          className="w-full h-full object-cover"
+          onError={() => setFailedSrc(src ?? null)}
+        />
+      ) : (
+        <Compass className="w-5 h-5 text-[#00646f]/70" />
+      )}
+    </div>
   );
 };
 
@@ -130,7 +165,7 @@ const BookingHoldResult: React.FC<{
         checkoutPath && (
           <Link
             to={checkoutPath}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00646f] hover:bg-[#087f8c] text-white font-semibold text-[11px] transition-colors"
           >
             <span>{isEn ? 'Proceed to payment →' : 'Tiến hành thanh toán →'}</span>
           </Link>
@@ -200,6 +235,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
     <>
       {regularCards.map((card) => {
         const summary = summarizeAssistantCard(card, language);
+        const serviceCards = extractServiceCards(card, language);
         const confirmAction = card.actions?.find((a) => a.type === 'CONFIRM_BOOKING');
         const targetCardId = String(confirmAction?.parameters?.cardId || card.facts?.cardId || '');
         const outcomeKey = targetCardId || card.id;
@@ -215,34 +251,99 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
             ? (card.facts.orders as Array<{ index?: number; id?: string; orderCode?: string }>)
             : [];
 
-        if (!summary && !confirmAction && !acceptAction && !rejectAction) return null;
+        if (!summary && serviceCards.length === 0 && !confirmAction && !acceptAction && !rejectAction) return null;
 
         const outcome = state?.bookingOutcome ?? cardOutcomes[outcomeKey] ?? card.confirmationOutcome;
         const replacedCardId = outcome?.status === 'alternative_needed' ? outcome.newCard?.id : undefined;
 
         return (
           <section key={card.id} className="mt-2.5 border-t border-slate-200 pt-2.5 space-y-2 text-xs">
-            {summary && (
+            {serviceCards.length > 0 ? (
               <>
-                <p className="font-semibold text-slate-900">{summary.title}</p>
-                <dl className="space-y-1">
-                  {summary.rows.map((row, index) => (
-                    <div key={index} className="flex flex-wrap items-baseline justify-between gap-2">
-                      <dt className="text-slate-600">
-                        {row.href ? (
-                          <Link className="text-sky-800 underline font-medium" to={row.href}>
-                            {row.label}
-                          </Link>
-                        ) : (
-                          row.label
+                <p className="text-[11px] font-semibold text-[#3e494a]">
+                  {summary?.title || (isEn ? 'Services' : 'Dịch vụ')}
+                </p>
+                <div className="space-y-2">
+                  {serviceCards.map((item) => {
+                    const cardContent = (
+                      <>
+                        <ServiceThumbnail src={item.imageUrl} alt={item.name} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12.5px] font-semibold text-[#171d1e] group-hover:text-[#00646f] leading-snug line-clamp-2 transition-colors">
+                            {item.name}
+                          </p>
+                          {item.priceText && (
+                            <div className="mt-1 flex items-baseline gap-1">
+                              <span className="text-[12px] font-bold text-[#00646f] tabular-nums">
+                                {item.priceText}
+                              </span>
+                              {item.priceSuffix && (
+                                <span className="text-[10.5px] text-[#3e494a]">{item.priceSuffix}</span>
+                              )}
+                            </div>
+                          )}
+                          {(item.ratingText || item.durationText) && (
+                            <div className="mt-0.5 flex items-center gap-2.5 text-[11px] text-[#3e494a] tabular-nums">
+                              {item.ratingText && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                                  <span>{item.ratingText}</span>
+                                </span>
+                              )}
+                              {item.durationText && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>{item.durationText}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {item.href && (
+                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#00646f] group-hover:translate-x-0.5 transition-all shrink-0" />
                         )}
-                      </dt>
-                      {row.value ? <dd className="font-medium text-slate-900 text-right">{row.value}</dd> : null}
-                    </div>
-                  ))}
-                </dl>
-                {summary.note ? <p className="text-[11px] text-slate-600">{summary.note}</p> : null}
+                      </>
+                    );
+
+                    const cardClasses =
+                      'group flex items-center gap-2.5 p-2 rounded-xl border border-slate-200/85 bg-[#f5fafb]/80 hover:bg-white hover:border-[#00646f]/40 hover:shadow-xs transition-all no-underline';
+
+                    return item.href ? (
+                      <Link key={item.id} to={item.href} className={cardClasses}>
+                        {cardContent}
+                      </Link>
+                    ) : (
+                      <div key={item.id} className={cardClasses}>
+                        {cardContent}
+                      </div>
+                    );
+                  })}
+                </div>
+                {summary?.note ? <p className="text-[11px] text-slate-600">{summary.note}</p> : null}
               </>
+            ) : (
+              summary && (
+                <>
+                  <p className="font-semibold text-slate-900">{summary.title}</p>
+                  <dl className="space-y-1">
+                    {summary.rows.map((row, index) => (
+                      <div key={index} className="flex flex-wrap items-baseline justify-between gap-2">
+                        <dt className="text-slate-600">
+                          {row.href ? (
+                            <Link className="text-[#00646f] hover:text-[#087f8c] underline font-medium" to={row.href}>
+                              {row.label}
+                            </Link>
+                          ) : (
+                            row.label
+                          )}
+                        </dt>
+                        {row.value ? <dd className="font-medium text-slate-900 text-right">{row.value}</dd> : null}
+                      </div>
+                    ))}
+                  </dl>
+                  {summary.note ? <p className="text-[11px] text-slate-600">{summary.note}</p> : null}
+                </>
+              )
             )}
 
             {/* U35 / U36 / U37 Interactive Booking Confirmation Flow */}
@@ -253,7 +354,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                 onClick={() =>
                   handleConfirmBooking(outcomeKey, targetCardId)
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[11px] disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00646f] hover:bg-[#087f8c] text-white font-semibold text-[11px] disabled:opacity-50 cursor-pointer transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>
@@ -435,7 +536,7 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                   key={pill.key}
                   to={pill.href}
                   title={pill.title}
-                  className="inline-block max-w-[260px] truncate align-middle rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-800 transition-colors"
+                  className="inline-block max-w-[260px] truncate align-middle rounded-full bg-[#eff4f5] hover:bg-[#e4e9ea] border border-[#00646f]/20 px-2 py-0.5 text-[11px] font-medium text-[#00646f] transition-colors"
                 >
                   {pill.label}
                 </Link>

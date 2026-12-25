@@ -18,12 +18,13 @@ public class AssistantAuditLogService {
     @Transactional
     public void logToolCall(UUID conversationId, UUID userId, String toolName, String requestPayload, String responsePayload) {
         String safePayload = SensitiveIdentitySanitizer.sanitizeForStorage(requestPayload);
+        String safeResponse = SensitiveIdentitySanitizer.sanitizeForStorage(responsePayload);
         AssistantAuditLogJpaEntity log = AssistantAuditLogJpaEntity.builder()
                 .conversationId(conversationId)
                 .userId(userId)
                 .toolName(toolName)
                 .requestPayload(safePayload)
-                .responsePayload(responsePayload)
+                .responsePayload(safeResponse)
                 .executedAt(OffsetDateTime.now())
                 .build();
         auditLogRepository.save(log);
@@ -32,12 +33,13 @@ public class AssistantAuditLogService {
     @Transactional
     public void logChatAction(UUID conversationId, UUID userId, String requestMessage, String responseMessage, String keyMasked) {
         String safeMessage = SensitiveIdentitySanitizer.sanitizeForStorage(requestMessage);
+        String safeResponse = SensitiveIdentitySanitizer.sanitizeForStorage(responseMessage);
         AssistantAuditLogJpaEntity log = AssistantAuditLogJpaEntity.builder()
                 .conversationId(conversationId)
                 .userId(userId)
                 .toolName("chat")
                 .requestPayload(safeMessage)
-                .responsePayload(responseMessage)
+                .responsePayload(safeResponse)
                 .executedAt(OffsetDateTime.now())
                 .keyMasked(keyMasked)
                 .build();

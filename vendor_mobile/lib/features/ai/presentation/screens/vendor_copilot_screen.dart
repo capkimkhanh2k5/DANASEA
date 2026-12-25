@@ -1271,6 +1271,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     List<VendorCopilotRefundModel> allRefunds = [];
     bool loadingRefunds = isRefund;
     bool refundFetchStarted = false;
+    bool refundFailed = false;
     bool sheetDisposed = false;
     showModalBottomSheet(
       context: context,
@@ -1281,15 +1282,18 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
           builder: (ctx, setSheetState) {
             if (isRefund && !refundFetchStarted) {
               refundFetchStarted = true;
-              _aiRepo.getCopilotRefunds(limit: 50).then((items) {
-                if (sheetDisposed) return;
+              _aiRepo.getCopilotRefunds(limit: VendorRefundRepository.historyLimit).then((items) {
+                if (sheetDisposed || !ctx.mounted) return;
                 setSheetState(() {
                   allRefunds = items;
                   loadingRefunds = false;
                 });
               }).catchError((_) {
-                if (sheetDisposed) return;
-                setSheetState(() => loadingRefunds = false);
+                if (sheetDisposed || !ctx.mounted) return;
+                setSheetState(() {
+                  loadingRefunds = false;
+                  refundFailed = true;
+                });
               });
             }
             final query = searchCtrl.text.trim().toLowerCase();
@@ -1474,16 +1478,27 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                   ),
                   const SizedBox(height: 8),
 
+                  if (isRefund && allRefunds.length >= VendorRefundRepository.historyLimit)
+                    const Text('Chỉ tìm trong 100 khoản hoàn gần nhất.'),
                   // List items
                   Expanded(
                     child: activeTab == 2
                         ? (loadingRefunds
                             ? const Center(child: CircularProgressIndicator())
+                            : refundFailed
+                                ? Center(child: TextButton(
+                                    onPressed: () => setSheetState(() {
+                                      refundFailed = false;
+                                      loadingRefunds = true;
+                                      refundFetchStarted = false;
+                                    }),
+                                    child: const Text('Không tải được hoàn tiền. Thử lại'),
+                                  ))
                             : refunds.isEmpty
-                                ? const Center(
+                                ? Center(
                                     child: Text(
-                                      'Không có yêu cầu hoàn tiền nào',
-                                      style: TextStyle(fontSize: 13, color: AppColors.tertiary),
+                                      query.isEmpty ? 'Không có yêu cầu hoàn tiền nào' : 'Không tìm thấy khoản hoàn phù hợp.',
+                                      style: const TextStyle(fontSize: 13, color: AppColors.tertiary),
                                     ),
                                   )
                                 : ListView.separated(

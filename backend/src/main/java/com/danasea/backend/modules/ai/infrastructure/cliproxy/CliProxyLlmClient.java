@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.infrastructure.cliproxy;
 
+import com.danasea.backend.configs.properties.HttpClientProperties;
 import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
 import com.danasea.backend.modules.ai.domain.models.AiMessage;
@@ -8,6 +9,7 @@ import com.danasea.backend.modules.ai.domain.models.ToolCall;
 import com.danasea.backend.modules.ai.domain.services.AIToolRegistry;
 import com.danasea.backend.modules.ai.domain.services.SystemPromptBuilder;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.configs.CliProxyProperties;
+import com.danasea.backend.modules.ai.infrastructure.observability.AiTelemetryTracker;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.infrastructure.http.HttpRequestDeadline;
@@ -16,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -33,6 +36,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -60,6 +64,7 @@ public class CliProxyLlmClient implements LlmClientPort {
 
     private SystemPromptBuilder systemPromptBuilder = new SystemPromptBuilder();
     private LocalizedMessageService localizedMessages = LocalizedMessageService.standalone();
+    private AiTelemetryTracker telemetryTracker;
 
     @Autowired
     void configureI18n(SystemPromptBuilder systemPromptBuilder, LocalizedMessageService messages) {
@@ -67,14 +72,30 @@ public class CliProxyLlmClient implements LlmClientPort {
         this.localizedMessages = messages;
     }
 
-    @Autowired
+    @Autowired(required = false)
+    public void setTelemetryTracker(AiTelemetryTracker telemetryTracker) {
+        this.telemetryTracker = telemetryTracker;
+    }
+
     public CliProxyLlmClient(
             RestClient.Builder restClientBuilder,
             AIToolRegistry aiToolRegistry,
             CliProxyProperties properties
     ) {
+        this(restClientBuilder, aiToolRegistry, properties, null);
+    }
+
+    @Autowired
+    public CliProxyLlmClient(
+            RestClient.Builder restClientBuilder,
+            AIToolRegistry aiToolRegistry,
+            CliProxyProperties properties,
+            ObjectProvider<HttpClientProperties> httpPropertiesProvider
+    ) {
+        HttpClientProperties httpProperties = httpPropertiesProvider != null ? httpPropertiesProvider.getIfAvailable() : null;
+        Duration connectTimeout = httpProperties != null ? httpProperties.connectTimeout() : DEFAULT_CONNECT_TIMEOUT;
         var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(DEFAULT_CONNECT_TIMEOUT).build());
+                .connectTimeout(connectTimeout).build());
         requestFactory.setReadTimeout(AiExecutionBudget.LLM_REQUEST_TIMEOUT);
 
         String baseUrl = properties != null ? properties.sanitizedBaseUrl() : "";
@@ -176,13 +197,20 @@ public class CliProxyLlmClient implements LlmClientPort {
     ) {
         try {
             log.info("Attempting primary CLI Proxy model: {}", defaultModel);
-            return callModel(messages, defaultModel, reasoningEffort, promptLanguage, systemPrompt, explicitTools);
+            return callModel(messages, defaultModel, reasoningEffort, promptLanguage, systemPrompt, explicitTools, false);
         } catch (Exception ex) {
+            if (ex instanceof CliProxyException cpe && !cpe.isRetryableOnFallback()) {
+                throw cpe;
+            }
+            if (fallbackModel == null || fallbackModel.isBlank() || fallbackModel.equals(defaultModel)) {
+                throw ex instanceof CliProxyException cpe ? cpe
+                        : new CliProxyException("CLI Proxy primary model failed", ex);
+            }
             if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
             log.warn("CLI Proxy primary model {} failed ({}). Attempting secondary model {}",
                     defaultModel, ex.getClass().getSimpleName(), fallbackModel);
             try {
-                return callModel(messages, fallbackModel, fallbackReasoningEffort, promptLanguage, systemPrompt, explicitTools);
+                return callModel(messages, fallbackModel, fallbackReasoningEffort, promptLanguage, systemPrompt, explicitTools, true);
             } catch (Exception fallbackEx) {
                 if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(promptLanguage);
                 log.error("CLI Proxy secondary model {} also failed: {}", fallbackModel, fallbackEx.getClass().getSimpleName());
@@ -200,7 +228,8 @@ public class CliProxyLlmClient implements LlmClientPort {
             String effort,
             SupportedLanguage language,
             String systemPrompt,
-            List<Map<String, Object>> explicitTools
+            List<Map<String, Object>> explicitTools,
+            boolean fallback
     ) {
         if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(language);
         if (model == null || model.isBlank()) {
@@ -265,15 +294,23 @@ public class CliProxyLlmClient implements LlmClientPort {
             int recoveryOutput = Math.min(8192, Math.max(64, request.max_tokens() / 4));
             if (!model.toLowerCase(Locale.ROOT).startsWith("gemini-") && recoveryOutput < request.max_tokens()) {
                 var recovery = new CliProxyDto.ChatRequest(model, request.messages(), request.tools(), effort, recoveryOutput);
-                return callPreparedModel(contextWindow.prepare(recovery), model, language);
+                return callPreparedModel(contextWindow.prepare(recovery), model, language, fallback);
             }
             throw exception;
         }
-        return callPreparedModel(prepared, model, language);
+        return callPreparedModel(prepared, model, language, fallback);
     }
 
-    private LlmResponse callPreparedModel(CliProxyContextWindow.Prepared prepared, String model, SupportedLanguage language) {
+    private LlmResponse callPreparedModel(
+            CliProxyContextWindow.Prepared prepared,
+            String model,
+            SupportedLanguage language,
+            boolean fallback
+    ) {
         if (!AiExecutionBudget.hasTimeFor(Duration.ofMillis(10))) return partial(language);
+        long startedNs = System.nanoTime();
+        String telemetryRoute = prepared.request().tools() != null && !prepared.request().tools().isEmpty()
+                ? "llm_tools" : "llm_text";
 
         try {
             CliProxyDto.ChatResponse response = HttpRequestDeadline.execute(AiExecutionBudget.LLM_REQUEST_TIMEOUT, () -> restClient.post()
@@ -282,13 +319,20 @@ public class CliProxyLlmClient implements LlmClientPort {
                     .body(prepared.request())
                     .retrieve()
                     .body(CliProxyDto.ChatResponse.class));
+            long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs));
 
             if (response == null || response.choices() == null || response.choices().isEmpty()) {
+                recordUsageAndTelemetry(telemetryRoute, model, fallback, "ERROR", latencyMs, null, "EMPTY_CHOICES");
                 throw new CliProxyException("CLI Proxy returned empty choices for model " + model);
             }
 
+            CliProxyDto.Usage usage = response.usage();
             var choice = response.choices().get(0);
-            if ("length".equals(choice.finish_reason())) return partial(language);
+            if ("length".equals(choice.finish_reason())) {
+                recordUsageAndTelemetry(telemetryRoute, model, fallback, "PARTIAL", latencyMs, usage, "LENGTH");
+                return partial(language);
+            }
+            recordUsageAndTelemetry(telemetryRoute, model, fallback, fallback ? "FALLBACK" : "SUCCESS", latencyMs, usage, null);
             CliProxyDto.Message msg = choice.message();
             LlmResponse llmResponse = new LlmResponse();
             llmResponse.setContent(msg.content());
@@ -319,11 +363,38 @@ public class CliProxyLlmClient implements LlmClientPort {
 
             return llmResponse;
         } catch (ResourceAccessException ex) {
+            long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs));
+            recordUsageAndTelemetry(telemetryRoute, model, fallback, "ERROR", latencyMs, null, "TIMEOUT");
             log.warn("CLI Proxy request timed out within shared request budget for model {}", model);
             throw new CliProxyException("CLI Proxy timeout for model " + model);
         } catch (RestClientResponseException ex) {
-            log.warn("CLI Proxy API returned HTTP {} for model {}", ex.getStatusCode().value(), model);
-            throw new CliProxyException("CLI Proxy HTTP " + ex.getStatusCode().value() + " for model " + model);
+            long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs));
+            int code = ex.getStatusCode().value();
+            boolean retryable = !(code == 400 || code == 401 || code == 403 || code == 422);
+            recordUsageAndTelemetry(telemetryRoute, model, fallback, "ERROR", latencyMs, null, "HTTP_" + code);
+            log.warn("CLI Proxy API returned HTTP {} for model {}", code, model);
+            throw new CliProxyException("CLI Proxy HTTP " + code + " for model " + model, retryable);
+        }
+    }
+
+    private void recordUsageAndTelemetry(
+            String route,
+            String model,
+            boolean fallback,
+            String status,
+            long latencyMs,
+            CliProxyDto.Usage usage,
+            String errorCode
+    ) {
+        int promptTokens = usage != null && usage.prompt_tokens() != null ? usage.prompt_tokens() : 0;
+        int completionTokens = usage != null && usage.completion_tokens() != null ? usage.completion_tokens() : 0;
+        int totalTokens = usage != null && usage.total_tokens() != null
+                ? usage.total_tokens() : (promptTokens + completionTokens);
+        log.info("AI_LLM_USAGE model={} fallback={} status={} promptTokens={} completionTokens={} totalTokens={} latencyMs={}",
+                model, fallback, status, promptTokens, completionTokens, totalTokens, latencyMs);
+        if (telemetryTracker != null) {
+            telemetryTracker.record(route, "llm", model, status, latencyMs,
+                    promptTokens, completionTokens, totalTokens, errorCode);
         }
     }
 

@@ -1,3 +1,5 @@
+import type { MonitorWindow } from '../../../types/adminAiMonitor';
+
 export interface DateRange { from: string; to: string }
 export type AdminDatePreset = '7d' | '30d' | '90d' | 'custom';
 
@@ -6,6 +8,8 @@ export interface AdminOutletContext {
   range: DateRange;
   setPreset: (preset: AdminDatePreset) => void;
   setCustomRange: (range: DateRange) => void;
+  aiMonitorWindow?: MonitorWindow;
+  setAiMonitorWindow?: (window: MonitorWindow) => void;
 }
 
 export interface BookingMetric {

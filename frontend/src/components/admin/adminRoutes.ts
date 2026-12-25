@@ -1,4 +1,4 @@
-import { BarChart3, Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Zap } from 'lucide-react';
+import { Activity, BarChart3, Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Zap } from 'lucide-react';
 
 export const adminNavigation = [
   {
@@ -32,6 +32,7 @@ export const adminNavigation = [
   },
   {
     id: 'system', label: 'Hệ thống', icon: Settings2, items: [
+      { to: '/admin/ai-monitor', label: 'Giám sát hệ thống AI', pageTitle: 'Giám sát hệ thống AI', icon: Activity },
       { to: '/admin/settings', label: 'Cấu hình hoa hồng', pageTitle: 'Cấu hình hoa hồng', icon: Settings2 },
       { to: '/admin/logs', label: 'Nhật ký hệ thống', pageTitle: 'Nhật ký hệ thống', icon: ScrollText },
     ]

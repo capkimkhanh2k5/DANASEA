@@ -82,102 +82,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   List<_StreetSuggestion> _addressSuggestions = [];
   final MapController _previewMapController = MapController();
 
-  static const Map<String, ({double lat, double lng, List<String> wards})>
-      _daNangRegions = {
-    'Sơn Trà': (
-      lat: 16.0860,
-      lng: 108.2480,
-      wards: [
-        'Phước Mỹ',
-        'An Hải Bắc',
-        'An Hải Tây',
-        'An Hải Đông',
-        'Mân Thái',
-        'Nại Hiên Đông',
-        'Thọ Quang',
-      ],
-    ),
-    'Ngũ Hành Sơn': (
-      lat: 16.0025,
-      lng: 108.2520,
-      wards: ['Mỹ An', 'Khuê Mỹ', 'Hòa Hải', 'Hòa Quý'],
-    ),
-    'Hải Châu': (
-      lat: 16.0678,
-      lng: 108.2208,
-      wards: [
-        'Thạch Thang',
-        'Hải Châu I',
-        'Hải Châu II',
-        'Phước Ninh',
-        'Thuận Phước',
-        'Thanh Bình',
-        'Bình Hiên',
-        'Bình Thuận',
-        'Hòa Thuận Đông',
-        'Hòa Thuận Tây',
-        'Nam Dương',
-        'Hòa Cường Bắc',
-        'Hòa Cường Nam',
-      ],
-    ),
-    'Thanh Khê': (
-      lat: 16.0650,
-      lng: 108.1870,
-      wards: [
-        'Tam Thuận',
-        'Thanh Khê Tây',
-        'Thanh Khê Đông',
-        'Xuân Hà',
-        'Tân Chính',
-        'Chính Gián',
-        'Thạc Gián',
-        'Vĩnh Trung',
-        'An Khê',
-        'Hòa Khê',
-      ],
-    ),
-    'Liên Chiểu': (
-      lat: 16.0880,
-      lng: 108.1450,
-      wards: [
-        'Hòa Hiệp Bắc',
-        'Hòa Hiệp Nam',
-        'Hòa Khánh Bắc',
-        'Hòa Khánh Nam',
-        'Hòa Minh',
-      ],
-    ),
-    'Cẩm Lệ': (
-      lat: 16.0130,
-      lng: 108.1980,
-      wards: [
-        'Khuê Trung',
-        'Hòa Thọ Đông',
-        'Hòa Thọ Tây',
-        'Hòa An',
-        'Hòa Phát',
-        'Hòa Xuân',
-      ],
-    ),
-    'Hòa Vang': (
-      lat: 16.0100,
-      lng: 108.1100,
-      wards: [
-        'Hòa Bắc',
-        'Hòa Liên',
-        'Hòa Ninh',
-        'Hòa Sơn',
-        'Hòa Nhơn',
-        'Hòa Phú',
-        'Hòa Phong',
-        'Hòa Châu',
-        'Hòa Tiến',
-        'Hòa Phước',
-        'Hòa Khương',
-      ],
-    ),
-  };
+
   bool _showEnglishName = false;
   bool _isAutoSlug = true;
 
@@ -204,7 +109,8 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
 
 
-  String _category = 'WATER_SPORTS';
+  String _category = '';
+  bool _loadingCategories = true;
 
   String _descTab = 'vi';
 
@@ -1031,43 +937,15 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
 
 
-  String _normalizeCategory(String cat) {
-
-    switch (cat) {
-
-      case 'cat-001':
-
-      case 'WATER_SPORTS':
-
-        return 'WATER_SPORTS';
-
-      case 'cat-002':
-
-      case 'DIVING':
-
-        return 'DIVING';
-
-      case 'cat-003':
-
-      case 'SURFING':
-
-        return 'SURFING';
-
-      case 'cat-004':
-
-      case 'BOAT_CRUISE':
-
-        return 'BOAT_CRUISE';
-
-      default:
-
-        return 'WATER_SPORTS';
-
+  Future<void> _loadCategories() async {
+    try {
+      await VendorServiceRepository().getCategories();
+    } catch (_) {
+      if (mounted) ToastNotification.showError(context, 'Không tải được danh mục.');
+    } finally {
+      if (mounted) setState(() => _loadingCategories = false);
     }
-
   }
-
-
 
   @override
 
@@ -1093,17 +971,12 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       _meetingPointAddressController.text = s.meetingPointAddress;
       _latController.text = s.latitude.toString();
       _lngController.text = s.longitude.toString();
-      _category = _normalizeCategory(s.category);
+      _category = s.categoryId;
       _images = List.from(s.images);
       _serverServiceId = s.serviceId;
       _loadServerOptionsAndImages(s.serviceId);
-    } else {
-      if (_db.categories.isEmpty) {
-        VendorServiceRepository().getCategories().then((_) {
-          if (mounted) setState(() {});
-        });
-      }
     }
+    _loadCategories();
 
     _nameViController.addListener(() {
       if (_isAutoSlug) {
@@ -1157,31 +1030,11 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
 
   String _resolveCategoryUuid() {
-    if (_isValidUuid(widget.service?.categoryId)) {
-      return widget.service!.categoryId;
-    }
-    if (_isValidUuid(_category)) {
-      return _category;
-    }
-    if (_db.categories.isNotEmpty) {
-      return _db.categories.first.id;
+    if (!_isValidUuid(_category) ||
+        !_db.categories.any((item) => item.id == _category)) {
+      throw Exception('Vui lòng chọn danh mục dịch vụ.');
     }
     return _category;
-  }
-
-  (double, double) _resolveFallbackCoordinates(
-    String address,
-    String locationName,
-  ) {
-    final text = '$address $locationName'.toLowerCase();
-    for (final entry in _daNangRegions.entries) {
-      if (text.contains(entry.key.toLowerCase())) {
-        return (entry.value.lat, entry.value.lng);
-      }
-    }
-    if (text.contains('mỹ khê')) return (16.0598, 108.2465);
-    if (text.contains('non nước')) return (16.0025, 108.2690);
-    return (16.0598, 108.2465);
   }
 
   String _composeFullAddress() {
@@ -1229,7 +1082,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       _isGeocoding = false;
       _geocodeStatus = null;
       if (text.length >= 3 && _geoapifyKey.isEmpty) {
-        _geocodeStatus = 'Chưa cấu hình Geoapify. Bạn có thể nhập địa chỉ thủ công.';
+        _geocodeStatus = 'Chưa cấu hình Geoapify. Nhập địa chỉ rồi chọn điểm đón trên bản đồ.';
       }
     });
     if (cached != null || text.length < 3 || _geoapifyKey.isEmpty) return;
@@ -1290,7 +1143,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       }
     } catch (_) {
       if (revision == _addressRevision) suggestions.addAll(_addressSuggestions);
-      status = 'Không tải được gợi ý. Bạn có thể nhập địa chỉ thủ công.';
+      status = 'Không tải được gợi ý. Nhập địa chỉ rồi chọn điểm đón trên bản đồ.';
     }
     if (!mounted || revision != _addressRevision) return;
     setState(() {
@@ -1370,9 +1223,14 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     final parsedCapacity = int.tryParse(_capacityController.text.trim());
     final address = _composeFullAddress();
     final locationName = _meetingPointNameController.text.trim();
-    final fallback = _resolveFallbackCoordinates(address, locationName);
-    final parsedLat = double.tryParse(_latController.text.trim()) ?? fallback.$1;
-    final parsedLng = double.tryParse(_lngController.text.trim()) ?? fallback.$2;
+    final parsedLat = double.tryParse(_latController.text.trim());
+    final parsedLng = double.tryParse(_lngController.text.trim());
+    if (parsedLat == null || parsedLng == null ||
+        !parsedLat.isFinite || !parsedLng.isFinite ||
+        parsedLat.abs() > 90 || parsedLng.abs() > 180 ||
+        (parsedLat == 0 && parsedLng == 0)) {
+      throw const FormatException('Chọn điểm đón trên bản đồ hoặc từ gợi ý địa chỉ.');
+    }
 
     if (parsedPrice == null ||
         parsedDuration == null ||
@@ -1391,7 +1249,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       price: parsedPrice,
       durationMinutes: parsedDuration,
       capacityPerSlot: parsedCapacity,
-      locationName: _meetingPointNameController.text.trim(),
+      locationName: locationName,
       address: address,
       latitude: parsedLat,
       longitude: parsedLng,
@@ -1673,24 +1531,32 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                         child: DropdownButton<String>(
 
-                          value: _category,
-
+                          value: _db.categories.any((c) => c.id == _category)
+                              ? _category : null,
+                          hint: const LocalizedText('Chọn danh mục'),
+                          disabledHint: _loadingCategories
+                              ? const LocalizedText('Đang tải danh mục...')
+                              : TextButton(
+                                  onPressed: () {
+                                    setState(() => _loadingCategories = true);
+                                    _loadCategories();
+                                  },
+                                  child: const LocalizedText('Tải lại danh mục'),
+                                ),
                           isExpanded: true,
-
                           icon: const Icon(Icons.arrow_drop_down, color: AppColors.secondary),
-
-                          items: const [
-
-                            DropdownMenuItem(value: 'WATER_SPORTS', child: LocalizedText('Chèo SUP & Kayak', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500))),
-
-                            DropdownMenuItem(value: 'DIVING', child: LocalizedText('Lặn ngắm san hô & Đi bộ dưới biển', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500))),
-
-                            DropdownMenuItem(value: 'SURFING', child: LocalizedText('Lướt ván diều & Lướt sóng', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500))),
-
-                            DropdownMenuItem(value: 'BOAT_CRUISE', child: LocalizedText('Cano lướt sóng & Dù bay biển', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500))),
-
+                          items: [
+                            for (final item in _db.categories)
+                              DropdownMenuItem(
+                                value: item.id,
+                                child: Text(
+                                  Localizations.localeOf(context).languageCode == 'en' &&
+                                          item.nameEn.isNotEmpty
+                                      ? item.nameEn : item.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                           ],
-
                           onChanged: (val) {
 
                             if (val != null) setState(() => _category = val);

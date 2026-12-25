@@ -40,16 +40,9 @@ class CatalogRepository {
   }
 
   Future<List<FlashSaleModel>> flashSales() async {
-    try {
-      final json = await session.requestJson('/api/flash-sales/active');
-      if (json is! List) return [];
-      return json
-          .whereType<Map<String, dynamic>>()
-          .map((m) => FlashSaleModel.fromJson(m))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+    final json = await session.requestJson('/api/flash-sales/active');
+    if (json is! List) throw AuthFailure('Dữ liệu ưu đãi không hợp lệ.');
+    return json.cast<Map<String, dynamic>>().map(FlashSaleModel.fromJson).toList();
   }
 
   Future<CatalogPage> search({

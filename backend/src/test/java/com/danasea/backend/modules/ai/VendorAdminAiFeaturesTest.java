@@ -454,7 +454,7 @@ class VendorAdminAiFeaturesTest {
         var conv = new CopilotConversation(convId, adminUserId, "ADMIN", null, "en", "Reports",
                 false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now());
         when(insightStore.getCopilotConversation(convId)).thenReturn(Optional.of(conv));
-        when(insightStore.listCopilotMessages(convId)).thenReturn(List.of(
+        when(insightStore.listRecentCopilotMessages(eq(convId), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), convId, "USER", "prior question", null, null, true, OffsetDateTime.now()),
                 new CopilotMessage(UUID.randomUUID(), convId, "ASSISTANT", "prior answer", null, null, false, OffsetDateTime.now())));
         when(llmClient.generateResponse(any(), any())).thenThrow(new IllegalStateException("Provider unavailable"));
@@ -497,7 +497,7 @@ class VendorAdminAiFeaturesTest {
         var conv = new CopilotConversation(convId, adminUserId, "ADMIN", null, "vi", "Queue and Disputes",
                 false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now());
         when(insightStore.getCopilotConversation(convId)).thenReturn(Optional.of(conv));
-        when(insightStore.listCopilotMessages(convId)).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(eq(convId), anyInt())).thenReturn(List.of());
         when(adminAiData.getQueueOverview()).thenReturn(new AdminAiDataPort.QueueOverview(3, 7, 1));
 
         // 1. Queue Overview Tool Dispatch
@@ -540,7 +540,7 @@ class VendorAdminAiFeaturesTest {
         var conv = new CopilotConversation(convId, adminUserId, "ADMIN", null, "vi", "Vendor Revenue BI",
                 false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now());
         when(insightStore.getCopilotConversation(convId)).thenReturn(Optional.of(conv));
-        when(insightStore.listCopilotMessages(convId)).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(eq(convId), anyInt())).thenReturn(List.of());
 
         UUID v1Id = UUID.fromString("27afde91-58fd-5daa-b9fa-7f93f00135f0");
         UUID v2Id = UUID.fromString("5a53c8e5-3a76-5383-b104-17b22d4af50f");
@@ -763,7 +763,7 @@ class VendorAdminAiFeaturesTest {
             time.when(() -> LocalDate.now(VIETNAM_ZONE)).thenReturn(today);
             response = roleCopilotUseCase.processMessage(vendorUserId, "VENDOR", vendorId, conversation.id(),
                     "Doanh thu tháng này là bao nhiêu?", null, null, SupportedLanguage.VI);
-            when(insightStore.listCopilotMessages(conversation.id())).thenReturn(List.of(earlierReply));
+            when(insightStore.listRecentCopilotMessages(eq(conversation.id()), anyInt())).thenReturn(List.of(earlierReply));
             followUp = roleCopilotUseCase.processMessage(vendorUserId, "VENDOR", vendorId, conversation.id(),
                     "Thế còn riêng tháng trước thì sao?", null, null, SupportedLanguage.VI);
         }
@@ -893,7 +893,7 @@ class VendorAdminAiFeaturesTest {
     void copilotUsesScopedModelTextAndFallsBackOnIncompleteResponses() {
         var conversation = vendorConversation();
         String question = "What can you help me with?";
-        when(insightStore.listCopilotMessages(conversation.id())).thenReturn(List.of(new CopilotMessage(
+        when(insightStore.listRecentCopilotMessages(eq(conversation.id()), anyInt())).thenReturn(List.of(new CopilotMessage(
                 UUID.randomUUID(), conversation.id(), "USER", question, null, null, true, OffsetDateTime.now())));
         var answer = new LlmResponse();
         answer.setContent("I can help you manage your listings.");

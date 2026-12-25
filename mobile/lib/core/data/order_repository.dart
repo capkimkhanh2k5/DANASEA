@@ -579,37 +579,13 @@ class OrderRepository {
       headers: {'Idempotency-Key': idempotencyKey.trim()},
       data: {if (reason != null && reason.isNotEmpty) 'reason': reason},
     );
-    if (body is! List) {
-      throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
+    final rows = _parseRefunds(body, masterOrderId, subOrderServiceNames);
+    if (rows.isEmpty ||
+        (masterOrderId != null && masterOrderId != orderOrSubOrderId &&
+            !rows.any((row) => row.subOrderId == orderOrSubOrderId))) {
+      throw AuthFailure('Máy chủ chưa xác nhận yêu cầu hoàn tiền cho đơn này.');
     }
-    return body.whereType<Map<String, dynamic>>().map((item) {
-      final subOrderId = item['subOrderId']?.toString() ?? '';
-      final rawReason = item['reason']?.toString();
-      final createdAt =
-          DateTime.tryParse(item['createdAt']?.toString() ?? '')?.toLocal() ??
-          DateTime.now();
-      return RefundModel(
-        id: item['id']?.toString() ?? '',
-        refundCode: item['refundCode']?.toString(),
-        subOrderId: subOrderId,
-        subOrderCode: resolveEntityDisplayCodeWithHash(
-          item['subOrderCode']?.toString(),
-          subOrderId,
-          prefix: DisplayCodePrefix.subOrder,
-        ),
-        masterOrderId: masterOrderId,
-        serviceName:
-            subOrderServiceNames?[subOrderId] ??
-            'Dịch vụ ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
-        amount: ((item['amount'] as num?) ?? 0).round(),
-        refundPercentage: ((item['percentage'] as num?) ?? 0).toDouble(),
-        reason: _mapRefundReason(rawReason),
-        rawReason: rawReason,
-        status: _mapRefundStatus(item['status']?.toString()),
-        originalPaymentMethod: 'Cổng thanh toán gốc',
-        createdAt: createdAt,
-      );
-    }).toList();
+    return rows;
   }
 
   Future<List<OrderPaymentRecord>> payments(String orderId) async {
@@ -625,6 +601,31 @@ class OrderRepository {
         .toList();
   }
 
+  Future<List<RefundModel>> refundHistory({bool Function()? cancelled}) async {
+    final result = <String, RefundModel>{};
+    final seen = <String>{};
+    for (var index = 0; ; index++) {
+      if (cancelled?.call() == true) return [];
+      final page = await list(page: index);
+      if (page.page != index) throw AuthFailure('Sai trang đơn hàng.');
+      final orders = page.content.where((order) => seen.add(order.id)).toList();
+      // There is one refunds endpoint per master order. Limit concurrent reads.
+      for (var start = 0; start < orders.length; start += 4) {
+        if (cancelled?.call() == true) return [];
+        final groups = await Future.wait(orders.skip(start).take(4).map((order) {
+          return refunds(order.id, subOrderServiceNames: {
+            for (final sub in order.subOrders) sub.id: sub.serviceName,
+          });
+        }));
+        for (final item in groups.expand((items) => items)) {
+          result[item.id] = item;
+        }
+      }
+      if (index + 1 >= page.totalPages) break;
+    }
+    return result.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
   Future<List<RefundModel>> refunds(
     String orderId, {
     Map<String, String>? subOrderServiceNames,
@@ -632,16 +633,30 @@ class OrderRepository {
     final body = await session.requestJson(
       '/api/orders/${Uri.encodeComponent(orderId)}/refunds',
     );
+    return _parseRefunds(body, orderId, subOrderServiceNames);
+  }
+
+  List<RefundModel> _parseRefunds(
+    dynamic body,
+    String? orderId,
+    Map<String, String>? subOrderServiceNames,
+  ) {
     if (body is! List) {
       throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
     }
-    return body.whereType<Map<String, dynamic>>().map((item) {
+    return body.map<RefundModel>((item) {
+      if (item is! Map<String, dynamic> ||
+          item['id'] is! String || (item['id'] as String).isEmpty ||
+          item['amount'] is! num ||
+          (item['percentage'] != null && item['percentage'] is! num) ||
+          !const ['PENDING', 'PROCESSED', 'FAILED'].contains(item['status'])) {
+        throw AuthFailure('Dữ liệu hoàn tiền không hợp lệ.');
+      }
       final subOrderId = item['subOrderId']?.toString() ?? '';
       final rawReason = item['reason']?.toString();
       final provider = item['provider']?.toString();
-      final createdAt =
-          DateTime.tryParse(item['createdAt']?.toString() ?? '')?.toLocal() ??
-          DateTime.now();
+      final createdAt = DateTime.tryParse(item['createdAt']?.toString() ?? '')?.toLocal();
+      if (createdAt == null) throw AuthFailure('Thiếu ngày yêu cầu hoàn tiền.');
       final processedAt = DateTime.tryParse(
         item['processedAt']?.toString() ?? '',
       )?.toLocal();
@@ -659,7 +674,7 @@ class OrderRepository {
             subOrderServiceNames?[subOrderId] ??
             'Dịch vụ ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
         amount: ((item['amount'] as num?) ?? 0).round(),
-        refundPercentage: ((item['percentage'] as num?) ?? 0).toDouble(),
+        refundPercentage: (item['percentage'] as num?)?.toDouble(),
         reason: _mapRefundReason(rawReason),
         rawReason: rawReason,
         status: _mapRefundStatus(item['status']?.toString()),
@@ -1068,7 +1083,7 @@ class CheckinQrCode {
 
   final String subOrderId;
   final String qrToken;
-  final DateTime expiresAt;
+  final DateTime? expiresAt;
 
   factory CheckinQrCode.fromJson(Map<String, dynamic> json) {
     if (json['subOrderId'] is! String ||
@@ -1079,9 +1094,7 @@ class CheckinQrCode {
     return CheckinQrCode(
       subOrderId: json['subOrderId'] as String,
       qrToken: json['qrToken'] as String,
-      expiresAt:
-          DateTime.tryParse(json['expiresAt']?.toString() ?? '') ??
-          DateTime.now().add(const Duration(days: 1)),
+      expiresAt: DateTime.tryParse(json['expiresAt']?.toString() ?? ''),
     );
   }
 }

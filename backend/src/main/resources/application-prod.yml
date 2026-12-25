@@ -38,12 +38,15 @@ logging:
       console: ecs
 
 ai:
+  cliproxy:
+    base-url: ${AI_CLIPROXY_BASE_URL}
+    api-key: ${AI_CLIPROXY_API_KEY}
   knowledge:
-    enabled: ${AI_KNOWLEDGE_ENABLED:false}
-    auto-sync: ${AI_KNOWLEDGE_AUTO_SYNC:false}
-    customer-enabled: ${AI_KNOWLEDGE_CUSTOMER_ENABLED:false}
-    vendor-enabled: ${AI_KNOWLEDGE_VENDOR_ENABLED:false}
-    admin-enabled: ${AI_KNOWLEDGE_ADMIN_ENABLED:false}
+    enabled: ${AI_KNOWLEDGE_ENABLED:true}
+    auto-sync: ${AI_KNOWLEDGE_AUTO_SYNC:true}
+    customer-enabled: ${AI_KNOWLEDGE_CUSTOMER_ENABLED:true}
+    vendor-enabled: ${AI_KNOWLEDGE_VENDOR_ENABLED:true}
+    admin-enabled: ${AI_KNOWLEDGE_ADMIN_ENABLED:true}
 
 danasea:
   payment:

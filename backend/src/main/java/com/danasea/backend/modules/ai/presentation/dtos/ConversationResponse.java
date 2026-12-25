@@ -7,6 +7,13 @@ import java.util.UUID;
 
 public record ConversationResponse(
         UUID id,
+        UUID userId,
+        String locale,
+        String title,
+        boolean pinned,
+        boolean archived,
+        String contextType,
+        UUID contextId,
         OffsetDateTime startedAt,
         OffsetDateTime endedAt,
         OffsetDateTime createdAt,
@@ -15,6 +22,13 @@ public record ConversationResponse(
     public static ConversationResponse from(AiConversationJpaEntity conversation) {
         return new ConversationResponse(
                 conversation.getId(),
+                conversation.getUserId(),
+                conversation.getLocale(),
+                conversation.getTitle(),
+                conversation.isPinned(),
+                conversation.isArchived(),
+                conversation.getContextType(),
+                conversation.getContextId(),
                 conversation.getStartedAt(),
                 conversation.getEndedAt(),
                 conversation.getCreatedAt(),

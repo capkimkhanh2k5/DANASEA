@@ -111,7 +111,12 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
       _syncFromItems(allowNotify: false);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Không thể tải danh sách ưu đãi. Vui lòng thử lại.');
+        setState(() {
+          _items = [];
+          _activeTargetEnd = null;
+          _error = 'Không thể tải danh sách ưu đãi. Vui lòng thử lại.';
+        });
+        _syncFromItems(allowNotify: false);
       }
     } finally {
       if (mounted) {

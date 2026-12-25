@@ -12,6 +12,7 @@ public record MessageResponse(
         AiMessageRole role,
         String content,
         String toolCalls,
+        String responsePayload,
         OffsetDateTime createdAt
 ) {
     public static MessageResponse from(AiMessageJpaEntity message) {
@@ -21,6 +22,7 @@ public record MessageResponse(
                 message.getRole(),
                 message.getContent(),
                 message.getToolCalls(),
+                message.getResponsePayload(),
                 message.getCreatedAt());
     }
 }

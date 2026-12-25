@@ -73,6 +73,30 @@
 .admin-main-page-title { margin: 0; font-size: 26px; font-weight: 700; color: var(--admin-ink); letter-spacing: -0.6px; line-height: 1.25; text-wrap: balance; }
 .admin-main-page-sub { margin: 2px 0 0; font-size: 13px; color: var(--admin-secondary, #64748b); }
 .admin-main-header-right { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.admin-time-segmented {
+  display: inline-flex;
+  background-color: #f1f5f9;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+.admin-time-segmented button {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.admin-time-segmented button[aria-pressed='true'] {
+  background-color: #ffffff;
+  color: var(--admin-primary, #0B5D6F);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
 .admin-action-icon-btn {
   display: inline-flex;
   align-items: center;
