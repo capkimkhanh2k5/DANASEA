@@ -115,8 +115,8 @@ export function ServiceCompareModal({
                               {row.serviceName}
                             </Link>
                             {isBest && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                                <CheckCircle2 className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 text-emerald-700 text-[11px] font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 {isEn ? 'Best fit' : 'Tối ưu nhất'}
                               </span>
                             )}

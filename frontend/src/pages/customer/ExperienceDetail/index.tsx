@@ -45,7 +45,6 @@ import {
   getOrCreateGuestSessionId,
 } from '../../../services/serviceCatalogService';
 import { AdvanceSafetyCard } from '../../../components/customer/AdvanceSafetyCard';
-import { ServiceReviewSummaryCard } from '../../../components/customer/ServiceReviewSummaryCard';
 import { apiClient } from '../../../services/apiClient';
 import type { WeatherInfoDto } from '../../../types/weather';
 import { reviewService, type ReviewResponse } from '../../../services/reviewService';
@@ -284,6 +283,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [isLoadingMoreReviews, setIsLoadingMoreReviews] = useState<boolean>(false);
   const [reviewPage, setReviewPage] = useState<number>(0);
   const [reviewsTotal, setReviewsTotal] = useState<number>(0);
+  const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
+  const [reviewSortOrder, setReviewSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [reviewVisibleCount, setReviewVisibleCount] = useState<number>(10);
 
   // Flag review modal state
   const [flaggingReviewId, setFlaggingReviewId] = useState<string | null>(null);
@@ -344,8 +346,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
     let isMounted = true;
     setReviewPage(0);
+    setReviewStarFilter(null);
+    setReviewSortOrder('newest');
+    setReviewVisibleCount(10);
     setIsLoadingReviews(true);
-    reviewService.getServiceReviews(reviewTargetId, 0, 10)
+    reviewService.getServiceReviews(reviewTargetId, 0, 100)
       .then((res) => {
         if (isMounted) {
           setReviews(res.content || []);
@@ -367,6 +372,32 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       isMounted = false;
     };
   }, [reviewTargetId]);
+
+  const reviewStarCounts = useMemo(() => {
+    const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    reviews.forEach((r) => {
+      const star = Math.round(Number(r.rating) || 0);
+      if (star >= 1 && star <= 5) counts[star] += 1;
+    });
+    return counts;
+  }, [reviews]);
+
+  const filteredAndSortedReviews = useMemo(() => {
+    const base = reviewStarFilter === null
+      ? [...reviews]
+      : reviews.filter((r) => Math.round(Number(r.rating) || 0) === reviewStarFilter);
+    base.sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return reviewSortOrder === 'newest' ? tb - ta : ta - tb;
+    });
+    return base;
+  }, [reviews, reviewStarFilter, reviewSortOrder]);
+
+  const visibleReviews = useMemo(
+    () => filteredAndSortedReviews.slice(0, reviewVisibleCount),
+    [filteredAndSortedReviews, reviewVisibleCount]
+  );
 
   const handleLoadMoreReviews = async () => {
     if (!reviewTargetId || isLoadingMoreReviews || reviews.length >= reviewsTotal) return;
@@ -1249,20 +1280,94 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         </div>
                         <span className="text-slate-300 text-xl font-light">·</span>
                         <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                          {reviewsTotal} {language === 'en' ? 'guest reviews' : 'đánh giá từ du khách'}
+                          {reviewsTotal} {language === 'en' ? 'reviews' : 'đánh giá'}
                         </h2>
                       </>
                     ) : (
                       <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                        {language === 'en' ? 'Customer Reviews' : 'Đánh giá từ khách hàng'}
+                        {language === 'en' ? 'Reviews' : 'Đánh giá'}
                       </h2>
                     )}
                   </div>
                 </div>
 
-                {/* AI Review Summary Card (when signed in) */}
-                {isAuthenticated && reviewTargetId && (
-                  <ServiceReviewSummaryCard serviceId={reviewTargetId} language={language} />
+                {/* Star Filter & Time Sort Bar */}
+                {!isLoadingReviews && reviews.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewStarFilter(null);
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 min-h-[32px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                          reviewStarFilter === null
+                            ? 'bg-sky-700 border-sky-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{language === 'en' ? `All (${reviews.length})` : `Tất cả (${reviews.length})`}</span>
+                      </button>
+                      {[5, 4, 3, 2, 1].map((star) => {
+                        const isActive = reviewStarFilter === star;
+                        const count = reviewStarCounts[star] ?? 0;
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => {
+                              setReviewStarFilter(isActive ? null : star);
+                              setReviewVisibleCount(10);
+                            }}
+                            className={`inline-flex items-center gap-1 px-3 min-h-[32px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                              isActive
+                                ? 'bg-sky-700 border-sky-700 text-white'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive ? 'fill-amber-300 text-amber-300' : 'fill-amber-400 text-amber-400'
+                              }`}
+                            />
+                            <span>{language === 'en' ? `${star} (${count})` : `${star} sao (${count})`}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewSortOrder('newest');
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`px-3 min-h-[30px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          reviewSortOrder === 'newest'
+                            ? 'bg-sky-700 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {language === 'en' ? 'Newest' : 'Mới nhất'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewSortOrder('oldest');
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`px-3 min-h-[30px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          reviewSortOrder === 'oldest'
+                            ? 'bg-sky-700 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {language === 'en' ? 'Oldest' : 'Cũ nhất'}
+                      </button>
+                    </div>
+                  </div>
                 )}
 
                 {/* Shimmer Skeleton Loader when fetching reviews */}
@@ -1285,10 +1390,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       </div>
                     ))}
                   </div>
-                ) : reviews.length > 0 ? (
+                ) : visibleReviews.length > 0 ? (
                   /* Review Cards List (1 column) */
                   <div className="flex flex-col gap-4">
-                    {reviews.map((rev) => {
+                    {visibleReviews.map((rev) => {
                       const reviewDate = rev.createdAt
                         ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
                             year: 'numeric',
@@ -1401,22 +1506,43 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         </article>
                       );
                     })}
-                    {reviews.length < reviewsTotal && (
+                    {(visibleReviews.length < filteredAndSortedReviews.length || reviews.length < reviewsTotal) && (
                       <div className="pt-2 text-center">
                         <button
                           type="button"
                           disabled={isLoadingMoreReviews}
-                          onClick={handleLoadMoreReviews}
+                          onClick={() => {
+                            if (visibleReviews.length < filteredAndSortedReviews.length) {
+                              setReviewVisibleCount((c) => c + 10);
+                            } else {
+                              void handleLoadMoreReviews();
+                            }
+                          }}
                           className="inline-flex items-center justify-center px-5 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-sm font-semibold text-slate-800 transition-colors cursor-pointer"
                         >
                           {isLoadingMoreReviews
                             ? (language === 'en' ? 'Loading...' : 'Đang tải...')
                             : (language === 'en'
-                                ? `Load more reviews (${reviews.length}/${reviewsTotal})`
-                                : `Xem thêm đánh giá (${reviews.length}/${reviewsTotal})`)}
+                                ? `Load more reviews (${visibleReviews.length}/${filteredAndSortedReviews.length})`
+                                : `Xem thêm đánh giá (${visibleReviews.length}/${filteredAndSortedReviews.length})`)}
                         </button>
                       </div>
                     )}
+                  </div>
+                ) : reviews.length > 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center">
+                    <p className="text-sm font-semibold text-slate-700 mb-3">
+                      {language === 'en'
+                        ? `No ${reviewStarFilter}-star reviews found.`
+                        : `Không có đánh giá ${reviewStarFilter} sao nào.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReviewStarFilter(null)}
+                      className="px-4 h-9 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {language === 'en' ? 'Show all reviews' : 'Xem tất cả đánh giá'}
+                    </button>
                   </div>
                 ) : (
                   /* Empty State */

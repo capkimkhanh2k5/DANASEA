@@ -579,7 +579,7 @@ export function Explore() {
       )}
 
       {/* AI Personalized Recommendations (signed-in customers) */}
-      <AiRecommendationsSection language={language} />
+      <AiRecommendationsSection language={language} catalogServices={liveServices} />
 
       {/* 2. Single-Row 3D Stage Coverflow Carousel */}
       {!isLoading && !loadError && allExperiences.length > 0 && (
@@ -853,8 +853,8 @@ export function Explore() {
         title={
           marineSafety
             ? language === 'en'
-              ? `Picks for ${marineSafety.statusLabelEn}`
-              : `Gợi Ý Theo Thời Tiết (${marineSafety.statusLabel})`
+              ? 'Weather Picks'
+              : 'Gợi Ý Theo Thời Tiết'
             : language === 'en'
               ? 'Featured Picks'
               : 'Gợi Ý Nổi Bật'

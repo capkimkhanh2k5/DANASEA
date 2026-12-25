@@ -1379,7 +1379,7 @@ export function Orders() {
                             </button>
                           )}
 
-                          {hasRefund && (latestRefund?.status === "COMPLETED" || latestRefund?.status === "PROCESSED") && (
+                          {hasRefund && (
                             <button
                               type="button"
                               onClick={() => setViewingRefundOrder({ order: masterOrder, refunds })}

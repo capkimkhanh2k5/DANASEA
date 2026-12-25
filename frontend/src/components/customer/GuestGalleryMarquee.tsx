@@ -224,13 +224,6 @@ export const GuestGalleryMarquee: React.FC = () => {
         .danasea-track-right:hover {
           animation-play-state: paused;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .danasea-track-left,
-          .danasea-track-right {
-            animation: none;
-            transform: none;
-          }
-        }
       `}</style>
 
       {/* Row 1: Left */}

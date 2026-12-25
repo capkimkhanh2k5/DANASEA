@@ -1,47 +1,34 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ThumbsUp, ThumbsDown, Star, Clock, MapPin, AlertCircle, RotateCcw } from 'lucide-react';
+import { Star, Tag, Zap, AlertCircle, RotateCcw } from 'lucide-react';
 import { aiService, type AiDiscoveryResult } from '../../services/aiService';
 import { useAuthStore } from '../../store/useAuthStore';
-import { toast } from '../../store/useToastStore';
+import type { ServiceSummaryDto } from '../../types/service';
+import { ExploreCarouselDeck } from './ExploreCarouselDeck';
+import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../utils/imageOptimizer';
+import { resolveServicePromotion } from '../../utils/servicePromotion';
+import { getTourUrl } from '../../utils/seo';
 
 interface AiRecommendationsSectionProps {
   language: 'vi' | 'en';
+  catalogServices?: ServiceSummaryDto[];
 }
 
-const REASON_LABELS: Record<string, { vi: string; en: string }> = {
-  MATCHES_INTEREST: { vi: 'Đúng sở thích', en: 'Matches interest' },
-  MATCHES_BUDGET: { vi: 'Vừa ngân sách', en: 'Within budget' },
-  WITHIN_TOTAL_BUDGET: { vi: 'Vừa ngân sách', en: 'Within budget' },
-  HIGH_RATING: { vi: 'Đánh giá cao', en: 'Top rated' },
-  WISHLISTED: { vi: 'Đã lưu trước đó', en: 'In wishlist' },
-  RECENTLY_VIEWED: { vi: 'Đã xem gần đây', en: 'Recently viewed' },
-  NEARBY: { vi: 'Gần vị trí bạn', en: 'Nearby' },
-  DISTANCE_KNOWN: { vi: 'Có khoảng cách cụ thể', en: 'Distance available' },
-  WEATHER_SAFE: { vi: 'An toàn thời tiết', en: 'Weather safe' },
-  AVAILABLE_SLOT: { vi: 'Còn chỗ trống', en: 'Available slot' },
-  CURRENT_BOOKABLE_OPTION: { vi: 'Còn chỗ đặt được', en: 'Bookable now' },
-  PARTY_QUOTE: { vi: 'Báo giá theo nhóm', en: 'Group quote' },
-  QUYET_RELEVANCE_SUGGESTION: { vi: 'Liên quan nhất', en: 'High relevance' },
-  CONSENTED_PREFERENCE_SIGNALS: { vi: 'Phù hợp sở thích bạn', en: 'Matches your profile' },
-};
-
-const HIDDEN_REASONS = new Set(['PUBLISHED']);
-
-function formatReason(code: string, isEn: boolean): string {
-  const key = code.trim().toUpperCase();
-  if (REASON_LABELS[key]) return isEn ? REASON_LABELS[key].en : REASON_LABELS[key].vi;
-  return key.replace(/_/g, ' ').toLowerCase();
-}
-
-export function AiRecommendationsSection({ language }: AiRecommendationsSectionProps) {
+export function AiRecommendationsSection({
+  language,
+  catalogServices = [],
+}: AiRecommendationsSectionProps) {
   const isEn = language === 'en';
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [result, setResult] = useState<AiDiscoveryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [feedbackMap, setFeedbackMap] = useState<Record<string, 'POSITIVE' | 'NEGATIVE'>>({});
-  const [sendingId, setSendingId] = useState<string | null>(null);
+
+  const catalogById = useMemo(() => {
+    const map = new Map<string, ServiceSummaryDto>();
+    catalogServices.forEach((s) => map.set(s.id, s));
+    return map;
+  }, [catalogServices]);
 
   const loadRecommendations = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -49,7 +36,7 @@ export function AiRecommendationsSection({ language }: AiRecommendationsSectionP
     setError(null);
     try {
       const data = await aiService.getRecommendations({
-        limit: 6,
+        limit: 8,
         useSavedPreferences: true,
       });
       setResult(data);
@@ -68,53 +55,31 @@ export function AiRecommendationsSection({ language }: AiRecommendationsSectionP
     void loadRecommendations();
   }, [loadRecommendations]);
 
-  const handleFeedback = async (serviceId: string, signal: 'POSITIVE' | 'NEGATIVE') => {
-    const recId = result?.recommendationId;
-    if (!recId || sendingId === serviceId) return;
-    setSendingId(serviceId);
-    try {
-      const key = `fb-${recId}-${serviceId}-${signal}`;
-      await aiService.sendRecommendationFeedback(recId, serviceId, signal, key);
-      setFeedbackMap((prev) => ({ ...prev, [serviceId]: signal }));
-      toast.success(isEn ? 'Feedback saved.' : 'Đã ghi nhận phản hồi gợi ý.');
-    } catch {
-      toast.error(isEn ? 'Could not save feedback.' : 'Không thể gửi phản hồi lúc này.');
-    } finally {
-      setSendingId(null);
-    }
-  };
-
   if (!isAuthenticated) return null;
 
-  return (
-    <section
-      aria-label={isEn ? 'Recommended for you' : 'Gợi ý phù hợp với bạn'}
-      className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-16"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-          {isEn ? 'Recommended for you' : 'Gợi ý phù hợp với bạn'}
-        </h2>
-        <Link
-          to="/profile"
-          className="text-sm font-semibold text-sky-700 hover:text-sky-800 hover:underline"
-        >
-          {isEn ? 'Tune preferences' : 'Chỉnh sở thích'}
-        </Link>
-      </div>
-
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((idx) => (
-            <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-              <div className="h-5 w-2/3 rounded bg-slate-200 animate-pulse" />
-              <div className="h-4 w-full rounded bg-slate-100 animate-pulse" />
-              <div className="h-4 w-1/2 rounded bg-slate-100 animate-pulse" />
-              <div className="h-9 w-full rounded-xl bg-slate-200/70 animate-pulse" />
+  if (loading) {
+    return (
+      <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-16">
+        <div className="h-8 w-60 rounded-lg bg-slate-200 animate-pulse mb-6" />
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          {[1, 2, 3, 4, 5].map((idx) => (
+            <div key={idx} className="rounded-2xl bg-slate-50 overflow-hidden">
+              <div className="aspect-[16/11] bg-slate-200 animate-pulse" />
+              <div className="p-3.5 space-y-2">
+                <div className="h-4 w-4/5 rounded bg-slate-200 animate-pulse" />
+                <div className="h-3.5 w-1/2 rounded bg-slate-100 animate-pulse" />
+                <div className="h-4 w-2/3 rounded bg-slate-200/80 animate-pulse mt-3" />
+              </div>
             </div>
           ))}
         </div>
-      ) : error ? (
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mb-16">
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 flex items-center justify-between gap-3 text-sm text-rose-800">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -129,137 +94,117 @@ export function AiRecommendationsSection({ language }: AiRecommendationsSectionP
             <span>{isEn ? 'Retry' : 'Thử lại'}</span>
           </button>
         </div>
-      ) : !result || result.candidates.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-6 py-10 text-center text-sm text-slate-600">
-          {isEn
-            ? 'No matching recommendations yet. Update your preferences in Profile.'
-            : 'Chưa có gợi ý phù hợp. Bạn có thể cập nhật sở thích trong trang Hồ sơ.'}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {result.candidates.map((cand) => {
-            const svc = cand.service;
-            const voted = feedbackMap[svc.id];
-            const minPrice = cand.minimumPartyTotal ?? svc.options?.[0]?.partyTotal ?? svc.options?.[0]?.unitPrice;
+      </section>
+    );
+  }
 
-            return (
-              <article
-                key={svc.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4 hover:border-sky-300 transition-colors"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <Link
-                      to={`/tour/${svc.id}`}
-                      className="text-base font-bold text-slate-900 hover:text-sky-700 line-clamp-2 leading-snug"
-                    >
-                      {svc.name}
-                    </Link>
-                    {svc.reviewCount > 0 && svc.averageRating != null && (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900 tabular-nums shrink-0">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                        {Number(svc.averageRating).toFixed(1)}
-                      </span>
-                    )}
+  if (!result || result.candidates.length === 0) {
+    return null;
+  }
+
+  return (
+    <ExploreCarouselDeck
+      title={isEn ? 'Recommended for you' : 'Gợi ý phù hợp với bạn'}
+      viewAllLink="/search"
+      items={result.candidates}
+      renderItem={(cand) => {
+        const svc = cand.service;
+        const catalogSvc = catalogById.get(svc.id);
+        const rawImage = catalogSvc?.primaryImageUrl;
+        const imageUrl = rawImage
+          ? getCardThumbnailUrl(rawImage)
+          : FALLBACK_CARD_IMAGE;
+        const displayName =
+          (isEn && catalogSvc?.nameEn) || catalogSvc?.name || svc.name;
+        const location =
+          catalogSvc?.address || svc.address || 'Đà Nẵng';
+        const basePrice =
+          catalogSvc?.price ??
+          cand.minimumPartyTotal ??
+          svc.options?.[0]?.partyTotal ??
+          svc.options?.[0]?.unitPrice ??
+          0;
+        const promo = catalogSvc
+          ? resolveServicePromotion(catalogSvc)
+          : {
+              effectivePrice: basePrice,
+              strikethroughPrice: null,
+              flashSalePercent: 0,
+              bestVendorVoucher: null,
+            };
+        const rating = Number(catalogSvc?.averageRating ?? svc.averageRating ?? 0);
+        const reviewCount = Number(catalogSvc?.reviewCount ?? svc.reviewCount ?? 0);
+
+        return (
+          <Link
+            to={getTourUrl(catalogSvc ?? { id: svc.id })}
+            className="group flex-1 flex flex-col bg-slate-50 hover:bg-slate-100 rounded-2xl overflow-hidden transition-colors justify-between"
+          >
+            <div className="relative aspect-[16/11] overflow-hidden bg-slate-100">
+              <img
+                src={imageUrl}
+                alt={displayName}
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.src = FALLBACK_CARD_IMAGE;
+                }}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+              />
+              {promo.flashSalePercent > 0 && (
+                <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-600/95 text-white text-[11px] font-extrabold shadow-xs">
+                  <Zap className="w-3 h-3 fill-amber-300 text-amber-300" />
+                  -{promo.flashSalePercent}%
+                </span>
+              )}
+            </div>
+
+            <div className="p-3.5 flex-1 flex flex-col justify-between">
+              <div>
+                <h3 className="font-bold text-[13px] sm:text-sm text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug text-balance">
+                  {displayName}
+                </h3>
+                <p className="text-[13px] text-slate-500 mt-1 line-clamp-1">
+                  {location}
+                </p>
+                {promo.bestVendorVoucher && (
+                  <span className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                    <Tag className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span className="truncate">
+                      {isEn
+                        ? promo.bestVendorVoucher.shortLabelEn
+                        : promo.bestVendorVoucher.shortLabelVi}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-auto pt-3 flex items-center justify-between gap-2">
+                {reviewCount > 0 && rating > 0 ? (
+                  <div className="flex items-center gap-1 text-[13px] font-bold text-slate-800">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span>{rating.toFixed(1)}</span>
+                    <span className="text-slate-500 font-normal">({reviewCount})</span>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                    {svc.durationMinutes ? (
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        {svc.durationMinutes} {isEn ? 'min' : 'phút'}
-                      </span>
-                    ) : null}
-                    {cand.distanceKm != null ? (
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                        {cand.distanceKm.toFixed(1)} km
-                      </span>
-                    ) : svc.address ? (
-                      <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{svc.address}</span>
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {(() => {
-                    const visibleReasons = cand.reasonCodes.filter(
-                      (code) => !HIDDEN_REASONS.has(code.trim().toUpperCase())
-                    );
-                    if (visibleReasons.length === 0) return null;
-                    return (
-                      <div className="flex flex-wrap gap-1.5">
-                        {visibleReasons.slice(0, 3).map((code) => (
-                          <span
-                            key={code}
-                            className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium"
-                          >
-                            {formatReason(code, isEn)}
-                          </span>
-                        ))}
-                      </div>
-                    );
-                  })()}
+                ) : (
+                  <span className="text-[12px] text-slate-400">
+                    {isEn ? 'New' : 'Mới'}
+                  </span>
+                )}
+                <div className="text-right">
+                  {promo.strikethroughPrice && (
+                    <span className="block text-[11px] text-slate-500 line-through tabular-nums leading-none">
+                      {promo.strikethroughPrice.toLocaleString('vi-VN')} ₫
+                    </span>
+                  )}
+                  <span className="text-[13px] font-bold text-[#991b1b] tabular-nums">
+                    {Number(promo.effectivePrice).toLocaleString('vi-VN')} ₫
+                  </span>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                  <div>
-                    {minPrice != null ? (
-                      <span className="text-base font-extrabold text-slate-900 tabular-nums">
-                        {Number(minPrice).toLocaleString('vi-VN')} ₫
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slate-500">
-                        {isEn ? 'See pricing' : 'Xem giá gói'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {result.recommendationId && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={sendingId === svc.id}
-                          onClick={() => void handleFeedback(svc.id, 'POSITIVE')}
-                          aria-label={isEn ? 'Helpful' : 'Phù hợp'}
-                          className={`w-8 h-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                            voted === 'POSITIVE'
-                              ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                              : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900'
-                          }`}
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sendingId === svc.id}
-                          onClick={() => void handleFeedback(svc.id, 'NEGATIVE')}
-                          aria-label={isEn ? 'Not interested' : 'Chưa phù hợp'}
-                          className={`w-8 h-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                            voted === 'NEGATIVE'
-                              ? 'bg-rose-50 border-rose-300 text-rose-700'
-                              : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900'
-                          }`}
-                        >
-                          <ThumbsDown className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                    <Link
-                      to={`/tour/${svc.id}`}
-                      className="h-8 px-3 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold inline-flex items-center justify-center transition-colors"
-                    >
-                      {isEn ? 'View' : 'Xem'}
-                    </Link>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </section>
+              </div>
+            </div>
+          </Link>
+        );
+      }}
+    />
   );
 }

@@ -7,12 +7,7 @@ interface ServiceReviewSummaryCardProps {
   language: 'vi' | 'en';
 }
 
-const ASPECT_LABELS: Record<string, { vi: string; en: string }> = {
-  GUIDE: { vi: 'Hướng dẫn viên', en: 'Guide' },
-  SAFETY: { vi: 'An toàn', en: 'Safety' },
-  PUNCTUALITY: { vi: 'Đúng giờ', en: 'Punctuality' },
-  VALUE: { vi: 'Giá trị', en: 'Value' },
-};
+const STAR_LEVELS = [5, 4, 3, 2, 1] as const;
 
 export function ServiceReviewSummaryCard({ serviceId, language }: ServiceReviewSummaryCardProps) {
   const isEn = language === 'en';
@@ -74,12 +69,8 @@ export function ServiceReviewSummaryCard({ serviceId, language }: ServiceReviewS
     return null;
   }
 
-  const aspectCounts = data.aspectEvidence.reduce<Record<string, number>>((acc, item) => {
-    const key = item.aspect.toUpperCase();
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
   const avg = data.publicAverageRating ?? data.sampledAverageRating ?? 0;
+  const distribution = data.ratingDistribution ?? {};
 
   return (
     <section
@@ -87,43 +78,32 @@ export function ServiceReviewSummaryCard({ serviceId, language }: ServiceReviewS
       className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 mb-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <h3 className="text-sm font-bold text-slate-900">
-          {isEn ? 'Review Summary' : 'Tổng hợp đánh giá khách hàng'}
-        </h3>
-        <div className="flex items-center gap-3 text-xs tabular-nums">
-          <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-bold text-slate-900">
+            {isEn ? 'Review Summary' : 'Tổng hợp đánh giá khách hàng'}
+          </h3>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900 tabular-nums">
             <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
             <span>{Number(avg).toFixed(1)}</span>
             <span className="font-normal text-slate-500">({data.totalPublicReviews})</span>
           </span>
-          <span className="text-emerald-700 font-semibold">
-            {data.positiveRatingCount} {isEn ? 'positive' : 'tích cực'}
-          </span>
-          {data.negativeRatingCount > 0 && (
-            <span className="text-rose-700 font-semibold">
-              {data.negativeRatingCount} {isEn ? 'critical' : 'góp ý'}
-            </span>
-          )}
         </div>
-      </div>
 
-      {Object.keys(aspectCounts).length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {Object.entries(aspectCounts).map(([aspect, count]) => {
-            const label = ASPECT_LABELS[aspect]
-              ? (isEn ? ASPECT_LABELS[aspect].en : ASPECT_LABELS[aspect].vi)
-              : aspect;
+        <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+          {STAR_LEVELS.map((star) => {
+            const count = Number(distribution[String(star)] ?? 0);
             return (
               <span
-                key={aspect}
-                className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-xs font-medium tabular-nums"
+                key={star}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium"
               >
-                {label} · {count}
+                <span>{isEn ? `${star} ${star === 1 ? 'star' : 'stars'}` : `${star} sao`}</span>
+                <span className="text-slate-500">({count})</span>
               </span>
             );
           })}
         </div>
-      )}
+      </div>
 
       {data.highlights.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -20,18 +20,13 @@ import {
   Copy,
   Check,
   X,
-  Scale,
-  Compass,
 } from 'lucide-react';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useLanguageStore } from '../../../store/useLanguageStore';
 import { TRANSLATIONS } from '../../../i18n/translations';
-import { toast } from '../../../store/useToastStore';
 
 import { serviceCatalogService, type ServiceQueryParams } from '../../../services/serviceCatalogService';
-import { aiService, type AiDiscoveryResult } from '../../../services/aiService';
-import { ServiceCompareModal } from '../../../components/customer/ServiceCompareModal';
 import { customerDiscountService } from '../../../services/customerDiscountService';
 import { categoryService } from '../../../services/categoryService';
 import type { BadgeTier } from '../../../types';
@@ -226,88 +221,12 @@ export function Search() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState<number>(0);
 
-  // Customer AI Search / Nearby / Compare states
-  const [aiResult, setAiResult] = useState<AiDiscoveryResult | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiModeLabel, setAiModeLabel] = useState<string | null>(null);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [showCompareModal, setShowCompareModal] = useState(false);
-
   // Search input state (keyword & initial default date are buffered until submit/pick; URL params drive API filtering)
   const [keyword, setKeyword] = useState<string>(keywordParam);
-  const [draftDate, setDraftDate] = useState<string>(() => dateParam);
+  const [draftDate, setDraftDate] = useState<string>(() => dateParam || formatLocalDateIso());
   const selectedDate = dateParam;
   const selectedTime = timeParam;
   const guests = normalizedGuestsParam;
-
-  const toggleCompare = (serviceId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setCompareIds((prev) => {
-      if (prev.includes(serviceId)) return prev.filter((id) => id !== serviceId);
-      if (prev.length >= 4) {
-        toast.info(isEn ? 'Select up to 4 services to compare.' : 'Chỉ chọn tối đa 4 dịch vụ để so sánh.');
-        return prev;
-      }
-      return [...prev, serviceId];
-    });
-  };
-
-  const handleAiSearch = async () => {
-    const q = (keyword || keywordParam || '').trim();
-    if (!q) {
-      toast.info(isEn ? 'Enter a keyword for AI search.' : 'Hãy nhập từ khóa để tìm thông minh.');
-      return;
-    }
-    setAiLoading(true);
-    try {
-      const res = await aiService.search({
-        query: q,
-        partySize: guests ?? 1,
-        from: selectedDate || undefined,
-        useSavedPreferences: true,
-        limit: 12,
-      });
-      setAiResult(res);
-      setAiModeLabel(isEn ? `AI search: "${q}"` : `Kết quả AI: "${q}"`);
-    } catch {
-      toast.error(isEn ? 'AI search failed.' : 'Không thể tìm kiếm thông minh lúc này.');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const handleNearbySearch = () => {
-    if (!navigator.geolocation) {
-      toast.error(isEn ? 'Geolocation is not supported.' : 'Trình duyệt không hỗ trợ định vị.');
-      return;
-    }
-    setAiLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await aiService.nearby({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            radiusKm: 15,
-            partySize: guests ?? 1,
-            limit: 12,
-          });
-          setAiResult(res);
-          setAiModeLabel(isEn ? 'Nearby experiences (15 km)' : 'Trải nghiệm gần bạn (15 km)');
-        } catch {
-          toast.error(isEn ? 'Nearby search failed.' : 'Không thể tìm trải nghiệm gần bạn.');
-        } finally {
-          setAiLoading(false);
-        }
-      },
-      () => {
-        setAiLoading(false);
-        toast.error(isEn ? 'Location permission denied.' : 'Bạn chưa cấp quyền truy cập vị trí.');
-      },
-      { timeout: 10000 }
-    );
-  };
 
   useEffect(() => {
     if (dateParam) setDraftDate(dateParam);
@@ -831,6 +750,7 @@ export function Search() {
   const handleResetFilters = () => {
     setSortBy('popular');
     setKeyword('');
+    setDraftDate(formatLocalDateIso());
     setPriceMax(null);
     setMinRating(0);
     applyFilters({});
@@ -1764,99 +1684,6 @@ export function Search() {
               </div>
             </div>
 
-
-            {/* AI Search / Nearby quick bar (signed-in customers) */}
-            {isAuthenticated && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={() => void handleAiSearch()}
-                    className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <SearchIcon className="w-3.5 h-3.5" />
-                    <span>{aiLoading ? (isEn ? 'Searching...' : 'Đang tìm...') : (isEn ? 'AI Smart Search' : 'Tìm thông minh AI')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={handleNearbySearch}
-                    className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Compass className="w-3.5 h-3.5 text-sky-700" />
-                    <span>{isEn ? 'Near me' : 'Gần tôi'}</span>
-                  </button>
-                </div>
-
-                {aiResult && aiModeLabel && (
-                  <div className="flex items-center gap-2 text-xs text-slate-700">
-                    <span className="font-semibold">{aiModeLabel}</span>
-                    <span className="text-slate-500 tabular-nums">({aiResult.candidates.length})</span>
-                    <button
-                      type="button"
-                      onClick={() => { setAiResult(null); setAiModeLabel(null); }}
-                      className="text-sky-700 font-semibold hover:underline cursor-pointer"
-                    >
-                      {isEn ? 'Clear' : 'Quay lại lọc thường'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* AI Search / Nearby Results Override */}
-            {aiResult && (
-              <div className="mb-5 rounded-2xl border border-sky-200 bg-sky-50/40 p-4 space-y-3">
-                {aiResult.candidates.length === 0 ? (
-                  <p className="text-sm text-slate-600 text-center py-4">
-                    {isEn ? 'No matching AI results found.' : 'Không tìm thấy trải nghiệm phù hợp với yêu cầu này.'}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {aiResult.candidates.map((cand) => {
-                      const s = cand.service;
-                      const checked = compareIds.includes(s.id);
-                      const price = cand.minimumPartyTotal ?? s.options?.[0]?.partyTotal ?? s.options?.[0]?.unitPrice;
-                      return (
-                        <div
-                          key={s.id}
-                          onClick={() => navigate(`/tour/${s.id}`)}
-                          className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-2.5 cursor-pointer hover:border-sky-400 transition-colors"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-sm font-bold text-slate-900 line-clamp-1">{s.name}</span>
-                            {cand.distanceKm != null && (
-                              <span className="text-xs font-mono text-sky-700 shrink-0 tabular-nums">
-                                {cand.distanceKm.toFixed(1)} km
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
-                              {price != null ? `${Number(price).toLocaleString('vi-VN')} ₫` : '—'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => toggleCompare(s.id, e)}
-                              className={`h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                checked
-                                  ? 'bg-sky-700 border-sky-700 text-white'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              <Scale className="w-3 h-3" />
-                              <span>{checked ? (isEn ? 'Added' : 'Đã chọn') : (isEn ? 'Compare' : 'So sánh')}</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* List of Traveloka-Style Horizontal Cards */}
             {isLoading ? (
               <div className="space-y-4">
@@ -2067,7 +1894,7 @@ export function Search() {
                         </div>
 
                         {/* CTA Button */}
-                        <div className="w-full mt-3 sm:mt-0 space-y-2">
+                        <div className="w-full mt-3 sm:mt-0">
                           <button
                             type="button"
                             className="w-full py-2.5 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-[13px] sm:text-sm flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer relative z-10"
@@ -2075,24 +1902,6 @@ export function Search() {
                             <span>{t.selectBtn}</span>
                             <ArrowRight className="w-4 h-4" />
                           </button>
-                          {isAuthenticated && (
-                            <button
-                              type="button"
-                              onClick={(e) => toggleCompare(service.id, e)}
-                              className={`w-full h-8 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer relative z-10 ${
-                                compareIds.includes(service.id)
-                                  ? 'bg-sky-50 border-sky-400 text-sky-900'
-                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                              }`}
-                            >
-                              <Scale className="w-3.5 h-3.5" />
-                              <span>
-                                {compareIds.includes(service.id)
-                                  ? (isEn ? 'Selected to compare' : 'Đã chọn so sánh')
-                                  : (isEn ? 'Compare' : 'So sánh')}
-                              </span>
-                            </button>
-                          )}
                         </div>
 
                       </div>
@@ -2180,43 +1989,6 @@ export function Search() {
         </div>
 
       </div>
-
-      {/* Floating Compare Bar */}
-      {isAuthenticated && compareIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-2.5 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-3 text-xs">
-          <Scale className="w-4 h-4 text-sky-400 shrink-0" />
-          <span className="font-semibold tabular-nums">
-            {isEn
-              ? `${compareIds.length}/4 selected`
-              : `Đã chọn ${compareIds.length}/4 dịch vụ`}
-          </span>
-          <button
-            type="button"
-            disabled={compareIds.length < 2}
-            onClick={() => setShowCompareModal(true)}
-            className="h-8 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-semibold cursor-pointer"
-          >
-            {isEn ? 'Compare now' : 'So sánh ngay'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCompareIds([])}
-            aria-label={isEn ? 'Clear selection' : 'Xóa chọn'}
-            className="w-8 h-8 rounded-xl hover:bg-slate-800 inline-flex items-center justify-center text-slate-300 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {showCompareModal && compareIds.length >= 2 && (
-        <ServiceCompareModal
-          serviceIds={compareIds}
-          partySize={guests ?? 1}
-          language={language}
-          onClose={() => setShowCompareModal(false)}
-        />
-      )}
 
     </div>
   );
