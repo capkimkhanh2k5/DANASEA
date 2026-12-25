@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { 
   vendorPayoutService, 
   type EligibleSettlementPayout, 
-  type PayoutRequestItem 
+  type PayoutRequestItem,
+  type PayoutRequestDetailResponse,
 } from "../../../services/vendorPayoutService";
 import { vendorProfileService } from "../../../services/vendorProfileService";
 import { 
@@ -28,10 +29,19 @@ export function Payouts() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<"success" | "error">("success");
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToastMessage(msg);
     setToastType(type);
-    setTimeout(() => setToastMessage(null), 4000);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 4000);
   };
 
   // Available Balance & Cycles for withdrawal
@@ -47,9 +57,13 @@ export function Payouts() {
 
   // Payout History State
   const [history, setHistory] = useState<PayoutRequestItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<PayoutRequestDetailResponse | null>(null);
+  const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [eligibleRes, historyRes, profileRes] = await Promise.allSettled([
         vendorPayoutService.getEligibleSettlements(),
@@ -57,14 +71,19 @@ export function Payouts() {
         vendorProfileService.getProfile(),
       ]);
 
+      if (eligibleRes.status === "rejected" && historyRes.status === "rejected") {
+        setLoadError("Không thể tải dữ liệu rút tiền từ máy chủ. Vui lòng thử lại.");
+      }
+
       // 1. Eligible Settlements
       if (eligibleRes.status === "fulfilled" && eligibleRes.value.length > 0) {
         const cycles = eligibleRes.value;
+        const firstBal = Number(cycles[0].remainingEligibleBalance) || 0;
         setEligibleCycles(cycles);
         setSelectedCycle(cycles[0].settlementId);
         const total = cycles.reduce((acc, c) => acc + (Number(c.remainingEligibleBalance) || 0), 0);
         setAvailableBalance(total);
-        setPayoutAmount(total > 0 ? total.toString() : "0");
+        setPayoutAmount(firstBal > 0 ? firstBal.toString() : "0");
       } else {
         setEligibleCycles([]);
         setAvailableBalance(0);
@@ -80,7 +99,7 @@ export function Payouts() {
       if (profileRes.status === "fulfilled" && profileRes.value) {
         const p = profileRes.value;
         setBankInfo({
-          bankName: p.bankName || "Vietcombank (Hàng hải)",
+          bankName: p.bankName || "Chưa cập nhật",
           accountNumber: p.bankAccountNumber || "",
           accountHolder: p.bankAccountHolder || p.businessName || "",
         });
@@ -95,7 +114,8 @@ export function Payouts() {
   }, [loadData]);
 
   // Validation
-  const numericAmount = Number(payoutAmount.replace(/\D/g, "")) || 0;
+  const parsedAmount = Number(payoutAmount);
+  const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.floor(parsedAmount) : 0;
   const currentSelectedCycle = eligibleCycles.find((c) => c.settlementId === selectedCycle);
   const maxCycleBalance = currentSelectedCycle ? Number(currentSelectedCycle.remainingEligibleBalance) || 0 : availableBalance;
   const isAmountOver = numericAmount > maxCycleBalance;
@@ -113,13 +133,18 @@ export function Payouts() {
   const handleSubmitPayout = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (!bankInfo.accountNumber?.trim()) {
+      showToast("Vui lòng cập nhật số tài khoản ngân hàng trong Hồ sơ trước khi rút tiền.", "error");
+      return;
+    }
+
     if (!selectedCycle) {
       showToast("Vui lòng chọn kỳ đối soát có số dư khả dụng!", "error");
       return;
     }
 
-    if (numericAmount < 1000) {
-      showToast("Số tiền rút tối thiểu là 1.000 đ!", "error");
+    if (numericAmount < 1) {
+      showToast("Số tiền rút phải lớn hơn 0 đ!", "error");
       return;
     }
 
@@ -248,7 +273,10 @@ export function Payouts() {
                     </div>
                   </div>
                 </div>
-                <AtlasBadge label="Chính thức" variant="success" />
+                <AtlasBadge
+                  label={bankInfo.accountNumber?.trim() ? "Chính thức" : "Chưa cấu hình"}
+                  variant={bankInfo.accountNumber?.trim() ? "success" : "neutral"}
+                />
               </div>
             </div>
 
@@ -302,7 +330,7 @@ export function Payouts() {
                   <input
                     type="number"
                     required
-                    min={1000}
+                    min={1}
                     max={maxCycleBalance}
                     value={payoutAmount}
                     onChange={(e) => setPayoutAmount(e.target.value)}
@@ -341,7 +369,7 @@ export function Payouts() {
                   type="submit"
                   variant="primary"
                   size="lg"
-                  disabled={isSubmitting || isAmountOver || maxCycleBalance <= 0 || !selectedCycle}
+                  disabled={isSubmitting || isAmountOver || maxCycleBalance <= 0 || !selectedCycle || !bankInfo.accountNumber?.trim()}
                   className="w-full"
                   icon={isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 >
@@ -389,6 +417,15 @@ export function Payouts() {
                       </td>
                     </tr>
                   ))
+                ) : loadError ? (
+                  <tr>
+                    <td colSpan={3} className="py-10 px-4 text-center text-sm space-y-2">
+                      <p className="text-rose-600 font-medium">{loadError}</p>
+                      <AtlasButton variant="outline" size="sm" onClick={() => void loadData()}>
+                        Thử lại
+                      </AtlasButton>
+                    </td>
+                  </tr>
                 ) : history.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-12 text-center text-slate-400 text-sm">
@@ -397,10 +434,24 @@ export function Payouts() {
                   </tr>
                 ) : (
                   history.map((item) => {
-                    const displayCode = formatDisplayCode((item as { payoutCode?: string }).payoutCode || item.id, 'PAYV');
+                    const displayCode = formatDisplayCode(item.payoutCode || item.id, 'PAYV');
                     const createdDate = item.createdAt ? item.createdAt.slice(0, 10) : "—";
                     return (
-                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={item.id}
+                        onClick={async () => {
+                          setLoadingDetailId(item.id);
+                          try {
+                            const detail = await vendorPayoutService.getPayoutRequestDetail(item.id);
+                            setSelectedDetail(detail);
+                          } catch {
+                            showToast("Không thể tải chi tiết lệnh rút tiền.", "error");
+                          } finally {
+                            setLoadingDetailId(null);
+                          }
+                        }}
+                        className={`hover:bg-slate-50/70 transition-colors cursor-pointer ${loadingDetailId === item.id ? "opacity-60" : ""}`}
+                      >
                         <td className="py-3.5 px-4">
                           <div className="font-mono font-bold text-slate-900 text-sm">#{displayCode}</div>
                           <div className="text-xs text-slate-500 font-mono mt-0.5">{createdDate}</div>
@@ -441,6 +492,91 @@ export function Payouts() {
           </div>
         </div>
       </div>
+
+      {/* Payout Request Detail Modal */}
+      {selectedDetail && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900">
+                Chi tiết rút tiền #{formatDisplayCode(selectedDetail.payoutCode || selectedDetail.id, 'PAYV')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedDetail(null)}
+                className="text-slate-500 hover:text-slate-900 text-sm font-semibold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Số tiền rút:</span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums">{Number(selectedDetail.amount).toLocaleString("vi-VN")} đ</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Trạng thái:</span>
+                <span className="font-semibold text-slate-900">
+                  {selectedDetail.status === 'PAID'
+                    ? 'Đã chi trả'
+                    : selectedDetail.status === 'APPROVED'
+                    ? 'Đã duyệt'
+                    : selectedDetail.status === 'REJECTED'
+                    ? 'Từ chối'
+                    : 'Chờ duyệt'}
+                </span>
+              </div>
+              {selectedDetail.processedAt && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Thời gian xử lý:</span>
+                  <span className="font-mono text-slate-800">{new Date(selectedDetail.processedAt).toLocaleString('vi-VN')}</span>
+                </div>
+              )}
+              {(selectedDetail.vendorNote || selectedDetail.note) && (
+                <div className="pt-2 border-t border-slate-100 text-slate-700">
+                  <span className="text-slate-500 block mb-0.5">Ghi chú đối tác:</span>
+                  <span>{selectedDetail.vendorNote || selectedDetail.note}</span>
+                </div>
+              )}
+              {selectedDetail.adminNote && (
+                <div className="pt-2 border-t border-slate-100 text-slate-700">
+                  <span className="text-slate-500 block mb-0.5">Ghi chú quản trị:</span>
+                  <span>{selectedDetail.adminNote}</span>
+                </div>
+              )}
+              {selectedDetail.bankName && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ngân hàng:</span>
+                  <span className="text-slate-800">{selectedDetail.bankName}</span>
+                </div>
+              )}
+              {selectedDetail.bankAccountNumber && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Số tài khoản:</span>
+                  <span className="font-mono text-slate-800">{selectedDetail.bankAccountNumber}</span>
+                </div>
+              )}
+              {selectedDetail.periodStart && selectedDetail.periodEnd && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Kỳ đối soát:</span>
+                  <span className="font-mono text-slate-800">{selectedDetail.periodStart} – {selectedDetail.periodEnd}</span>
+                </div>
+              )}
+              {selectedDetail.bankReference && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Mã tham chiếu NH:</span>
+                  <span className="font-mono text-emerald-700 font-semibold">{selectedDetail.bankReference}</span>
+                </div>
+              )}
+              {selectedDetail.rejectionReason && (
+                <div className="pt-2 border-t border-slate-100 text-rose-600">
+                  Lý do từ chối: {selectedDetail.rejectionReason}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Alert */}
       {toastMessage && (

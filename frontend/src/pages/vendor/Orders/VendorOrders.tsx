@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { vendorOrderService } from "../../../services/vendorOrderService";
 import { vendorService } from "../../../services/vendorService";
+import { formatVietnamIsoDate } from "../../../utils/analyticsDateRange";
 import { 
   AtlasPageHeader, 
   AtlasMetricCard, 
@@ -29,7 +30,6 @@ import {
   ChevronsRight,
   Inbox,
   AlertCircle,
-  ScanLine,
   FastForward
 } from "lucide-react";
 
@@ -92,15 +92,6 @@ function mapBookingStatusToOrderStatus(status?: BookingStatus | string | null): 
   }
 }
 
-export interface RefundDetail {
-  subOrderId: string;
-  amount: number;
-  refund_percentage: number;
-  reason: string;
-  processed_at: string | null;
-  status: "PENDING" | "PROCESSED" | "FAILED";
-}
-
 export interface OrderItem {
   id: string; // Sub-order ID (e.g. SUB-89412-01)
   isSubOrder?: boolean;
@@ -130,7 +121,6 @@ export interface OrderItem {
   departurePoint: string;
   image: string;
   paymentMethod?: string;
-  refundInfo?: RefundDetail;
   isEarlyDispatched?: boolean;
   originalTimeSlot?: string;
 }
@@ -186,9 +176,6 @@ export function VendorOrders() {
   const [rescheduleReason, setRescheduleReason] = useState("Thời tiết biển động sóng lớn cấp 6, đề xuất chuyển ca mới");
   const [isSubmittingReschedule, setIsSubmittingReschedule] = useState(false);
 
-  // Refund detail view modal
-  const [selectedRefundOrder, setSelectedRefundOrder] = useState<OrderItem | null>(null);
-
   const resolvePaymentDisplay = (provider?: string | null, paymentStatus?: string | null): string => {
   if (provider && provider.trim()) return provider.trim();
   switch ((paymentStatus || "").toUpperCase()) {
@@ -242,10 +229,16 @@ export function VendorOrders() {
       const servicesList: VendorServiceDto[] =
         myServices.status === "fulfilled" ? myServices.value || [] : [];
 
-      // Enrich sub-orders with real customer, commission & payment status from /vendor/sub-orders/{id}
-      const subOrderDetails = await Promise.allSettled(
-        subOrdersRaw.map((so) => vendorOrderService.getSubOrder(so.id))
-      );
+      // Enrich sub-orders with real customer, commission & payment status in bounded batches (avoid unbounded N+1 burst)
+      const subOrderDetails: PromiseSettledResult<VendorSubOrderDto>[] = [];
+      const BATCH_SIZE = 8;
+      for (let i = 0; i < subOrdersRaw.length; i += BATCH_SIZE) {
+        const chunk = subOrdersRaw.slice(i, i + BATCH_SIZE);
+        const chunkResults = await Promise.allSettled(
+          chunk.map((so) => vendorOrderService.getSubOrder(so.id))
+        );
+        subOrderDetails.push(...chunkResults);
+      }
       const incomplete = subOrderDetails.some((res, i) =>
         res.status === "rejected" || res.value?.id !== subOrdersRaw[i].id || !res.value.masterOrderId);
       if (failures.length || incomplete) {
@@ -320,9 +313,9 @@ export function VendorOrders() {
           status: so.status,
           paymentStatus: so.paymentStatus,
           checked_in_at: so.checkedInAt || null,
-          departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
+          departurePoint: srv?.locationName || srv?.address || "Chưa cập nhật",
           image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
-          paymentMethod: resolvePaymentDisplay(so.paymentProvider, so.paymentStatus),
+          paymentMethod: resolvePaymentDisplay(undefined, so.paymentStatus),
         });
       });
 
@@ -360,7 +353,7 @@ export function VendorOrders() {
           status: mappedStatus,
           paymentStatus: mappedStatus === "PENDING_PAYMENT" ? "UNPAID" : undefined,
           checked_in_at: null,
-          departurePoint: srv?.locationName || srv?.address || "Bến thủy du lịch Đà Nẵng",
+          departurePoint: srv?.locationName || srv?.address || "Chưa cập nhật",
           image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
           paymentMethod: mappedStatus === "PENDING_PAYMENT" ? "Chờ thanh toán" : "Chưa ghi nhận",
         });
@@ -533,7 +526,11 @@ export function VendorOrders() {
   const handleRejectOrder = async () => {
     if (!rejectOrderId) return;
     const targetOrder = orders.find((o) => o.id === rejectOrderId);
-    const bookingItemId = targetOrder?.bookingItemId || rejectOrderId;
+    const bookingItemId = targetOrder?.bookingItemId;
+    if (!bookingItemId) {
+      toast.error("Không tìm thấy mã lượt đặt (bookingItemId) để từ chối. Vui lòng tải lại danh sách.");
+      return;
+    }
 
     setIsRejecting(true);
     try {
@@ -558,11 +555,20 @@ export function VendorOrders() {
     }
     try {
       const slots = await vendorService.getSlots(order.serviceId);
-      const openSlots = slots.filter((s) => s.status === "OPEN" && s.id !== order.slotId);
+      const nowMs = Date.now();
+      const openSlots = slots.filter((s) => {
+        if (s.status !== "OPEN" || s.id === order.slotId) return false;
+        const cap = Number(s.capacity) || 0;
+        const booked = Number(s.bookedCount) || 0;
+        if (cap > 0 && booked >= cap) return false;
+        if (s.date && s.startTime) {
+          const slotMs = Date.parse(`${s.date}T${s.startTime.slice(0, 5)}:00+07:00`);
+          if (Number.isFinite(slotMs) && slotMs <= nowMs) return false;
+        }
+        return true;
+      });
       setAvailableSlots(openSlots);
-      if (openSlots.length > 0) {
-        setRescheduleSlotId(openSlots[0].id);
-      }
+      setRescheduleSlotId(openSlots.length > 0 ? openSlots[0].id : "");
       setIsRescheduleOpen(true);
     } catch (err) {
       toast.error("Không thể tải danh sách ca để đổi lịch: " + extractErrorMessage(err));
@@ -598,6 +604,8 @@ export function VendorOrders() {
       if (activeFilter !== "ALL") {
         if (activeFilter === "PENDING_PAYMENT" || activeFilter === "PENDING") {
           if (o.status !== "PENDING" && o.status !== "PENDING_PAYMENT") return false;
+        } else if (activeFilter === "REFUNDED") {
+          if (o.status !== "REFUNDED" && o.status !== "PARTIALLY_REFUNDED") return false;
         } else if (o.status !== activeFilter) {
           return false;
         }
@@ -606,10 +614,10 @@ export function VendorOrders() {
       // Shift filter
       if (selectedShift === "MORNING") {
         const hour = parseInt(o.timeSlot.slice(0, 2), 10);
-        if (hour >= 12) return false;
+        if (Number.isNaN(hour) || hour >= 12) return false;
       } else if (selectedShift === "AFTERNOON") {
         const hour = parseInt(o.timeSlot.slice(0, 2), 10);
-        if (hour < 12) return false;
+        if (Number.isNaN(hour) || hour < 12) return false;
       }
 
       // Search Query
@@ -718,30 +726,34 @@ export function VendorOrders() {
       if (e.key !== "Escape") return;
       if (isRescheduleOpen) setIsRescheduleOpen(false);
       else if (rejectOrderId) setRejectOrderId(null);
-      else if (selectedRefundOrder) setSelectedRefundOrder(null);
       else if (isTerminalOpen) setIsTerminalOpen(false);
       else if (drawerOrderId) setDrawerOrderId(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isRescheduleOpen, rejectOrderId, selectedRefundOrder, isTerminalOpen, drawerOrderId]);
+  }, [isRescheduleOpen, rejectOrderId, isTerminalOpen, drawerOrderId]);
 
   const handleExportCSV = () => {
     if (filteredOrders.length === 0) {
       toast.warning("Không có đơn hàng nào để xuất CSV.");
       return;
     }
+    const safeCsv = (val: unknown) => {
+      const s = String(val ?? "");
+      const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
     const headers = ["Mã đơn", "Khách hàng", "Số điện thoại", "Dịch vụ", "Khung giờ", "Ngày", "Số lượng", "Tổng tiền (VND)", "Trạng thái"];
     const rows = filteredOrders.map((o) => [
-      `"${o.orderNumber || o.id}"`,
-      `"${o.customerName}"`,
-      `"${o.customerPhone}"`,
-      `"${o.serviceTitle.replace(/"/g, '""')}"`,
-      `"${o.timeSlot}"`,
-      `"${o.dateStr}"`,
+      safeCsv(o.orderNumber || o.id),
+      safeCsv(o.customerName),
+      safeCsv(o.customerPhone),
+      safeCsv(o.serviceTitle),
+      safeCsv(o.timeSlot),
+      safeCsv(o.dateStr),
       o.guestCount,
       o.totalAmount,
-      `"${o.status}"`
+      safeCsv(o.status)
     ]);
     const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -749,7 +761,7 @@ export function VendorOrders() {
     const link = document.createElement("a");
     try {
       link.href = url;
-      link.download = `DANASEA_ORDERS_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `DANASEA_ORDERS_${formatVietnamIsoDate()}.csv`;
       document.body.appendChild(link);
       link.click();
     } finally {
@@ -966,7 +978,7 @@ export function VendorOrders() {
                   paginatedOrders.map((order) => {
                     const isDrawerOpenForThis = drawerOrderId === order.id;
                     const cleanDate = order.dateStr !== "Hôm nay" ? order.dateStr : new Date().toISOString().slice(0, 10);
-                    const cleanTime = order.timeSlot.split(" - ")[0] || "08:00";
+                    const cleanTime = order.timeSlot.split(" - ")[0] || "—";
                     const cleanLocation = order.departurePoint
                       .replace("Khu vực biển Đà Nẵng (điểm hẹn cần Vendor xác nhận)", "Biển Đà Nẵng")
                       .replace("Bãi biển Mỹ Khê, Đà Nẵng", "Bãi Mỹ Khê")
@@ -1355,14 +1367,16 @@ export function VendorOrders() {
                       ? "Khách đã hoàn tất thanh toán. Đơn đang chờ xác nhận."
                       : "Đơn đang chờ khách hoàn tất thanh toán để hệ thống tự động xác nhận."}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => { setRejectOrderId(drawerOrder.id); setDrawerOrderId(null); }}
-                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <XCircle className="w-4 h-4" />
-                    Từ chối đơn
-                  </button>
+                  {(drawerOrder.paymentStatus || "").toUpperCase() === "PAID" && (
+                    <button
+                      type="button"
+                      onClick={() => { setRejectOrderId(drawerOrder.id); setDrawerOrderId(null); }}
+                      className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Từ chối đơn
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1402,15 +1416,10 @@ export function VendorOrders() {
                 </div>
               )}
 
-              {drawerOrder.status === "REFUNDED" && drawerOrder.refundInfo && (
-                <button
-                  type="button"
-                  onClick={() => { setSelectedRefundOrder(drawerOrder); setDrawerOrderId(null); }}
-                  className="w-full py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <RotateCcw className="w-4 h-4 text-slate-500" />
-                  Xem chi tiết hoàn tiền
-                </button>
+              {(drawerOrder.status === "CHECKED_IN" || drawerOrder.status === "IN_PROGRESS") && (
+                <p className="text-xs text-slate-600">
+                  Vé đã được soát. Hệ thống tự động hoàn tất đơn sau khi kết thúc ca.
+                </p>
               )}
             </div>
           </div>
@@ -1441,28 +1450,13 @@ export function VendorOrders() {
               </button>
             </div>
 
-            {/* High-Tech Animated Scanner Viewfinder */}
-            <div className="relative w-full h-44 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden group">
-              <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-sky-400" />
-              <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-sky-400" />
-              <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-sky-400" />
-              <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-sky-400" />
-
-              <div className="relative z-10 flex flex-col items-center justify-center text-slate-400 group-hover:text-slate-300 transition-colors">
-                <ScanLine className="w-12 h-12 text-sky-400 stroke-[1.5]" />
-                <span className="text-xs font-medium text-slate-300 mt-2">
-                  Đang chờ quét mã QR từ du khách
-                </span>
-              </div>
-            </div>
-
-            {/* Input & Scanner Viewfinder */}
+            {/* Signed QR Token Input (USB scanner or manual paste) */}
             <div className="flex gap-2">
               <input
                 type="text"
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
-                placeholder="Nhập mã đơn con (ví dụ: SUB-89412-01)..."
+                placeholder="Quét mã QR bằng máy quét hoặc dán chuỗi token ký số từ vé..."
                 className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 text-xs focus:outline-none focus:border-slate-400"
                 onKeyDown={(e) => { if (e.key === "Enter") handleVerifyCode(); }}
               />
@@ -1608,63 +1602,6 @@ export function VendorOrders() {
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 {isRejecting ? "Đang xử lý..." : "Xác nhận từ chối"}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Refund Details Modal (Portaled to body) */}
-      {selectedRefundOrder && selectedRefundOrder.refundInfo && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/40 p-4 animate-scale-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200/90 flex flex-col gap-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-slate-700" />
-                <h3 className="font-semibold text-slate-900 text-base">Chi tiết Hoàn tiền</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRefundOrder(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex flex-col gap-2.5 text-xs">
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Mã đơn con:</span>
-                <span className="font-medium text-slate-900 font-mono">#{formatDisplayCode(selectedRefundOrder.id, 'SUB')}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Số tiền hoàn:</span>
-                <span className="font-semibold text-slate-900 font-mono">
-                  {selectedRefundOrder.refundInfo.amount.toLocaleString("vi-VN")} đ ({selectedRefundOrder.refundInfo.refund_percentage}%)
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100 items-center">
-                <span className="text-slate-500">Trạng thái:</span>
-                <AtlasBadge label={selectedRefundOrder.refundInfo.status} variant="info" />
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Thời gian xử lý:</span>
-                <span className="text-slate-800 font-mono">{selectedRefundOrder.refundInfo.processed_at}</span>
-              </div>
-              <div className="flex flex-col py-1">
-                <span className="text-slate-500 font-medium">Lý do hoàn tiền:</span>
-                <p className="mt-1.5 p-3 rounded-xl bg-slate-50 text-slate-700 text-xs leading-relaxed border border-slate-200/80">
-                  {selectedRefundOrder.refundInfo.reason}
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setSelectedRefundOrder(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
-              >
-                Đóng
               </button>
             </div>
           </div>

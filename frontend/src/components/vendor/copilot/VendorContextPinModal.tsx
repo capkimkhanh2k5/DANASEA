@@ -14,7 +14,6 @@ import { disputeService } from '../../../services/disputeService';
 import { vendorEquipmentService } from '../../../services/vendorEquipmentService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
 import { vendorAiService } from '../../../services/vendorAiService';
-import { DEMO_EQUIPMENT_DATA } from '../../../data/demoEquipmentMap';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import { CATEGORY_OPTIONS } from './vendorContextCategories';
 
@@ -28,229 +27,6 @@ export interface ContextItem {
   dateIso?: string;
   detailSpecs?: Array<{ label: string; value: string }>;
 }
-
-// Fallback authoritative demo items directly grounded in DB_Demo/
-const FALLBACK_DEMO_ITEMS: Record<VendorContextType, ContextItem[]> = {
-  ORDER: [
-    {
-      id: '00020000-0000-0000-0000-000000000001',
-      type: 'ORDER',
-      title: 'Đơn #00020000 – Nguyễn Hoàng Long',
-      subtitle: 'Mô tô nước – Danabeach • 1,170,000 đ',
-      badge: 'Hoàn thành',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Dịch vụ', value: 'Mô tô nước – Danabeach' },
-        { label: 'Khách hàng', value: 'Nguyễn Hoàng Long (0912345678)' },
-        { label: 'Thời gian đặt', value: '08:15 ngày 24/10/2026' },
-        { label: 'Thời gian ca', value: '09:30 - 10:30 ngày 25/10/2026' },
-        { label: 'Số lượng', value: '2 vé' },
-        { label: 'Thanh toán', value: '1,170,000 đ (VNPAY)' },
-      ],
-    },
-    {
-      id: '00020000-0000-0000-0000-000000000002',
-      type: 'ORDER',
-      title: 'Đơn #00020002 – Trần Thu Hà',
-      subtitle: 'Dù bay trên biển – Danabeach • 800,000 đ',
-      badge: 'Hoàn thành',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Dịch vụ', value: 'Dù bay trên biển – Danabeach' },
-        { label: 'Khách hàng', value: 'Trần Thu Hà (0905111222)' },
-        { label: 'Thời gian đặt', value: '08:20 ngày 24/10/2026' },
-        { label: 'Thời gian ca', value: '09:30 - 10:30 ngày 25/10/2026' },
-        { label: 'Số lượng', value: '1 vé' },
-        { label: 'Thanh toán', value: '800,000 đ (MoMo)' },
-      ],
-    },
-  ],
-  SERVICE: [
-    {
-      id: '088d874c-a61e-5b58-a7a9-497f32a56901',
-      type: 'SERVICE',
-      title: 'Mô tô nước – Danabeach',
-      subtitle: 'Thể thao biển • 500,000 đ • 30 phút',
-      badge: 'Đang mở bán',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Phân loại', value: 'Thể thao cảm giác mạnh' },
-        { label: 'Thời lượng', value: '30 phút / ca' },
-        { label: 'Sức chứa', value: '2 người / lượt' },
-        { label: 'Đánh giá', value: '5.0 sao (14 đánh giá)' },
-      ],
-    },
-    {
-      id: '3758c297-54ff-5887-89bd-62220227570b',
-      type: 'SERVICE',
-      title: 'Dù bay trên biển – Danabeach',
-      subtitle: 'Hoạt động bay biển • 800,000 đ • 45 phút',
-      badge: 'Đang mở bán',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Phân loại', value: 'Thể thao trên không' },
-        { label: 'Thời lượng', value: '45 phút / ca' },
-        { label: 'Sức chứa', value: '1 - 2 người / lượt' },
-        { label: 'Đánh giá', value: '4.9 sao (8 đánh giá)' },
-      ],
-    },
-  ],
-  REVIEW: [
-    {
-      id: '66666666-6666-6666-6666-000000000001',
-      type: 'REVIEW',
-      title: 'Đánh giá 5 sao – Nguyễn Hoàng Long',
-      subtitle: 'Nước biển Đà Nẵng mùa này trong vắt, lặn ngắm cá bơi rất thích...',
-      badge: 'Đã phản hồi',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Điểm số', value: '5/5 sao' },
-        { label: 'Dịch vụ', value: 'Mô tô nước – Danabeach' },
-        { label: 'Thời gian', value: '2026-10-25' },
-      ],
-    },
-    {
-      id: '66666666-6666-6666-6666-000000000002',
-      type: 'REVIEW',
-      title: 'Đánh giá 5 sao – Trần Thu Hà',
-      subtitle: 'Dịch vụ cực kỳ chuyên nghiệp, hướng dẫn viên 1 kèm 1 an toàn...',
-      badge: 'Chưa phản hồi',
-      badgeVariant: 'warning',
-      detailSpecs: [
-        { label: 'Điểm số', value: '5/5 sao' },
-        { label: 'Dịch vụ', value: 'Dù bay trên biển – Danabeach' },
-        { label: 'Thời gian', value: '2026-10-26' },
-      ],
-    },
-  ],
-  DISPUTE: [
-    {
-      id: '77777777-7777-7777-7777-777777777701',
-      type: 'DISPUTE',
-      title: 'Khiếu nại #77777777 – Không đúng mô tả',
-      subtitle: 'Đơn #00020015 • Yêu cầu hoàn 100% tiền vé',
-      badge: 'Đã hoàn tiền',
-      badgeVariant: 'neutral',
-      detailSpecs: [
-        { label: 'Lý do', value: 'SERVICE_NOT_AS_DESCRIBED' },
-        { label: 'Trạng thái', value: 'RESOLVED_REFUND' },
-        { label: 'Số tiền tranh chấp', value: '500,000 đ' },
-      ],
-    },
-    {
-      id: '77777777-7777-7777-7777-777777777702',
-      type: 'DISPUTE',
-      title: 'Khiếu nại #77777778 – Hoãn giờ do thời tiết',
-      subtitle: 'Đơn #00020022 • Yêu cầu dời lịch',
-      badge: 'Đã hòa giải',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Lý do', value: 'WEATHER_CANCELLATION' },
-        { label: 'Trạng thái', value: 'RESOLVED_PARTIAL' },
-        { label: 'Phương án', value: 'Dời sang ca sáng hôm sau' },
-      ],
-    },
-  ],
-  SLOT: [
-    {
-      id: '5e068a90-a8d3-5194-b2f6-d37dca987121',
-      type: 'SLOT',
-      title: 'Ca 08:30 – 09:30 • Mô tô nước',
-      subtitle: 'Đã đặt 2/4 chỗ • Trạng thái: Mở',
-      badge: 'OPEN',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Giờ vận hành', value: '08:30 - 09:30' },
-        { label: 'Dịch vụ', value: 'Mô tô nước – Danabeach' },
-        { label: 'Sức chứa', value: '4 chỗ (Đã đặt: 2)' },
-      ],
-    },
-    {
-      id: '3ab9e274-fba3-5c18-b9ab-43a52d48c7a0',
-      type: 'SLOT',
-      title: 'Ca 09:00 – 10:00 • Dù bay biển',
-      subtitle: 'Đã đặt 1/2 chỗ • Trạng thái: Mở',
-      badge: 'OPEN',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Giờ vận hành', value: '09:00 - 10:00' },
-        { label: 'Dịch vụ', value: 'Dù bay trên biển – Danabeach' },
-        { label: 'Sức chứa', value: '2 chỗ (Đã đặt: 1)' },
-      ],
-    },
-  ],
-  EQUIPMENT: [
-    {
-      id: 'e1010000-0000-0000-0000-000000000004',
-      type: 'EQUIPMENT',
-      title: 'Mô tô nước Yamaha WaveRunner #01',
-      subtitle: 'Nhóm: JET_SKI • Sức chứa 2 người',
-      badge: 'Hoạt động tốt',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Mã thiết bị', value: 'EQ-JET-01' },
-        { label: 'Tương thích', value: 'Mô tô nước – Danabeach' },
-        { label: 'Lần bảo dưỡng gần nhất', value: '2026-11-05' },
-      ],
-    },
-    {
-      id: 'e1010000-0000-0000-0000-000000000005',
-      type: 'EQUIPMENT',
-      title: 'Cano kéo phao chuối 150HP #01',
-      subtitle: 'Nhóm: SPEEDBOAT • Sức chứa 8 người',
-      badge: 'Hoạt động tốt',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Mã thiết bị', value: 'EQ-BOAT-150' },
-        { label: 'Tương thích', value: 'Dù bay & Phao chuối' },
-        { label: 'Hạn kiểm định', value: '2027-02-15' },
-      ],
-    },
-  ],
-  REFUND: [
-    {
-      id: '00050000-0000-0000-0000-000000000001',
-      type: 'REFUND',
-      title: 'Hoàn tiền đơn #00020041 – 140,000 đ',
-      subtitle: 'Lý do: Khách hủy đúng hạn 24h • MoMo',
-      badge: 'Đã hoàn tất',
-      badgeVariant: 'neutral',
-      detailSpecs: [
-        { label: 'Mã hoàn tiền', value: 'REF-00050000' },
-        { label: 'Tỷ lệ hoàn', value: '100% (140,000 đ)' },
-        { label: 'Kênh chi trả', value: 'MoMo E-Wallet' },
-      ],
-    },
-  ],
-  PAYOUT: [
-    {
-      id: '00090000-0000-0000-0000-000000000001',
-      type: 'PAYOUT',
-      title: 'Rút tiền 1,170,000 đ – VNPAY Bến bãi',
-      subtitle: 'Kỳ đối soát tuần 42 • Trạng thái: Đã chuyển',
-      badge: 'Đã thanh toán',
-      badgeVariant: 'success',
-      detailSpecs: [
-        { label: 'Mã yêu cầu', value: 'PAY-00090000' },
-        { label: 'Số tiền thực nhận', value: '1,170,000 đ' },
-        { label: 'Tài khoản nhận', value: 'Vietcombank ****9882' },
-      ],
-    },
-    {
-      id: '00090000-0000-0000-0000-000000000010',
-      type: 'PAYOUT',
-      title: 'Rút tiền 585,000 đ – Doanh thu ngày',
-      subtitle: 'Kỳ đối soát ngày 20/11 • Trạng thái: Chờ xử lý',
-      badge: 'Chờ duyệt',
-      badgeVariant: 'warning',
-      detailSpecs: [
-        { label: 'Mã yêu cầu', value: 'PAY-00090010' },
-        { label: 'Số tiền', value: '585,000 đ' },
-        { label: 'Ngày yêu cầu', value: '2026-11-20' },
-      ],
-    },
-  ],
-};
 
 interface Props {
   isOpen: boolean;
@@ -270,8 +46,11 @@ export const VendorContextPinModal: React.FC<Props> = ({
   const [dateFilter, setDateFilter] = useState('');
   const [items, setItems] = useState<ContextItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [showManualInput, setShowManualInput] = useState(false);
   const [manualIdInput, setManualIdInput] = useState('');
+  const [manualIdError, setManualIdError] = useState<string | null>(null);
 
   // Sync initial type when opened
   useEffect(() => {
@@ -281,15 +60,17 @@ export const VendorContextPinModal: React.FC<Props> = ({
       setDateFilter('');
       setManualIdInput('');
       setShowManualInput(false);
+      setLoadError(null);
     }
   }, [isOpen, initialType]);
 
-  // Load live data with defensive fallback to authoritative DB_Demo
+  // Load live data strictly from Backend API (no mock fallback)
   useEffect(() => {
     if (!isOpen) return;
 
     let isMounted = true;
     setIsLoading(true);
+    setLoadError(null);
 
     const loadData = async () => {
       try {
@@ -297,7 +78,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
 
         switch (selectedType) {
           case 'SERVICE': {
-            const res = await vendorService.getMyServices().catch(() => []);
+            const res = await vendorService.getMyServices();
             if (res && res.length > 0) {
               loaded = res.map((s) => ({
                 id: s.id,
@@ -310,19 +91,19 @@ export const VendorContextPinModal: React.FC<Props> = ({
                   { label: 'Mã dịch vụ', value: `#${formatDisplayCode(s.id, 'SRV')}` },
                   { label: 'Giá vé', value: `${(s.price || 0).toLocaleString()} đ` },
                   { label: 'Thời lượng', value: `${s.durationMinutes || 30} phút` },
-                  { label: 'Địa điểm', value: s.locationName || s.address || 'Đà Nẵng' },
+                  { label: 'Địa điểm', value: s.locationName || s.address || 'Chưa cập nhật' },
                 ],
               }));
             }
             break;
           }
           case 'ORDER': {
-            const res = await vendorOrderService.getVendorOrders(0, 50).catch(() => null);
+            const res = await vendorOrderService.getVendorOrders(0, 50);
             if (res && res.content && res.content.length > 0) {
               loaded = res.content.map((o) => {
                 const specs = [
                   { label: 'Mã đơn', value: `#${formatDisplayCode(o.id, 'SUB')}` },
-                  { label: 'Khách hàng', value: `${o.customerName || 'Khách đặt'} (${o.customerPhone || 'N/A'})` },
+                  { label: 'Khách hàng', value: `${o.customerName || 'Khách đặt chỗ'} (${o.customerPhone || 'Chưa cập nhật'})` },
                 ];
                 if (o.timeSlot || o.dateStr) {
                   specs.push({
@@ -349,7 +130,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
           }
           case 'REVIEW': {
-            const res = await reviewService.getVendorReviews(0, 50).catch(() => null);
+            const res = await reviewService.getVendorReviews(0, 50);
             if (res && res.content && res.content.length > 0) {
               loaded = res.content.map((r) => ({
                 id: r.id,
@@ -361,14 +142,14 @@ export const VendorContextPinModal: React.FC<Props> = ({
                 detailSpecs: [
                   { label: 'Mã đánh giá', value: `#${formatDisplayCode(r.id, 'REV')}` },
                   { label: 'Điểm số', value: `${r.rating}/5 sao` },
-                  { label: 'Dịch vụ', value: r.serviceName || 'Dịch vụ biển' },
+                  { label: 'Dịch vụ', value: r.serviceName || 'Chưa cập nhật' },
                 ],
               }));
             }
             break;
           }
           case 'DISPUTE': {
-            const res = await disputeService.getVendorDisputes('ALL', 0, 50).catch(() => null);
+            const res = await disputeService.getVendorDisputes('ALL', 0, 50);
             if (res && res.content && res.content.length > 0) {
               loaded = res.content.map((d) => ({
                 id: d.id,
@@ -387,15 +168,12 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
           }
           case 'EQUIPMENT': {
-            const res = await vendorEquipmentService.getEquipment().catch(() => []);
-            const valid = res && res.length > 0 ? res : DEMO_EQUIPMENT_DATA;
-            loaded = valid.map((e) => ({
+            const res = await vendorEquipmentService.getEquipment();
+            loaded = (res || []).map((e) => ({
               id: e.id,
               type: 'EQUIPMENT',
               title: e.name,
               subtitle: `Nhóm: ${e.compatibilityGroup} • Sức chứa ${e.capacity} người`,
-              badge: 'Hoạt động tốt',
-              badgeVariant: 'success',
               detailSpecs: [
                 { label: 'Mã thiết bị', value: `#${formatDisplayCode(e.id, 'EQP')}` },
                 { label: 'Nhóm tàu bè', value: e.compatibilityGroup },
@@ -405,7 +183,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
           }
           case 'SLOT': {
-            const services = await vendorService.getMyServices().catch(() => []);
+            const services = await vendorService.getMyServices();
             const slotGroups = await Promise.all(
               services.slice(0, 8).map(async (svc) => {
                 const slots = await vendorService.getSlots(svc.id).catch(() => []);
@@ -435,7 +213,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
           }
           case 'REFUND': {
-            const res = await vendorAiService.getCopilotRefunds(50).catch(() => []);
+            const res = await vendorAiService.getCopilotRefunds(50);
             if (res && res.length > 0) {
               loaded = res.map((rf) => ({
                 id: rf.id,
@@ -447,7 +225,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
                 detailSpecs: [
                   { label: 'Mã hoàn tiền', value: `#${formatDisplayCode(rf.id, 'REF')}` },
                   { label: 'Số tiền hoàn', value: `${(rf.amount || 0).toLocaleString()} đ${rf.refundPercentage != null ? ` (${rf.refundPercentage}%)` : ''}` },
-                  { label: 'Lý do', value: rf.reason || 'N/A' },
+                  { label: 'Lý do', value: rf.reason || 'Chưa cập nhật' },
                   { label: 'Trạng thái', value: rf.status },
                 ],
               }));
@@ -455,7 +233,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
           }
           case 'PAYOUT': {
-            const res = await vendorPayoutService.getPayoutRequests('ALL', 0, 50).catch(() => null);
+            const res = await vendorPayoutService.getPayoutRequests('ALL', 0, 50);
             if (res && res.content && res.content.length > 0) {
               loaded = res.content.map((p) => {
                 const payoutCode = formatDisplayCode((p as { payoutCode?: string }).payoutCode || p.id, 'PAYV');
@@ -481,11 +259,6 @@ export const VendorContextPinModal: React.FC<Props> = ({
             break;
         }
 
-        // If API returned nothing or offline, ground strictly in DB_Demo authoritative fallbacks
-        if (loaded.length === 0) {
-          loaded = FALLBACK_DEMO_ITEMS[selectedType] || [];
-        }
-
         if (isMounted) {
           setItems(loaded);
           setIsLoading(false);
@@ -493,8 +266,8 @@ export const VendorContextPinModal: React.FC<Props> = ({
       } catch (err) {
         console.error('[VendorContextPinModal] Fetch failed:', err);
         if (isMounted) {
-          const fallback = FALLBACK_DEMO_ITEMS[selectedType] || [];
-          setItems(fallback);
+          setItems([]);
+          setLoadError('Không thể tải dữ liệu từ máy chủ. Vui lòng thử lại.');
           setIsLoading(false);
         }
       }
@@ -505,7 +278,7 @@ export const VendorContextPinModal: React.FC<Props> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, selectedType]);
+  }, [isOpen, selectedType, reloadTick]);
 
   // Filtered items based on search input and optional date filter
   const filteredItems = useMemo(() => {
@@ -578,8 +351,13 @@ export const VendorContextPinModal: React.FC<Props> = ({
 
   const handleManualPin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualIdInput.trim()) return;
     const cleanId = manualIdInput.trim();
+    if (!cleanId) return;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId)) {
+      setManualIdError('Mã phải đúng định dạng UUID (ví dụ: 088d874c-a61e-4b1a-9f3e-1234567890ab).');
+      return;
+    }
+    setManualIdError(null);
     const formattedCode = formatDisplayCode(cleanId, prefixForType(selectedType));
     onSelectContext({
       type: selectedType,
@@ -680,6 +458,17 @@ export const VendorContextPinModal: React.FC<Props> = ({
               {[1, 2, 3].map((i) => (
                 <div key={i} className="h-20 rounded-xl bg-slate-100 animate-pulse border border-slate-200/50" />
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="py-12 text-center space-y-2">
+              <p className="text-rose-600 text-xs font-medium">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setReloadTick((t) => t + 1)}
+                className="text-xs font-semibold text-sky-700 hover:text-sky-800 underline cursor-pointer"
+              >
+                Thử lại
+              </button>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-12 text-center space-y-2">
@@ -782,21 +571,29 @@ export const VendorContextPinModal: React.FC<Props> = ({
 
         {/* Collapsible Manual Input */}
         {showManualInput && (
-          <form onSubmit={handleManualPin} className="px-4 pb-3 pt-1 bg-slate-50/70 flex items-center gap-2">
-            <input
-              type="text"
-              value={manualIdInput}
-              onChange={(e) => setManualIdInput(e.target.value)}
-              placeholder="Dán mã UUID (ví dụ: 088d874c-a61e-...)"
-              className="flex-1 p-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500/20 focus:border-sky-500"
-            />
-            <button
-              type="submit"
-              disabled={!manualIdInput.trim()}
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-40 transition-colors cursor-pointer"
-            >
-              Ghim
-            </button>
+          <form onSubmit={handleManualPin} className="px-4 pb-3 pt-1 bg-slate-50/70 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={manualIdInput}
+                onChange={(e) => {
+                  setManualIdInput(e.target.value);
+                  if (manualIdError) setManualIdError(null);
+                }}
+                placeholder="Dán mã UUID (ví dụ: 088d874c-a61e-...)"
+                className="flex-1 p-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500/20 focus:border-sky-500"
+              />
+              <button
+                type="submit"
+                disabled={!manualIdInput.trim()}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                Ghim
+              </button>
+            </div>
+            {manualIdError && (
+              <p className="text-[11px] text-rose-600 font-medium">{manualIdError}</p>
+            )}
           </form>
         )}
       </div>

@@ -12,6 +12,7 @@ export function DisputeDetail() {
 
   const [dispute, setDispute] = useState<DisputeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [vendorResponseText, setVendorResponseText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [evidenceFiles, setEvidenceFiles] = useState<{ url: string; name: string }[]>([]);
@@ -23,6 +24,10 @@ export function DisputeDetail() {
     if (!files || files.length === 0) return;
     const file = files[0];
     e.target.value = '';
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Kích thước tệp minh chứng tối đa là 5MB.');
+      return;
+    }
     setIsUploading(true);
     try {
       const res = await disputeService.uploadEvidence(file);
@@ -39,13 +44,25 @@ export function DisputeDetail() {
     if (!id) return;
     try {
       setIsLoading(true);
+      setLoadError(null);
       const data = await disputeService.getVendorDisputeDetail(id);
       setDispute(data);
       if (data.vendorResponse) {
         setVendorResponseText(data.vendorResponse);
       }
+      if (Array.isArray(data.vendorEvidenceUrls) && data.vendorEvidenceUrls.length > 0) {
+        setEvidenceFiles(
+          data.vendorEvidenceUrls.map((url, idx) => ({
+            url,
+            name: url.split('/').pop()?.split('?')[0] || `Minh chứng ${idx + 1}`,
+          }))
+        );
+      } else {
+        setEvidenceFiles([]);
+      }
     } catch (err) {
       console.error('[VendorDisputeDetail] Lỗi tải chi tiết khiếu nại:', err);
+      setLoadError('Không thể tải chi tiết hồ sơ khiếu nại. Vui lòng thử lại.');
     } finally {
       setIsLoading(false);
     }
@@ -59,15 +76,13 @@ export function DisputeDetail() {
     e.preventDefault();
     if (!id || !vendorResponseText.trim()) return;
 
-    let finalResponse = vendorResponseText.trim();
-    if (evidenceFiles.length > 0) {
-      finalResponse += '\n\n[Bằng chứng / Hồ sơ đính kèm từ NCC]:\n' + evidenceFiles.map((f) => `- ${f.name}: ${f.url}`).join('\n');
-    }
+    const evidenceUrls = evidenceFiles.map((f) => f.url).filter(Boolean);
 
     try {
       setIsSubmitting(true);
       const updated = await disputeService.submitVendorResponse(id, {
-        response: finalResponse,
+        response: vendorResponseText.trim(),
+        ...(evidenceUrls.length > 0 ? { evidenceUrls } : {}),
       });
       setDispute(updated);
       toast.success('Gửi văn bản giải trình thành công!');
@@ -92,24 +107,16 @@ export function DisputeDetail() {
         return (
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-sky-50 text-sky-700 text-xs font-semibold border border-sky-200">
             <span className="w-1.5 h-1.5 rounded-full bg-sky-500 "></span>
-            <span>Mới mở (OPEN)</span>
-          </span>
-        );
-      case 'IN_PROGRESS':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-amber-50 text-amber-700 text-xs font-semibold border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            <span>Đang xử lý</span>
+            <span>Mới mở</span>
           </span>
         );
       case 'UNDER_REVIEW':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-sky-50 text-sky-700 text-xs font-semibold border border-sky-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
-            <span>Đang xử lý (Admin)</span>
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-amber-50 text-amber-700 text-xs font-semibold border border-amber-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            <span>Đang xem xét</span>
           </span>
         );
-      case 'RESOLVED':
       case 'RESOLVED_REFUND':
       case 'RESOLVED_PARTIAL':
         return (
@@ -123,13 +130,6 @@ export function DisputeDetail() {
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
             <span>Bác bỏ khiếu nại (Đối tác thắng)</span>
-          </span>
-        );
-      case 'CLOSED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono tabular-nums bg-slate-100 text-slate-600 text-xs font-medium border border-slate-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-            <span>Đã đóng</span>
           </span>
         );
       default:
@@ -172,13 +172,26 @@ export function DisputeDetail() {
     return (
       <div className="w-full p-8 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
-        <p className="text-sm font-bold text-slate-800">Không tìm thấy hồ sơ khiếu nại.</p>
-        <button
-          onClick={() => navigate('/vendor/disputes')}
-          className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
-        >
-          Quay lại danh sách
-        </button>
+        <p className="text-sm font-bold text-slate-800">
+          {loadError || 'Không tìm thấy hồ sơ khiếu nại.'}
+        </p>
+        <div className="flex items-center justify-center gap-2">
+          {loadError && (
+            <button
+              type="button"
+              onClick={() => void fetchDetail()}
+              className="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Thử lại
+            </button>
+          )}
+          <button
+            onClick={() => navigate('/vendor/disputes')}
+            className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+          >
+            Quay lại danh sách
+          </button>
+        </div>
       </div>
     );
   }
@@ -237,17 +250,31 @@ export function DisputeDetail() {
                   <div>
                     <span className="text-slate-500 font-medium">Hình ảnh / Bằng chứng từ khách:</span>
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                      {dispute.evidenceUrls.map((url, i) => (
-                        <a
-                          key={i}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 hover:opacity-80 transition-opacity"
-                        >
-                          <img src={url} alt="Bằng chứng" className="w-full h-full object-cover" />
-                        </a>
-                      ))}
+                      {dispute.evidenceUrls.map((url, i) => {
+                        const isPdf = /\.pdf(\?|$)/i.test(url);
+                        return isPdf ? (
+                          <a
+                            key={i}
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700"
+                          >
+                            <FileText className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>Tệp PDF {i + 1}</span>
+                          </a>
+                        ) : (
+                          <a
+                            key={i}
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 hover:opacity-80 transition-opacity"
+                          >
+                            <img src={url} alt="Bằng chứng" className="w-full h-full object-cover" />
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -277,7 +304,7 @@ export function DisputeDetail() {
                 </div>
               )}
 
-              {dispute.status !== 'RESOLVED' && dispute.status !== 'CLOSED' && dispute.status !== 'RESOLVED_REFUND' && dispute.status !== 'RESOLVED_REJECTED' && dispute.status !== 'RESOLVED_PARTIAL' && (
+              {dispute.status !== 'RESOLVED_REFUND' && dispute.status !== 'RESOLVED_REJECTED' && dispute.status !== 'RESOLVED_PARTIAL' && (
                 <form onSubmit={handleSubmitResponse} className="space-y-3 pt-1">
                   <label className="text-xs font-bold text-slate-700 block">
                     {dispute.vendorResponse ? 'Cập nhật lại văn bản giải trình:' : 'Nhập giải trình của cơ sở:'}
@@ -371,9 +398,8 @@ export function DisputeDetail() {
                   )}
                 </div>
               ) : (
-                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200/80 text-center text-xs text-slate-500 space-y-1">
+                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200/80 text-center text-xs text-slate-500">
                   <p className="font-medium text-slate-700">Vụ việc đang được xem xét và xử lý bởi Ban quản lý DANASEA.</p>
-                  <p className="text-[11px] text-slate-400">Thời gian xử lý trung bình: 24h - 48h làm việc.</p>
                 </div>
               )}
             </div>

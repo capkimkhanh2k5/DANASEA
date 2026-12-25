@@ -15,24 +15,33 @@ interface SlotAdvisorBannerProps {
 
 export const SlotAdvisorBanner: React.FC<SlotAdvisorBannerProps> = ({ serviceId }) => {
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<SlotAdvisorResult | null>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [showAll, setShowAll] = useState<boolean>(false);
 
   const fetchAdvisor = useCallback(async () => {
+    if (!serviceId) return;
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await vendorAiService.getSlotAdvisor(serviceId, 7);
       setData(res);
     } catch (err) {
       console.error('[SlotAdvisor] Fetch failed:', err);
+      setLoadError('Không thể tải gợi ý khung giờ AI.');
     } finally {
       setLoading(false);
     }
   }, [serviceId]);
 
   useEffect(() => {
-    fetchAdvisor();
-  }, [fetchAdvisor]);
+    if (!serviceId) {
+      setLoading(false);
+      return;
+    }
+    void fetchAdvisor();
+  }, [serviceId, fetchAdvisor]);
 
   // Tailored Skeleton loader matching banner geometry
   if (loading) {
@@ -46,6 +55,22 @@ export const SlotAdvisorBanner: React.FC<SlotAdvisorBannerProps> = ({ serviceId 
           </div>
         </div>
         <div className="h-7 w-28 bg-slate-100 rounded-xl" />
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="bg-white border border-rose-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+        <span className="text-xs font-medium text-rose-800">{loadError}</span>
+        <button
+          type="button"
+          onClick={() => void fetchAdvisor()}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-rose-200 hover:border-rose-300 text-xs font-semibold text-rose-700 transition-colors cursor-pointer shrink-0"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Thử lại</span>
+        </button>
       </div>
     );
   }
@@ -126,7 +151,7 @@ export const SlotAdvisorBanner: React.FC<SlotAdvisorBannerProps> = ({ serviceId 
       {isExpanded && (
         <div className="p-4 bg-slate-50/60 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {data.recommendations.slice(0, 6).map((rec, idx) => (
+            {(showAll ? data.recommendations : data.recommendations.slice(0, 6)).map((rec, idx) => (
               <div
                 key={rec.slotId || idx}
                 className="p-3.5 bg-white rounded-xl border border-slate-200/80 space-y-2 flex flex-col justify-between"
@@ -159,6 +184,17 @@ export const SlotAdvisorBanner: React.FC<SlotAdvisorBannerProps> = ({ serviceId 
               </div>
             ))}
           </div>
+          {data.recommendations.length > 6 && (
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAll((prev) => !prev)}
+                className="text-xs font-semibold text-sky-700 hover:text-sky-800 cursor-pointer"
+              >
+                {showAll ? 'Thu gọn' : `Xem thêm ${data.recommendations.length - 6} gợi ý`}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

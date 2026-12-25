@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { vendorSettlementService } from '../../../services/vendorSettlementService';
+import { vendorSettlementService, type SettlementDetailResponse } from '../../../services/vendorSettlementService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
 import { vendorProfileService, type VendorProfileDto } from '../../../services/vendorProfileService';
 import {
@@ -34,6 +34,23 @@ import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangeP
 import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { toast } from '../../../store/useToastStore';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { useAuthStore } from '../../../store/useAuthStore';
+
+const EXCLUDED_REASON_LABELS: Record<string, string> = {
+  FULL_REFUND: 'Đã hoàn tiền toàn phần',
+  REFUNDED: 'Đã hoàn tiền',
+  CANCELLED: 'Đơn đã hủy',
+  DISPUTED: 'Đang tranh chấp',
+  VENDOR_FAULT: 'Hủy do lỗi đối tác',
+  WEATHER_CANCELLED: 'Hủy do thời tiết',
+  ALREADY_SETTLED: 'Đã đối soát kỳ trước',
+};
+
+function formatExcludedReason(reason?: string | null): string | undefined {
+  if (!reason) return undefined;
+  const key = reason.trim().toUpperCase();
+  return EXCLUDED_REASON_LABELS[key] || reason;
+}
 
 export type TimeRangeFilter = 'TODAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 
@@ -65,6 +82,9 @@ export interface SettlementItem {
   rate: string;
   commission: number;
   net: number;
+  refundAmount?: number;
+  isExcluded?: boolean;
+  excludedReasonLabel?: string;
 }
 
 export interface SettlementPeriod {
@@ -76,11 +96,12 @@ export interface SettlementPeriod {
   commissionAmount: number;
   netAmount: number;
   payoutDate: string;
-  status: 'PAID' | 'PENDING';
+  status: 'PAID' | 'FINALIZED' | 'PENDING';
   itemsCount: number;
 }
 
 export function Revenue() {
+  const { user } = useAuthStore();
   const [timeRange, setTimeRange] = useState<TimeRangeFilter>('MONTH');
   const [range, setRange] = useState<IsoDateRange>(() => getPresetDateRange('30d'));
   const [activeTab, setActiveTab] = useState<'ALL' | 'AVAILABLE' | 'ESCROW' | 'REFUNDED' | 'SETTLEMENTS'>('ALL');
@@ -95,6 +116,8 @@ export function Revenue() {
   const [settlementPeriods, setSettlementPeriods] = useState<SettlementPeriod[]>([]);
   const [vendorProfile, setVendorProfile] = useState<VendorProfileDto | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [selectedSettlementDetail, setSelectedSettlementDetail] = useState<SettlementDetailResponse | null>(null);
+  const [loadingSettlementDetailId, setLoadingSettlementDetailId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -103,7 +126,9 @@ export function Revenue() {
       .then((p) => {
         setVendorProfile(p);
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('[Revenue] Không thể tải hồ sơ đối tác:', err);
+      });
   }, []);
 
   const loadData = useCallback(async () => {
@@ -144,18 +169,20 @@ export function Revenue() {
           const commAmt = Number(s.commissionAmount) || 0;
           return {
             id: s.id,
-            code: `#SET-${s.periodStart.replace(/-/g, '').substring(0, 6)}-${s.id.substring(0, 4)}`,
+            code: s.settlementCode ? (s.settlementCode.startsWith('#') ? s.settlementCode : `#${s.settlementCode}`) : `#SET-${s.periodStart.replace(/-/g, '').substring(0, 6)}-${s.id.substring(0, 4)}`,
             dateRange: `${s.periodStart} – ${s.periodEnd}`,
             grossAmount: grossAmt,
             commissionRate: grossAmt > 0 ? commAmt / grossAmt : 0,
             commissionAmount: commAmt,
             netAmount: Number(s.netPayableAmount) || 0,
             payoutDate:
-              s.status === 'PAID' || s.status === 'FINALIZED'
+              s.status === 'PAID'
                 ? 'Đã thanh toán ngân hàng'
+                : s.status === 'FINALIZED'
+                ? 'Đã chốt đối soát'
                 : 'Đang xử lý đối soát',
-            status: s.status === 'PAID' || s.status === 'FINALIZED' ? 'PAID' : 'PENDING',
-            itemsCount: 0,
+            status: s.status === 'PAID' ? 'PAID' : s.status === 'FINALIZED' ? 'FINALIZED' : 'PENDING',
+            itemsCount: Number((s as { itemsCount?: number }).itemsCount) || 0,
           };
         });
         setSettlementPeriods(mapped);
@@ -176,7 +203,10 @@ export function Revenue() {
   useEffect(() => {
     if (!showPrintModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowPrintModal(false);
+      if (e.key === 'Escape') {
+        setShowPrintModal(false);
+        setSelectedSettlementDetail(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -195,7 +225,7 @@ export function Revenue() {
         dateStr: item.bookingDate || '—',
         timestamp,
         serviceName: item.serviceName || 'Dịch vụ trải nghiệm biển',
-        customerName: 'Khách đặt chỗ',
+        customerName: '',
         quantity: item.quantity || 1,
         grossAmount: Number(item.grossAmount) || 0,
         commissionRate: Number(item.commissionRate) || 0,
@@ -234,7 +264,8 @@ export function Revenue() {
     const net = revenueItems.length > 0 ? Math.round(reportSummary.netPayout) : ledgerNet;
     const commission = revenueItems.length > 0 ? Math.round(reportSummary.commission) : ledgerComm;
     const refunds = revenueItems.length > 0 ? Math.round(reportSummary.refunds) : ledgerRefunds;
-    const gmv = revenueItems.length > 0 ? Math.round(reportSummary.gmv) : ledgerGross + refunds;
+    // Fallback to ledger totals when aggregate revenueItems are empty (cashflow rows omit per-row discount).
+    const gmv = revenueItems.length > 0 ? Math.round(reportSummary.gmv) : ledgerGross + ledgerRefunds;
     const discount = revenueItems.length > 0 ? Math.round(reportSummary.discount) : 0;
 
     const inEscrow = timeFilteredTransactions
@@ -263,7 +294,7 @@ export function Revenue() {
         return (
           t.code.toLowerCase().includes(q) ||
           t.serviceName.toLowerCase().includes(q) ||
-          t.customerName.toLowerCase().includes(q)
+          (t.customerName ? t.customerName.toLowerCase().includes(q) : false)
         );
       }
       return true;
@@ -386,7 +417,10 @@ export function Revenue() {
               <AtlasButton
                 variant="outline"
                 size="md"
-                onClick={() => setShowPrintModal(true)}
+                onClick={() => {
+                  setSelectedSettlementDetail(null);
+                  setShowPrintModal(true);
+                }}
                 icon={<Printer className="w-4 h-4 text-slate-500" />}
               >
                 In biên bản
@@ -431,7 +465,7 @@ export function Revenue() {
           <AtlasMetricCard
             label="Khấu trừ hoa hồng sàn"
             labelAction={<MetricInfoTooltip metricKey="COMMISSION" align="right" />}
-            value={`-${metrics.commission.toLocaleString('vi-VN')} đ`}
+            value={metrics.commission > 0 ? `-${metrics.commission.toLocaleString('vi-VN')} đ` : '0 đ'}
             accent="rose"
             icon={<ArrowUpRight className="w-5 h-5 text-rose-600" />}
           />
@@ -490,7 +524,7 @@ export function Revenue() {
                       setSearchQuery(e.target.value);
                       setCurrentPage(1);
                     }}
-                    placeholder="Tìm theo mã đơn, tên tour, khách hàng..."
+                    placeholder="Tìm theo mã đơn, tên dịch vụ..."
                     className="w-full h-10 pl-10 pr-9 py-2 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs"
                   />
                   {searchQuery && (
@@ -572,18 +606,20 @@ export function Revenue() {
                             <div className="flex flex-col">
                               <span className="font-semibold text-slate-900 text-sm">{tx.serviceName}</span>
                               <span className="text-xs text-slate-600 mt-0.5">
-                                {tx.customerName} • {tx.quantity} vé
+                                {tx.customerName ? `${tx.customerName} • ` : ''}{tx.quantity} vé
                               </span>
                             </div>
                           </td>
                           <td className="py-4 px-4 text-right font-medium text-slate-900 tabular-nums">
-                            +{tx.grossAmount.toLocaleString('vi-VN')} đ
+                            {tx.status === 'REFUNDED' ? '-' : '+'}
+                            {Math.abs(tx.grossAmount).toLocaleString('vi-VN')} đ
                           </td>
                           <td className="py-4 px-4 text-right text-rose-600 tabular-nums text-xs">
-                            -{tx.commissionAmount.toLocaleString('vi-VN')} đ
+                            {tx.commissionAmount > 0 ? `-${tx.commissionAmount.toLocaleString('vi-VN')} đ` : '0 đ'}
                           </td>
-                          <td className="py-4 px-4 text-right font-bold text-slate-900 tabular-nums">
-                            +{tx.netAmount.toLocaleString('vi-VN')} đ
+                          <td className={`py-4 px-4 text-right font-bold tabular-nums ${tx.status === 'REFUNDED' || tx.netAmount < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                            {tx.status === 'REFUNDED' && tx.netAmount >= 0 ? '-' : tx.netAmount > 0 ? '+' : ''}
+                            {tx.netAmount.toLocaleString('vi-VN')} đ
                           </td>
                           <td className="py-4 px-4 text-center">
                             {tx.status === 'AVAILABLE' && (
@@ -653,18 +689,36 @@ export function Revenue() {
                         </td>
                         <td className="py-4 px-4 text-center">
                           <AtlasBadge
-                            label={period.status === 'PAID' ? 'Đã quyết toán' : 'Chờ đối soát'}
-                            variant={period.status === 'PAID' ? 'success' : 'warning'}
+                            label={
+                              period.status === 'PAID'
+                                ? 'Đã thanh toán'
+                                : period.status === 'FINALIZED'
+                                ? 'Đã chốt đối soát'
+                                : 'Chờ đối soát'
+                            }
+                            variant={period.status === 'PAID' ? 'success' : period.status === 'FINALIZED' ? 'info' : 'warning'}
                             dot
                           />
                         </td>
                         <td className="py-4 px-4 text-center">
                           <button
                             type="button"
-                            onClick={() => setShowPrintModal(true)}
-                            className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                            disabled={loadingSettlementDetailId === period.id}
+                            onClick={async () => {
+                              setLoadingSettlementDetailId(period.id);
+                              try {
+                                const detail = await vendorSettlementService.getSettlementDetail(period.id);
+                                setSelectedSettlementDetail(detail);
+                                setShowPrintModal(true);
+                              } catch {
+                                setLoadError('Không thể tải chi tiết biên bản đối soát. Vui lòng thử lại.');
+                              } finally {
+                                setLoadingSettlementDetailId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            In biên bản
+                            {loadingSettlementDetailId === period.id ? 'Đang tải...' : 'In biên bản'}
                           </button>
                         </td>
                       </tr>
@@ -691,15 +745,18 @@ export function Revenue() {
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-0 p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200/80">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 print:hidden">
               <h3 className="text-base font-bold text-slate-900">
                 Biên bản đối soát & Quyết toán tài chính
               </h3>
               <button
                 type="button"
-                onClick={() => setShowPrintModal(false)}
+                onClick={() => {
+                  setShowPrintModal(false);
+                  setSelectedSettlementDetail(null);
+                }}
                 className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                 aria-label="Đóng biên bản"
               >
@@ -709,37 +766,85 @@ export function Revenue() {
 
             <SettlementStatementDocument
               cycle={{
-                code: settlementPeriods[0]?.code || '#SET-CURRENT',
-                dateRange: settlementPeriods[0]?.dateRange || `${range.from} – ${range.to}`,
-                grossAmount: metrics.gross,
-                commissionAmount: metrics.commission,
-                netAmount: metrics.net,
-                status: 'PENDING',
-                itemsCount: filteredRows.length,
+                code: selectedSettlementDetail?.settlementCode || selectedSettlementDetail?.id || settlementPeriods[0]?.code || '#SET-CURRENT',
+                dateRange: selectedSettlementDetail
+                  ? `${selectedSettlementDetail.periodStart} – ${selectedSettlementDetail.periodEnd}`
+                  : settlementPeriods[0]?.dateRange || `${range.from} – ${range.to}`,
+                grossAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.grossAmount) || 0 : metrics.gross,
+                commissionAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.commissionAmount) || 0 : metrics.commission,
+                netAmount: selectedSettlementDetail ? Number(selectedSettlementDetail.netPayableAmount) || 0 : metrics.net,
+                vendorFaultCompensationDeductedAmount: selectedSettlementDetail
+                  ? Number(selectedSettlementDetail.vendorFaultCompensationDeductedAmount) || 0
+                  : 0,
+                safetyRebateAmount: selectedSettlementDetail ? selectedSettlementDetail.safetyRebateAmount : null,
+                status: selectedSettlementDetail
+                  ? (selectedSettlementDetail.status === 'PAID'
+                      ? 'PAID'
+                      : selectedSettlementDetail.status === 'FINALIZED'
+                      ? 'FINALIZED'
+                      : 'PENDING')
+                  : 'PENDING',
+                itemsCount: selectedSettlementDetail ? (selectedSettlementDetail.lineItems?.length ?? 0) : filteredRows.length,
               }}
-              items={filteredRows.map((r) => ({
-                id: r.id,
-                subOrderCode: r.code,
-                serviceName: r.serviceName,
-                slotTime: r.dateStr,
-                customerName: r.customerName,
-                quantity: r.quantity,
-                unitPrice: r.grossAmount,
-                gross: r.grossAmount,
-                rate: `${Math.round(r.commissionRate * 1000) / 10}%`,
-                commission: r.commissionAmount,
-                net: r.netAmount,
-              }))}
+              partnerEmailFallback={user?.email}
+              items={
+                selectedSettlementDetail?.lineItems?.length
+                  ? selectedSettlementDetail.lineItems.map((li) => {
+                      const liQty = Number((li as { quantity?: number }).quantity) || 1;
+                      const liGross = Number(li.grossAmount) || 0;
+                      const liExcluded = Boolean(li.isExcluded);
+                      const reasonLabel = formatExcludedReason(li.excludedReason);
+                      return {
+                        id: li.id,
+                        subOrderCode: `#${formatDisplayCode(li.subOrderId, 'SUB')}`,
+                        serviceName: (li as { serviceName?: string }).serviceName || 'Giao dịch đối soát',
+                        slotTime: `${selectedSettlementDetail.periodStart} – ${selectedSettlementDetail.periodEnd}`,
+                        customerName: '—',
+                        quantity: liQty,
+                        unitPrice: liQty > 0 ? Math.round(liGross / liQty) : liGross,
+                        gross: liGross,
+                        rate: `${Math.round((Number(li.commissionRate) || 0) * 1000) / 10}%`,
+                        commission: Number(li.commissionAmount) || 0,
+                        net: Number(li.netAmount) || 0,
+                        refundAmount: Number(li.refundAmount) || 0,
+                        isExcluded: liExcluded,
+                        excludedReasonLabel: reasonLabel,
+                      };
+                    })
+                  : filteredRows.map((r) => ({
+                      id: r.id,
+                      subOrderCode: r.code,
+                      serviceName: r.serviceName,
+                      slotTime: r.dateStr,
+                      customerName: r.customerName,
+                      quantity: r.quantity,
+                      unitPrice: r.quantity > 0 ? Math.round(r.grossAmount / r.quantity) : r.grossAmount,
+                      gross: r.grossAmount,
+                      rate: `${Math.round(r.commissionRate * 1000) / 10}%`,
+                      commission: r.commissionAmount,
+                      net: r.netAmount,
+                    }))
+              }
               bankInfo={{
-                bankName: vendorProfile?.bankName || 'Techcombank',
+                bankName: vendorProfile?.bankName || 'Chưa cập nhật',
                 accountNumber: vendorProfile?.bankAccountNumber || 'Chưa cập nhật',
               }}
               vendorProfile={vendorProfile}
-              onClose={() => setShowPrintModal(false)}
+              onClose={() => {
+                setShowPrintModal(false);
+                setSelectedSettlementDetail(null);
+              }}
             />
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <AtlasButton variant="outline" size="md" onClick={() => setShowPrintModal(false)}>
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 print:hidden">
+              <AtlasButton
+                variant="outline"
+                size="md"
+                onClick={() => {
+                  setShowPrintModal(false);
+                  setSelectedSettlementDetail(null);
+                }}
+              >
                 Đóng
               </AtlasButton>
               <AtlasButton variant="primary" size="md" onClick={() => window.print()} icon={<Printer className="w-4 h-4" />}>

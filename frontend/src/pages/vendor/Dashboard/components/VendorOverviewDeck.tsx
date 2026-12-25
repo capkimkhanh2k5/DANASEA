@@ -180,7 +180,7 @@ export function VendorOverviewDeck({
               { label: "Thực thu khách trả", value: `${financialSummary.gross.toLocaleString("vi-VN")} đ`, toneClass: "font-semibold text-slate-900" },
               {
                 label: financialSummary.commissionRatePct > 0 ? `Phí sàn (${financialSummary.commissionRatePct}%)` : "Phí sàn DANASEA",
-                value: `-${financialSummary.platformFee.toLocaleString("vi-VN")} đ`,
+                value: financialSummary.platformFee > 0 ? `-${financialSummary.platformFee.toLocaleString("vi-VN")} đ` : "0 đ",
                 toneClass: "text-slate-500",
               },
             ]}
@@ -223,8 +223,8 @@ export function VendorOverviewDeck({
           </div>
           <PillarFooter
             rows={[
-              { label: "Đã check-in lên tàu", value: `${customerMetrics.checkedIn} khách`, toneClass: "font-bold text-emerald-700" },
-              { label: "Chờ soát vé tại bến", value: `${customerMetrics.pending} khách` },
+              { label: "Đã check-in (lượt đơn)", value: `${customerMetrics.checkedIn} đơn`, toneClass: "font-bold text-emerald-700" },
+              { label: "Chờ soát vé (lượt đơn)", value: `${customerMetrics.pending} đơn` },
             ]}
           />
         </div>

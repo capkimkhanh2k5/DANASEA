@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { 
   Loader2, 
   ArrowLeft,
@@ -54,37 +55,6 @@ import {
 
 type FormTab = 'CONTENT_SAFETY' | 'IMAGES' | 'OPTIONS' | 'SAFETY_DOCS';
 
-function translateMarineTitle(viTitle: string): string {
-  const dictionary: [RegExp, string][] = [
-    [/chèo sup/gi, 'Stand-up Paddleboarding (SUP)'],
-    [/mô tô nước|moto nuoc|jet ski/gi, 'Jet Ski Watersport'],
-    [/cano cao tốc|cano/gi, 'High-speed Speedboat Tour'],
-    [/lặn ngắm san hô|lặn biển/gi, 'Snorkeling & Coral Reef Diving'],
-    [/du thuyền ngắm hoàng hôn/gi, 'Sunset Yacht Cruise'],
-    [/du thuyền/gi, 'Luxury Yacht Cruise'],
-    [/câu cá biển|câu mực đêm/gi, 'Night Squid & Deep Sea Fishing'],
-    [/lướt sóng/gi, 'Surfing Lesson & Board Rental'],
-    [/trượt phao chuối/gi, 'Banana Boat Ride'],
-    [/dù bay cano kéo/gi, 'Parasailing Flight'],
-    [/đón bình minh/gi, 'Sunrise Experience'],
-    [/ngắm hoàng hôn/gi, 'Sunset Experience'],
-    [/bãi biển mỹ khê/gi, 'My Khe Beach'],
-    [/bán đảo sơn trà/gi, 'Son Tra Peninsula'],
-    [/bãi bụt/gi, 'Bai But Beach'],
-    [/bãi rạng/gi, 'Bai Rang Beach'],
-    [/bãi nam/gi, 'Bai Nam Reef'],
-    [/hòn sụp/gi, 'Hon Sup Island'],
-    [/vịnh đà nẵng/gi, 'Da Nang Bay'],
-    [/đà nẵng/gi, 'Da Nang'],
-  ];
-
-  let result = viTitle;
-  for (const [pattern, repl] of dictionary) {
-    result = result.replace(pattern, repl);
-  }
-  return result;
-}
-
 export function ServiceForm() {
   const { serviceId } = useParams<{ serviceId?: string }>();
   return <ServiceFormPage key={serviceId || 'new'} serviceId={serviceId} />;
@@ -135,16 +105,24 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
   const [price, setPrice] = useState<number>(300000);
   const [durationMinutes, setDurationMinutes] = useState<number>(90);
   const [capacityPerSlot, setCapacityPerSlot] = useState<number>(10);
-  const [locationName, setLocationName] = useState('Bãi tắm Sao Biển, Hoàng Sa, Sơn Trà');
-  const [address, setAddress] = useState('Bãi tắm Sao Biển, Sơn Trà, Đà Nẵng');
-  const [latitude, setLatitude] = useState<number | null>(16.0712);
-  const [longitude, setLongitude] = useState<number | null>(108.2435);
+  const [locationName, setLocationName] = useState('');
+  const [address, setAddress] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
   const [waiverRequired, setWaiverRequired] = useState<boolean>(true);
   const [waiverContent, setWaiverContent] = useState<string>(
     'Du khách cam kết đủ sức khỏe tham gia hoạt động biển, tuân thủ mặc áo phao cứu sinh trong suốt hành trình và chấp hành hiệu lệnh của huấn luyện viên/cứu hộ.'
   );
   const [waiverContentEn, setWaiverContentEn] = useState<string>('');
+  const [operationType, setOperationType] = useState<string>('FIXED_DEPARTURE');
   const [weatherSensitive, setWeatherSensitive] = useState<boolean>(true);
+  const [aiBackup, setAiBackup] = useState<{
+    nameVi: string;
+    nameEn: string;
+    descriptionVi: string;
+    descriptionEn: string;
+    waiverContent: string;
+  } | null>(null);
   const [minWindKmh, setMinWindKmh] = useState<number | null>(10);
   const [maxWaveM, setMaxWaveM] = useState<number | null>(1.2);
 
@@ -195,6 +173,8 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       const draftVi = res.drafts?.vi || res.drafts?.['vi'];
       const draftEn = res.drafts?.en || res.drafts?.['en'];
 
+      setAiBackup({ nameVi, nameEn, descriptionVi, descriptionEn, waiverContent });
+
       if (draftVi?.optimizedTitle) {
         setNameVi(draftVi.optimizedTitle);
       }
@@ -211,17 +191,10 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
         setWaiverContent(draftVi.safetyAdvisory);
       }
 
-      toast.success('Đã cập nhật tiêu đề và mô tả song ngữ.');
+      toast.success('Đã cập nhật tiêu đề và mô tả song ngữ. Bạn có thể bấm Hoàn tác AI nếu cần.');
     } catch (err) {
-      console.error('[ListingOptimizer] AI fallback:', err);
-      // Fallback từ điển du lịch biển chính xác cao
-      const marineTitle = translateMarineTitle(nameVi.trim());
-      const marineDesc = descriptionVi.trim()
-        ? translateMarineTitle(descriptionVi.trim())
-        : `Experience premium ${marineTitle} in Da Nang with international SOLAS maritime safety standards and certified local instructors.`;
-      setNameEn(marineTitle);
-      setDescriptionEn(marineDesc);
-      toast.success('Đã hoàn thiện bản dịch tiếng Anh chuẩn du lịch biển!');
+      console.error('[ListingOptimizer] AI optimize failed:', err);
+      toast.error('Không thể tối ưu bằng AI lúc này. Vui lòng thử lại sau.');
     } finally {
       setIsOptimizingAi(false);
     }
@@ -338,6 +311,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
           waiverRequired,
           waiverContent: waiverContent.trim() || undefined,
           waiverContentEn: waiverContentEn.trim() || undefined,
+          operationType,
           weatherSensitive,
           minWindKmh: minWindKmh != null ? minWindKmh : undefined,
           maxWaveM: maxWaveM != null ? maxWaveM : undefined,
@@ -345,7 +319,10 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
         savedService = await vendorService.createService(createPayload);
         setCurrentServiceId(savedService.id);
         setServiceStatus(savedService.status);
-        showToast('Đã tạo dịch vụ thành công ở trạng thái Bản nháp (DRAFT). Bạn có thể thêm ảnh và lựa chọn bán.');
+        showToast('Đã tạo dịch vụ thành công ở trạng thái Bản nháp. Bạn có thể thêm ảnh và lựa chọn bán.');
+        if (!andSubmit) {
+          navigate(`/vendor/services/${savedService.id}/edit`, { replace: true });
+        }
       } else {
         // Update existing service
         const updatePayload: UpdateServiceRequest = {
@@ -588,8 +565,8 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
       toast.warning('Vui lòng nhập tên gói/lựa chọn.');
       return;
     }
-    if (optPrice <= 0) {
-      toast.warning('Đơn giá phải lớn hơn 0 đ.');
+    if (!Number.isInteger(optPrice) || optPrice <= 0) {
+      toast.warning('Đơn giá phải là số nguyên VNĐ lớn hơn 0.');
       return;
     }
     if (optType === 'PRIVATE' && (!optMaxPax || optMaxPax <= 0)) {
@@ -604,7 +581,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
           name: optName.trim(),
           price: optPrice,
           maxPaxPerPackage: optType === 'PRIVATE' ? optMaxPax : null,
-          benefits: optBenefits.trim() || null,
+          benefits: optBenefits.trim(),
           status: optStatus,
         });
         setOptions(prev => prev.map(item => (item.id === updated.id ? updated : item)));
@@ -616,7 +593,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
           pricingUnit: optPricingUnit,
           price: optPrice,
           maxPaxPerPackage: optType === 'PRIVATE' ? optMaxPax : null,
-          benefits: optBenefits.trim() || null,
+          benefits: optBenefits.trim() || undefined,
         });
         setOptions(prev => [...prev, newOption]);
         showToast(`Đã thêm lựa chọn bán "${newOption.name}" thành công.`);
@@ -763,15 +740,35 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
 
             {serviceId && renderStatusBadge(serviceStatus)}
 
-            <AtlasButton
-              variant="outline"
-              size="sm"
-              onClick={() => handleSaveService(false)}
-              disabled={isSaving}
-              icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : <Save className="w-4 h-4 text-slate-600" />}
-            >
-              {isSaving ? 'Đang lưu...' : 'Lưu nháp'}
-            </AtlasButton>
+            {aiBackup && (
+              <AtlasButton
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setNameVi(aiBackup.nameVi);
+                  setNameEn(aiBackup.nameEn);
+                  setDescriptionVi(aiBackup.descriptionVi);
+                  setDescriptionEn(aiBackup.descriptionEn);
+                  setWaiverContent(aiBackup.waiverContent);
+                  setAiBackup(null);
+                  toast.info('Đã hoàn tác thay đổi từ AI.');
+                }}
+              >
+                Hoàn tác AI
+              </AtlasButton>
+            )}
+
+            {serviceStatus !== 'PUBLISHED' && (
+              <AtlasButton
+                variant="outline"
+                size="sm"
+                onClick={() => handleSaveService(false)}
+                disabled={isSaving}
+                icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : <Save className="w-4 h-4 text-slate-600" />}
+              >
+                {isSaving ? 'Đang lưu...' : 'Lưu nháp'}
+              </AtlasButton>
+            )}
 
             <AtlasButton
               variant="outline"
@@ -901,9 +898,26 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                           className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all bg-white cursor-pointer"
                         >
                           <option value="">-- Chọn danh mục --</option>
-                          {categories.map(cat => (
-                            <option key={cat.id} value={cat.id}>{cat.name}</option>
-                          ))}
+                          {categories.flatMap(cat => [
+                            <option key={cat.id} value={cat.id}>{cat.name}</option>,
+                            ...(cat.children || []).map(child => (
+                              <option key={child.id} value={child.id}>{`— ${child.name}`}</option>
+                            )),
+                          ])}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Hình thức vận hành
+                        </label>
+                        <select
+                          value={operationType}
+                          onChange={(e) => setOperationType(e.target.value)}
+                          className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none bg-white cursor-pointer"
+                        >
+                          <option value="FIXED_DEPARTURE">Khởi hành cố định</option>
+                          <option value="ON_DEMAND">Theo yêu cầu khách</option>
                         </select>
                       </div>
 
@@ -1029,6 +1043,16 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                             className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all placeholder:text-slate-400 bg-white"
                             placeholder="Nhập các điều khoản bắt buộc khách phải chấp nhận..."
                           />
+                          <label className="block text-xs font-semibold text-slate-700 mt-3 mb-1.5">
+                            Nội dung cam kết tiếng Anh (tùy chọn)
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={waiverContentEn}
+                            onChange={(e) => setWaiverContentEn(e.target.value)}
+                            className="w-full px-3.5 py-2.5 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none transition-all placeholder:text-slate-400 bg-white"
+                            placeholder="English safety waiver terms (optional)..."
+                          />
                         </div>
                       )}
                     </div>
@@ -1088,10 +1112,19 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                     <div className="space-y-3 text-xs">
                       <div className="flex items-center justify-between py-1">
                         <span className="text-slate-600">1. Thông tin cơ bản &amp; an toàn:</span>
-                        <span className="text-emerald-600 font-bold flex items-center gap-1 font-mono">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Xong
-                        </span>
+                        {nameVi.trim() && categoryId && price >= 1000 && durationMinutes > 0 ? (
+                          <span className="text-emerald-600 font-bold flex items-center gap-1 font-mono">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Xong
+                          </span>
+                        ) : (
+                          <span className="text-amber-600 font-bold font-mono">Chưa đủ</span>
+                        )}
                       </div>
+                      {serviceStatus === 'PUBLISHED' && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 leading-relaxed">
+                          Lưu thay đổi trên dịch vụ đang mở bán sẽ tự động chuyển về trạng thái Chờ duyệt.
+                        </p>
+                      )}
                       <div className="flex items-center justify-between py-1 border-t border-slate-100">
                         <span className="text-slate-600">2. Hình ảnh minh họa:</span>
                         <span className={`font-bold flex items-center gap-1 font-mono ${images.length > 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
@@ -1232,7 +1265,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                   {isUploadingVideo && videoUploadProgress !== null && (
                     <div className="max-w-xl space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                        <span>Đang tải video lên Cloudinary...</span>
+                        <span>Đang tải video lên...</span>
                         <span className="tabular-nums">{videoUploadProgress}%</span>
                       </div>
                       <div
@@ -1447,7 +1480,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
                               </>
                             )}
 
-                            {(doc.status === 'PENDING' || doc.status === 'REJECTED' || doc.status === 'WITHDRAWN') && (
+                            {(doc.status === 'PENDING' || doc.status === 'REJECTED') && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteSafetyDoc(doc.id)}
@@ -1690,7 +1723,7 @@ function ServiceFormPage({ serviceId }: { serviceId: string | undefined }) {
             <div className="space-y-4 text-xs text-slate-700">
               <div className="aspect-16/9 rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shadow-2xs">
                 <img 
-                  src={images[0]?.url || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80'} 
+                  src={images[0]?.url || FALLBACK_CARD_IMAGE} 
                   alt="Preview" 
                   className="w-full h-full object-cover" 
                 />

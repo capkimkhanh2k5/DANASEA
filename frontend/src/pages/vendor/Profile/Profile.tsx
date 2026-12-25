@@ -44,6 +44,7 @@ interface VendorProfileView {
 export function Profile() {
   const { user: authUser, accessToken } = useAuthStore();
   const [profile, setProfile] = useState<VendorProfileView | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileResponse | null>(null);
 
   // Business form state (PATCH /api/vendor/profile)
@@ -107,16 +108,10 @@ export function Profile() {
       setBankName(realProfile.bankName || 'Vietcombank');
       setBankAccountNumber(realProfile.bankAccountNumber || '');
       setBankAccountHolder(realProfile.bankAccountHolder || '');
-    } catch {
-      setProfile({
-        id: '',
-        businessName: '',
-        taxCode: '',
-        address: '',
-        verificationStatus: 'PENDING',
-        badgeTier: 'NONE',
-        documents: [],
-      });
+      setLoadError(null);
+    } catch (err) {
+      setProfile(null);
+      setLoadError(getVendorProfileError(err, 'Không thể tải hồ sơ đối tác từ máy chủ.'));
     }
 
     try {
@@ -222,6 +217,19 @@ export function Profile() {
   };
 
   const handleResubmitProfile = async () => {
+    if (!taxCode.trim() || !bankAccountNumber.trim() || !bankAccountHolder.trim()) {
+      toast.warning('Vui lòng cập nhật đầy đủ Mã số thuế và Tài khoản ngân hàng trước khi gửi duyệt lại.');
+      return;
+    }
+    const docTypes: Array<'BUSINESS_LICENSE' | 'SAFETY_CERT'> = ['BUSINESS_LICENSE', 'SAFETY_CERT'];
+    const hasRejectedLatest = docTypes.some((type) => {
+      const latest = [...(profile?.documents || [])].reverse().find((d) => d.docType === type);
+      return latest?.status === 'REJECTED';
+    });
+    if (hasRejectedLatest) {
+      toast.warning('Vui lòng tải lại giấy tờ thay thế cho mục đang bị từ chối trước khi gửi duyệt lại.');
+      return;
+    }
     try {
       setIsResubmitting(true);
       await vendorProfileService.resubmitProfile();
@@ -264,7 +272,7 @@ export function Profile() {
       toast.error('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/.test(newPassword)) {
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(newPassword)) {
       toast.error('Mật khẩu mới cần tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.');
       return;
     }
@@ -292,6 +300,19 @@ export function Profile() {
     }
   };
 
+  if (loadError) {
+    return (
+      <div className="w-full max-w-[1400px] mx-auto px-6 py-12">
+        <div className="max-w-md mx-auto bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-rose-600">{loadError}</p>
+          <AtlasButton variant="outline" size="sm" onClick={() => void loadData()}>
+            Thử lại
+          </AtlasButton>
+        </div>
+      </div>
+    );
+  }
+
   if (!profile) {
     return (
       <div className="w-full max-w-[1400px] mx-auto px-6 py-5 space-y-5">
@@ -308,6 +329,9 @@ export function Profile() {
     { type: 'BUSINESS_LICENSE', title: 'Giấy phép Đăng ký Kinh doanh', fallbackName: 'Giấy phép ĐKKD' },
     { type: 'SAFETY_CERT', title: 'Chứng nhận An toàn Đường thủy', fallbackName: 'Chứng nhận ATGT' },
   ];
+  const hasBusinessLicense = profile.documents.some((d) => d.docType === 'BUSINESS_LICENSE');
+  const hasSafetyCert = profile.documents.some((d) => d.docType === 'SAFETY_CERT');
+  const uniqueRequiredDocCount = (hasBusinessLicense ? 1 : 0) + (hasSafetyCert ? 1 : 0);
 
   return (
     <div className="w-full max-w-[1400px] mx-auto px-6 py-5 space-y-5">
@@ -362,7 +386,7 @@ export function Profile() {
           <AtlasButton
             variant="danger"
             size="sm"
-            disabled={isResubmitting || profile.documents.length < 2}
+            disabled={isResubmitting || !hasBusinessLicense || !hasSafetyCert}
             onClick={handleResubmitProfile}
             icon={<RotateCcw className={`w-3.5 h-3.5 ${isResubmitting ? 'animate-spin' : ''}`} />}
           >
@@ -439,6 +463,11 @@ export function Profile() {
                   onChange={(e) => setBankName(e.target.value)}
                   className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 text-sm font-medium focus:outline-none focus:ring-1 focus:ring-sky-600 focus:border-sky-600 cursor-pointer"
                 >
+                  <option value="">Chọn ngân hàng</option>
+                  {bankName &&
+                    !['Vietcombank', 'Techcombank', 'MB Bank', 'VietinBank', 'BIDV', 'VPBank', 'ACB'].includes(bankName) && (
+                      <option value={bankName}>{bankName}</option>
+                    )}
                   <option value="Vietcombank">Vietcombank</option>
                   <option value="Techcombank">Techcombank</option>
                   <option value="MB Bank">MB Bank</option>
@@ -483,12 +512,12 @@ export function Profile() {
           <div className="p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Hồ sơ pháp lý</h2>
-              <span className="text-xs font-mono text-slate-500">{profile.documents.length}/2 tệp</span>
+              <span className="text-xs font-mono text-slate-500">{uniqueRequiredDocCount}/2 loại giấy phép</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {docConfigs.map(({ type, title, fallbackName }) => {
-                const doc = profile.documents.find((d) => d.docType === type);
+                const doc = [...profile.documents].reverse().find((d) => d.docType === type);
                 const displayName = doc?.fileName || (doc ? fallbackName : 'Chưa tải lên');
                 const uploading = isUploadingDoc === type;
 
@@ -499,10 +528,7 @@ export function Profile() {
                   >
                     <div className="flex justify-between items-start gap-2">
                       <div className="min-w-0">
-                        <span className="px-2 py-0.5 rounded font-mono text-slate-700 bg-slate-200/70 text-[11px] font-semibold">
-                          {type}
-                        </span>
-                        <h3 className="text-sm font-semibold text-slate-900 mt-2">{title}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
                         <p className="text-xs text-slate-600 mt-1 truncate font-mono">{displayName}</p>
                       </div>
 
@@ -540,11 +566,13 @@ export function Profile() {
                         <span>{uploading ? 'Đang tải...' : doc ? 'Thay thế' : 'Tải lên'}</span>
                         <input
                           type="file"
-                          accept=".pdf,.png,.jpg,.jpeg"
+                          accept=".pdf,.png,.jpg,.jpeg,.webp"
                           className="hidden"
                           disabled={uploading}
                           onChange={(e) => {
-                            if (e.target.files?.[0]) handleUploadDoc(type, e.target.files[0]);
+                            const file = e.target.files?.[0];
+                            if (file) void handleUploadDoc(type, file);
+                            e.target.value = '';
                           }}
                         />
                       </label>

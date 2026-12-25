@@ -16,6 +16,9 @@ import type { MarineSafetySummary, WeatherInfoDto } from "../../../../types/weat
 
 interface MarineOperationsBannerProps {
   alerts?: ReportAlertDto[];
+  latitude?: number;
+  longitude?: number;
+  locationLabel?: string;
 }
 
 interface MarineState {
@@ -36,7 +39,12 @@ function getAlertTarget(issueType?: string): { path: string; cta: string } {
   return { path: "/vendor/schedule", cta: "Kiểm tra lịch" };
 }
 
-export function MarineOperationsBanner({ alerts = [] }: MarineOperationsBannerProps) {
+export function MarineOperationsBanner({
+  alerts = [],
+  latitude,
+  longitude,
+  locationLabel,
+}: MarineOperationsBannerProps) {
   const navigate = useNavigate();
   const [reloadTick, setReloadTick] = useState(0);
   const [marine, setMarine] = useState<MarineState>({
@@ -49,7 +57,7 @@ export function MarineOperationsBanner({ alerts = [] }: MarineOperationsBannerPr
   useEffect(() => {
     let active = true;
     weatherService
-      .getCurrentWeather(undefined, undefined, reloadTick > 0)
+      .getCurrentWeather(latitude, longitude, reloadTick > 0)
       .then((data) => {
         if (!active) return;
         setMarine({
@@ -71,7 +79,7 @@ export function MarineOperationsBanner({ alerts = [] }: MarineOperationsBannerPr
     return () => {
       active = false;
     };
-  }, [reloadTick]);
+  }, [reloadTick, latitude, longitude]);
 
   const wave = marine.weather?.marine?.waveHeight;
   const wind = marine.weather?.weather?.windSpeed;
@@ -96,7 +104,7 @@ export function MarineOperationsBanner({ alerts = [] }: MarineOperationsBannerPr
           {marine.loading ? (
             <>
               <Waves className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="font-medium">Đang cập nhật thời tiết biển Sơn Trà / Mỹ Khê…</span>
+              <span className="font-medium">Đang cập nhật thời tiết biển{locationLabel ? ` (${locationLabel})` : ""}…</span>
             </>
           ) : marine.error || !marine.weather || !marine.safety ? (
             <>

@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { vendorService } from '../../../services/vendorService';
+import { vendorProfileService } from '../../../services/vendorProfileService';
+import { FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { categoryService } from '../../../services/categoryService';
 import type { VendorServiceDto, ServiceStatus } from '../../../types/vendorService';
 import type { CategoryDto } from '../../../types/category';
@@ -39,7 +41,23 @@ export function Services() {
   const navigate = useNavigate();
   const [services, setServices] = useState<VendorServiceDto[]>([]);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [vendorVerified, setVendorVerified] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    vendorProfileService
+      .getProfile()
+      .then((p) => {
+        if (active && p?.verificationStatus) {
+          setVendorVerified(p.verificationStatus === 'APPROVED');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'ALL' | ServiceStatus>('ALL');
@@ -220,9 +238,11 @@ export function Services() {
   // Quick Price Edit
   const handleSavePrice = async () => {
     if (!editingService) return;
-    const newPrice = parseInt(editPriceInput.replace(/\D/g, ''), 10);
-    if (isNaN(newPrice) || newPrice <= 0) {
-      toast.warning('Vui lòng nhập đơn giá hợp lệ lớn hơn 0 đ.');
+    const normalizedPrice = editPriceInput.trim().replace(/[,\s]/g, '');
+    const parsedPrice = Number(normalizedPrice);
+    const newPrice = normalizedPrice !== '' && Number.isFinite(parsedPrice) ? Math.round(parsedPrice) : NaN;
+    if (isNaN(newPrice) || newPrice < 1000) {
+      toast.warning('Vui lòng nhập đơn giá hợp lệ tối thiểu 1.000 đ.');
       return;
     }
 
@@ -247,7 +267,7 @@ export function Services() {
       setConfirmDialog({
         isOpen: true,
         title: 'Cập nhật giá dịch vụ đang mở bán',
-        message: 'Dịch vụ đang mở bán (PUBLISHED). Khi chỉnh sửa giá, hệ thống sẽ tự động chuyển trạng thái về "Chờ duyệt" (PENDING_REVIEW) để Admin kiểm duyệt lại. Bạn có chắc muốn tiếp tục?',
+        message: 'Dịch vụ đang mở bán. Khi chỉnh sửa giá, hệ thống sẽ tự động chuyển trạng thái về "Chờ duyệt" để Admin kiểm duyệt lại. Bạn có chắc muốn tiếp tục?',
         confirmLabel: 'Tiếp tục & Gửi duyệt',
         confirmVariant: 'warning',
         onConfirm: () => {
@@ -306,7 +326,6 @@ export function Services() {
   // Tab counters
   const publishedCount = services.filter(s => s.status === 'PUBLISHED').length;
   const pendingCount = services.filter(s => s.status === 'PENDING_REVIEW').length;
-  const approvedCount = services.filter(s => s.status === 'APPROVED').length;
   const rejectedCount = services.filter(s => s.status === 'REJECTED').length;
   const draftCount = services.filter(s => s.status === 'DRAFT').length;
   const pausedCount = services.filter(s => s.status === 'PAUSED').length;
@@ -317,8 +336,6 @@ export function Services() {
         return <AtlasBadge label="Đang mở bán" variant="success" />;
       case 'PENDING_REVIEW':
         return <AtlasBadge label="Chờ duyệt" variant="warning" />;
-      case 'APPROVED':
-        return <AtlasBadge label="Đã duyệt" variant="info" />;
       case 'REJECTED':
         return (
           <div className="inline-flex items-center gap-1.5 justify-center">
@@ -355,7 +372,14 @@ export function Services() {
           <AtlasButton
             variant="primary"
             size="md"
-            onClick={() => navigate('/vendor/services/new')}
+            disabled={!vendorVerified}
+            onClick={() => {
+              if (!vendorVerified) {
+                toast.warning('Tài khoản đối tác cần được duyệt trước khi tạo dịch vụ mới.');
+                return;
+              }
+              navigate('/vendor/services/new');
+            }}
             icon={<Plus className="w-4 h-4" />}
           >
             Tạo dịch vụ mới
@@ -374,7 +398,6 @@ export function Services() {
           { id: 'ALL', label: 'Tất cả', count: services.length },
           { id: 'PUBLISHED', label: 'Đang mở bán', count: publishedCount },
           { id: 'PENDING_REVIEW', label: 'Chờ duyệt', count: pendingCount },
-          { id: 'APPROVED', label: 'Sẵn sàng', count: approvedCount },
           { id: 'REJECTED', label: 'Bị từ chối', count: rejectedCount },
           { id: 'DRAFT', label: 'Bản nháp', count: draftCount },
           { id: 'PAUSED', label: 'Tạm ngưng', count: pausedCount },
@@ -410,9 +433,12 @@ export function Services() {
               className="h-11 px-3.5 py-2.5 rounded-xl bg-slate-50/70 border border-slate-200 text-sm font-medium text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="all">Tất cả danh mục</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>{cat.name}</option>
-              ))}
+              {categories.flatMap((cat) => [
+                <option key={cat.id} value={cat.id}>{cat.name}</option>,
+                ...(cat.children || []).map((child) => (
+                  <option key={child.id} value={child.id}>{`— ${child.name}`}</option>
+                )),
+              ])}
             </select>
 
             <select
@@ -504,7 +530,7 @@ export function Services() {
                 paginatedServices.map((service, index) => {
                   const primaryImageUrl = (service.images && service.images.length > 0 && service.images[0]?.url)
                     ? service.images[0].url
-                    : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=300&q=80';
+                    : FALLBACK_CARD_IMAGE;
                   const displayName = service.name || 'Dịch vụ chưa đặt tên';
                   const displayLocation = service.locationName || service.address || 'Đà Nẵng';
                   const categoryName = categoryMap.get(service.categoryId) || 'Thể thao biển';
@@ -522,7 +548,7 @@ export function Services() {
                               alt={displayName}
                               className="w-full h-full object-cover"
                               onError={(e) => {
-                                (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=300&q=80';
+                                (e.target as HTMLImageElement).src = FALLBACK_CARD_IMAGE;
                               }}
                             />
                           </div>

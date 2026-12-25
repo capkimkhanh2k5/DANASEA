@@ -16,7 +16,8 @@ export function Disputes() {
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [disputes, setDisputes] = useState<DisputeResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [page, setPage] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const [size, setSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
@@ -24,12 +25,15 @@ export function Disputes() {
   const fetchDisputes = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await disputeService.getVendorDisputes(activeFilter, page, size);
+      setLoadError(null);
+      const res = await disputeService.getVendorDisputes(activeFilter, page - 1, size);
       setDisputes(res.content || []);
       setTotalPages(res.totalPages || 1);
       setTotalElements(res.totalElements || 0);
     } catch (err) {
       console.error('[VendorDisputes] Lỗi khi tải danh sách khiếu nại:', err);
+      setDisputes([]);
+      setLoadError('Không thể tải danh sách khiếu nại. Vui lòng thử lại.');
     } finally {
       setIsLoading(false);
     }
@@ -74,17 +78,13 @@ export function Disputes() {
     }
   };
 
-  const openCount = disputes.filter(d => d.status === 'OPEN').length;
-  const inProgressCount = disputes.filter(d => ['IN_PROGRESS', 'UNDER_REVIEW'].includes(d.status)).length;
-  const resolvedCount = disputes.filter(d => ['RESOLVED', 'RESOLVED_REFUND', 'RESOLVED_PARTIAL', 'RESOLVED_REJECTED'].includes(d.status)).length;
-  const closedCount = disputes.filter(d => d.status === 'CLOSED').length;
-
   const statusFilters = [
-    { id: 'ALL', label: 'Tất cả', count: totalElements },
-    { id: 'OPEN', label: 'Giải trình', count: openCount },
-    { id: 'IN_PROGRESS', label: 'Xử lý', count: inProgressCount },
-    { id: 'RESOLVED', label: 'Đã giải quyết', count: resolvedCount },
-    { id: 'CLOSED', label: 'Đã đóng', count: closedCount },
+    { id: 'ALL', label: 'Tất cả', count: activeFilter === 'ALL' ? totalElements : undefined },
+    { id: 'OPEN', label: 'Giải trình', count: activeFilter === 'OPEN' ? totalElements : undefined },
+    { id: 'UNDER_REVIEW', label: 'Đang xem xét', count: activeFilter === 'UNDER_REVIEW' ? totalElements : undefined },
+    { id: 'RESOLVED_REFUND', label: 'Hoàn tiền', count: activeFilter === 'RESOLVED_REFUND' ? totalElements : undefined },
+    { id: 'RESOLVED_PARTIAL', label: 'Hoàn 1 phần', count: activeFilter === 'RESOLVED_PARTIAL' ? totalElements : undefined },
+    { id: 'RESOLVED_REJECTED', label: 'Bác bỏ', count: activeFilter === 'RESOLVED_REJECTED' ? totalElements : undefined },
   ];
 
   return (
@@ -107,7 +107,7 @@ export function Disputes() {
             activeTab={activeFilter}
             onChange={(tabId) => {
               setActiveFilter(tabId);
-              setPage(0);
+              setPage(1);
             }}
             tabs={statusFilters}
           />
@@ -138,6 +138,15 @@ export function Disputes() {
                     <td className="py-4 px-4 text-center"><div className="h-8 bg-slate-200 rounded-lg w-16 mx-auto" /></td>
                   </tr>
                 ))
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={6} className="py-10 px-4 text-center space-y-3">
+                    <p className="text-sm font-semibold text-rose-700">{loadError}</p>
+                    <AtlasButton variant="outline" size="sm" onClick={() => void fetchDisputes()}>
+                      Thử lại
+                    </AtlasButton>
+                  </td>
+                </tr>
               ) : disputes.length > 0 ? (
                 disputes.map((d) => (
                   <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
@@ -187,7 +196,7 @@ export function Disputes() {
           onPageChange={setPage}
           onPageSizeChange={(newSize) => {
             setSize(newSize);
-            setPage(0);
+            setPage(1);
           }}
         />
       </div>
