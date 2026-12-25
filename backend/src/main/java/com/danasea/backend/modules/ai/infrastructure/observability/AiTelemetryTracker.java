@@ -1,0 +1,461 @@
+package com.danasea.backend.modules.ai.infrastructure.observability;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+
+/**
+ * Lightweight, PII-free in-memory telemetry tracker for AI engines (bounded to 200 recent events).
+ */
+@Component
+public class AiTelemetryTracker {
+
+    public static final int MAX_RECENT_EVENTS = 200;
+    public static final int MAX_METRIC_POINTS = 1000;
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    public record AiEvent(
+            Instant timestamp,
+            String route,
+            String engine,
+            String model,
+            String status,
+            long latencyMs,
+            int promptTokens,
+            int completionTokens,
+            int totalTokens,
+            String errorCode
+    ) {}
+
+    public record TimeBucket(
+            Instant bucketStart,
+            String label,
+            long requests,
+            long errors,
+            long fallbacks,
+            long tokens
+    ) {}
+
+    public record WindowStats(
+            long totalRequests,
+            long successCount,
+            long errorCount,
+            long fallbackCount,
+            long moderationBlockedCount,
+            long quyetBusyCount,
+            double successRate,
+            long p50LatencyMs,
+            long p95LatencyMs,
+            long avgLatencyMs,
+            long promptTokens,
+            long completionTokens,
+            long totalTokens,
+            Map<String, Long> byRoute,
+            Map<String, Long> byEngine,
+            List<TimeBucket> timeseries
+    ) {}
+
+    private record MetricPoint(
+            Instant timestamp,
+            String route,
+            String engine,
+            String status,
+            long latencyMs,
+            int promptTokens,
+            int completionTokens,
+            int totalTokens
+    ) {}
+
+    public record Snapshot(
+            long totalRequests,
+            long totalErrors,
+            long totalFallbacks,
+            long totalModerationBlocked,
+            long totalQuyetBusy,
+            long totalPromptTokens,
+            long totalCompletionTokens,
+            long totalTokens,
+            Map<String, Long> requestsByRoute,
+            Map<String, Long> requestsByEngine,
+            List<AiEvent> recentEvents
+    ) {}
+
+    private final ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final ConcurrentLinkedDeque<AiEvent> recentEvents = new ConcurrentLinkedDeque<>();
+    private final AtomicInteger recentCount = new AtomicInteger();
+    private final ConcurrentLinkedDeque<MetricPoint> metricPoints = new ConcurrentLinkedDeque<>();
+    private final AtomicInteger metricPointCount = new AtomicInteger();
+
+    private final AtomicLong totalRequests = new AtomicLong();
+    private final AtomicLong totalErrors = new AtomicLong();
+    private final AtomicLong totalFallbacks = new AtomicLong();
+    private final AtomicLong totalModerationBlocked = new AtomicLong();
+    private final AtomicLong totalQuyetBusy = new AtomicLong();
+    private final AtomicLong totalPromptTokens = new AtomicLong();
+    private final AtomicLong totalCompletionTokens = new AtomicLong();
+    private final AtomicLong totalTokens = new AtomicLong();
+
+    private final ConcurrentHashMap<String, AtomicLong> routeCounts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicLong> engineCounts = new ConcurrentHashMap<>();
+
+    @Autowired
+    public AiTelemetryTracker(ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this.meterRegistryProvider = meterRegistryProvider;
+    }
+
+    public AiTelemetryTracker() {
+        this(null);
+    }
+
+    public void record(
+            String route,
+            String engine,
+            String model,
+            String status,
+            long latencyMs,
+            Integer promptTokens,
+            Integer completionTokens,
+            Integer totalTokensCount,
+            String errorCode
+    ) {
+        String safeRoute = safeValue(route, "unknown");
+        String safeEngine = safeValue(engine, "unknown");
+        String safeModel = safeValue(model, "unknown");
+        String safeStatus = safeValue(status, "UNKNOWN");
+        String safeError = (errorCode == null || errorCode.isBlank()) ? null : sanitizeCode(errorCode);
+        long safeLatency = Math.max(0L, latencyMs);
+
+        int pTokens = promptTokens != null && promptTokens > 0 ? promptTokens : 0;
+        int cTokens = completionTokens != null && completionTokens > 0 ? completionTokens : 0;
+        int tTokens = totalTokensCount != null && totalTokensCount > 0 ? totalTokensCount : (pTokens + cTokens);
+
+        Instant now = Instant.now();
+        AiEvent event = new AiEvent(
+                now,
+                safeRoute,
+                safeEngine,
+                safeModel,
+                safeStatus,
+                safeLatency,
+                pTokens,
+                cTokens,
+                tTokens,
+                safeError
+        );
+
+        recentEvents.addFirst(event);
+        if (recentCount.incrementAndGet() > MAX_RECENT_EVENTS) {
+            if (recentEvents.pollLast() != null) {
+                recentCount.decrementAndGet();
+            } else {
+                recentCount.set(recentEvents.size());
+            }
+        }
+
+        metricPoints.addFirst(new MetricPoint(
+                now, safeRoute, safeEngine, safeStatus, safeLatency, pTokens, cTokens, tTokens));
+        if (metricPointCount.incrementAndGet() > MAX_METRIC_POINTS) {
+            if (metricPoints.pollLast() != null) {
+                metricPointCount.decrementAndGet();
+            } else {
+                metricPointCount.set(metricPoints.size());
+            }
+        }
+
+        totalRequests.incrementAndGet();
+        if ("ERROR".equals(safeStatus)) {
+            totalErrors.incrementAndGet();
+        } else if ("FALLBACK".equals(safeStatus)) {
+            totalFallbacks.incrementAndGet();
+        } else if ("MODERATION_BLOCKED".equals(safeStatus)) {
+            totalModerationBlocked.incrementAndGet();
+        } else if ("QUYET_BUSY".equals(safeStatus) || "QUYET_COOLDOWN".equals(safeStatus)) {
+            totalQuyetBusy.incrementAndGet();
+        }
+
+        if (pTokens > 0) totalPromptTokens.addAndGet(pTokens);
+        if (cTokens > 0) totalCompletionTokens.addAndGet(cTokens);
+        if (tTokens > 0) totalTokens.addAndGet(tTokens);
+
+        routeCounts.computeIfAbsent(safeRoute, k -> new AtomicLong()).incrementAndGet();
+        engineCounts.computeIfAbsent(safeEngine, k -> new AtomicLong()).incrementAndGet();
+
+        recordMicrometer(safeRoute, safeEngine, safeModel, safeStatus, safeLatency, pTokens, cTokens);
+    }
+
+    public Snapshot snapshot(int maxEvents) {
+        int limit = Math.max(0, Math.min(maxEvents, MAX_RECENT_EVENTS));
+        List<AiEvent> events = new ArrayList<>(limit);
+        for (AiEvent event : recentEvents) {
+            if (events.size() >= limit) break;
+            events.add(event);
+        }
+        Map<String, Long> routes = new LinkedHashMap<>();
+        routeCounts.forEach((k, v) -> routes.put(k, v.get()));
+        Map<String, Long> engines = new LinkedHashMap<>();
+        engineCounts.forEach((k, v) -> engines.put(k, v.get()));
+
+        return new Snapshot(
+                totalRequests.get(),
+                totalErrors.get(),
+                totalFallbacks.get(),
+                totalModerationBlocked.get(),
+                totalQuyetBusy.get(),
+                totalPromptTokens.get(),
+                totalCompletionTokens.get(),
+                totalTokens.get(),
+                Collections.unmodifiableMap(routes),
+                Collections.unmodifiableMap(engines),
+                Collections.unmodifiableList(events)
+        );
+    }
+
+    /**
+     * Computes window KPIs, latency percentiles, distributions, and time buckets without exposing PII.
+     * {@code successRate} is the non-error percentage over requests in the window (100.0 when empty).
+     */
+    public WindowStats computeWindowStats(Duration window) {
+        Duration effectiveWindow = (window == null || window.isNegative() || window.isZero())
+                ? Duration.ofHours(24)
+                : window;
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(effectiveWindow);
+
+        int bucketCount;
+        long bucketSeconds;
+        DateTimeFormatter labelFormatter;
+        Instant firstBucketStart;
+        boolean dailyBuckets = effectiveWindow.toHours() > 24;
+
+        if (effectiveWindow.toMinutes() <= 60) {
+            bucketCount = 12;
+            bucketSeconds = 300;
+            labelFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(VN_ZONE);
+            long alignedEnd = (now.getEpochSecond() / bucketSeconds) * bucketSeconds;
+            firstBucketStart = Instant.ofEpochSecond(alignedEnd - (long) (bucketCount - 1) * bucketSeconds);
+        } else if (!dailyBuckets) {
+            bucketCount = 24;
+            bucketSeconds = 3600;
+            labelFormatter = DateTimeFormatter.ofPattern("HH:00").withZone(VN_ZONE);
+            long alignedEnd = (now.getEpochSecond() / bucketSeconds) * bucketSeconds;
+            firstBucketStart = Instant.ofEpochSecond(alignedEnd - (long) (bucketCount - 1) * bucketSeconds);
+        } else {
+            bucketCount = (int) Math.max(2, Math.min(30, effectiveWindow.toDays()));
+            bucketSeconds = 86400;
+            labelFormatter = DateTimeFormatter.ofPattern("dd/MM").withZone(VN_ZONE);
+            LocalDate today = now.atZone(VN_ZONE).toLocalDate();
+            firstBucketStart = today.minusDays(bucketCount - 1L).atStartOfDay(VN_ZONE).toInstant();
+        }
+
+        Instant[] bucketStarts = new Instant[bucketCount];
+        String[] bucketLabels = new String[bucketCount];
+        long[] bucketRequests = new long[bucketCount];
+        long[] bucketErrors = new long[bucketCount];
+        long[] bucketFallbacks = new long[bucketCount];
+        long[] bucketTokens = new long[bucketCount];
+        for (int i = 0; i < bucketCount; i++) {
+            bucketStarts[i] = firstBucketStart.plusSeconds((long) i * bucketSeconds);
+            bucketLabels[i] = labelFormatter.format(bucketStarts[i]);
+        }
+
+        long windowRequests = 0;
+        long successCount = 0;
+        long errorCount = 0;
+        long fallbackCount = 0;
+        long moderationBlockedCount = 0;
+        long quyetBusyCount = 0;
+        long latencySum = 0;
+        long promptTokenSum = 0;
+        long completionTokenSum = 0;
+        long totalTokenSum = 0;
+        List<Long> latencies = new ArrayList<>();
+        Map<String, Long> byRoute = new LinkedHashMap<>();
+        Map<String, Long> byEngine = new LinkedHashMap<>();
+        LocalDate firstDate = dailyBuckets ? firstBucketStart.atZone(VN_ZONE).toLocalDate() : null;
+
+        for (MetricPoint point : metricPoints) {
+            if (point.timestamp().isBefore(cutoff)) {
+                break;
+            }
+            windowRequests++;
+            switch (point.status()) {
+                case "SUCCESS" -> successCount++;
+                case "ERROR" -> errorCount++;
+                case "FALLBACK" -> fallbackCount++;
+                case "MODERATION_BLOCKED" -> moderationBlockedCount++;
+                case "QUYET_BUSY", "QUYET_COOLDOWN" -> quyetBusyCount++;
+                default -> { }
+            }
+            latencies.add(point.latencyMs());
+            latencySum += point.latencyMs();
+            promptTokenSum += point.promptTokens();
+            completionTokenSum += point.completionTokens();
+            totalTokenSum += point.totalTokens();
+            byRoute.merge(point.route(), 1L, Long::sum);
+            byEngine.merge(point.engine(), 1L, Long::sum);
+
+            int idx;
+            if (dailyBuckets && firstDate != null) {
+                long days = ChronoUnit.DAYS.between(firstDate, point.timestamp().atZone(VN_ZONE).toLocalDate());
+                idx = (int) Math.max(0, Math.min(bucketCount - 1, days));
+            } else {
+                long offset = point.timestamp().getEpochSecond() - firstBucketStart.getEpochSecond();
+                idx = (int) Math.max(0, Math.min(bucketCount - 1, Math.floorDiv(offset, bucketSeconds)));
+            }
+            bucketRequests[idx]++;
+            if ("ERROR".equals(point.status())) {
+                bucketErrors[idx]++;
+            } else if ("FALLBACK".equals(point.status())) {
+                bucketFallbacks[idx]++;
+            }
+            bucketTokens[idx] += point.totalTokens();
+        }
+
+        Collections.sort(latencies);
+        long p50 = percentile(latencies, 50);
+        long p95 = percentile(latencies, 95);
+        long avgLatency = windowRequests == 0 ? 0L : Math.round((double) latencySum / windowRequests);
+        double successRate = windowRequests == 0
+                ? 100.0
+                : Math.round(((windowRequests - errorCount) * 1000.0) / windowRequests) / 10.0;
+
+        List<TimeBucket> series = new ArrayList<>(bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            series.add(new TimeBucket(
+                    bucketStarts[i],
+                    bucketLabels[i],
+                    bucketRequests[i],
+                    bucketErrors[i],
+                    bucketFallbacks[i],
+                    bucketTokens[i]
+            ));
+        }
+
+        return new WindowStats(
+                windowRequests,
+                successCount,
+                errorCount,
+                fallbackCount,
+                moderationBlockedCount,
+                quyetBusyCount,
+                successRate,
+                p50,
+                p95,
+                avgLatency,
+                promptTokenSum,
+                completionTokenSum,
+                totalTokenSum,
+                Collections.unmodifiableMap(byRoute),
+                Collections.unmodifiableMap(byEngine),
+                Collections.unmodifiableList(series)
+        );
+    }
+
+    public List<AiEvent> filterRecentEvents(int limit, String status, String route) {
+        int boundedLimit = Math.max(1, Math.min(limit, MAX_RECENT_EVENTS));
+        String statusFilter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        String routeFilter = route == null || route.isBlank() ? null : route.trim().toLowerCase(Locale.ROOT);
+
+        List<AiEvent> filtered = new ArrayList<>(boundedLimit);
+        for (AiEvent event : recentEvents) {
+            if (statusFilter != null && !statusFilter.equalsIgnoreCase(event.status())) {
+                continue;
+            }
+            if (routeFilter != null && !event.route().toLowerCase(Locale.ROOT).contains(routeFilter)) {
+                continue;
+            }
+            filtered.add(event);
+            if (filtered.size() >= boundedLimit) {
+                break;
+            }
+        }
+        return Collections.unmodifiableList(filtered);
+    }
+
+    private static long percentile(List<Long> sortedValues, double pct) {
+        int size = sortedValues.size();
+        if (size == 0) {
+            return 0L;
+        }
+        int index = (int) Math.ceil((pct / 100.0) * size) - 1;
+        return sortedValues.get(Math.max(0, Math.min(size - 1, index)));
+    }
+
+    private void recordMicrometer(
+            String route, String engine, String model, String status,
+            long latencyMs, int promptTokens, int completionTokens
+    ) {
+        MeterRegistry registry = meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null;
+        if (registry == null) return;
+
+        if ("quyet".equals(engine)) {
+            Counter.builder("danasea.ai.quyet.decisions")
+                    .tag("task", route)
+                    .tag("status", status)
+                    .register(registry)
+                    .increment();
+            Timer.builder("danasea.ai.quyet.latency")
+                    .tag("task", route)
+                    .tag("status", status)
+                    .register(registry)
+                    .record(latencyMs, TimeUnit.MILLISECONDS);
+            return;
+        }
+
+        if ("llm".equals(engine) || "moderation".equals(engine)) {
+            Counter.builder("danasea.ai.llm.requests")
+                    .tag("engine", engine)
+                    .tag("model", model)
+                    .tag("status", status)
+                    .register(registry)
+                    .increment();
+            if (promptTokens > 0) {
+                Counter.builder("danasea.ai.llm.tokens")
+                        .tag("type", "input")
+                        .tag("model", model)
+                        .register(registry)
+                        .increment(promptTokens);
+            }
+            if (completionTokens > 0) {
+                Counter.builder("danasea.ai.llm.tokens")
+                        .tag("type", "output")
+                        .tag("model", model)
+                        .register(registry)
+                        .increment(completionTokens);
+            }
+        }
+    }
+
+    private static String safeValue(String value, String fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        String trimmed = value.trim();
+        return trimmed.length() > 64 ? trimmed.substring(0, 64) : trimmed;
+    }
+
+    private static String sanitizeCode(String value) {
+        String clean = value.replaceAll("[^A-Za-z0-9_.:-]", "_");
+        return clean.length() > 48 ? clean.substring(0, 48) : clean;
+    }
+}
