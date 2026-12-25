@@ -360,6 +360,7 @@ Hai item phải nhận hai đơn vị khác nhau và tính giá hai gói. Nhóm 
 - [x] POST /api/admin/sub-orders/{id}/disruptions (admin ghi nhận WEATHER/VENDOR_FAULT/SYSTEM_FAULT đã xác minh; Idempotency-Key; hạn quyết định cố định ca gốc trừ 12 giờ)
 - [x] POST /api/sub-orders/{id}/disruption-refund (chủ đơn chọn hoàn 100% cho sự cố đã xác minh; không nhận nguyên nhân tài chính từ khách; replay trả cùng quyết định)
 - [x] GET /api/customers/me/discount-codes (khách xem mã bù cá nhân, gồm mã đã dùng/hết hạn; phân trang, tối đa 100)
+- [x] GET /api/discount-codes/public (danh sách mã khuyến mãi công khai toàn sàn, hỗ trợ lọc theo categoryId/serviceId, khách vãng lai hoặc khách đăng nhập xem kèm số lượt cá nhân còn lại)
 
 - [x] GET /api/orders/{id}/payments (lịch sử intent/giao dịch, chỉ chủ đơn hoặc admin)
 - [x] GET /api/orders/{id}/refunds (danh sách yêu cầu hoàn tiền theo đơn hàng cho chủ đơn hoặc admin)

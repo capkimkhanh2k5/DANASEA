@@ -3,6 +3,7 @@ package com.danasea.backend.modules.service.application.usecases;
 import com.danasea.backend.modules.service.application.dtos.ServiceResult;
 import com.danasea.backend.modules.service.application.dtos.UpdateServiceCommand;
 import com.danasea.backend.modules.service.application.usecases.helpers.ServiceResultMapper;
+import com.danasea.backend.modules.service.domain.exceptions.ActiveFlashSaleOptionLockedException;
 import com.danasea.backend.modules.service.domain.exceptions.CategoryInactiveException;
 import com.danasea.backend.modules.service.domain.exceptions.CategoryNotFoundException;
 import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundException;
@@ -11,6 +12,7 @@ import com.danasea.backend.modules.service.domain.exceptions.WaiverContentRequir
 import com.danasea.backend.modules.service.domain.models.Category;
 import com.danasea.backend.modules.service.domain.models.Service;
 import com.danasea.backend.modules.service.domain.models.ServiceImage;
+import com.danasea.backend.modules.service.domain.ports.ActiveFlashSaleOptionPort;
 import com.danasea.backend.modules.service.domain.ports.CategoryRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceImageRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
@@ -19,16 +21,36 @@ import com.danasea.backend.shared.utils.SlugUtils;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import java.util.List;
 import java.util.Objects;
-import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
-@RequiredArgsConstructor
 public class UpdateServiceUseCase {
 
     private final ServiceRepositoryPort serviceRepository;
     private final CategoryRepositoryPort categoryRepository;
     private final ServiceImageRepositoryPort serviceImageRepository;
     private final VendorPort vendorPort;
+    private final ActiveFlashSaleOptionPort activeFlashSaleOptionPort;
+
+    public UpdateServiceUseCase(
+            ServiceRepositoryPort serviceRepository,
+            CategoryRepositoryPort categoryRepository,
+            ServiceImageRepositoryPort serviceImageRepository,
+            VendorPort vendorPort,
+            ActiveFlashSaleOptionPort activeFlashSaleOptionPort) {
+        this.serviceRepository = serviceRepository;
+        this.categoryRepository = categoryRepository;
+        this.serviceImageRepository = serviceImageRepository;
+        this.vendorPort = vendorPort;
+        this.activeFlashSaleOptionPort = activeFlashSaleOptionPort;
+    }
+
+    public UpdateServiceUseCase(
+            ServiceRepositoryPort serviceRepository,
+            CategoryRepositoryPort categoryRepository,
+            ServiceImageRepositoryPort serviceImageRepository,
+            VendorPort vendorPort) {
+        this(serviceRepository, categoryRepository, serviceImageRepository, vendorPort, null);
+    }
 
     @Transactional
     public ServiceResult execute(UpdateServiceCommand cmd) {
@@ -43,6 +65,13 @@ public class UpdateServiceUseCase {
 
         // Validate category if provided
         if (cmd.categoryId() != null) {
+            if (!Objects.equals(cmd.categoryId(), service.getCategoryId())
+                    && activeFlashSaleOptionPort != null
+                    && activeFlashSaleOptionPort.hasActiveEnabledCategoryFlashSaleForService(service.getId())) {
+                throw new ActiveFlashSaleOptionLockedException(
+                        "FLASH_SALE_ACTIVE_SERVICE_LOCKED",
+                        "Service category cannot be changed while participating in an enabled category Flash Sale campaign.");
+            }
             Category category = categoryRepository.findById(cmd.categoryId())
                     .orElseThrow(() -> new CategoryNotFoundException(cmd.categoryId()));
             if (!category.isActive()) {

@@ -125,33 +125,65 @@ describe('promotionsModel — category scope, timezone +07:00 & limits', () => {
   });
 
   test('validatePromotionForm supports short weekend promos and maxUsesPerUser validation', () => {
+    const todayVn = '2026-12-01';
     const shortWeekend = validatePromotionForm(
-      makeForm({ validFrom: '2026-12-26', validTo: '2026-12-28' })
+      makeForm({ validFrom: '2026-12-26', validTo: '2026-12-28' }),
+      todayVn
     );
     assert.equal(shortWeekend.valid, true);
 
     const sameDay = validatePromotionForm(
-      makeForm({ validFrom: '2026-12-26', validTo: '2026-12-26' })
+      makeForm({ validFrom: '2026-12-26', validTo: '2026-12-26' }),
+      todayVn
     );
     assert.equal(sameDay.valid, true);
 
     const reversedDates = validatePromotionForm(
-      makeForm({ validFrom: '2026-12-28', validTo: '2026-12-26' })
+      makeForm({ validFrom: '2026-12-28', validTo: '2026-12-26' }),
+      todayVn
     );
     assert.equal(reversedDates.valid, false);
 
     assert.equal(computeNextValidToOnStartChange('2026-12-20', '2026-12-15'), '2026-12-20');
     assert.equal(computeNextValidToOnStartChange('2026-12-20', '2026-12-25'), '2026-12-25');
 
-    const badPerUser = validatePromotionForm(makeForm({ maxUsesPerUser: '0' }));
+    const badPerUser = validatePromotionForm(makeForm({ maxUsesPerUser: '0' }), todayVn);
     assert.equal(badPerUser.valid, false);
 
-    const unlimitedPerUser = validatePromotionForm(makeForm({ maxUsesPerUser: '' }));
+    const perUserExceedsMaxUses = validatePromotionForm(
+      makeForm({ maxUses: 5, maxUsesPerUser: '6' }),
+      todayVn
+    );
+    assert.equal(perUserExceedsMaxUses.valid, false);
+
+    const perUserEqualsMaxUses = validatePromotionForm(
+      makeForm({ maxUses: 5, maxUsesPerUser: '5' }),
+      todayVn
+    );
+    assert.equal(perUserEqualsMaxUses.valid, true);
+
+    const unlimitedPerUser = validatePromotionForm(makeForm({ maxUsesPerUser: '' }), todayVn);
     assert.equal(unlimitedPerUser.valid, true);
+
+    const activePastEnd = validatePromotionForm(
+      makeForm({ validFrom: '2026-11-01', validTo: '2026-11-30', isActive: true }),
+      todayVn
+    );
+    assert.equal(activePastEnd.valid, false);
+
+    const inactivePastEnd = validatePromotionForm(
+      makeForm({ validFrom: '2026-11-01', validTo: '2026-11-30', isActive: false }),
+      todayVn
+    );
+    assert.equal(inactivePastEnd.valid, true);
   });
 
-  test('validatePromotionForm enforces categoryId when targetScope is CATEGORY and validates minOrderAmount / maxDiscountAmount', () => {
-    const missingCat = validatePromotionForm(makeForm({ targetScope: 'CATEGORY', categoryId: '' }));
+  test('validatePromotionForm enforces Phuong an A caps, whole VND, FIXED rules, and categoryId', () => {
+    const todayVn = '2026-12-01';
+    const missingCat = validatePromotionForm(
+      makeForm({ targetScope: 'CATEGORY', categoryId: '' }),
+      todayVn
+    );
     assert.equal(missingCat.valid, false);
     assert.ok(missingCat.error?.includes('danh mục'));
 
@@ -161,17 +193,83 @@ describe('promotionsModel — category scope, timezone +07:00 & limits', () => {
         categoryId: 'cat-sea',
         minOrderAmount: '300000',
         maxDiscountAmount: '100000',
-      })
+      }),
+      todayVn
     );
     assert.equal(validCat.valid, true);
 
-    const negativeMin = validatePromotionForm(makeForm({ minOrderAmount: '-1000' }));
+    const negativeMin = validatePromotionForm(makeForm({ minOrderAmount: '-1000' }), todayVn);
     assert.equal(negativeMin.valid, false);
 
     const lowCap = validatePromotionForm(
-      makeForm({ discountType: 'PERCENTAGE', discountValue: 15, maxDiscountAmount: '500' })
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 15, maxDiscountAmount: '500' }),
+      todayVn
     );
     assert.equal(lowCap.valid, false);
+
+    const fractionalCap = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 15, maxDiscountAmount: '15000.5' }),
+      todayVn
+    );
+    assert.equal(fractionalCap.valid, false);
+
+    const ninetyPercent = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 90, maxDiscountAmount: '' }),
+      todayVn
+    );
+    assert.equal(ninetyPercent.valid, true);
+
+    const ninetyOnePercent = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 91, maxDiscountAmount: '150000' }),
+      todayVn
+    );
+    assert.equal(ninetyOnePercent.valid, false);
+
+    const hundredPercentRejected = validatePromotionForm(
+      makeForm({ discountType: 'PERCENTAGE', discountValue: 100, maxDiscountAmount: '150000' }),
+      todayVn
+    );
+    assert.equal(hundredPercentRejected.valid, false);
+
+    const fixedMissingMinOrder = validatePromotionForm(
+      makeForm({ discountType: 'FIXED', discountValue: 50000, minOrderAmount: '' }),
+      todayVn
+    );
+    assert.equal(fixedMissingMinOrder.valid, false);
+
+    const fixedEqualMinOrder = validatePromotionForm(
+      makeForm({ discountType: 'FIXED', discountValue: 50000, minOrderAmount: '50000' }),
+      todayVn
+    );
+    assert.equal(fixedEqualMinOrder.valid, false);
+
+    const fixedWithMaxCap = validatePromotionForm(
+      makeForm({
+        discountType: 'FIXED',
+        discountValue: 50000,
+        minOrderAmount: '100000',
+        maxDiscountAmount: '50000',
+      }),
+      todayVn
+    );
+    assert.equal(fixedWithMaxCap.valid, false);
+
+    const fixedFractional = validatePromotionForm(
+      makeForm({ discountType: 'FIXED', discountValue: 50000.5, minOrderAmount: '100000' }),
+      todayVn
+    );
+    assert.equal(fixedFractional.valid, false);
+
+    const fixedValid = validatePromotionForm(
+      makeForm({
+        discountType: 'FIXED',
+        discountValue: 50000,
+        minOrderAmount: '51000',
+        maxDiscountAmount: '',
+      }),
+      todayVn
+    );
+    assert.equal(fixedValid.valid, true);
 
     assert.equal(parseOptionalMoneyAmount('  '), null);
     assert.equal(parseOptionalMoneyAmount('250000'), 250000);

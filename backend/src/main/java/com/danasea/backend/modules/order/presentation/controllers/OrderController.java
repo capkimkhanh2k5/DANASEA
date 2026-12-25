@@ -305,7 +305,9 @@ public class OrderController {
                 r.createdAt(),
                 r.createdAt(),
                 r.paymentDeadline(), r.orderCode(),
-                r.contactName(), r.contactPhone(), r.contactEmail(), r.customerNotes()
+                r.contactName(), r.contactPhone(), r.contactEmail(), r.customerNotes(),
+                r.flashSaleDiscountAmount(),
+                r.voucherDiscountAmount()
         );
     }
 

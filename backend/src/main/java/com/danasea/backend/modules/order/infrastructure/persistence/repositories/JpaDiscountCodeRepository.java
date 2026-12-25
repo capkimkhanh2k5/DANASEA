@@ -57,7 +57,7 @@ public interface JpaDiscountCodeRepository extends JpaRepository<DiscountCodeJpa
     Optional<DiscountCodeJpaEntity> findByReplacementSubOrderId(UUID subOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT d FROM DiscountCodeJpaEntity d WHERE UPPER(d.code) = UPPER(:code)")
+    @Query("SELECT d FROM DiscountCodeJpaEntity d WHERE d.code = :code")
     Optional<DiscountCodeJpaEntity> findByCodeForUpdate(@Param("code") String code);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

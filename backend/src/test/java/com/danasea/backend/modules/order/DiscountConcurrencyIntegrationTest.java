@@ -506,6 +506,7 @@ class DiscountConcurrencyIntegrationTest extends BaseSecurityIntegrationTest {
         code.setSponsorType(DiscountSponsorType.PLATFORM);
         code.setDiscountType(DiscountType.FIXED);
         code.setDiscountValue(new BigDecimal("20000"));
+        code.setMinOrderAmount(new BigDecimal("50000"));
         code.setMaxUses(maximum);
         code.setMaxUsesPerUser(perCustomer);
         return codes.saveAndFlush(code);

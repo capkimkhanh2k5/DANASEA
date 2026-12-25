@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.service.infrastructure.configs;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,6 +16,7 @@ import com.danasea.backend.modules.service.application.usecases.RejectServiceUse
 import com.danasea.backend.modules.service.application.usecases.ResumeServiceUseCase;
 import com.danasea.backend.modules.service.application.usecases.SubmitServiceForReviewUseCase;
 import com.danasea.backend.modules.service.application.usecases.UpdateServiceUseCase;
+import com.danasea.backend.modules.service.domain.ports.ActiveFlashSaleOptionPort;
 import com.danasea.backend.modules.service.domain.ports.AuditLogPort;
 import com.danasea.backend.modules.service.domain.ports.CategoryRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceImageRepositoryPort;
@@ -56,8 +58,14 @@ public class ServiceBeans {
             ServiceRepositoryPort serviceRepository,
             CategoryRepositoryPort categoryRepository,
             ServiceImageRepositoryPort serviceImageRepository,
-            VendorPort vendorPort) {
-        return new UpdateServiceUseCase(serviceRepository, categoryRepository, serviceImageRepository, vendorPort);
+            VendorPort vendorPort,
+            ObjectProvider<ActiveFlashSaleOptionPort> activeFlashSaleOptionPort) {
+        return new UpdateServiceUseCase(
+                serviceRepository,
+                categoryRepository,
+                serviceImageRepository,
+                vendorPort,
+                activeFlashSaleOptionPort.getIfAvailable());
     }
 
     @Bean
@@ -72,8 +80,13 @@ public class ServiceBeans {
     public PauseServiceUseCase pauseServiceUseCase(
             ServiceRepositoryPort serviceRepository,
             ServiceImageRepositoryPort serviceImageRepository,
-            VendorPort vendorPort) {
-        return new PauseServiceUseCase(serviceRepository, serviceImageRepository, vendorPort);
+            VendorPort vendorPort,
+            ObjectProvider<ActiveFlashSaleOptionPort> activeFlashSaleOptionPort) {
+        return new PauseServiceUseCase(
+                serviceRepository,
+                serviceImageRepository,
+                vendorPort,
+                activeFlashSaleOptionPort.getIfAvailable());
     }
 
     @Bean

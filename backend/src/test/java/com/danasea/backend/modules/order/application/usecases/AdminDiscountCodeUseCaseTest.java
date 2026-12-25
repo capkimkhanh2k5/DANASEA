@@ -44,13 +44,19 @@ import com.danasea.backend.modules.order.domain.exceptions.InvalidDiscountExcept
 import com.danasea.backend.modules.order.domain.models.DiscountScope;
 import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
 import com.danasea.backend.modules.order.domain.models.DiscountType;
+import com.danasea.backend.modules.order.domain.ports.CommissionPolicyPort;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeRequest;
 import com.danasea.backend.modules.order.presentation.dtos.DiscountCodeResponse;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
+import com.danasea.backend.modules.service.domain.models.OptionStatus;
+import com.danasea.backend.modules.service.domain.models.ServiceStatus;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.CategoryJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceOptionJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceOptionRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import org.mockito.ArgumentMatcher;
 import org.mockito.ArgumentMatchers;
@@ -144,7 +150,7 @@ class AdminDiscountCodeUseCaseTest {
                 null,
                 DiscountType.FIXED,
                 new BigDecimal("50000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 500,
                 1,
@@ -205,7 +211,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest request = new CreateDiscountCodeRequest(
                 "PLATMISM", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, vendorId, null,
-                DiscountType.FIXED, new BigDecimal("10000"), BigDecimal.ZERO, null, 100, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("10000"), new BigDecimal("100000.00"), null, 100, 1, null, null, true
         );
 
         assertThatThrownBy(() -> useCase.createDiscountCode(request))
@@ -222,7 +228,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest request = new CreateDiscountCodeRequest(
                 "SPONMISM", DiscountScope.PLATFORM, DiscountSponsorType.VENDOR, null, null,
-                DiscountType.FIXED, new BigDecimal("10000"), BigDecimal.ZERO, null, 100, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("10000"), new BigDecimal("100000.00"), null, 100, 1, null, null, true
         );
 
         assertThatThrownBy(() -> useCase.createDiscountCode(request))
@@ -233,21 +239,35 @@ class AdminDiscountCodeUseCaseTest {
     }
 
     @Test
-    @DisplayName("createDiscountCode accepts percentage 100 and rejects percentage 101")
+    @DisplayName("createDiscountCode enforces Phuong an A 90% max platform percentage")
     void createDiscountCodePercentageBoundary() {
-        when(discountCodeRepository.existsByCodeIgnoreCase("PCT100")).thenReturn(false);
+        when(discountCodeRepository.existsByCodeIgnoreCase("PCT90")).thenReturn(false);
         when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        CreateDiscountCodeRequest req100 = validCreateRequest("PCT100", DiscountScope.PLATFORM, null, null, DiscountType.PERCENTAGE, new BigDecimal("100.00"));
-        assertThat(useCase.createDiscountCode(req100).discountValue()).isEqualByComparingTo("100.00");
+        CreateDiscountCodeRequest req90 = new CreateDiscountCodeRequest(
+                "PCT90", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.PERCENTAGE, new BigDecimal("90.00"), BigDecimal.ZERO, new BigDecimal("50000.00"),
+                100, 2, null, null, true);
+        DiscountCodeResponse res90 = useCase.createDiscountCode(req90);
+        assertThat(res90.discountValue()).isEqualByComparingTo("90.00");
+        assertThat(res90.maxDiscountAmount()).isEqualByComparingTo("50000.00");
 
-        when(discountCodeRepository.existsByCodeIgnoreCase("PCT101")).thenReturn(false);
-        CreateDiscountCodeRequest req101 = validCreateRequest("PCT101", DiscountScope.PLATFORM, null, null, DiscountType.PERCENTAGE, new BigDecimal("100.01"));
-        assertThatThrownBy(() -> useCase.createDiscountCode(req101))
+        when(discountCodeRepository.existsByCodeIgnoreCase("PCT91")).thenReturn(false);
+        CreateDiscountCodeRequest req91 = validCreateRequest("PCT91", DiscountScope.PLATFORM, null, null, DiscountType.PERCENTAGE, new BigDecimal("90.01"));
+        assertThatThrownBy(() -> useCase.createDiscountCode(req91))
                 .isInstanceOf(InvalidDiscountException.class)
                 .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_INVALID");
 
-        verify(discountCodeRepository, never()).save(argThat(e -> "PCT101".equals(e.getCode())));
+        when(discountCodeRepository.existsByCodeIgnoreCase("PCT100")).thenReturn(false);
+        CreateDiscountCodeRequest req100 = new CreateDiscountCodeRequest(
+                "PCT100", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.PERCENTAGE, new BigDecimal("100.00"), BigDecimal.ZERO, new BigDecimal("50000.00"),
+                100, 2, null, null, true);
+        assertThatThrownBy(() -> useCase.createDiscountCode(req100))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_INVALID");
+
+        verify(discountCodeRepository, never()).save(argThat(e -> "PCT91".equals(e.getCode()) || "PCT100".equals(e.getCode())));
     }
 
     @ParameterizedTest
@@ -272,7 +292,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest reqEqual = new CreateDiscountCodeRequest(
                 "DATERANGE", DiscountScope.PLATFORM, null, null, null, DiscountType.FIXED, new BigDecimal("50000"),
-                BigDecimal.ZERO, null, 10, 1, now, now, true
+                new BigDecimal("100000"), null, 10, 1, now, now, true
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(reqEqual))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -280,7 +300,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest reqBefore = new CreateDiscountCodeRequest(
                 "DATERANGE", DiscountScope.PLATFORM, null, null, null, DiscountType.FIXED, new BigDecimal("50000"),
-                BigDecimal.ZERO, null, 10, 1, now, now.minusHours(1), true
+                new BigDecimal("100000"), null, 10, 1, now, now.minusHours(1), true
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(reqBefore))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -297,7 +317,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest reqUses = new CreateDiscountCodeRequest(
                 "CAPTEST", DiscountScope.PLATFORM, null, null, null, DiscountType.FIXED, new BigDecimal("50000"),
-                BigDecimal.ZERO, null, invalidCap, 1, null, null, true
+                new BigDecimal("100000"), null, invalidCap, 1, null, null, true
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(reqUses))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -305,7 +325,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest reqUser = new CreateDiscountCodeRequest(
                 "CAPTEST", DiscountScope.PLATFORM, null, null, null, DiscountType.FIXED, new BigDecimal("50000"),
-                BigDecimal.ZERO, null, 10, invalidCap, null, null, true
+                new BigDecimal("100000"), null, 10, invalidCap, null, null, true
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(reqUser))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -339,7 +359,7 @@ class AdminDiscountCodeUseCaseTest {
         CreateDiscountCodeRequest req = new CreateDiscountCodeRequest(
                 "SERVICECODE", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, serviceId,
                 DiscountType.FIXED, new BigDecimal("50000"),
-                BigDecimal.ZERO, null, 10, 1, null, null, true
+                new BigDecimal("100000"), null, 10, 1, null, null, true
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(req))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -370,7 +390,7 @@ class AdminDiscountCodeUseCaseTest {
         // VENDOR scope without sponsorType defaults to VENDOR sponsor
         CreateDiscountCodeRequest reqVendor = new CreateDiscountCodeRequest(
                 "VENDORSPEC", DiscountScope.VENDOR, null, vendorId, null,
-                DiscountType.FIXED, new BigDecimal("10000"), BigDecimal.ZERO, null, 10, 1, null, null, null
+                DiscountType.FIXED, new BigDecimal("10000"), new BigDecimal("100000"), null, 10, 1, null, null, null
         );
         DiscountCodeResponse res = useCase.createDiscountCode(reqVendor);
         assertThat(res.isActive()).isTrue();
@@ -381,6 +401,8 @@ class AdminDiscountCodeUseCaseTest {
     @DisplayName("updateDiscountCode updates all optional fields when provided")
     void updateDiscountCodeUpdatesAllOptionalFields() {
         DiscountCodeJpaEntity entity = createValidPlatformEntity();
+        entity.setDiscountType(DiscountType.PERCENTAGE);
+        entity.setDiscountValue(new BigDecimal("10.00"));
         entity.setUsedCount(null); // tests entity.getUsedCount() == null branch
 
         when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(entity));
@@ -390,7 +412,7 @@ class AdminDiscountCodeUseCaseTest {
         OffsetDateTime end = start.plusDays(15);
 
         UpdateDiscountCodeRequest req = new UpdateDiscountCodeRequest(
-                new BigDecimal("60000.00"),
+                new BigDecimal("20.00"),
                 new BigDecimal("200000.00"),
                 new BigDecimal("500000.00"),
                 1000,
@@ -402,7 +424,7 @@ class AdminDiscountCodeUseCaseTest {
 
         DiscountCodeResponse res = useCase.updateDiscountCode(discountId, req);
 
-        assertThat(res.discountValue()).isEqualByComparingTo("60000.00");
+        assertThat(res.discountValue()).isEqualByComparingTo("20.00");
         assertThat(res.minOrderAmount()).isEqualByComparingTo("200000.00");
         assertThat(res.maxDiscountAmount()).isEqualByComparingTo("500000.00");
         assertThat(res.maxUses()).isEqualTo(1000);
@@ -418,7 +440,7 @@ class AdminDiscountCodeUseCaseTest {
         AdminDiscountCodeUseCase singleArgUseCase = new AdminDiscountCodeUseCase(discountCodeRepository);
         CreateDiscountCodeRequest req = new CreateDiscountCodeRequest(
                 "NOSERVICEADMIN", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
-                DiscountType.FIXED, new BigDecimal("10000"), BigDecimal.ZERO, null, 10, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("10000"), new BigDecimal("100000"), null, 10, 1, null, null, true
         );
 
         assertThatThrownBy(() -> singleArgUseCase.createDiscountCode(req))
@@ -532,6 +554,8 @@ class AdminDiscountCodeUseCaseTest {
     @DisplayName("updateDiscountCode clears optional limits when clear flags are true")
     void updateDiscountCodeClearsOptionalLimits() {
         DiscountCodeJpaEntity entity = createValidPlatformEntity();
+        entity.setDiscountType(DiscountType.PERCENTAGE);
+        entity.setDiscountValue(new BigDecimal("20.00"));
         entity.setMinOrderAmount(new BigDecimal("200000.00"));
         entity.setMaxDiscountAmount(new BigDecimal("100000.00"));
         entity.setMaxUsesPerUser(2);
@@ -549,12 +573,68 @@ class AdminDiscountCodeUseCaseTest {
     }
 
     @Test
-    @DisplayName("createDiscountCode supports PLATFORM categoryId and rejects missing category, category+service conflict, or VENDOR+category")
+    @DisplayName("updateDiscountCode enforces 90% max, FIXED maxCap disallow/clear, and active end date expiry")
+    void updateDiscountCodeEnforcesPhuongAnAAndActiveExpiryRules() {
+        DiscountCodeJpaEntity pctEntity = createValidPlatformEntity();
+        pctEntity.setDiscountType(DiscountType.PERCENTAGE);
+        pctEntity.setDiscountValue(new BigDecimal("20.00"));
+        pctEntity.setMaxDiscountAmount(null);
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(pctEntity));
+
+        UpdateDiscountCodeRequest to91 = new UpdateDiscountCodeRequest(
+                new BigDecimal("91.00"), null, null, null, null, null, null, null);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, to91))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_INVALID");
+
+        // FIXED update with explicit maxDiscountAmount fails
+        DiscountCodeJpaEntity legacyFixed = createValidPlatformEntity();
+        legacyFixed.setMaxDiscountAmount(new BigDecimal("50000.00"));
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(legacyFixed));
+
+        UpdateDiscountCodeRequest fixedWithCap = new UpdateDiscountCodeRequest(
+                null, null, new BigDecimal("40000.00"), null, null, null, null, null);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, fixedWithCap))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_MAX_CAP_NOT_ALLOWED_FOR_FIXED");
+
+        // Legacy FIXED entity updated without maxDiscountAmount clears legacy cap cleanly
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        UpdateDiscountCodeRequest fixedNoCap = new UpdateDiscountCodeRequest(
+                new BigDecimal("60000.00"), null, null, null, null, null, null, null);
+        DiscountCodeResponse clearedLegacyCap = useCase.updateDiscountCode(discountId, fixedNoCap);
+        assertThat(clearedLegacyCap.maxDiscountAmount()).isNull();
+        assertThat(clearedLegacyCap.discountValue()).isEqualByComparingTo("60000.00");
+
+        // Active past validTo throws DISCOUNT_EXPIRED_END_DATE; inactive past validTo is allowed
+        OffsetDateTime pastFrom = OffsetDateTime.now().minusDays(10);
+        OffsetDateTime pastTo = OffsetDateTime.now().minusHours(1);
+        DiscountCodeJpaEntity activeFixed = createValidPlatformEntity();
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(activeFixed));
+        UpdateDiscountCodeRequest activePastReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, pastFrom, pastTo, true);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, activePastReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXPIRED_END_DATE");
+
+        UpdateDiscountCodeRequest inactivePastReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, pastFrom, pastTo, false);
+        DiscountCodeResponse inactiveSaved = useCase.updateDiscountCode(discountId, inactivePastReq);
+        assertThat(inactiveSaved.isActive()).isFalse();
+    }
+
+    @Test
+    @DisplayName("createDiscountCode supports active PLATFORM categoryId and rejects missing/inactive category, conflict, or VENDOR+category")
     void createDiscountCodeValidatesCategoryScopeRules() {
         UUID categoryId = UUID.randomUUID();
+        CategoryJpaEntity activeCategory = CategoryJpaEntity.builder()
+                .name("Biển")
+                .slug("bien")
+                .isActive(true)
+                .build();
 
         when(discountCodeRepository.existsByCodeIgnoreCase("CATBIEN10")).thenReturn(false);
-        when(categoryRepository.existsById(categoryId)).thenReturn(true);
+        when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(activeCategory));
         when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
             DiscountCodeJpaEntity e = inv.getArgument(0);
             e.setId(discountId);
@@ -582,13 +662,30 @@ class AdminDiscountCodeUseCaseTest {
         assertThat(created.categoryId()).isEqualTo(categoryId);
         assertThat(created.scope()).isEqualTo(DiscountScope.PLATFORM);
 
+        // Inactive category in DB -> DISCOUNT_CATEGORY_INACTIVE
+        UUID inactiveCatId = UUID.randomUUID();
+        CategoryJpaEntity inactiveCategory = CategoryJpaEntity.builder()
+                .name("Ẩn")
+                .slug("an")
+                .isActive(false)
+                .build();
+        when(discountCodeRepository.existsByCodeIgnoreCase("CATINACTIVE")).thenReturn(false);
+        when(categoryRepository.findById(inactiveCatId)).thenReturn(Optional.of(inactiveCategory));
+        CreateDiscountCodeRequest inactiveCatReq = new CreateDiscountCodeRequest(
+                "CATINACTIVE", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("50000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true, inactiveCatId
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(inactiveCatReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_CATEGORY_INACTIVE");
+
         // Missing category in DB -> DISCOUNT_CATEGORY_INVALID
         UUID missingCatId = UUID.randomUUID();
         when(discountCodeRepository.existsByCodeIgnoreCase("CATMISSING")).thenReturn(false);
-        when(categoryRepository.existsById(missingCatId)).thenReturn(false);
+        when(categoryRepository.findById(missingCatId)).thenReturn(Optional.empty());
         CreateDiscountCodeRequest missingCatReq = new CreateDiscountCodeRequest(
                 "CATMISSING", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
-                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, missingCatId
+                DiscountType.FIXED, new BigDecimal("50000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true, missingCatId
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(missingCatReq))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -598,7 +695,7 @@ class AdminDiscountCodeUseCaseTest {
         when(discountCodeRepository.existsByCodeIgnoreCase("CONFLICT1")).thenReturn(false);
         CreateDiscountCodeRequest conflictReq = new CreateDiscountCodeRequest(
                 "CONFLICT1", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
-                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+                DiscountType.FIXED, new BigDecimal("50000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true, categoryId
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(conflictReq))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -608,7 +705,7 @@ class AdminDiscountCodeUseCaseTest {
         when(discountCodeRepository.existsByCodeIgnoreCase("VENDORCAT")).thenReturn(false);
         CreateDiscountCodeRequest vendorCatReq = new CreateDiscountCodeRequest(
                 "VENDORCAT", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, null,
-                DiscountType.FIXED, new BigDecimal("50000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true, categoryId
+                DiscountType.FIXED, new BigDecimal("50000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true, categoryId
         );
         assertThatThrownBy(() -> useCase.createDiscountCode(vendorCatReq))
                 .isInstanceOf(InvalidDiscountException.class)
@@ -630,7 +727,7 @@ class AdminDiscountCodeUseCaseTest {
 
         CreateDiscountCodeRequest catReq = new CreateDiscountCodeRequest(
                 "TWOARG_CAT", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
-                DiscountType.FIXED, new BigDecimal("25000.00"), BigDecimal.ZERO, null, 100, 1, null, null, false, categoryId
+                DiscountType.FIXED, new BigDecimal("25000.00"), new BigDecimal("100000.00"), null, 100, 1, null, null, false, categoryId
         );
         DiscountCodeResponse catRes = twoArgUseCase.createDiscountCode(catReq);
         assertThat(catRes.categoryId()).isEqualTo(categoryId);
@@ -639,24 +736,26 @@ class AdminDiscountCodeUseCaseTest {
         ServiceJpaEntity serviceEntity = new ServiceJpaEntity();
         serviceEntity.setId(serviceId);
         serviceEntity.setVendorId(vendorId);
+        serviceEntity.setStatus(ServiceStatus.PUBLISHED);
         when(discountCodeRepository.existsByCodeIgnoreCase("TWOARG_SVC")).thenReturn(false);
         when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
 
         CreateDiscountCodeRequest svcReq = new CreateDiscountCodeRequest(
                 "TWOARG_SVC", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, serviceId,
-                DiscountType.FIXED, new BigDecimal("25000.00"), BigDecimal.ZERO, null, 100, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("25000.00"), new BigDecimal("100000.00"), null, 100, 1, null, null, true
         );
         DiscountCodeResponse svcRes = twoArgUseCase.createDiscountCode(svcReq);
         assertThat(svcRes.serviceId()).isEqualTo(serviceId);
     }
 
     @Test
-    @DisplayName("createDiscountCode succeeds with serviceId for PLATFORM scope and owned VENDOR scope")
+    @DisplayName("createDiscountCode succeeds for PUBLISHED serviceId and rejects unpublished serviceId")
     void createDiscountCodeAllowsValidServiceForPlatformAndMatchingVendor() {
         UUID anotherVendorId = UUID.randomUUID();
         ServiceJpaEntity serviceEntity = new ServiceJpaEntity();
         serviceEntity.setId(serviceId);
         serviceEntity.setVendorId(anotherVendorId);
+        serviceEntity.setStatus(ServiceStatus.PUBLISHED);
 
         when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
         when(discountCodeRepository.save(any(DiscountCodeJpaEntity.class))).thenAnswer(inv -> {
@@ -668,7 +767,7 @@ class AdminDiscountCodeUseCaseTest {
         when(discountCodeRepository.existsByCodeIgnoreCase("PLAT_SVC")).thenReturn(false);
         CreateDiscountCodeRequest platformReq = new CreateDiscountCodeRequest(
                 "PLAT_SVC", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
-                DiscountType.FIXED, new BigDecimal("30000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("30000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true
         );
         DiscountCodeResponse platformRes = useCase.createDiscountCode(platformReq);
         assertThat(platformRes.serviceId()).isEqualTo(serviceId);
@@ -677,11 +776,59 @@ class AdminDiscountCodeUseCaseTest {
         when(discountCodeRepository.existsByCodeIgnoreCase("VEND_SVC")).thenReturn(false);
         CreateDiscountCodeRequest vendorReq = new CreateDiscountCodeRequest(
                 "VEND_SVC", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, anotherVendorId, serviceId,
-                DiscountType.FIXED, new BigDecimal("30000.00"), BigDecimal.ZERO, null, 50, 1, null, null, true
+                DiscountType.FIXED, new BigDecimal("30000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true
         );
         DiscountCodeResponse vendorRes = useCase.createDiscountCode(vendorReq);
         assertThat(vendorRes.serviceId()).isEqualTo(serviceId);
         assertThat(vendorRes.vendorId()).isEqualTo(anotherVendorId);
+
+        serviceEntity.setStatus(ServiceStatus.DRAFT);
+        when(discountCodeRepository.existsByCodeIgnoreCase("DRAFT_SVC")).thenReturn(false);
+        CreateDiscountCodeRequest draftReq = new CreateDiscountCodeRequest(
+                "DRAFT_SVC", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, serviceId,
+                DiscountType.FIXED, new BigDecimal("30000.00"), new BigDecimal("100000.00"), null, 50, 1, null, null, true
+        );
+        assertThatThrownBy(() -> useCase.createDiscountCode(draftReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_SERVICE_NOT_PUBLISHED");
+    }
+
+    @Test
+    @DisplayName("admin creating VENDOR code enforces commission-aware percentage cap and active option receivable headroom")
+    void createDiscountCodeEnforcesVendorCommissionAndOptionHeadroomWhenWired() {
+        CommissionPolicyPort commissionPolicyPort = mock(CommissionPolicyPort.class);
+        JpaServiceOptionRepository serviceOptionRepository = mock(JpaServiceOptionRepository.class);
+        useCase.setCommissionPolicyPort(commissionPolicyPort);
+        useCase.setServiceOptionRepository(serviceOptionRepository);
+
+        when(commissionPolicyPort.resolveCommissionRate(vendorId, null, null)).thenReturn(new BigDecimal("0.25"));
+        when(discountCodeRepository.existsByCodeIgnoreCase("VEND75")).thenReturn(false);
+        CreateDiscountCodeRequest over74Req = validCreateRequest(
+                "VEND75", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, DiscountType.PERCENTAGE, new BigDecimal("75"));
+        assertThatThrownBy(() -> useCase.createDiscountCode(over74Req))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_EXCEEDS_VENDOR_PAYOUT");
+
+        ServiceJpaEntity publishedSvc = new ServiceJpaEntity();
+        publishedSvc.setId(serviceId);
+        publishedSvc.setVendorId(vendorId);
+        publishedSvc.setStatus(ServiceStatus.PUBLISHED);
+        ServiceOptionJpaEntity opt = new ServiceOptionJpaEntity();
+        opt.setPrice(new BigDecimal("100000"));
+        opt.setStatus(OptionStatus.ACTIVE);
+
+        when(serviceRepository.findByVendorId(vendorId)).thenReturn(List.of(publishedSvc));
+        when(serviceOptionRepository.findByServiceIdAndStatusOrderByCreatedAtAsc(serviceId, OptionStatus.ACTIVE))
+                .thenReturn(List.of(opt));
+        when(discountCodeRepository.existsByCodeIgnoreCase("VENDFIX75K")).thenReturn(false);
+
+        // Net option receivable = 100000 * 0.75 = 75000 -> fixed 75000 rejected
+        CreateDiscountCodeRequest overReceivableReq = new CreateDiscountCodeRequest(
+                "VENDFIX75K", DiscountScope.VENDOR, DiscountSponsorType.VENDOR, vendorId, null,
+                DiscountType.FIXED, new BigDecimal("75000"), new BigDecimal("200000"), null, 10, 1, null, null, true);
+        assertThatThrownBy(() -> useCase.createDiscountCode(overReceivableReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
     }
 
     @ParameterizedTest
@@ -858,7 +1005,7 @@ class AdminDiscountCodeUseCaseTest {
         entity.setSponsorType(DiscountSponsorType.PLATFORM);
         entity.setDiscountType(DiscountType.FIXED);
         entity.setDiscountValue(new BigDecimal("50000.00"));
-        entity.setMinOrderAmount(BigDecimal.ZERO);
+        entity.setMinOrderAmount(new BigDecimal("100000.00"));
         entity.setMaxUses(500);
         entity.setUsedCount(0);
         entity.setMaxUsesPerUser(1);
@@ -867,9 +1014,10 @@ class AdminDiscountCodeUseCaseTest {
     }
 
     private CreateDiscountCodeRequest validCreateRequest(String code, DiscountScope scope, DiscountSponsorType sponsor, UUID vId, DiscountType type, BigDecimal value) {
+        BigDecimal minOrder = type == DiscountType.FIXED ? new BigDecimal("100000.00") : BigDecimal.ZERO;
         return new CreateDiscountCodeRequest(
                 code, scope, sponsor, vId, null, type, value,
-                BigDecimal.ZERO, null, 100, 2, null, null, true
+                minOrder, null, 100, 2, null, null, true
         );
     }
 

@@ -556,6 +556,262 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         assertThat(optionsVerified).isEqualTo(33);
         assertThat(db.queryForObject("SELECT count(*) FROM flash_sale_allocations",Integer.class)).isZero();
     }
+
+    @Test
+    void maxPerUserOptionLockAndPublicPlatformVouchersWorkEndToEnd() throws Exception {
+        // 1. Create Flash Sale with maxPerUser = 1 via HTTP
+        var now = OffsetDateTime.now();
+        var createBody = new LinkedHashMap<String, Object>();
+        createBody.put("serviceId", service);
+        createBody.put("optionId", shared);
+        createBody.put("unitSubsidy", 30000);
+        createBody.put("startsAt", now.minusMinutes(1));
+        createBody.put("endsAt", now.plusHours(4));
+        createBody.put("quota", 5);
+        createBody.put("budget", 150000);
+        createBody.put("maxPerUser", 1);
+
+        UUID saleId = UUID.fromString(
+                body(call("POST", "/api/admin/flash-sales", adminToken, createBody, null), 201)
+                        .path("flashSale").path("id").asText());
+
+        // DRAFT Flash Sale does NOT lock Vendor option updates (price change works & restores before activation)
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("price", 510000), null).statusCode()).isEqualTo(200);
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("price", 500000), null).statusCode()).isEqualTo(200);
+
+        body(call("POST", "/api/admin/flash-sales/" + saleId + "/activate", adminToken, null, null), 200);
+
+        // Active offer exposes maxPerUser = 1 publicly
+        JsonNode activeOffers = body(call("GET", "/api/flash-sales/active", null, null, null), 200);
+        assertThat(activeOffers).hasSize(1);
+        assertThat(activeOffers.get(0).path("maxPerUser").asInt()).isEqualTo(1);
+
+        // 2. Vendor cannot change option price or deactivate while ENABLED Flash Sale is active
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("price", 550000), null).statusCode()).isEqualTo(409);
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("status", "INACTIVE"), null).statusCode()).isEqualTo(409);
+        // Same price & name update still allowed
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("name", "Renamed Option", "price", 500000), null).statusCode()).isEqualTo(200);
+
+        // 3. Per-user limit = 1: Customer A holds 1 (201), second hold fails (409), Customer B succeeds (201)
+        UUID bookingA = hold(saleId, 1);
+        assertThat(db.queryForObject("SELECT customer_id FROM flash_sale_allocations WHERE booking_id=?",
+                UUID.class, bookingA)).isEqualTo(customer);
+
+        var secondHold = call("POST", "/api/bookings/hold", customerToken,
+                holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString());
+        assertThat(secondHold.statusCode()).isEqualTo(409);
+        assertThat(secondHold.body()).contains("FLASH_SALE_USER_LIMIT_EXCEEDED");
+
+        // Direct DB trigger guard also enforces max_per_user even when quota remains available (used 1 < quota 5)
+        UUID bypassBooking = UUID.randomUUID();
+        UUID bypassItem = UUID.randomUUID();
+        db.update("""
+                INSERT INTO bookings(id, customer_id, status, total_amount, hold_expires_at, created_at, updated_at)
+                VALUES (?, ?, 'HOLD', 470000, now() + interval '15 minutes', now(), now())
+                """, bypassBooking, customer);
+        assertThatThrownBy(() -> db.update("""
+                INSERT INTO flash_sale_allocations(
+                    id, flash_sale_id, booking_id, booking_item_id, customer_id, state, pricing_unit, quantity,
+                    original_unit_price, original_amount, policy_id, policy_version, commission_rate,
+                    commission_amount, unit_subsidy, subsidy_amount, customer_payable, vendor_receivable,
+                    platform_contribution, created_at, updated_at)
+                SELECT gen_random_uuid(), flash_sale_id, ?, ?, customer_id, 'RESERVED', pricing_unit, 1,
+                    original_unit_price, original_amount, policy_id, policy_version, commission_rate,
+                    commission_amount, unit_subsidy, subsidy_amount, customer_payable, vendor_receivable,
+                    platform_contribution, now(), now()
+                FROM flash_sale_allocations WHERE booking_id = ?
+                """, bypassBooking, bypassItem, bookingA))
+                .hasMessageContaining("Flash Sale per-user limit exceeded");
+
+        UUID customerB = user("CUSTOMER");
+        String customerBToken = token(customerB, "CUSTOMER");
+        var holdB = call("POST", "/api/bookings/hold", customerBToken,
+                holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString());
+        assertThat(holdB.statusCode()).isEqualTo(201);
+
+        // Cancel A's hold -> releases per-user count so A can hold again
+        assertThat(call("DELETE", "/api/bookings/hold/" + bookingA, customerToken, null, null).statusCode()).isEqualTo(204);
+        UUID reheldA = UUID.fromString(body(call("POST", "/api/bookings/hold", customerToken,
+                holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString()), 201).path("bookingId").asText());
+
+        // Discount breakdown on Flash Sale + Vendor voucher across preview, create order, order detail, and order list
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, vendor_id, discount_type, discount_value,
+                    max_uses, used_count, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'VENDOR20K', 'VENDOR', 'VENDOR', ?, 'FIXED', 20000.00,
+                    10, 0, true, now(), now())
+                """, vendor);
+        JsonNode breakdownPreview = body(call("POST", "/api/checkout/discount-preview", customerToken,
+                Map.of("bookingId", reheldA, "code", "VENDOR20K"), null), 200);
+        assertThat(breakdownPreview.path("valid").asBoolean()).isTrue();
+        assertThat(breakdownPreview.path("preFlashSaleTotalAmount").decimalValue()).isEqualByComparingTo("500000");
+        assertThat(breakdownPreview.path("flashSaleDiscountAmount").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(breakdownPreview.path("voucherDiscountAmount").decimalValue()).isEqualByComparingTo("20000");
+        assertThat(breakdownPreview.path("combinedDiscountAmount").decimalValue()).isEqualByComparingTo("50000");
+        assertThat(breakdownPreview.path("finalPayableAmount").decimalValue()).isEqualByComparingTo("450000");
+
+        JsonNode createdOrder = body(call("POST", "/api/orders", customerToken,
+                Map.of("bookingId", reheldA, "discountCode", "VENDOR20K"), "order-breakdown"), 201);
+        assertThat(createdOrder.path("flashSaleDiscountAmount").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(createdOrder.path("voucherDiscountAmount").decimalValue()).isEqualByComparingTo("20000");
+
+        String orderId = createdOrder.path("id").asText();
+        JsonNode orderDetail = body(call("GET", "/api/orders/" + orderId, customerToken, null, null), 200);
+        assertThat(orderDetail.path("flashSaleDiscountAmount").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(orderDetail.path("voucherDiscountAmount").decimalValue()).isEqualByComparingTo("20000");
+
+        JsonNode customerOrders = body(call("GET", "/api/orders?page=0&size=20", customerToken, null, null), 200);
+        JsonNode matchedOrder = customerOrders.path("content").get(0);
+        assertThat(matchedOrder.path("id").asText()).isEqualTo(orderId);
+        assertThat(matchedOrder.path("flashSaleDiscountAmount").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(matchedOrder.path("voucherDiscountAmount").decimalValue()).isEqualByComparingTo("20000");
+
+        // Cancel Flash Sale -> Vendor option price update is unlocked
+        body(call("POST", "/api/admin/flash-sales/" + saleId + "/cancel", adminToken, null, null), 200);
+        assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
+                Map.of("price", 550000), null).statusCode()).isEqualTo(200);
+
+        // 4. Public platform vouchers endpoint filters out ineligible vouchers and updates remainingUserUses after redemption
+        UUID otherCategory = UUID.randomUUID();
+        UUID otherService = UUID.randomUUID();
+        db.update("""
+                INSERT INTO categories(id, name, slug, is_active, requires_safety_cert, created_at, updated_at)
+                VALUES (?, 'Other Cat', 'other-cat', true, false, now(), now())
+                """, otherCategory);
+        db.update("""
+                INSERT INTO services(id, vendor_id, category_id, name, status, price, weather_sensitive, view_count, waiver_required, created_at, updated_at)
+                VALUES (?, ?, ?, 'Other Svc', 'PUBLISHED', 500000, false, 0, false, now(), now())
+                """, otherService, vendor, otherCategory);
+
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, discount_type, discount_value,
+                    min_order_amount, max_discount_amount, max_uses, used_count, max_uses_per_user, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB10', 'PLATFORM', 'PLATFORM', 'PERCENTAGE', 10.00,
+                    100000.00, 50000.00, 10, 0, 1, true, now(), now())
+                """);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, vendor_id, discount_type, discount_value,
+                    max_uses, used_count, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'SHOPONLY', 'VENDOR', 'VENDOR', ?, 'FIXED', 20000.00,
+                    10, 0, true, now(), now())
+                """, vendor);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, discount_type, discount_value,
+                    valid_to, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_EXPIRED', 'PLATFORM', 'PLATFORM', 'FIXED', 10000.00,
+                    now() - interval '1 hour', true, now(), now())
+                """);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, discount_type, discount_value,
+                    valid_from, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_FUTURE', 'PLATFORM', 'PLATFORM', 'FIXED', 10000.00,
+                    now() + interval '2 days', true, now(), now())
+                """);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, discount_type, discount_value,
+                    is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_INACTIVE', 'PLATFORM', 'PLATFORM', 'FIXED', 10000.00,
+                    false, now(), now())
+                """);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, discount_type, discount_value,
+                    max_uses, used_count, is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_EXHAUSTED', 'PLATFORM', 'PLATFORM', 'FIXED', 10000.00,
+                    1, 1, true, now(), now())
+                """);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, recipient_customer_id, discount_type, discount_value,
+                    is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_PERSONAL', 'PLATFORM', 'PLATFORM', ?, 'FIXED', 10000.00,
+                    true, now(), now())
+                """, customer);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, category_id, discount_type, discount_value,
+                    is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_OTHER_CAT', 'PLATFORM', 'PLATFORM', ?, 'FIXED', 10000.00,
+                    true, now(), now())
+                """, otherCategory);
+        db.update("""
+                INSERT INTO discount_codes(id, code, scope, sponsor_type, service_id, discount_type, discount_value,
+                    is_active, created_at, updated_at)
+                VALUES (gen_random_uuid(), 'PUB_OTHER_SVC', 'PLATFORM', 'PLATFORM', ?, 'FIXED', 10000.00,
+                    true, now(), now())
+                """, otherService);
+
+        JsonNode guestPublic = body(call("GET", "/api/discount-codes/public?serviceId=" + service, null, null, null), 200);
+        assertThat(guestPublic.path("content").size()).isEqualTo(1);
+        assertThat(guestPublic.path("content").get(0).path("code").asText()).isEqualTo("PUB10");
+        assertThat(guestPublic.path("content").get(0).path("userUsedCount").isNull()).isTrue();
+
+        JsonNode customerPublic = body(call("GET", "/api/discount-codes/public?serviceId=" + service, customerToken, null, null), 200);
+        assertThat(customerPublic.path("content").size()).isEqualTo(1);
+        assertThat(customerPublic.path("content").get(0).path("userUsedCount").asInt()).isZero();
+        assertThat(customerPublic.path("content").get(0).path("remainingUserUses").asInt()).isEqualTo(1);
+
+        // Customer redeems PUB10 on a regular booking -> remainingUserUses drops from 1 to 0
+        UUID regularBooking = hold(null, 1);
+        body(call("POST", "/api/orders", customerToken,
+                Map.of("bookingId", regularBooking, "discountCode", "PUB10"), "redeem-pub10"), 201);
+
+        JsonNode afterRedeemPublic = body(call("GET", "/api/discount-codes/public?serviceId=" + service, customerToken, null, null), 200);
+        assertThat(afterRedeemPublic.path("content").get(0).path("userUsedCount").asInt()).isEqualTo(1);
+        assertThat(afterRedeemPublic.path("content").get(0).path("remainingUserUses").asInt()).isZero();
+    }
+
+    @Test
+    void activeFlashSaleLocksServicePauseAndCategoryChangeUntilCancelled() throws Exception {
+        UUID currentCategory = db.queryForObject(
+                "SELECT category_id FROM services WHERE id = ?", UUID.class, service);
+        UUID otherCategory = UUID.randomUUID();
+        db.update("""
+                INSERT INTO categories(id, name, slug, is_active, requires_safety_cert, created_at, updated_at)
+                VALUES (?, 'Alternate Cat', 'alt-cat', true, false, now(), now())
+                """, otherCategory);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Object> campaignBody = new LinkedHashMap<>();
+        campaignBody.put("name", "Category Lock Campaign");
+        campaignBody.put("scopeType", "CATEGORY");
+        campaignBody.put("scopeTargetId", currentCategory);
+        campaignBody.put("startsAt", now.minusMinutes(1));
+        campaignBody.put("endsAt", now.plusHours(4));
+        campaignBody.put("items", List.of(Map.of(
+                "serviceId", service,
+                "optionId", shared,
+                "unitSubsidy", 30000,
+                "quota", 5,
+                "budget", 150000
+        )));
+
+        UUID campaignId = UUID.fromString(
+                body(call("POST", "/api/admin/flash-sales/campaigns", adminToken, campaignBody, null), 201)
+                        .path("campaign").path("id").asText());
+        body(call("POST", "/api/admin/flash-sales/campaigns/" + campaignId + "/activate", adminToken, null, null), 200);
+
+        var blockedPause = call("PATCH", "/api/vendor/services/" + service + "/pause", vendorToken, null, null);
+        assertThat(blockedPause.statusCode()).isEqualTo(409);
+        assertThat(blockedPause.body()).contains("FLASH_SALE_ACTIVE_SERVICE_LOCKED");
+
+        var blockedCategoryChange = call("PATCH", "/api/vendor/services/" + service, vendorToken,
+                Map.of("categoryId", otherCategory), null);
+        assertThat(blockedCategoryChange.statusCode()).isEqualTo(409);
+        assertThat(blockedCategoryChange.body()).contains("FLASH_SALE_ACTIVE_SERVICE_LOCKED");
+
+        body(call("POST", "/api/admin/flash-sales/campaigns/" + campaignId + "/cancel", adminToken, null, null), 200);
+
+        var unlockedPause = call("PATCH", "/api/vendor/services/" + service + "/pause", vendorToken, null, null);
+        assertThat(unlockedPause.statusCode()).isEqualTo(200);
+
+        var unlockedCategoryChange = call("PATCH", "/api/vendor/services/" + service, vendorToken,
+                Map.of("categoryId", otherCategory), null);
+        assertThat(unlockedCategoryChange.statusCode()).isEqualTo(200);
+    }
+
     private void resetTestDatabase() {
         assertThat(db.queryForObject("SELECT current_database()",String.class)).isEqualTo("danasea_flashsale_test");
         // The legacy schema has intentionally nullable/missing FKs. Do not assume

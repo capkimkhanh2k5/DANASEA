@@ -31,7 +31,10 @@ public class DiscountAllocationEngine {
             BigDecimal subtotalAmount,
             BigDecimal commissionRate,
             UUID categoryId,
-            boolean hasFlashSale
+            boolean hasFlashSale,
+            BigDecimal flashSaleOriginalAmount,
+            BigDecimal flashSaleCommissionAmount,
+            BigDecimal flashSaleVendorReceivable
     ) {
         public CandidateItem(
                 UUID itemId,
@@ -40,7 +43,7 @@ public class DiscountAllocationEngine {
                 BigDecimal subtotalAmount,
                 BigDecimal commissionRate
         ) {
-            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, null, false);
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, null, false, null, null, null);
         }
 
         public CandidateItem(
@@ -51,7 +54,19 @@ public class DiscountAllocationEngine {
                 BigDecimal commissionRate,
                 UUID categoryId
         ) {
-            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, categoryId, false);
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, categoryId, false, null, null, null);
+        }
+
+        public CandidateItem(
+                UUID itemId,
+                UUID vendorId,
+                UUID serviceId,
+                BigDecimal subtotalAmount,
+                BigDecimal commissionRate,
+                UUID categoryId,
+                boolean hasFlashSale
+        ) {
+            this(itemId, vendorId, serviceId, subtotalAmount, commissionRate, categoryId, hasFlashSale, null, null, null);
         }
     }
 
@@ -230,7 +245,11 @@ public class DiscountAllocationEngine {
             return AllocationResult.invalid("DISCOUNT_AMOUNT_TOO_SMALL", "Discount must reduce the amount due in VND.");
         }
 
-        // 4. Giải thuật phân bổ Largest Remainder (Hare-Niemeyer)
+        // 4. Giải thuật phân bổ Largest Remainder (Hare-Niemeyer) theo đơn vị 1 VND nguyên
+        boolean wholeVndAllocation = totalDiscountAmount.stripTrailingZeros().scale() <= 0;
+        int allocationScale = wholeVndAllocation ? 0 : MONEY_SCALE;
+        BigDecimal unitValue = wholeVndAllocation ? BigDecimal.ONE : BigDecimal.ONE.movePointLeft(MONEY_SCALE);
+
         List<QuotaItem> quotaItems = new ArrayList<>();
         BigDecimal sumFloored = BigDecimal.ZERO;
 
@@ -239,28 +258,27 @@ public class DiscountAllocationEngine {
                     .multiply(item.subtotalAmount(), MC)
                     .divide(totalEligibleAmount, MC);
 
-            BigDecimal flooredShare = exactShare.setScale(MONEY_SCALE, RoundingMode.FLOOR);
+            BigDecimal flooredShare = exactShare.setScale(allocationScale, RoundingMode.FLOOR);
             BigDecimal remainder = exactShare.subtract(flooredShare);
 
             quotaItems.add(new QuotaItem(item, exactShare, flooredShare, remainder));
             sumFloored = sumFloored.add(flooredShare);
         }
 
-        BigDecimal difference = totalDiscountAmount.subtract(sumFloored).setScale(MONEY_SCALE, ROUNDING_MODE);
-        int unitsToDistribute = difference.movePointRight(MONEY_SCALE).intValue();
+        BigDecimal difference = totalDiscountAmount.subtract(sumFloored).setScale(allocationScale, ROUNDING_MODE);
+        int unitsToDistribute = difference.movePointRight(allocationScale).intValue();
 
         // Sắp xếp theo phần dư giảm dần, nếu bằng nhau sắp theo ID ổn định
         quotaItems.sort(Comparator
                 .comparing((QuotaItem qi) -> qi.remainder).reversed()
                 .thenComparing(qi -> qi.item.itemId() != null ? qi.item.itemId().toString() : ""));
 
-        BigDecimal unitValue = BigDecimal.ONE.movePointLeft(MONEY_SCALE);
         for (int i = 0; i < unitsToDistribute && i < quotaItems.size(); i++) {
             QuotaItem qi = quotaItems.get(i);
             qi.allocatedShare = qi.allocatedShare.add(unitValue);
         }
 
-        // 5. Tổng hợp Item Allocations
+        // 5. Tổng hợp Item Allocations (đồng bộ công thức K2 khi item đang hưởng Flash Sale)
         DiscountSponsorType sponsor = discountCode.getSponsorType() != null
                 ? discountCode.getSponsorType()
                 : (discountCode.getScope() == DiscountScope.VENDOR ? DiscountSponsorType.VENDOR : DiscountSponsorType.PLATFORM);
@@ -269,16 +287,13 @@ public class DiscountAllocationEngine {
 
         for (QuotaItem qi : quotaItems) {
             CandidateItem item = qi.item;
-            BigDecimal itemDiscount = qi.allocatedShare.min(item.subtotalAmount());
+            BigDecimal itemDiscount = qi.allocatedShare.setScale(MONEY_SCALE, ROUNDING_MODE).min(item.subtotalAmount());
 
             BigDecimal vendorDisc = sponsor == DiscountSponsorType.VENDOR ? itemDiscount : BigDecimal.ZERO.setScale(MONEY_SCALE, ROUNDING_MODE);
             BigDecimal platformDisc = sponsor == DiscountSponsorType.PLATFORM ? itemDiscount : BigDecimal.ZERO.setScale(MONEY_SCALE, ROUNDING_MODE);
 
             BigDecimal finalSub = item.subtotalAmount().subtract(itemDiscount).setScale(MONEY_SCALE, ROUNDING_MODE);
-            BigDecimal commBasis = item.subtotalAmount().subtract(vendorDisc).setScale(MONEY_SCALE, ROUNDING_MODE);
-            BigDecimal rate = item.commissionRate() != null ? item.commissionRate() : BigDecimal.ZERO;
-            BigDecimal commAmount = commBasis.multiply(rate).setScale(MONEY_SCALE, ROUNDING_MODE);
-            BigDecimal vendorPayout = commBasis.subtract(commAmount).setScale(MONEY_SCALE, ROUNDING_MODE);
+            CommissionBreakdown commission = computeCommissionBreakdown(item, vendorDisc);
 
             allocations.add(new ItemAllocation(
                     item.itemId(),
@@ -290,17 +305,14 @@ public class DiscountAllocationEngine {
                     platformDisc,
                     itemDiscount,
                     finalSub,
-                    commBasis,
-                    commAmount,
-                    vendorPayout
+                    commission.basis(),
+                    commission.amount(),
+                    commission.vendorPayout()
             ));
         }
 
         for (CandidateItem item : nonEligibleItems) {
-            BigDecimal commBasis = item.subtotalAmount().setScale(MONEY_SCALE, ROUNDING_MODE);
-            BigDecimal rate = item.commissionRate() != null ? item.commissionRate() : BigDecimal.ZERO;
-            BigDecimal commAmount = commBasis.multiply(rate).setScale(MONEY_SCALE, ROUNDING_MODE);
-            BigDecimal vendorPayout = commBasis.subtract(commAmount).setScale(MONEY_SCALE, ROUNDING_MODE);
+            CommissionBreakdown commission = computeCommissionBreakdown(item, BigDecimal.ZERO.setScale(MONEY_SCALE, ROUNDING_MODE));
 
             allocations.add(new ItemAllocation(
                     item.itemId(),
@@ -312,9 +324,9 @@ public class DiscountAllocationEngine {
                     BigDecimal.ZERO.setScale(MONEY_SCALE, ROUNDING_MODE),
                     BigDecimal.ZERO.setScale(MONEY_SCALE, ROUNDING_MODE),
                     item.subtotalAmount().setScale(MONEY_SCALE, ROUNDING_MODE),
-                    commBasis,
-                    commAmount,
-                    vendorPayout
+                    commission.basis(),
+                    commission.amount(),
+                    commission.vendorPayout()
             ));
         }
 
@@ -328,6 +340,27 @@ public class DiscountAllocationEngine {
                 finalPayableAmount,
                 allocations
         );
+    }
+
+    private record CommissionBreakdown(BigDecimal basis, BigDecimal amount, BigDecimal vendorPayout) {}
+
+    private CommissionBreakdown computeCommissionBreakdown(CandidateItem item, BigDecimal vendorDiscount) {
+        if (item.hasFlashSale()
+                && item.flashSaleOriginalAmount() != null
+                && item.flashSaleCommissionAmount() != null
+                && item.flashSaleVendorReceivable() != null) {
+            BigDecimal commBasis = item.flashSaleOriginalAmount().setScale(MONEY_SCALE, ROUNDING_MODE);
+            BigDecimal commAmount = item.flashSaleCommissionAmount().setScale(MONEY_SCALE, ROUNDING_MODE);
+            BigDecimal vendorPayout = item.flashSaleVendorReceivable()
+                    .subtract(vendorDiscount)
+                    .setScale(MONEY_SCALE, ROUNDING_MODE);
+            return new CommissionBreakdown(commBasis, commAmount, vendorPayout);
+        }
+        BigDecimal commBasis = item.subtotalAmount().subtract(vendorDiscount).setScale(MONEY_SCALE, ROUNDING_MODE);
+        BigDecimal rate = item.commissionRate() != null ? item.commissionRate() : BigDecimal.ZERO;
+        BigDecimal commAmount = commBasis.multiply(rate).setScale(MONEY_SCALE, ROUNDING_MODE);
+        BigDecimal vendorPayout = commBasis.subtract(commAmount).setScale(MONEY_SCALE, ROUNDING_MODE);
+        return new CommissionBreakdown(commBasis, commAmount, vendorPayout);
     }
 
     private boolean isItemEligible(DiscountCode discountCode, CandidateItem item) {

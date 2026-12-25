@@ -49,6 +49,7 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.Mas
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountRedemptionRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaPaymentRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
@@ -148,6 +149,13 @@ public class OrderPaymentService {
     @Autowired
     public void setLocalizedContentSelector(LocalizedContentSelector localizedContentSelector) {
         this.localizedContentSelector = localizedContentSelector;
+    }
+
+    private JpaDiscountRedemptionRepository discountRedemptionRepository;
+
+    @Autowired(required = false)
+    public void setDiscountRedemptionRepository(JpaDiscountRedemptionRepository discountRedemptionRepository) {
+        this.discountRedemptionRepository = discountRedemptionRepository;
     }
 
     private PaymentCoordinator paymentCoordinator;
@@ -1357,10 +1365,14 @@ public class OrderPaymentService {
     }
 
     private OrderResponse toOrderResponse(MasterOrderJpaEntity order, List<SubOrderJpaEntity> subOrders) {
+        OrderDiscountBreakdown.Breakdown breakdown = OrderDiscountBreakdown.resolve(
+                order.getId(), order.getDiscountCodeId(), order.getDiscountAmount(), discountRedemptionRepository);
         return new OrderResponse(order.getId(), order.getBookingId(), order.getCustomerId(), order.getStatus(),
                 order.getTotalAmount(), order.getDiscountAmount(),
                 subOrders.stream().map(this::toSubOrderResponse).toList(),
-                order.getCreatedAt(), order.getUpdatedAt(), order.getPaymentDeadline(), order.getOrderCode());
+                order.getCreatedAt(), order.getUpdatedAt(), order.getPaymentDeadline(), order.getOrderCode(),
+                order.getContactName(), order.getContactPhone(), order.getContactEmail(), order.getCustomerNotes(),
+                breakdown.flashSaleDiscountAmount(), breakdown.voucherDiscountAmount());
     }
 
     private SubOrderResponse toSubOrderResponse(SubOrderJpaEntity subOrder) {

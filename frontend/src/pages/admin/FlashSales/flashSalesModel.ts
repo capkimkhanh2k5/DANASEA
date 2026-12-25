@@ -26,6 +26,7 @@ export interface FlashSaleFormState {
   startsAtLocal: string;
   endsAtLocal: string;
   quota: string;
+  maxPerUser: string;
   budget: string;
 }
 
@@ -240,6 +241,7 @@ export function buildDefaultFlashSaleForm(defaultOption?: FlashSaleEligibleOptio
     startsAtLocal: isoToVnDateTimeLocal(startIso),
     endsAtLocal: isoToVnDateTimeLocal(endIso),
     quota: '',
+    maxPerUser: '',
     budget: '',
   };
 }
@@ -253,6 +255,7 @@ export function buildFormFromDetail(detail: AdminFlashSaleDetail): FlashSaleForm
     startsAtLocal: isoToVnDateTimeLocal(fs.startsAt),
     endsAtLocal: isoToVnDateTimeLocal(fs.endsAt),
     quota: String(fs.quota),
+    maxPerUser: fs.maxPerUser != null ? String(fs.maxPerUser) : '',
     budget: String(fs.budget),
   };
 }
@@ -340,8 +343,8 @@ export function validateFlashSaleForm(
   if (!form.unitSubsidy.trim() || !Number.isFinite(unitSubsidy) || unitSubsidy <= 0) {
     return { valid: false, error: 'Vui lòng nhập mức trợ giá lớn hơn 0.' };
   }
-  if (Math.round(unitSubsidy * 100) !== unitSubsidy * 100) {
-    return { valid: false, error: 'Mức trợ giá chỉ được phép tối đa 2 chữ số thập phân.' };
+  if (!Number.isInteger(unitSubsidy)) {
+    return { valid: false, error: 'Mức trợ giá phải là số nguyên đồng (VNĐ).' };
   }
 
   const quota = Number(form.quota);
@@ -349,12 +352,24 @@ export function validateFlashSaleForm(
     return { valid: false, error: 'Hạn mức số lượng phải là số nguyên dương lớn hơn 0.' };
   }
 
+  let maxPerUser: number | null = null;
+  if (form.maxPerUser.trim()) {
+    const parsedMaxPerUser = Number(form.maxPerUser.trim());
+    if (!Number.isInteger(parsedMaxPerUser) || parsedMaxPerUser <= 0) {
+      return { valid: false, error: 'Giới hạn mỗi khách phải là số nguyên dương lớn hơn 0.' };
+    }
+    if (parsedMaxPerUser > quota) {
+      return { valid: false, error: 'Giới hạn mỗi khách không được vượt quá tổng hạn mức số lượng.' };
+    }
+    maxPerUser = parsedMaxPerUser;
+  }
+
   const budget = Number(form.budget);
   if (!form.budget.trim() || !Number.isFinite(budget) || budget <= 0) {
     return { valid: false, error: 'Vui lòng nhập tổng ngân sách lớn hơn 0.' };
   }
-  if (Math.round(budget * 100) !== budget * 100) {
-    return { valid: false, error: 'Ngân sách chỉ được phép tối đa 2 chữ số thập phân.' };
+  if (!Number.isInteger(budget)) {
+    return { valid: false, error: 'Ngân sách phải là số nguyên đồng (VNĐ).' };
   }
 
   const startsAt = vnDateTimeLocalToIso(form.startsAtLocal);
@@ -385,6 +400,7 @@ export function validateFlashSaleForm(
       startsAt,
       endsAt,
       quota,
+      maxPerUser,
       budget,
     },
   };
@@ -716,7 +732,7 @@ export function computeOptionUnitSubsidy(
   if (!Number.isFinite(val) || val <= 0) return null;
 
   if (discountMode === 'FIXED') {
-    if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
+    if (!/^\d+$/.test(trimmed)) return null;
     if (val >= optionPrice) return null;
     return val;
   }
@@ -825,6 +841,7 @@ export function buildBulkFlashSalePayloads(params: {
   discountMode: FlashSaleDiscountMode;
   discountValue: string;
   quotaRaw: string;
+  maxPerUserRaw?: string;
   startsAtLocal: string;
   endsAtLocal: string;
   singleBudgetOverrideRaw?: string;
@@ -853,13 +870,26 @@ export function buildBulkFlashSalePayloads(params: {
   if (params.discountMode === 'PERCENT' && discountNum >= 100) {
     return { valid: false, error: 'Phần trăm giảm giá phải nhỏ hơn 100%.', items: [] };
   }
-  if (params.discountMode === 'FIXED' && !/^\d+(\.\d{1,2})?$/.test(trimmedDiscount)) {
-    return { valid: false, error: 'Mức trợ giá chỉ được phép tối đa 2 chữ số thập phân.', items: [] };
+  if (params.discountMode === 'FIXED' && !/^\d+$/.test(trimmedDiscount)) {
+    return { valid: false, error: 'Mức trợ giá phải là số nguyên đồng (VNĐ).', items: [] };
   }
 
   const quota = Number(params.quotaRaw);
   if (!params.quotaRaw.trim() || !Number.isInteger(quota) || quota <= 0) {
     return { valid: false, error: 'Hạn mức số lượng mỗi gói phải là số nguyên dương lớn hơn 0.', items: [] };
+  }
+
+  let maxPerUser: number | null = null;
+  const maxPerUserRaw = params.maxPerUserRaw?.trim() ?? '';
+  if (maxPerUserRaw) {
+    const parsedMaxPerUser = Number(maxPerUserRaw);
+    if (!Number.isInteger(parsedMaxPerUser) || parsedMaxPerUser <= 0) {
+      return { valid: false, error: 'Giới hạn mỗi khách phải là số nguyên dương lớn hơn 0.', items: [] };
+    }
+    if (parsedMaxPerUser > quota) {
+      return { valid: false, error: 'Giới hạn mỗi khách không được vượt quá tổng hạn mức số lượng.', items: [] };
+    }
+    maxPerUser = parsedMaxPerUser;
   }
 
   const startsAt = vnDateTimeLocalToIso(params.startsAtLocal);
@@ -890,8 +920,8 @@ export function buildBulkFlashSalePayloads(params: {
     if (!bRaw || !Number.isFinite(b) || b <= 0) {
       return { valid: false, error: 'Vui lòng nhập tổng ngân sách lớn hơn 0.', items: [] };
     }
-    if (!/^\d+(\.\d{1,2})?$/.test(bRaw)) {
-      return { valid: false, error: 'Ngân sách chỉ được phép tối đa 2 chữ số thập phân.', items: [] };
+    if (!/^\d+$/.test(bRaw)) {
+      return { valid: false, error: 'Ngân sách phải là số nguyên đồng (VNĐ).', items: [] };
     }
     singleBudget = b;
   }
@@ -917,6 +947,7 @@ export function buildBulkFlashSalePayloads(params: {
         startsAt,
         endsAt,
         quota,
+        maxPerUser,
         budget,
       },
     });

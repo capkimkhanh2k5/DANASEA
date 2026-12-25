@@ -15,8 +15,10 @@ import com.danasea.backend.modules.booking.domain.models.CancellationFinancialRe
 import com.danasea.backend.modules.booking.domain.models.InventoryLockItem;
 import com.danasea.backend.modules.booking.domain.ports.BookingRepositoryPort;
 import com.danasea.backend.modules.booking.domain.ports.BookingCancellationFinancialPort;
+import com.danasea.backend.modules.booking.domain.ports.FlashSaleBookingPort;
 import com.danasea.backend.modules.booking.domain.ports.InventoryLockPort;
 import com.danasea.backend.modules.booking.domain.ports.ServiceSlotPort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -28,6 +30,12 @@ public class CancelBookingUseCase {
     private final ServiceSlotPort serviceSlotPort;
     private final InventoryLockPort inventoryLockPort;
     private final BookingCancellationFinancialPort financialPort;
+    private FlashSaleBookingPort flashSale;
+
+    @Autowired(required = false)
+    public void setFlashSale(FlashSaleBookingPort flashSale) {
+        this.flashSale = flashSale;
+    }
 
     public CancelBookingUseCase(
             BookingRepositoryPort bookingRepository,
@@ -112,6 +120,9 @@ public class CancelBookingUseCase {
 
         booking.cancel(now);
         Booking saved = bookingRepository.save(booking);
+        if (flashSale != null) {
+            flashSale.evictCacheForBooking(saved.getId());
+        }
 
         return new BookingCancelResult(
                 saved.getId(),

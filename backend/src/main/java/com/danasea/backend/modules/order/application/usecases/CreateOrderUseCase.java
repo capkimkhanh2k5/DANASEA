@@ -2,6 +2,7 @@ package com.danasea.backend.modules.order.application.usecases;
 
 import com.danasea.backend.modules.booking.domain.ports.FlashSaleBookingPort;
 import com.danasea.backend.modules.flashsale.domain.FlashSaleException;
+import com.danasea.backend.modules.order.application.OrderDiscountBreakdown;
 import com.danasea.backend.modules.order.application.dtos.CreateOrderCommand;
 import com.danasea.backend.modules.order.application.dtos.MasterOrderDetailResult;
 import com.danasea.backend.modules.order.application.services.DepartureCheckoutGuard;
@@ -155,6 +156,7 @@ public class CreateOrderUseCase {
                 throw new UnauthorizedOrderAccessException(command.bookingId(), command.customerId());
             }
             order.setSubOrders(subOrderRepository.findByMasterOrderId(order.getId()));
+            OrderDiscountBreakdown.applyTo(order, discountRedemptionRepository);
             return MasterOrderDetailResult.fromDomain(order);
         }
 
@@ -170,6 +172,7 @@ public class CreateOrderUseCase {
                 throw new InvalidOrderStateException("The idempotency key was already used for another booking.");
             }
             order.setSubOrders(subOrderRepository.findByMasterOrderId(order.getId()));
+            OrderDiscountBreakdown.applyTo(order, discountRedemptionRepository);
             return MasterOrderDetailResult.fromDomain(order);
         }
 
@@ -185,6 +188,7 @@ public class CreateOrderUseCase {
                 throw new UnauthorizedOrderAccessException(command.bookingId(), command.customerId());
             }
             existing.setSubOrders(subOrderRepository.findByMasterOrderId(existing.getId()));
+            OrderDiscountBreakdown.applyTo(existing, discountRedemptionRepository);
             return MasterOrderDetailResult.fromDomain(existing);
         }
 
@@ -269,7 +273,10 @@ public class CreateOrderUseCase {
                         subtotal,
                         rate,
                         categoryId,
-                        promotion != null
+                        promotion != null,
+                        promotion != null ? promotion.originalAmount() : null,
+                        promotion != null ? promotion.commissionAmount() : null,
+                        promotion != null ? promotion.vendorReceivable() : null
                 ));
             }
 
@@ -300,7 +307,7 @@ public class CreateOrderUseCase {
                     var promotion = flashSale.snapshot(alloc.itemId()).orElse(null);
                     if (promotion == null) continue;
                     BigDecimal stackedVendorPayout = promotion.vendorReceivable().subtract(alloc.vendorDiscountAmount());
-                    if (stackedVendorPayout.signum() < 0) {
+                    if (stackedVendorPayout.signum() <= 0) {
                         throw new InvalidDiscountException("DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE",
                                 "Vendor voucher exceeds vendor receivable amount on this Flash Sale item.");
                     }
@@ -424,6 +431,7 @@ public class CreateOrderUseCase {
         }
         subOrders = subOrderRepository.saveAll(subOrders);
         order.setSubOrders(subOrders);
+        BigDecimal voucherDisc = allocationResult != null ? allocationResult.totalDiscountAmount() : BigDecimal.ZERO;
         if (hasFlashSale) {
             BigDecimal totalOrderDiscount = subOrders.stream()
                     .map(SubOrder::getDiscountAmount)
@@ -436,6 +444,11 @@ public class CreateOrderUseCase {
             order.setDiscountAmount(totalOrderDiscount);
             order.setTotalAmount(totalOrderPayable);
             order = masterOrderRepository.save(order);
+            order.setVoucherDiscountAmount(voucherDisc);
+            order.setFlashSaleDiscountAmount(totalOrderDiscount.subtract(voucherDisc).max(BigDecimal.ZERO));
+        } else {
+            order.setVoucherDiscountAmount(voucherDisc);
+            order.setFlashSaleDiscountAmount(BigDecimal.ZERO);
         }
 
         // 11. Ghi nhận Discount Redemption

@@ -7,7 +7,7 @@ import java.util.UUID;
 public record FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
         BigDecimal unitSubsidy, Instant startsAt, Instant endsAt, int quota, BigDecimal budget,
         BigDecimal originalUnitPrice, UUID policyId, UUID createdBy, UUID campaignId,
-        PolicySnapshot policySnapshot) {
+        PolicySnapshot policySnapshot, Integer maxPerUser) {
     public record PolicySnapshot(
             Integer version,
             BigDecimal commissionRate,
@@ -32,16 +32,24 @@ public record FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
 
     public FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
             BigDecimal unitSubsidy, Instant startsAt, Instant endsAt, int quota, BigDecimal budget,
+            BigDecimal originalUnitPrice, UUID policyId, UUID createdBy, UUID campaignId,
+            PolicySnapshot policySnapshot) {
+        this(id, serviceId, optionId, status, unitSubsidy, startsAt, endsAt, quota, budget,
+                originalUnitPrice, policyId, createdBy, campaignId, policySnapshot, null);
+    }
+
+    public FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
+            BigDecimal unitSubsidy, Instant startsAt, Instant endsAt, int quota, BigDecimal budget,
             BigDecimal originalUnitPrice, UUID policyId, UUID createdBy) {
         this(id, serviceId, optionId, status, unitSubsidy, startsAt, endsAt, quota, budget,
-                originalUnitPrice, policyId, createdBy, null, null);
+                originalUnitPrice, policyId, createdBy, null, null, null);
     }
 
     public FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
             BigDecimal unitSubsidy, Instant startsAt, Instant endsAt, int quota, BigDecimal budget,
             BigDecimal originalUnitPrice, UUID policyId, UUID createdBy, UUID campaignId) {
         this(id, serviceId, optionId, status, unitSubsidy, startsAt, endsAt, quota, budget,
-                originalUnitPrice, policyId, createdBy, campaignId, null);
+                originalUnitPrice, policyId, createdBy, campaignId, null, null);
     }
 
     public boolean activeAt(Instant now) {
@@ -56,7 +64,7 @@ public record FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
             throw new FlashSaleException("INVALID_FLASH_SALE_PRICE");
         }
         return new FlashSale(id, serviceId, optionId, "ENABLED", unitSubsidy, startsAt, endsAt, quota, budget,
-                originalPrice, policy, createdBy, campaignId, policySnapshot);
+                originalPrice, policy, createdBy, campaignId, policySnapshot, maxPerUser);
     }
 
     public FlashSale enabled(BigDecimal originalPrice, FlashSalePricing.Policy policy) {
@@ -68,7 +76,7 @@ public record FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
         }
         UUID resolvedPolicyId = policy != null ? policy.id() : null;
         return new FlashSale(id, serviceId, optionId, "ENABLED", unitSubsidy, startsAt, endsAt, quota, budget,
-                originalPrice, resolvedPolicyId, createdBy, campaignId, PolicySnapshot.from(policy));
+                originalPrice, resolvedPolicyId, createdBy, campaignId, PolicySnapshot.from(policy), maxPerUser);
     }
 
     public FlashSale cancelled() {
@@ -79,6 +87,6 @@ public record FlashSale(UUID id, UUID serviceId, UUID optionId, String status,
             throw new FlashSaleException("FLASH_SALE_TERMS_IMMUTABLE");
         }
         return new FlashSale(id, serviceId, optionId, "CANCELLED", unitSubsidy, startsAt, endsAt, quota, budget,
-                originalUnitPrice, policyId, createdBy, campaignId, policySnapshot);
+                originalUnitPrice, policyId, createdBy, campaignId, policySnapshot, maxPerUser);
     }
 }

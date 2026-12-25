@@ -8,9 +8,12 @@ import static org.mockito.Mockito.when;
 
 import com.danasea.backend.modules.service.application.dtos.ServiceResult;
 import com.danasea.backend.modules.service.application.dtos.UpdateServiceCommand;
+import com.danasea.backend.modules.service.domain.exceptions.ActiveFlashSaleOptionLockedException;
 import com.danasea.backend.modules.service.domain.exceptions.UnauthorizedServiceAccessException;
+import com.danasea.backend.modules.service.domain.models.Category;
 import com.danasea.backend.modules.service.domain.models.Service;
 import com.danasea.backend.modules.service.domain.models.ServiceStatus;
+import com.danasea.backend.modules.service.domain.ports.ActiveFlashSaleOptionPort;
 import com.danasea.backend.modules.service.domain.ports.CategoryRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceImageRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
@@ -35,6 +38,7 @@ class UpdateServiceUseCaseTest {
     @Mock private CategoryRepositoryPort categoryRepository;
     @Mock private ServiceImageRepositoryPort serviceImageRepository;
     @Mock private VendorPort vendorPort;
+    @Mock private ActiveFlashSaleOptionPort activeFlashSaleOptionPort;
 
     private UpdateServiceUseCase useCase;
 
@@ -121,5 +125,57 @@ class UpdateServiceUseCaseTest {
 
         assertThatThrownBy(() -> useCase.execute(cmd("Hacked Name")))
                 .isInstanceOf(UnauthorizedServiceAccessException.class);
+    }
+
+    @Test
+    @DisplayName("Active CATEGORY Flash Sale locks changing categoryId while allowing same categoryId or unlocked update")
+    void activeCategoryFlashSaleLocksCategoryMutation() {
+        UpdateServiceUseCase guardedUseCase = new UpdateServiceUseCase(
+                serviceRepository, categoryRepository, serviceImageRepository, vendorPort, activeFlashSaleOptionPort);
+        UUID currentCategoryId = UUID.randomUUID();
+        UUID nextCategoryId = UUID.randomUUID();
+
+        Service service = Service.builder()
+                .id(serviceId)
+                .vendorId(vendorId)
+                .categoryId(currentCategoryId)
+                .name("Parasailing")
+                .status(ServiceStatus.PUBLISHED)
+                .build();
+
+        when(vendorPort.findByUserId(userId)).thenReturn(Optional.of(vendor(vendorId)));
+        when(serviceRepository.findByIdForUpdate(serviceId)).thenReturn(Optional.of(service));
+
+        UpdateServiceCommand changeCategoryCmd = new UpdateServiceCommand(
+                userId, serviceId, nextCategoryId, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null
+        );
+        when(activeFlashSaleOptionPort.hasActiveEnabledCategoryFlashSaleForService(serviceId)).thenReturn(true);
+
+        assertThatThrownBy(() -> guardedUseCase.execute(changeCategoryCmd))
+                .isInstanceOf(ActiveFlashSaleOptionLockedException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "FLASH_SALE_ACTIVE_SERVICE_LOCKED");
+
+        // Keeping same categoryId is allowed even while CATEGORY campaign is active
+        Category activeCat = Category.builder().id(currentCategoryId).name("Air").slug("air").isActive(true).build();
+        when(categoryRepository.findById(currentCategoryId)).thenReturn(Optional.of(activeCat));
+        when(serviceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(serviceImageRepository.findByServiceId(serviceId)).thenReturn(List.of());
+
+        UpdateServiceCommand sameCategoryCmd = new UpdateServiceCommand(
+                userId, serviceId, currentCategoryId, "Renamed", null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null
+        );
+        ServiceResult sameRes = guardedUseCase.execute(sameCategoryCmd);
+        assertThat(sameRes.categoryId()).isEqualTo(currentCategoryId);
+
+        // Switching categoryId succeeds once no active CATEGORY Flash Sale covers the service
+        Category nextCat = Category.builder().id(nextCategoryId).name("Sea").slug("sea").isActive(true).build();
+        when(activeFlashSaleOptionPort.hasActiveEnabledCategoryFlashSaleForService(serviceId)).thenReturn(false);
+        when(categoryRepository.findById(nextCategoryId)).thenReturn(Optional.of(nextCat));
+        service.setStatus(ServiceStatus.DRAFT);
+
+        ServiceResult changedRes = guardedUseCase.execute(changeCategoryCmd);
+        assertThat(changedRes.categoryId()).isEqualTo(nextCategoryId);
     }
 }

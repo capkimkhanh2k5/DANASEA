@@ -1220,6 +1220,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           {language === 'en'
                             ? `${activePromotion.flashSale.remainingQuota} deals left`
                             : `Còn ${activePromotion.flashSale.remainingQuota} suất`}
+                          {activePromotion.flashSale.maxPerUser != null
+                            ? (language === 'en'
+                              ? ` · Max ${activePromotion.flashSale.maxPerUser}/guest`
+                              : ` · Tối đa ${activePromotion.flashSale.maxPerUser}/khách`)
+                            : ''}
                         </span>
                       </div>
                     )}
@@ -1247,11 +1252,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                 : activePromotion.bestVendorVoucher.shortLabelVi}
                             </span>
                           </span>
-                          {activePromotion.hasFlashSale && (
-                            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                              {language === 'en' ? 'Stackable' : 'Dùng chung Flash Sale'}
-                            </span>
-                          )}
                         </div>
                         {activePromotion.bestVendorVoucher.estimatedAfterVoucherPrice != null ? (
                           <p className="text-xs text-emerald-800 font-semibold tabular-nums">
