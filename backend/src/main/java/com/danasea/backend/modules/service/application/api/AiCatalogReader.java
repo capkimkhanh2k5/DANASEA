@@ -14,7 +14,9 @@ import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundExce
 import com.danasea.backend.modules.service.domain.models.OptionStatus;
 import com.danasea.backend.modules.service.domain.models.PricingUnit;
 import com.danasea.backend.modules.service.domain.models.Service;
+import com.danasea.backend.modules.service.domain.models.ServiceImage;
 import com.danasea.backend.modules.service.domain.ports.CategoryRepositoryPort;
+import com.danasea.backend.modules.service.domain.ports.ServiceImageRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceOptionRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -33,9 +35,13 @@ public class AiCatalogReader implements AiCatalogReadApi {
     private final GetServiceSlotsAvailabilityUseCase availability;
 
     private AiCatalogCandidateReadApi candidateReader;
+    private ServiceImageRepositoryPort serviceImages;
 
     @Autowired
     public void setCandidateReader(AiCatalogCandidateReadApi candidateReader) { this.candidateReader = candidateReader; }
+
+    @Autowired(required = false)
+    public void setServiceImages(ServiceImageRepositoryPort serviceImages) { this.serviceImages = serviceImages; }
 
     @Override
     @Transactional(readOnly = true)
@@ -123,7 +129,17 @@ public class AiCatalogReader implements AiCatalogReadApi {
                 category == null ? null : category.getSlug(), service.getAddress(),
                 number(service.getLatitude()), number(service.getLongitude()), service.getDurationMinutes(),
                 Boolean.TRUE.equals(service.getWeatherSensitive()), service.getAvgRating(),
-                service.getRatingCount() == null ? 0 : service.getRatingCount(), quotedOptions);
+                service.getRatingCount() == null ? 0 : service.getRatingCount(), quotedOptions,
+                primaryImageUrl(service.getId()));
+    }
+
+    private String primaryImageUrl(UUID serviceId) {
+        if (serviceImages == null || serviceId == null) return null;
+        return serviceImages.findByServiceId(serviceId).stream()
+                .map(ServiceImage::getUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     private String localize(String vietnamese, String english, boolean useEnglish) {

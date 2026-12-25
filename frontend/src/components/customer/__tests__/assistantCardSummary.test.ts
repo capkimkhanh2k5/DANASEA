@@ -1,6 +1,10 @@
 import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractCustomerKnowledgeGroups, summarizeAssistantCard } from '../assistantCardSummary.ts';
+import {
+  extractCustomerKnowledgeGroups,
+  extractServiceCards,
+  summarizeAssistantCard,
+} from '../assistantCardSummary.ts';
 import type { AssistantCard } from '../../../services/aiService.ts';
 
 test('reads platform refund tiers and stays distinct from an order-specific quote', () => {
@@ -363,5 +367,130 @@ describe('assistantCardSummary — RAG citations and weather caution', () => {
       'vi',
     );
     assert.ok(redSummary?.rows.some((r) => r.label === 'Thời tiết biển' && /Cảnh báo ĐỎ \(không an toàn\)/.test(r.value)));
+  });
+});
+
+describe('extractServiceCards', () => {
+  const svc1 = '11111111-1111-4111-8111-111111111111';
+  const svc2 = '22222222-2222-4222-8222-222222222222';
+
+  it('extracts mini cards with thumbnail, price, duration, and rating from SERVICE_LIST', () => {
+    const items = extractServiceCards(
+      {
+        id: 'list-1',
+        type: 'SERVICE_LIST',
+        status: 'AVAILABLE',
+        facts: {
+          candidates: [
+            {
+              service: {
+                id: svc1,
+                name: 'Dù bay trên biển – Danabeach',
+                durationMinutes: 15,
+                averageRating: 4.79,
+                primaryImageUrl: 'https://cdn.example.com/parasail.jpg',
+              },
+              minimumPartyTotal: 650000,
+            },
+            {
+              service: {
+                id: svc2,
+                name: 'Tour XSS Test',
+                durationMinutes: 30,
+                averageRating: 0,
+                primaryImageUrl: 'javascript:alert(1)',
+              },
+              minimumPartyTotal: 400000,
+            },
+          ],
+        },
+      },
+      'vi',
+    );
+
+    assert.equal(items.length, 2);
+    assert.equal(items[0]?.name, 'Dù bay trên biển – Danabeach');
+    assert.equal(items[0]?.href, `/tour/${svc1}`);
+    assert.equal(items[0]?.imageUrl, 'https://cdn.example.com/parasail.jpg');
+    assert.match(items[0]?.priceText ?? '', /650\.000/);
+    assert.equal(items[0]?.priceSuffix, 'cả nhóm');
+    assert.equal(items[0]?.durationText, '15 phút');
+    assert.equal(items[0]?.ratingText, '4.79');
+
+    assert.equal(items[1]?.imageUrl, undefined);
+    assert.equal(items[1]?.ratingText, undefined);
+  });
+
+  it('falls back to facts.services primaryImageUrl for COMPARISON matrix rows', () => {
+    const items = extractServiceCards(
+      {
+        id: 'cmp-1',
+        type: 'COMPARISON',
+        status: 'AVAILABLE',
+        facts: {
+          services: [
+            { id: svc1, name: 'SUP Mỹ Khê', primaryImageUrl: 'https://cdn.example.com/sup.webp' },
+          ],
+          matrix: [
+            {
+              serviceId: svc1,
+              serviceName: 'SUP Mỹ Khê',
+              partyTotal: 300000,
+              durationMinutes: 90,
+              rating: 4.8,
+            },
+          ],
+        },
+      },
+      'en',
+    );
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.imageUrl, 'https://cdn.example.com/sup.webp');
+    assert.equal(items[0]?.durationText, '90 min');
+    assert.equal(items[0]?.priceSuffix, 'for the group');
+  });
+
+  it('extracts SERVICE_DETAIL card with primaryImageUrl or imageUrls[0]', () => {
+    const items = extractServiceCards(
+      {
+        id: 'detail-1',
+        type: 'SERVICE_DETAIL',
+        status: 'AVAILABLE',
+        facts: {
+          serviceId: svc1,
+          name: 'Lặn san hô Hòn Sụp',
+          primaryImageUrl: '/images/snorkel.jpg',
+          durationMinutes: 120,
+          averageRating: 4.9,
+          priceBasis: 'ACTIVE_OPTION_PARTY_TOTAL',
+          options: [{ partyTotal: 750000, slots: [{ id: 'slot-1' }] }],
+        },
+      },
+      'vi',
+    );
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.href, `/tour/${svc1}`);
+    assert.equal(items[0]?.imageUrl, '/images/snorkel.jpg');
+    assert.equal(items[0]?.durationText, '120 phút');
+    assert.equal(items[0]?.ratingText, '4.9');
+    assert.match(items[0]?.priceText ?? '', /750\.000/);
+
+    const fallbackItems = extractServiceCards(
+      {
+        id: 'detail-2',
+        type: 'SERVICE_DETAIL',
+        status: 'AVAILABLE',
+        facts: {
+          serviceId: svc2,
+          name: 'Kayak Bãi Rạng',
+          imageUrls: ['data:image/png;base64,AAA', 'https://cdn.example.com/kayak.jpg'],
+          price: 250000,
+        },
+      },
+      'vi',
+    );
+    assert.equal(fallbackItems[0]?.imageUrl, 'https://cdn.example.com/kayak.jpg');
   });
 });
