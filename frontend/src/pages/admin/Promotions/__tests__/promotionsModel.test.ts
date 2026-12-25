@@ -1,6 +1,7 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  mapDtoToDiscountCode, sponsorLabel, usagePercent, isPromotionDepleted,
   canAdminEditPromotion,
   canAdminTogglePromotion,
   computeNextValidToOnStartChange,
@@ -284,4 +285,25 @@ test('future vouchers are separate from active, paused and expired vouchers', ()
   assert.deepEqual(filterPromotions(items, '', 'upcoming', 'all'), [future]);
   assert.deepEqual(filterPromotions(items, '', 'inactive', 'all'), [paused]);
   assert.deepEqual(filterPromotions(items, '', 'expired', 'all'), [expired]);
+});
+
+test('unlimited voucher keeps null, allows per-user limit and has no progress ratio', () => {
+  const promo = mapDtoToDiscountCode({ ...makePromo(), scope: 'PLATFORM', maxUses: null, usedCount: 25 });
+  assert.equal(promo.maxUses, null);
+  assert.equal(usagePercent(promo), null);
+  assert.equal(isPromotionDepleted(promo), false);
+  assert.equal(usagePercent({ ...promo, maxUses: 100 }), 25);
+  assert.equal(usagePercent({ ...promo, maxUses: 100, usedCount: 0 }), 0);
+  assert.equal(validatePromotionForm(makeForm({ maxUses: null, maxUsesPerUser: '2' }), '2026-01-01').valid, true);
+  assert.equal(validatePromotionForm(makeForm({ maxUses: 0 }), '2026-01-01').valid, false);
+});
+
+test('funding is independent from service and category restrictions', () => {
+  const dto = { ...makePromo(), sponsorType: 'PLATFORM' as const, scope: 'PLATFORM' as const };
+  const service = mapDtoToDiscountCode({ ...dto, serviceId: 'srv' });
+  assert.equal(service.serviceId, 'srv');
+  assert.equal(filterPromotions([service], '', 'all', 'all', 'global').length, 0);
+  assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, categoryId: 'cat' })), 'Sàn tài trợ');
+  assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, scope: 'VENDOR', vendorId: 'ven' })), 'Sàn tài trợ');
+  assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, scope: 'VENDOR', sponsorType: 'VENDOR', vendorId: 'ven' })), 'Đối tác tài trợ');
 });

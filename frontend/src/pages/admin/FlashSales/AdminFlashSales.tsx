@@ -82,7 +82,7 @@ import {
   validateCampaignName,
   validateFlashSaleForm,
   validateGlobalSubsidyPolicyForm,
-  validatePolicyForm,
+  validatePolicyForm, platformRatePercent, draftTerms, sumUsage,
   vnDateTimeLocalToIso,
   type BulkOptionPreviewResult,
   type EnrichedEligibleOption,
@@ -150,10 +150,11 @@ type RowAction = {
   disabled?: boolean;
 };
 
-function UsageCell({ used, quota, spent, budget, remaining, maxPerUser }: {
+function UsageCell({ used, quota, spent, reserved, budget, remaining, maxPerUser }: {
   used: number;
   quota: number;
-  spent: number;
+  spent?: number;
+  reserved?: number;
   budget: number;
   remaining?: number;
   maxPerUser?: number | null;
@@ -166,7 +167,7 @@ function UsageCell({ used, quota, spent, budget, remaining, maxPerUser }: {
           {maxPerUser != null ? ` · Tối đa ${maxPerUser}/khách` : ''}
         </span>
         <progress aria-label="Tiến độ sử dụng suất" value={used} max={quota || 1} />
-        <span>{formatVnd(spent)} / {formatVnd(budget)}</span>
+        <span>Đã dùng {formatVnd(spent)} / {formatVnd(budget)}<br />Đang giữ {formatVnd(reserved)}</span>
       </div>
     </td>
   );
@@ -228,6 +229,7 @@ export function AdminFlashSales() {
   // Create / Edit Drawer
   const [formDrawerOpen, setFormDrawerOpen] = useState(false);
   const [editingDetail, setEditingDetail] = useState<AdminFlashSaleDetail | null>(null);
+  const campaignTermsLocked = Boolean(editingDetail?.flashSale.campaignId);
   const [serviceFilterQuery, setServiceFilterQuery] = useState('');
   const [formState, setFormState] = useState<FlashSaleFormState>(() => buildDefaultFlashSaleForm());
   const [formError, setFormError] = useState<string | null>(null);
@@ -520,11 +522,12 @@ export function AdminFlashSales() {
 
   const budgetSummary = useMemo(() => {
     const totalBudget = displayItems.reduce((sum, i) => sum + (Number(i.detail.flashSale.budget) || 0), 0);
-    const totalConsumed = displayItems.reduce((sum, i) => sum + (Number(i.detail.usage?.consumedBudget) || 0), 0);
+    const loaded = displayItems.map(i => i.detail);
     return {
       loadedCount: displayItems.length,
       totalBudget,
-      totalConsumed,
+      totalConsumed: sumUsage(loaded, 'consumedBudget'),
+      totalReserved: sumUsage(loaded, 'reservedBudget'),
     };
   }, [displayItems]);
 
@@ -794,7 +797,9 @@ export function AdminFlashSales() {
     return () => controller.abort();
   }, [policyDrawerOpen, selectedPolicyVendorId, loadVendorPolicies]);
 
+  const configRequest = useRef(0);
   const openPolicyDrawer = async (preferredVendorId?: string) => {
+    const request = ++configRequest.current;
     const fallbackVendor = preferredVendorId || vendorChoices[0]?.id || '';
     setSelectedPolicyVendorId(fallbackVendor);
     setPolicyFormError(null);
@@ -807,11 +812,12 @@ export function AdminFlashSales() {
 
     try {
       const configs = await adminSettingService.getSystemConfigs();
+      if (request !== configRequest.current) return;
       const rateCfg = configs.find(c => c.key.toUpperCase() === 'PLATFORM_COMMISSION_RATE');
       const maxRatioCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_MAX_SUBSIDY_RATIO');
       const unitCostCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_ESTIMATED_UNIT_COST');
       const minMarginCfg = configs.find(c => c.key.toUpperCase() === 'FLASH_SALE_MINIMUM_UNIT_MARGIN');
-      const resolvedRate = rateCfg?.value?.trim() || null;
+      const resolvedRate = platformRatePercent(rateCfg?.value);
       const parsedMaxRatio = parseGlobalRatioPercent(maxRatioCfg?.value);
       setPlatformConfigRate(resolvedRate);
       setPlatformMaxRatioConfigured(Boolean(parsedMaxRatio));
@@ -820,13 +826,14 @@ export function AdminFlashSales() {
         unitCost: unitCostCfg?.value?.trim() || '0',
         minimumMargin: minMarginCfg?.value?.trim() || '0',
       });
-      if (resolvedRate) {
-        setPolicyForm(prev =>
-          prev.ratePercent ? prev : { ...prev, ratePercent: resolvedRate }
-        );
+      if (resolvedRate !== null) {
+        setPolicyForm(prev => ({ ...prev, ratePercent: resolvedRate }));
+      } else {
+        setPolicyFormError('Thiếu tỷ lệ hoa hồng hợp lệ. Không thể lưu chính sách đối tác.');
       }
-    } catch {
-      // Giữ trạng thái trống khi chưa đọc được cấu hình hệ thống
+    } catch (err) {
+      if (request !== configRequest.current) return;
+      setPolicyFormError(getAdminFlashSaleError(err, 'Không tải được cấu hình hoa hồng. Vui lòng mở lại chính sách.').message);
     }
   };
 
@@ -950,12 +957,23 @@ export function AdminFlashSales() {
     setFormDrawerOpen(true);
   };
 
+  const syncDetail = async (updated: AdminFlashSaleDetail) => {
+    setDetails(prev => prev.map(d => d.flashSale.id === updated.flashSale.id ? updated : d));
+    if (!updated.flashSale.campaignId) return;
+    try {
+      setCampaigns(await adminFlashSaleService.listAllCampaigns());
+    } catch (err) {
+      setCampaigns([]);
+      setErrorMessage(getAdminFlashSaleError(err, 'Không thể tải lại các đợt chiến dịch. Vui lòng làm mới.').message);
+    }
+  };
+
   const handleRefreshSingleDetail = async (id: string) => {
     if (detailRefreshing) return;
     setDetailRefreshing(true);
     try {
       const updated = await adminFlashSaleService.getFlashSaleDetail(id);
-      setDetails(prev => prev.map(d => (d.flashSale.id === id ? updated : d)));
+      await syncDetail(updated);
       setNotice('Đã cập nhật dữ liệu chiến dịch mới nhất.');
     } catch (err) {
       setNotice(getAdminFlashSaleError(err, 'Không thể làm mới chi tiết chiến dịch.').message);
@@ -1113,6 +1131,7 @@ export function AdminFlashSales() {
     if (isMutating) return;
 
     if (editingDetail) {
+      if (editingDetail.flashSale.status !== 'DRAFT') return;
       const validation = validateFlashSaleForm(formState);
       if (!validation.valid || !validation.payload) {
         setFormError(validation.error);
@@ -1141,11 +1160,9 @@ export function AdminFlashSales() {
       try {
         const updated = await adminFlashSaleService.updateFlashSale(
           editingDetail.flashSale.id,
-          validation.payload
+          draftTerms(editingDetail.flashSale, validation.payload)
         );
-        setDetails(prev =>
-          prev.map(d => (d.flashSale.id === editingDetail.flashSale.id ? updated : d))
-        );
+        await syncDetail(updated);
         setNotice('Đã lưu cập nhật bản nháp Flash Sale.');
         setFormDrawerOpen(false);
       } catch (err) {
@@ -1446,7 +1463,7 @@ export function AdminFlashSales() {
 
   const handleSavePolicy = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (savingPolicy) return;
+    if (savingPolicy || platformConfigRate === null || policyForm.vendorId !== selectedPolicyVendorId) return;
     const validation = validatePolicyForm(policyForm);
     if (!validation.valid || !validation.payload) {
       setPolicyFormError(validation.error);
@@ -1544,6 +1561,8 @@ export function AdminFlashSales() {
   const bulkPreviewSynced = Boolean(
     desiredBulkFingerprint && bulkPreviewFingerprint === desiredBulkFingerprint && !bulkPreviewLoading
   );
+  const bulkCount = bulkPreviewSynced ? bulkCheck?.items.length ?? 0 : 0;
+  const bulkCountLabel = bulkCount === selectedCreateOptions.length ? String(bulkCount) : `${bulkCount}/${selectedCreateOptions.length}`;
   const bulkCanSubmit = bulkPreviewSynced && Boolean(bulkCheck?.valid) && campaignNameCheck.valid;
 
   const displayItemBySaleId = useMemo(() => {
@@ -1652,7 +1671,7 @@ export function AdminFlashSales() {
           </span>
           <span className="admin-flash-sales__summary-sep" aria-hidden="true">·</span>
           <span>
-            Đã trợ giá: <strong>{formatVnd(budgetSummary.totalConsumed)}</strong>
+            Đã trợ giá: <strong>{formatVnd(budgetSummary.totalConsumed)}</strong> · Đang giữ: <strong>{formatVnd(budgetSummary.totalReserved)}</strong>
           </span>
         </div>
 
@@ -1874,7 +1893,8 @@ export function AdminFlashSales() {
                           <UsageCell
                             used={c.usedQuota}
                             quota={c.totalQuota}
-                            spent={c.consumedBudget}
+                            spent={sumUsage(c.items, 'consumedBudget')}
+                            reserved={sumUsage(c.items, 'reservedBudget')}
                             budget={c.totalBudget}
                           />
 
@@ -1950,7 +1970,8 @@ export function AdminFlashSales() {
                                           <UsageCell
                                             used={childDetail.usage?.quantity ?? 0}
                                             quota={fsChild.quota}
-                                            spent={childDetail.usage?.budget ?? 0}
+                                            spent={childDetail.usage?.consumedBudget}
+                          reserved={childDetail.usage?.reservedBudget}
                                             budget={fsChild.budget}
                                             maxPerUser={fsChild.maxPerUser}
                                           />
@@ -2137,7 +2158,8 @@ export function AdminFlashSales() {
                         <UsageCell
                           used={item.detail.usage?.quantity ?? 0}
                           quota={fs.quota}
-                          spent={item.detail.usage?.budget ?? 0}
+                          spent={item.detail.usage?.consumedBudget}
+                          reserved={item.detail.usage?.reservedBudget}
                           budget={fs.budget}
                           remaining={getSafeRemainingQuota(item.detail)}
                           maxPerUser={fs.maxPerUser}
@@ -2422,7 +2444,7 @@ export function AdminFlashSales() {
                   <div className="admin-flash-sales__kv-item">
                     <span className="admin-flash-sales__kv-label">Ngân sách đã dùng / tổng</span>
                     <span className="admin-flash-sales__kv-value">
-                      {formatVnd(d.usage?.budget ?? 0)} / {formatVnd(fs.budget)}
+                      {formatVnd(d.usage?.consumedBudget)} / {formatVnd(fs.budget)} · Đang giữ: {formatVnd(d.usage?.reservedBudget)}
                     </span>
                   </div>
                   <div className="admin-flash-sales__kv-item">
@@ -2469,7 +2491,7 @@ export function AdminFlashSales() {
                         ? bulkCheck.error
                         : !bulkPreviewSynced
                           ? 'Đang đồng bộ dữ liệu xem trước...'
-                          : `Sẵn sàng tạo đợt "${effectiveCampaignName.trim()}" (${selectedCreateOptions.length} gói · Dự kiến ${formatVnd(bulkTotalPlannedBudget)}).`}
+                          : `Sẵn sàng tạo đợt "${effectiveCampaignName.trim()}" (${bulkCountLabel} gói · Dự kiến ${formatVnd(bulkTotalPlannedBudget)}).`}
             </span>
             <div className="admin-flash-sales__footer-group">
               <AdminButton disabled={isMutating} onClick={() => setFormDrawerOpen(false)}>
@@ -2485,7 +2507,7 @@ export function AdminFlashSales() {
                 {editingDetail
                   ? 'Lưu thay đổi'
                   : selectedCreateOptions.length > 1
-                    ? `Tạo đợt (${selectedCreateOptions.length} gói)`
+                    ? `Tạo đợt (${bulkPreviewSynced ? bulkCountLabel : selectedCreateOptions.length} gói)`
                     : 'Tạo đợt chiến dịch'}
               </AdminButton>
             </div>
@@ -2939,6 +2961,7 @@ export function AdminFlashSales() {
               <label htmlFor="fs-service-search">Lọc nhanh dịch vụ đủ điều kiện</label>
               <input
                 id="fs-service-search"
+                disabled={campaignTermsLocked}
                 type="search"
                 className="admin-flash-sales__input"
                 value={serviceFilterQuery}
@@ -2953,6 +2976,7 @@ export function AdminFlashSales() {
               </label>
               <select
                 id="fs-service-select"
+                disabled={campaignTermsLocked}
                 className="admin-flash-sales__select"
                 value={formState.serviceId}
                 onChange={e => {
@@ -2989,7 +3013,7 @@ export function AdminFlashSales() {
                 className="admin-flash-sales__select"
                 value={formState.optionId}
                 onChange={e => setFormState(prev => ({ ...prev, optionId: e.target.value }))}
-                disabled={selectedServiceOptions.length === 0 && !formState.optionId}
+                disabled={campaignTermsLocked || (selectedServiceOptions.length === 0 && !formState.optionId)}
               >
                 {selectedServiceOptions.length === 0 && !formState.optionId ? (
                   <option value="">Vui lòng chọn dịch vụ trước</option>
@@ -3098,6 +3122,7 @@ export function AdminFlashSales() {
                 <label htmlFor="fs-start">Thời gian bắt đầu</label>
                 <LocalTimeField
                   id="fs-start"
+                disabled={campaignTermsLocked}
                   value={formState.startsAtLocal}
                   onValue={value => setFormState(prev => ({ ...prev, startsAtLocal: value }))}
                 />
@@ -3107,6 +3132,7 @@ export function AdminFlashSales() {
                 <label htmlFor="fs-end">Thời gian kết thúc</label>
                 <LocalTimeField
                   id="fs-end"
+                disabled={campaignTermsLocked}
                   value={formState.endsAtLocal}
                   onValue={value => setFormState(prev => ({ ...prev, endsAtLocal: value }))}
                 />
@@ -3332,7 +3358,7 @@ export function AdminFlashSales() {
               <strong>Hoa hồng hiện hành:</strong>{' '}
               {platformConfigRate
                 ? `Mặc định sàn ${platformConfigRate}% (ưu tiên quy tắc đối tác mới / danh mục tại Cấu hình hoa hồng)`
-                : 'Áp dụng tự động theo trang Cấu hình hoa hồng'}
+                : 'Chưa có dữ liệu tỷ lệ hoa hồng'}
             </div>
 
             <div className="admin-flash-sales__form-grid">
@@ -3401,7 +3427,7 @@ export function AdminFlashSales() {
             </details>
 
             <div className="admin-flash-sales__footer-group" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
-              <AdminButton type="submit" variant="primary" loading={savingPolicy} disabled={savingPolicy || !selectedPolicyVendorId}>
+              <AdminButton type="submit" variant="primary" loading={savingPolicy} disabled={savingPolicy || !selectedPolicyVendorId || platformConfigRate === null}>
                 Lưu chính sách đối tác
               </AdminButton>
             </div>
