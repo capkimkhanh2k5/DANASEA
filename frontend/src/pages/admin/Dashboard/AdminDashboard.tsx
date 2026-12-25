@@ -186,8 +186,10 @@ export function AdminDashboard() {
 
           {/* Tầng 1: 5 KPI Cards với delta kỳ trước */}
           <ExecutiveDigestBanner
+            key={`${range.from}/${range.to}`}
             range={range}
             metrics={metrics}
+            payout={comparison.current.payout}
             previousSummary={comparison.previous}
             adminTotals={data?.adminTotals ?? null}
             loading={loading}
@@ -216,8 +218,7 @@ export function AdminDashboard() {
             />
           </div>
 
-          {/* Tầng 4: Phân rã lý do hủy + Trung tâm sức khỏe & cảnh báo 3 loại */}
-          <div className="admin-dashboard-row-2">
+          <div className="admin-dashboard-row-2 admin-dashboard-even admin-dashboard-breakdown">
             <CancellationBreakdownCard
               reasons={data?.cancellationReasons}
               totalCancelled={metrics.cancelled}
@@ -225,6 +226,11 @@ export function AdminDashboard() {
               error={!data?.bookings}
               onRetry={refresh}
             />
+            <PlatformDomainInsightsRow paymentOnly paymentTelemetry={data?.paymentTelemetry} loading={loading} />
+          </div>
+
+          <div className="admin-dashboard-row-2 admin-dashboard-partners">
+            <TopVendorsCard vendors={data?.topVendors} loading={loading} rangeLabel={rangeLabel} />
             <BadgeQualityCard
               distribution={data?.vendorBadgeDistribution}
               atRiskAlerts={data?.badgeRiskAlerts}
@@ -233,14 +239,6 @@ export function AdminDashboard() {
             />
           </div>
 
-          {/* Tầng 5: Top 5 đối tác doanh thu, thị phần, lấp đầy & tỷ lệ hủy */}
-          <TopVendorsCard
-            vendors={data?.topVendors}
-            loading={loading}
-            rangeLabel={rangeLabel}
-          />
-
-          {/* Tầng 6: Domain nâng cao — Cổng thanh toán, Hold hết hạn, Flash Sale & AI Risk */}
           <PlatformDomainInsightsRow
             paymentTelemetry={data?.paymentTelemetry}
             flashSaleSummary={data?.flashSaleSummary}

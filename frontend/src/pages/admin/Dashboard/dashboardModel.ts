@@ -18,6 +18,9 @@ export interface BookingMetric {
   unknownCancellationCount?: number;
 }
 export interface RevenueMetric {
+  netVendorPayout?: number;
+  discountAmount?: number;
+  orderCount?: number;
   periodKey: string;
   collectedCash: number | string;
   gmv: number | string;
@@ -49,12 +52,12 @@ export interface WorkloadGroup {
 }
 
 export const workloadGroups: WorkloadGroup[] = [
-  { key: 'disputes', label: 'Khiếu nại', actionLabel: 'Xử lý hồ sơ khiếu nại', path: '/admin/disputes', color: '#DC2626', priority: 1, slaLabel: 'Khẩn cấp' },
-  { key: 'refunds', label: 'Hoàn tiền chờ xử lý', actionLabel: 'Kiểm tra yêu cầu hoàn tiền', path: '/admin/orders', color: '#D97706', priority: 1, slaLabel: 'Khẩn cấp' },
-  { key: 'services', label: 'Kiểm duyệt dịch vụ', actionLabel: 'Xem dịch vụ chờ duyệt', path: '/admin/service-approval', color: '#0B5D6F', priority: 2, slaLabel: 'Cần duyệt' },
-  { key: 'vendors', label: 'Thẩm định đối tác', actionLabel: 'Xem hồ sơ đối tác', path: '/admin/vendor-approval', color: '#0284C7', priority: 2, slaLabel: 'Cần duyệt' },
-  { key: 'roleApplications', label: 'Duyệt vai trò', actionLabel: 'Xem đơn đăng ký vai trò', path: '/admin/role-applications', color: '#0EA5E9', priority: 2, slaLabel: 'Cần duyệt' },
-  { key: 'settlements', label: 'Quyết toán & chi trả', actionLabel: 'Xem kỳ đối soát & chi trả', path: '/admin/payouts', color: '#475569', priority: 3, slaLabel: 'Định kỳ' },
+  { key: 'disputes', label: 'Khiếu nại', actionLabel: 'Xử lý hồ sơ khiếu nại', path: '/admin/disputes?queue=OPEN', color: '#DC2626', priority: 1, slaLabel: 'Khẩn cấp' },
+  { key: 'refunds', label: 'Hoàn tiền chờ xử lý', actionLabel: 'Kiểm tra yêu cầu hoàn tiền', path: '/admin/orders?queue=refunds', color: '#D97706', priority: 1, slaLabel: 'Khẩn cấp' },
+  { key: 'services', label: 'Kiểm duyệt dịch vụ', actionLabel: 'Xem dịch vụ chờ duyệt', path: '/admin/service-approval?queue=PENDING_APPROVAL', color: '#0B5D6F', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'vendors', label: 'Thẩm định đối tác', actionLabel: 'Xem hồ sơ đối tác', path: '/admin/vendor-approval?queue=PENDING', color: '#0284C7', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'roleApplications', label: 'Duyệt vai trò', actionLabel: 'Xem đơn đăng ký vai trò', path: '/admin/role-applications?queue=PENDING', color: '#0EA5E9', priority: 2, slaLabel: 'Cần duyệt' },
+  { key: 'settlements', label: 'Quyết toán & chi trả', actionLabel: 'Xem kỳ đối soát & chi trả', path: '/admin/payouts?queue=REQUESTED', color: '#475569', priority: 3, slaLabel: 'Định kỳ' },
 ];
 
 export function formatWorkloadPercent(count: number, total: number): string {
@@ -66,12 +69,12 @@ export function formatWorkloadPercent(count: number, total: number): string {
 }
 
 export const operationGroups: { key: OperationKind; label: string; title: string; description: string; path: string; priority: number }[] = [
-  { key: 'roleApplications', label: 'Vai trò', title: 'đơn đăng ký vai trò đối tác', description: 'Xét duyệt đơn đăng ký chuyển đổi vai trò sang VENDOR.', path: '/admin/role-applications', priority: 2 },
-  { key: 'disputes', label: 'Khiếu nại', title: 'khiếu nại đang chờ giải quyết', description: 'Đối chiếu phản hồi và bằng chứng từ khách hàng, đối tác.', path: '/admin/disputes', priority: 1 },
-  { key: 'refunds', label: 'Đơn hàng', title: 'yêu cầu hoàn tiền cần theo dõi', description: 'Kiểm tra tiến trình hoàn tiền và thông tin đơn liên quan.', path: '/admin/orders', priority: 1 },
-  { key: 'vendors', label: 'Đối tác', title: 'hồ sơ đối tác chờ thẩm định', description: 'Rà soát hồ sơ pháp lý và chứng từ của đối tác.', path: '/admin/vendor-approval', priority: 2 },
-  { key: 'services', label: 'Dịch vụ', title: 'dịch vụ đang chờ kiểm duyệt', description: 'Kiểm tra nội dung, điều kiện và hồ sơ an toàn trải nghiệm.', path: '/admin/service-approval', priority: 2 },
-  { key: 'settlements', label: 'Quyết toán', title: 'kỳ quyết toán chưa chốt', description: 'Rà soát bảng kê và các khoản đối soát với đối tác.', path: '/admin/payouts', priority: 3 },
+  { key: 'roleApplications', label: 'Vai trò', title: 'đơn đăng ký vai trò đối tác', description: 'Xét duyệt đơn đăng ký chuyển đổi vai trò sang VENDOR.', path: '/admin/role-applications?queue=PENDING', priority: 2 },
+  { key: 'disputes', label: 'Khiếu nại', title: 'khiếu nại đang chờ giải quyết', description: 'Đối chiếu phản hồi và bằng chứng từ khách hàng, đối tác.', path: '/admin/disputes?queue=OPEN', priority: 1 },
+  { key: 'refunds', label: 'Đơn hàng', title: 'yêu cầu hoàn tiền cần theo dõi', description: 'Kiểm tra tiến trình hoàn tiền và thông tin đơn liên quan.', path: '/admin/orders?queue=refunds', priority: 1 },
+  { key: 'vendors', label: 'Đối tác', title: 'hồ sơ đối tác chờ thẩm định', description: 'Rà soát hồ sơ pháp lý và chứng từ của đối tác.', path: '/admin/vendor-approval?queue=PENDING', priority: 2 },
+  { key: 'services', label: 'Dịch vụ', title: 'dịch vụ đang chờ kiểm duyệt', description: 'Kiểm tra nội dung, điều kiện và hồ sơ an toàn trải nghiệm.', path: '/admin/service-approval?queue=PENDING_APPROVAL', priority: 2 },
+  { key: 'settlements', label: 'Quyết toán', title: 'kỳ quyết toán chưa chốt', description: 'Rà soát bảng kê và các khoản đối soát với đối tác.', path: '/admin/payouts?queue=REQUESTED', priority: 3 },
 ];
 
 export interface CancellationReasonItem {
@@ -173,7 +176,7 @@ export function summarizeRevenueList(items: RevenueMetric[]): PeriodRevenueTotal
   );
   return {
     ...totals,
-    payout: totals.revenue - totals.commission - totals.refunds,
+    payout: items.length ? items.reduce((sum, row) => sum + (row.netVendorPayout ?? NaN), 0) : NaN,
   };
 }
 
@@ -243,12 +246,12 @@ export interface BadgeRiskAlert {
   metricValue: number;
 }
 export interface AdminOverviewTotals {
-  collectedCash: number;
-  totalRefunds: number;
-  inProgressOrders: number;
-  activeVendors: number;
-  activeServices: number;
-  pendingRefunds: number;
+  collectedCash: number | null;
+  totalRefunds: number | null;
+  inProgressOrders: number | null;
+  activeVendors: number | null;
+  activeServices: number | null;
+  pendingRefunds: number | null;
 }
 
 export interface AdminPaymentProviderItem {

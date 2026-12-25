@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { Eye, Search, RefreshCw, XCircle } from 'lucide-react';
 import { adminPartnerApplicationService, getAdminPartnerApplicationError } from '../../../services/adminPartnerApplicationService';
@@ -24,7 +25,8 @@ export function RoleApplications() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<PartnerApplicationStatus | 'all'>('all');
+  const queue = useSearchParams()[0].get('queue');
+  const [status, setStatus] = useState<PartnerApplicationStatus | 'all'>(queue === 'PENDING' ? 'PENDING' : 'all');
   const [selectedApp, setSelectedApp] = useState<PartnerApplicationResponse | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
