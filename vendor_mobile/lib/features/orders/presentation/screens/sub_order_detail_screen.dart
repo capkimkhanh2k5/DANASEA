@@ -27,6 +27,28 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
   late SubOrderModel _order;
   bool _isLoading = false;
   bool _rejecting = false;
+  List<RefundModel> _refunds = const [];
+  bool _refundError = false;
+  bool _refundLimitReached = false;
+  int _revision = 0;
+
+  Future<void> _loadRefunds(int revision) async {
+    try {
+      final rows = await VendorRefundRepository().getRefunds();
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _refundLimitReached = rows.length >= VendorRefundRepository.historyLimit;
+        _refunds = rows.where((r) => r.subOrderId == _order.subOrderId).toList();
+        _refundError = false;
+      });
+    } catch (_) {
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _refunds = const [];
+        _refundError = true;
+      });
+    }
+  }
 
   bool get _canChangeBooking =>
       _order.pendingCheckin && _order.paymentStatus == 'PAID';
@@ -103,6 +125,9 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
   }
 
   Future<void> _loadFreshDetail() async {
+    if (!_order.hasSubOrder) return;
+    final revision = ++_revision;
+    final refunds = _loadRefunds(revision);
     setState(() => _isLoading = true);
     try {
       final fresh = await VendorOrderRepository().getSubOrderById(_order.subOrderId);
@@ -111,8 +136,11 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
           _order = fresh;
         });
       }
-    } catch (_) {}
-    if (mounted) {
+    } catch (_) {
+      if (mounted) ToastNotification.showError(context, 'Không tải được chi tiết đơn mới nhất.');
+    }
+    await refunds;
+    if (mounted && revision == _revision) {
       setState(() => _isLoading = false);
     }
   }
@@ -603,12 +631,6 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final refund = _db.refunds.cast<RefundModel?>().firstWhere(
-      (r) => r?.subOrderId == _order.subOrderId,
-      orElse: () => null,
-    );
-    final hasRefund = refund != null;
-
     final effRate = _order.commissionRate;
     final effCommissionAmount = _order.commissionAmount;
     final effPayoutAmount = _order.payoutAmount;
@@ -980,8 +1002,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                LocalizedText('THỰC NHẬN ĐỐI TÁC', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.onPrimaryFixedVariant, letterSpacing: 0.5), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                LocalizedText('Tự động quyết toán theo kỳ', style: TextStyle(fontSize: 10, color: AppColors.tertiary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                LocalizedText('PHẦN ĐỐI TÁC THEO ĐƠN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.onPrimaryFixedVariant, letterSpacing: 0.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                LocalizedText('Xem đối soát để biết thực nhận', style: TextStyle(fontSize: 10, color: AppColors.tertiary), maxLines: 1, overflow: TextOverflow.ellipsis),
                               ],
                             ),
                           ),
@@ -1102,7 +1124,13 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
               const SizedBox(height: 14),
 
               // If refund exists, link to refund detail
-              if (hasRefund) ...[
+              if (!_isLoading && _refundError)
+                TextButton(onPressed: _loadFreshDetail, child: const LocalizedText('Không tải được hoàn tiền. Thử lại'))
+              else if (!_isLoading && _refundLimitReached)
+                const LocalizedText('Chỉ tra cứu được 100 khoản hoàn gần nhất của đối tác. Đơn này có thể còn khoản hoàn cũ hơn.')
+              else if (!_isLoading && _refunds.isEmpty && _order.status == SubOrderStatus.refunded)
+                const LocalizedText('Máy chủ chưa trả chi tiết hoàn tiền cho đơn này.'),
+              for (final refund in _refunds) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -1163,16 +1191,16 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     const Divider(height: 18, color: Color(0xFFF1F5F9)),
                     _buildOrderInfoRow(
                       context,
-                      label: 'Mã đơn con:',
-                      value: formatDisplayCodeWithHash(_order.subOrderCode.isNotEmpty ? _order.subOrderCode : _order.id, prefix: 'SUB'),
+                      label: _order.hasSubOrder ? 'Mã đơn con:' : 'Mã lượt đặt:',
+                      value: !_order.hasSubOrder ? _order.id : formatDisplayCodeWithHash(_order.subOrderCode.isNotEmpty ? _order.subOrderCode : _order.id, prefix: 'SUB'),
                       canCopy: true,
                     ),
                     const SizedBox(height: 8),
                     _buildOrderInfoRow(
                       context,
                       label: 'Mã đơn gốc:',
-                      value: formatDisplayCodeWithHash(_order.masterOrderCode.isNotEmpty ? _order.masterOrderCode : _order.masterOrderId, prefix: 'ORD'),
-                      canCopy: true,
+                      value: _order.masterOrderId.isEmpty ? '—' : formatDisplayCodeWithHash(_order.masterOrderCode.isNotEmpty ? _order.masterOrderCode : _order.masterOrderId, prefix: 'ORD'),
+                      canCopy: _order.masterOrderId.isNotEmpty,
                     ),
                     const SizedBox(height: 8),
                     _buildOrderInfoRow(

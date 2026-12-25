@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/models/danasea_models.dart';
@@ -377,11 +378,10 @@ class _CartScreenState extends State<CartScreen> {
                 child: SizedBox(
                   width: 72,
                   height: 72,
-                  child: Image.network(
-                    item.service.imageUrls.isNotEmpty
-                        ? item.service.imageUrls.first
-                        : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=200&auto=format&fit=crop&q=80',
+                  child: (item.service.imageUrls.isEmpty || item.service.imageUrls.first.trim().isEmpty) ? const MissingServiceImage() : Image.network(
+                    item.service.imageUrls.first,
                     fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const MissingServiceImage(),
                   ),
                 ),
               ),

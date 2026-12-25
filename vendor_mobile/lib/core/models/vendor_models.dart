@@ -57,7 +57,7 @@ class UserModel {
     required this.fullName,
     this.role = UserRole.vendor,
     this.avatarUrl,
-    this.isEmailVerified = true,
+    this.isEmailVerified = false,
     this.isLocked = false,
     this.locale = 'vi',
     required this.createdAt,
@@ -276,7 +276,7 @@ class VendorDocumentModel {
   final DateTime? reviewedAt;
   final String fileName;
   final String fileSize;
-  final DateTime uploadedAt;
+  final DateTime? uploadedAt;
 
   const VendorDocumentModel({
     required this.id,
@@ -576,7 +576,7 @@ class ServiceSafetyDocumentModel {
   final String? reviewedBy;
   final DateTime? reviewedAt;
   final String fileName;
-  final DateTime uploadedAt;
+  final DateTime? uploadedAt;
 
   String get docId => id;
   String get documentName => fileName;
@@ -851,6 +851,8 @@ class SubOrderModel {
         id,
         prefix: DisplayCodePrefix.subOrder,
       );
+  // Unmatched VendorBookingItemResponse rows only carry itemId.
+  bool get hasSubOrder => id.isNotEmpty && (masterOrderId.isNotEmpty || id != bookingItemId);
   String get subOrderId => id;
   String get masterOrderCode => resolveEntityDisplayCode(
         serverMasterOrderCode,
@@ -921,6 +923,7 @@ class SubOrderModel {
 }
 
 enum RefundReason {
+  customerRequest, vendorFault, systemFault, adminOverride,
   customerCancel,
   weather,
   dispute,
@@ -930,6 +933,14 @@ enum RefundReason {
     switch (this) {
       case RefundReason.customerCancel:
         return 'Khách hàng hủy vé';
+      case RefundReason.customerRequest:
+        return 'Khách hàng yêu cầu';
+      case RefundReason.vendorFault:
+        return 'Lỗi đối tác';
+      case RefundReason.systemFault:
+        return 'Lỗi hệ thống';
+      case RefundReason.adminOverride:
+        return 'Điều chỉnh bởi quản trị viên';
       case RefundReason.weather:
         return 'Thời tiết bất khả kháng';
       case RefundReason.dispute:
@@ -943,6 +954,14 @@ enum RefundReason {
     switch (this) {
       case RefundReason.customerCancel:
         return 'CUSTOMER_CANCEL';
+      case RefundReason.customerRequest:
+        return 'CUSTOMER_REQUEST';
+      case RefundReason.vendorFault:
+        return 'VENDOR_FAULT';
+      case RefundReason.systemFault:
+        return 'SYSTEM_FAULT';
+      case RefundReason.adminOverride:
+        return 'ADMIN_OVERRIDE';
       case RefundReason.weather:
         return 'WEATHER';
       case RefundReason.dispute:
@@ -985,13 +1004,14 @@ class RefundModel {
   final String id;
   final String subOrderId;
   final double amount;
-  final double refundPercentage;
+  final double? refundPercentage;
   final RefundReason reason;
   final RefundStatus status;
   final DateTime? processedAt;
   final String? customerName;
   final String? serviceName;
-  final double originalSubtotal;
+  final double? originalSubtotal;
+  final DateTime? createdAt;
 
   const RefundModel({
     required this.id,
@@ -1003,17 +1023,16 @@ class RefundModel {
     this.processedAt,
     this.customerName,
     this.serviceName,
-    required this.originalSubtotal,
+    this.originalSubtotal,
+    this.createdAt,
   });
 
   String get refundId => id;
-  double get percentage => refundPercentage;
   bool get isProcessed => status == RefundStatus.processed;
-  DateTime get createdAt => processedAt ?? DateTime.now();
 }
 
 // ==========================================
-// 5. DISCOUNT CODES & REDEMPTIONS
+// 5. DISCOUNT CODES
 // ==========================================
 
 enum DiscountScope {
@@ -1081,22 +1100,6 @@ class DiscountCodeModel {
       isActive: isActive ?? this.isActive,
     );
   }
-}
-
-class DiscountRedemptionModel {
-  final String id;
-  final String discountCodeId;
-  final String discountCodeText;
-  final String masterOrderId;
-  final double amountDeducted;
-
-  const DiscountRedemptionModel({
-    required this.id,
-    required this.discountCodeId,
-    required this.discountCodeText,
-    required this.masterOrderId,
-    required this.amountDeducted,
-  });
 }
 
 // ==========================================
