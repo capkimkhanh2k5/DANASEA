@@ -40,6 +40,8 @@ export interface SettlementDetailResponse {
   generatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  vendorFaultCompensationDeductedAmount?: number | null;
+  safetyRebateAmount?: number | null;
   lineItems: SettlementLineItemResponse[];
 }
 
