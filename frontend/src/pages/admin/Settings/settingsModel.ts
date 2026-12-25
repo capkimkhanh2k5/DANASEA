@@ -235,6 +235,9 @@ export function validateCommissionRatePercent(value: string | number): string | 
   if (num < 0 || num > 100) {
     return 'Tỷ lệ hoa hồng phải từ 0% đến 100%.';
   }
+  if (!Number.isInteger(num)) {
+    return 'Tỷ lệ hoa hồng phải là số nguyên từ 0% đến 100%.';
+  }
   return null;
 }
 

@@ -953,7 +953,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               <div className="space-y-1 text-[13px] sm:text-sm">
                 {service.safetyRules && <p><strong>{language === 'en' ? 'Safety rules' : 'Quy tắc an toàn'}:</strong> {service.safetyRules}</p>}
                 {service.cancellationPolicy && <p><strong>{language === 'en' ? 'Cancellation policy' : 'Chính sách hủy'}:</strong> {service.cancellationPolicy}</p>}
-                {service.refundPolicy && <p><strong>{language === 'en' ? 'Refund policy' : 'Chính sách hoàn tiền'}:</strong> {language === 'en' ? service.refundPolicy.replace(/^Refund policy:\s*/i, '') : service.refundPolicy}</p>}
+                {service.refundPolicy && <p><strong>{language === 'en' ? 'Refund policy' : 'Chính sách hoàn tiền'}:</strong> {service.refundPolicy}</p>}
               </div>
             </div>
           )}

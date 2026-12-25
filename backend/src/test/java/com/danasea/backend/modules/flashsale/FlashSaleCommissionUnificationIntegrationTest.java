@@ -376,7 +376,7 @@ class FlashSaleCommissionUnificationIntegrationTest extends BaseFlashSaleIntegra
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "0.1", "0.5", "1", "2", "5", "10", "10.5", "12.75", "100"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "1", "2", "5", "10", "12", "15", "100"})
     void platformPercentageRoundTripsAndDeterminesSettlementCommission(String input) throws Exception {
         String path = "/api/admin/settings/PLATFORM_COMMISSION_RATE";
         var basis = new BigDecimal("1000000");
@@ -396,5 +396,13 @@ class FlashSaleCommissionUnificationIntegrationTest extends BaseFlashSaleIntegra
         var expected = new BigDecimal(input).movePointLeft(2);
         assertThat(rate).isEqualByComparingTo(expected);
         assertThat(amount).isEqualByComparingTo(basis.multiply(expected));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0.5", "10.5", "12.25"})
+    void platformPercentageRejectsFractionalPercentages(String input) throws Exception {
+        String path = "/api/admin/settings/PLATFORM_COMMISSION_RATE";
+        var put = call("PUT", path, adminToken, Map.of("value", input, "description", "B23 decimal rejected"));
+        assertThat(put.statusCode()).isEqualTo(400);
     }
 }

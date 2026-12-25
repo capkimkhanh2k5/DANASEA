@@ -193,8 +193,11 @@ public class CommissionPolicyAdapter implements CommissionPolicyPort {
     }
 
     private BigDecimal parseRate(String val) {
+        if (val == null || val.isBlank()) {
+            return null;
+        }
         try {
-            BigDecimal raw = new BigDecimal(val);
+            BigDecimal raw = new BigDecimal(val.trim());
             if (raw.signum() < 0 || raw.compareTo(new BigDecimal("100")) > 0) {
                 return null;
             }

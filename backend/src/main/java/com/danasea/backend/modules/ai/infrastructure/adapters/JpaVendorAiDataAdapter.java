@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -402,7 +403,7 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
         var maintenances = jdbc.query("""
                 SELECT starts_at, ends_at, urgent, reason
                 FROM equipment_maintenance
-                WHERE equipment_id = ? AND ends_at >= CURRENT_TIMESTAMP
+                WHERE equipment_id = ? AND ends_at > ?
                 ORDER BY starts_at ASC
                 """, (rs, i) -> {
             LocalDateTime start = rs.getObject("starts_at", LocalDateTime.class);
@@ -411,7 +412,7 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
             String reason = rs.getString("reason");
             return start + ".." + end + (urgent ? " [URGENT]" : "")
                     + (reason != null && !reason.isBlank() ? " (" + reason + ")" : "");
-        }, equipmentId);
+        }, equipmentId, LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")));
 
         Object[] row = equipment.get();
         return Optional.of(new VendorEquipmentDetail(

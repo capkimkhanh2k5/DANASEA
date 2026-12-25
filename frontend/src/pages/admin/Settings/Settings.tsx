@@ -808,7 +808,7 @@ export function Settings() {
                 <input
                   id="rule-rate-input"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min="0"
                   max="100"
                   value={ruleRateDraft}
@@ -817,7 +817,7 @@ export function Settings() {
                     setRuleError(null);
                   }}
                   className={`admin-form-input ${ruleError ? 'admin-form-input--invalid' : ''}`}
-                  placeholder="Ví dụ: 7.0"
+                  placeholder="Ví dụ: 7"
                   autoFocus
                   required
                 />
@@ -925,7 +925,7 @@ export function Settings() {
                 <input
                   id="platform-rate-input"
                   type="number"
-                  step="any"
+                  step="1"
                   min="0"
                   max="100"
                   value={platformRateDraft}
