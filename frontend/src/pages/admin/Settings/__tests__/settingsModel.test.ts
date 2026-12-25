@@ -1,6 +1,7 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  safetyPatch,
   parseSafetyRebatePercent,
   toSafetyRebatePayload,
   validateSafetyRebateRate,
@@ -168,4 +169,17 @@ describe('settingsModel — Category Groups & Purple Ban compliance', () => {
     assert.equal(formatPercentDisplay(12.3), '12.3');
     assert.equal(formatPercentDisplay(NaN), '0');
   });
+});
+
+test('safety patch preserves zero and omits unchanged thresholds', () => {
+  const rule = { maxWaveHeightM: 2, maxWindGustKmh: 30 };
+  assert.deepEqual(safetyPatch(rule, '2', '0'), { maxWindGustKmh: 0 });
+  assert.deepEqual(safetyPatch(rule, '1.25'), { maxWaveHeightM: 1.25 });
+  assert.equal(typeof safetyPatch(rule, '2'), 'string');
+});
+
+test('safety patch rejects blank, negative and below-caution values', () => {
+  for (const value of ['', ' ', '-1', 'NaN', '0.99']) {
+    assert.equal(typeof safetyPatch({ cautionWaveHeightM: 1 }, value), 'string');
+  }
 });
