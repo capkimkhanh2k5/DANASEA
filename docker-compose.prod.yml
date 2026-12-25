@@ -10,6 +10,9 @@ services:
     container_name: danasea-postgres
     restart: unless-stopped
     logging: *logging
+    mem_limit: 256m
+    memswap_limit: 512m
+    cpus: "0.75"
     ports:
       - "127.0.0.1:5433:5432"
     environment:
@@ -32,6 +35,9 @@ services:
     container_name: danasea-redis
     restart: unless-stopped
     logging: *logging
+    mem_limit: 128m
+    memswap_limit: 256m
+    cpus: "0.25"
     environment:
       REDIS_PASSWORD: ${SPRING_REDIS_PASSWORD}
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
@@ -51,6 +57,9 @@ services:
     hostname: danasea-rabbitmq
     restart: unless-stopped
     logging: *logging
+    mem_limit: 256m
+    memswap_limit: 512m
+    cpus: "0.5"
     volumes:
       - rabbitmq_v4_data:/var/lib/rabbitmq
       - ./private/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
@@ -70,7 +79,11 @@ services:
     image: ${BACKEND_IMAGE:-${IMAGE_PREFIX:-ghcr.io/capkimkhanh2k5/danasea}-backend:${IMAGE_TAG:-latest}}
     restart: "no"
     logging: *logging
+    mem_limit: 512m
+    memswap_limit: 768m
+    cpus: "1.0"
     environment:
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -Xmx256m"
       FLYWAY_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       FLYWAY_USER: ${POSTGRES_USER}
       FLYWAY_PASSWORD: ${POSTGRES_PASSWORD}
@@ -97,10 +110,13 @@ services:
     init: true
     restart: unless-stopped
     logging: *logging
+    mem_limit: 768m
+    memswap_limit: 1280m
+    cpus: "1.5"
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_FLYWAY_ENABLED: "false"
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -Xmx512m -XX:+ExitOnOutOfMemoryError}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_APP_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD}
@@ -149,7 +165,7 @@ services:
       AI_BUDGET_ASSISTANT_TIMEOUT: ${AI_BUDGET_ASSISTANT_TIMEOUT:-120s}
       AI_BUDGET_COPILOT_TIMEOUT: ${AI_BUDGET_COPILOT_TIMEOUT:-30s}
       AI_BUDGET_FEATURE_TIMEOUT: ${AI_BUDGET_FEATURE_TIMEOUT:-12s}
-      AI_BUDGET_MAX_CONCURRENT_REQUESTS: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:-16}
+      AI_BUDGET_MAX_CONCURRENT_REQUESTS: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:-8}
       AI_BUDGET_MAX_MODEL_CALLS: ${AI_BUDGET_MAX_MODEL_CALLS:-6}
       AI_KNOWLEDGE_ENABLED: ${AI_KNOWLEDGE_ENABLED:-true}
       AI_KNOWLEDGE_AUTO_SYNC: ${AI_KNOWLEDGE_AUTO_SYNC:-true}
@@ -230,11 +246,14 @@ services:
     container_name: danasea-quyet
     restart: unless-stopped
     logging: *logging
+    mem_limit: 1280m
+    memswap_limit: 2560m
+    cpus: "1.5"
     environment:
       AI_QUYET_API_KEY: ${AI_QUYET_API_KEY:?Run production.py prepare}
       QUYET_MODEL_DIR: /models
       QUYET_HOST: 0.0.0.0
-      QUYET_CPU_THREADS: ${QUYET_CPU_THREADS:-4}
+      QUYET_CPU_THREADS: ${QUYET_CPU_THREADS:-2}
     volumes:
       - type: bind
         source: ${QUYET_MODEL_DIR:?Set the verified Quyet Small model directory}
@@ -264,6 +283,9 @@ services:
     user: "${CLIPROXY_UID:-1000}:${CLIPROXY_GID:-1000}"
     restart: unless-stopped
     logging: *logging
+    mem_limit: 256m
+    memswap_limit: 512m
+    cpus: "0.5"
     ports:
       - "127.0.0.1:8318:8317"
       - "127.0.0.1:8085:8085"
@@ -292,6 +314,9 @@ services:
     container_name: danasea-frontend
     restart: unless-stopped
     logging: *logging
+    mem_limit: 64m
+    memswap_limit: 128m
+    cpus: "0.25"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
