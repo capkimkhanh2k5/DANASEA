@@ -700,7 +700,7 @@ export function Settings() {
                         </td>
                         <td>
                           <span className="admin-rate-text">
-                            {rule.commissionRatePercent == null ? 'Chưa cấu hình' : rule.commissionRatePercent.toFixed(1) + '%'}
+                            {rule.commissionRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(rule.commissionRatePercent) + '%'}
                           </span>
                         </td>
                         <td>
@@ -925,7 +925,7 @@ export function Settings() {
                 <input
                   id="platform-rate-input"
                   type="number"
-                  step="0.1"
+                  step="any"
                   min="0"
                   max="100"
                   value={platformRateDraft}
@@ -1092,7 +1092,7 @@ export function Settings() {
                 Cơ chế phân tầng biểu phí hoa hồng:
               </span>
               <ul className="admin-criteria-list">
-                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent == null ? 'Chưa cấu hình' : platformRatePercent.toFixed(1) + '%'}</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
+                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(platformRatePercent) + '%'}</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
                 <li>Danh mục này chưa thiết lập quy tắc hoa hồng riêng trong cơ sở dữ liệu.</li>
                 <li>Khi phát sinh đơn hàng, hệ thống quyết toán tự động áp dụng mức sàn chung của nền tảng.</li>
               </ul>

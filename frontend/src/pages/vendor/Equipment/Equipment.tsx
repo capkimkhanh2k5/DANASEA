@@ -26,7 +26,7 @@ import {
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
 import { vendorService } from "../../../services/vendorService";
 import { vendorEquipmentService } from "../../../services/vendorEquipmentService";
-import { DEMO_EQUIPMENT_DATA, VENDOR_USER_MAP } from "../../../data/demoEquipmentMap";
+import { equipmentStatus } from "../Dashboard/fleetStats";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { toast } from "../../../store/useToastStore";
 import { extractErrorMessage } from "../../../utils/errorHandler";
@@ -41,7 +41,7 @@ export interface EquipmentItem {
   totalQuantity: number;
   inUseQuantity: number;
   assignedService: string;
-  status: "OPERATIONAL" | "MAINTENANCE" | "INSPECTION_DUE";
+  status: "OPERATIONAL" | "MAINTENANCE" | "INSPECTION_DUE" | null;
   lastMaintenance: string;
   nextInspection: string;
 }
@@ -70,7 +70,7 @@ export function Equipment() {
   const [vendorServices, setVendorServices] = useState<string[]>([]);
   const [, setVendorServiceList] = useState<{ id: string; name: string }[]>([]);
 
-  // Fetch real equipment from backend API or authoritative demo fixtures
+  // Fetch real equipment from backend API
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
@@ -118,7 +118,7 @@ export function Equipment() {
           return "Toàn bộ ca vận hành";
         };
 
-        if (backendList && backendList.length > 0) {
+        if (backendList) {
           const mapped: EquipmentItem[] = backendList.map((eq) => {
             let category: EquipmentItem["category"] = "VESSEL";
             const group = (eq.compatibilityGroup || "").toUpperCase();
@@ -134,16 +134,7 @@ export function Equipment() {
               category = "NAVIGATION";
             }
 
-            let status: EquipmentItem["status"] = "OPERATIONAL";
-            const demoMatch = DEMO_EQUIPMENT_DATA.find((d) => d.id === eq.id || d.name === eq.name);
-            if (demoMatch) {
-              status = demoMatch.status;
-            } else {
-              const charCode = eq.id.charCodeAt(0) + eq.id.charCodeAt(eq.id.length - 1);
-              if (charCode % 7 === 0) status = "MAINTENANCE";
-              else if (charCode % 5 === 0) status = "INSPECTION_DUE";
-            }
-
+            const status = equipmentStatus(eq.status);
             const eqCode = formatDisplayCode((eq as { equipmentCode?: string }).equipmentCode || eq.id, 'EQP');
             return {
               id: eq.id,
@@ -155,8 +146,8 @@ export function Equipment() {
               inUseQuantity: status === "OPERATIONAL" ? Math.max(1, Math.floor((eq.capacity || 1) * 0.5)) : 0,
               assignedService: resolveAssignedService(eq.compatibilityGroup, eq.name),
               status,
-              lastMaintenance: demoMatch?.lastMaintenance || "2026-10-15",
-              nextInspection: demoMatch?.nextInspection || (status === "INSPECTION_DUE" ? "2026-11-20" : "2027-04-15"),
+              lastMaintenance: "",
+              nextInspection: "",
             };
           });
 
@@ -176,48 +167,7 @@ export function Equipment() {
           return;
         }
 
-        // Authoritative fixture fallback from DEMO_EQUIPMENT_DATA
-        const currentVendorId = VENDOR_USER_MAP[user?.email || ""] || "baea9605-392b-5003-93f1-60f2c0582f65";
-        const vendorDemos = DEMO_EQUIPMENT_DATA.filter((d) => d.vendorId === currentVendorId);
-        if (vendorDemos.length > 0) {
-          const fallbackMapped: EquipmentItem[] = vendorDemos.map((d) => {
-            let category: EquipmentItem["category"] = "VESSEL";
-            const group = d.compatibilityGroup.toUpperCase();
-            if (group.includes("SAFETY") || d.name.includes("phao")) category = "SAFETY";
-            else if (group.includes("SUP") || group.includes("KAYAK") || group.includes("SURF")) category = "SPORTS";
-            else if (group.includes("NAV")) category = "NAVIGATION";
-
-            const eqCode = formatDisplayCode(d.id, 'EQP');
-            return {
-              id: d.id,
-              code: `#${eqCode}`,
-              name: d.name,
-              category,
-              serialNumber: `SN-${eqCode.replace('EQP-', '')}`,
-              totalQuantity: d.capacity,
-              inUseQuantity: d.status === "OPERATIONAL" ? Math.max(1, Math.floor(d.capacity * 0.5)) : 0,
-              assignedService: resolveAssignedService(d.compatibilityGroup, d.name),
-              status: d.status,
-              lastMaintenance: d.lastMaintenance,
-              nextInspection: d.nextInspection,
-            };
-          });
-
-          const stored = localStorage.getItem(STORAGE_KEY);
-          if (stored) {
-            try {
-              const localItems: EquipmentItem[] = JSON.parse(stored);
-              const customItems = localItems.filter((l) => !fallbackMapped.some((m) => m.id === l.id) && l.id?.startsWith("eq-"));
-              setItems([...customItems, ...fallbackMapped]);
-              return;
-            } catch {
-              // ignore
-            }
-          }
-          setItems(fallbackMapped);
-        } else {
-          setItems([]);
-        }
+        setItems([]);
       } catch (err) {
         console.warn("[Equipment] Failed to load equipment, falling back:", err);
       } finally {
@@ -287,10 +237,11 @@ export function Equipment() {
         urgent: maintUrgent,
         reason: maintReason.trim(),
       });
+      const updated = (await vendorEquipmentService.getEquipment()).find(eq => eq.id === maintenanceItem.id);
       setItems((prev) =>
         prev.map((it) =>
           it.id === maintenanceItem.id
-            ? { ...it, status: "MAINTENANCE", lastMaintenance: maintStart.slice(0, 10) }
+            ? { ...it, status: equipmentStatus(updated?.status) }
             : it
         )
       );
@@ -440,7 +391,7 @@ export function Equipment() {
         />
         <AtlasMetricCard
           label="Sắp đến hạn kiểm định"
-          value={countInspectionDue}
+          value={countInspectionDue || "Chưa có dữ liệu"}
           accent="rose"
           icon={<AlertTriangle className="w-5 h-5 text-rose-600" />}
         />
@@ -460,7 +411,7 @@ export function Equipment() {
               { id: "ALL", label: "Tất cả thiết bị", count: items.length },
               { id: "OPERATIONAL", label: "Đang sẵn sàng", count: countOperational },
               { id: "MAINTENANCE", label: "Đang bảo trì", count: countMaintenance },
-              { id: "INSPECTION_DUE", label: "Cần kiểm định", count: countInspectionDue },
+              { id: "INSPECTION_DUE", label: "Cần kiểm định", count: countInspectionDue || undefined },
             ]}
           />
         </div>
@@ -597,7 +548,7 @@ export function Equipment() {
                     <td className="py-3 px-4 text-xs font-mono text-slate-600">
                       <div className="flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{item.nextInspection}</span>
+                        <span>{item.nextInspection || "Chưa có dữ liệu"}</span>
                       </div>
                     </td>
 
@@ -606,6 +557,7 @@ export function Equipment() {
                       {item.status === "OPERATIONAL" && (
                         <AtlasBadge label="Sẵn sàng" variant="success" dot={true} />
                       )}
+                      {item.status == null && "Chưa có dữ liệu"}
                       {item.status === "MAINTENANCE" && (
                         <AtlasBadge label="Bảo trì" variant="warning" dot={true} />
                       )}
@@ -737,7 +689,7 @@ export function Equipment() {
                     Trạng thái vận hành
                   </label>
                   <select
-                    value={formData.status}
+                    value={formData.status ?? ""}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value as EquipmentItem["status"] })}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs"
                   >

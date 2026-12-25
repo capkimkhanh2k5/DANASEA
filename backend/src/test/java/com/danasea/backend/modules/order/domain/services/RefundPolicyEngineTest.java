@@ -302,6 +302,10 @@ class RefundPolicyEngineTest {
         @Test
         @DisplayName("getRefundPolicySummary contains required substring for REFUND")
         void testRefundPolicySummary_ContainsRequiredSubstring() {
+            assertTrue(engine.getLocalizedRefundPolicySummary("vi").contains("hơn 24 giờ"));
+            assertTrue(engine.getLocalizedRefundPolicySummary("en").contains("100% more than 24 hours"));
+            assertTrue(engine.getCancellationPolicySummary("vi").contains("hủy miễn phí"));
+            assertTrue(engine.getCancellationPolicySummary("en").contains("Free cancellation"));
             String summary = engine.getRefundPolicySummary();
             assertTrue(summary.contains("Refund policy:"));
 

@@ -1,0 +1,35 @@
+package com.danasea.backend.modules.service.infrastructure.persistence.repositories;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class EquipmentStoreTest {
+    @Test
+    void scopesFleetToVendorAndUsesHalfOpenMaintenanceWindows() {
+        var db = new JdbcTemplate(new DriverManagerDataSource(
+                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1"));
+        db.execute("CREATE TABLE vendor_equipment(id UUID, vendor_id UUID, equipment_code VARCHAR, name VARCHAR, compatibility_group VARCHAR, capacity INT)");
+        db.execute("CREATE TABLE equipment_maintenance(equipment_id UUID, starts_at TIMESTAMP, ends_at TIMESTAMP)");
+        var store = new EquipmentStore(db);
+        var owner = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        var id = UUID.randomUUID();
+        var start = LocalDateTime.of(2026, 12, 25, 8, 0);
+        var end = start.plusHours(2);
+        db.update("INSERT INTO vendor_equipment VALUES (?, ?, 'E1', 'Cano', 'BOAT', 3)", id, owner);
+        assertThat(store.list(owner)).extracting(EquipmentStore.Equipment::status).containsExactly("OPERATIONAL");
+        db.update("INSERT INTO equipment_maintenance VALUES (?, ?, ?)", id, start, end);
+        assertThat(store.listAt(other, start)).isEmpty();
+        assertThat(store.listAt(owner, start.minusSeconds(1)).get(0).status()).isEqualTo("OPERATIONAL");
+        assertThat(store.listAt(owner, start).get(0).status()).isEqualTo("MAINTENANCE");
+        assertThat(store.listAt(owner, start.plusMinutes(1)).get(0).status()).isEqualTo("MAINTENANCE");
+        assertThat(store.listAt(owner, end).get(0).status()).isEqualTo("OPERATIONAL");
+        assertThat(store.listAt(owner, end.plusDays(1)).get(0).status()).isEqualTo("OPERATIONAL");
+    }
+}

@@ -474,12 +474,12 @@ export function evaluateDraftSubmissionGate(params: {
   };
 }
 
-// CommissionPolicyAdapter.parseRate accepts either a fraction or a percentage.
+// PLATFORM_COMMISSION_RATE is already expressed in percentage points.
 export function platformRatePercent(raw?: string | null) {
   if (!raw?.trim()) return null;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0 || value > 100) return null;
-  return String(value <= 1 ? Number((value * 100).toFixed(4)) : value);
+  return String(value);
 }
 
 export function draftTerms(sale: FlashSaleRecord, payload: FlashSaleTermsPayload): FlashSaleTermsPayload {

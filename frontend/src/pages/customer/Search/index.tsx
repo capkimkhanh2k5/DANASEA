@@ -137,7 +137,7 @@ function getServiceAmenities(name: string, isEn: boolean) {
   return {
     lifeVestLabel: isEn ? 'Standard SOLAS life vest' : 'Áo phao đạt chuẩn SOLAS',
     secondaryAmenity,
-    policyLabel: isEn ? '100% refund if rough sea / storm' : 'Hoàn 100% nếu biển động / cấm xuất bến',
+    policyLabel: isEn ? '100% refund for verified dangerous weather' : 'Hoàn 100% nếu thời tiết nguy hiểm được xác minh',
   };
 }
 

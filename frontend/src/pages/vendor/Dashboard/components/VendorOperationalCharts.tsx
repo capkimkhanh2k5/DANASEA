@@ -133,7 +133,7 @@ export function VendorOperationalCharts({
               {rightMode === "HOURLY" ? (
                 <>
                   <Anchor className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{fleetStats.operational}/{fleetStats.total} phương tiện</span>
+                  <span>{fleetStats.operational == null ? "Chưa có dữ liệu" : `${fleetStats.operational}/${fleetStats.total} phương tiện`}</span>
                 </>
               ) : (
                 <>

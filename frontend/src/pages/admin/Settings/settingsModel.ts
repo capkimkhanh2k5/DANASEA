@@ -258,7 +258,7 @@ export function validateDurationDays(value: string | number): string | null {
 
 export function formatPercentDisplay(val: number): string {
   if (isNaN(val)) return '0';
-  return Number.isInteger(val) ? val.toFixed(0) : val.toFixed(1);
+  return String(val);
 }
 
 // ============================================================================
