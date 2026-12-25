@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Outlet, useLocation, Navigate, Link, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { Menu, PanelLeftClose, PanelLeft, ShieldAlert, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useAuthHydrated } from '../hooks/useAuthHydrated';
@@ -15,6 +15,8 @@ import {
   resolveDesktopSidebarWidth,
   writeAdminSidebarExpanded,
 } from '../components/admin/adminSidebarState';
+import { getPresetDateRange } from '../utils/analyticsDateRange';
+import type { AdminDatePreset, DateRange } from '../pages/admin/Dashboard/dashboardModel';
 import '../components/admin/admin.css';
 import '../components/admin/adminInteractions.css';
 
@@ -48,7 +50,21 @@ export function AdminLayout() {
     });
   };
 
-  const [days, setDays] = useState<7 | 30>(7);
+  const [preset, setPresetState] = useState<AdminDatePreset>('7d');
+  const [range, setRange] = useState<DateRange>(() => getPresetDateRange('7d'));
+
+  const setPreset = (nextPreset: AdminDatePreset) => {
+    setPresetState(nextPreset);
+    if (nextPreset !== 'custom') {
+      setRange(getPresetDateRange(nextPreset));
+    }
+  };
+
+  const setCustomRange = (nextRange: DateRange) => {
+    setPresetState('custom');
+    setRange(nextRange);
+  };
+
   const sidebarRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
 
@@ -91,11 +107,7 @@ export function AdminLayout() {
     };
   }, [mobileOpen]);
 
-  const isDev = Boolean(import.meta.env.DEV);
-  const demoParam = new URLSearchParams(location.search).get('demo') === '1';
   const accessResult = evaluateAdminAccess({
-    isDev,
-    demoParam,
     user,
     isAuthenticated,
     token,
@@ -136,7 +148,6 @@ export function AdminLayout() {
     }
   }
 
-  const demo = accessResult.allowed && accessResult.reason === 'demo';
   const page = adminPages.find(item => item.to === location.pathname) ?? adminPages[0];
   const isExpanded = mobileOpen || isPinned;
   const desktopWidth = resolveDesktopSidebarWidth(isPinned);
@@ -280,8 +291,6 @@ export function AdminLayout() {
         <div className="p-3 border-t border-slate-200/80 flex flex-col gap-2 shrink-0">
           <AdminAccount
             user={user}
-            token={token}
-            demo={demo}
             isExpanded={isExpanded}
             onNavigate={closeOverlays}
           />
@@ -305,7 +314,7 @@ export function AdminLayout() {
         style={{ marginLeft: 0 }}
         inert={mobileOpen || undefined}
       >
-        {!demo && user && user.role !== 'ADMIN' && (
+        {user && user.role !== 'ADMIN' && (
           <div className="admin-role-context" role="status">
             <ShieldAlert size={17} />
             <span>Phiên hiện tại mang vai trò <strong>{user.role === 'VENDOR' ? 'Đối tác (Vendor)' : 'Khách hàng'}</strong>. Dữ liệu Admin vẫn yêu cầu quyền do Backend kiểm tra.</span>
@@ -335,48 +344,42 @@ export function AdminLayout() {
               </div>
 
               <div className="admin-main-header-right">
-                {demo && (
-                  <div className="admin-demo-toggle-cluster">
-                    <span
-                      className="admin-demo-pill"
-                      title="Dữ liệu mẫu độc lập. Thao tác chỉ thay đổi bản xem thử, không ảnh hưởng dữ liệu thật."
-                      aria-label="Chế độ Demo Mode: Bật"
-                    >
-                      <span className="admin-demo-pulse-dot" />
-                      DEMO MODE: Bật
-                    </span>
-                    <Link
-                      to={location.pathname}
-                      className="admin-demo-toggle-btn admin-demo-toggle-btn--off"
-                      title="Tắt chế độ xem trước, chuyển về dữ liệu hệ thống"
-                    >
-                      Tắt
-                    </Link>
-                  </div>
-                )}
-
                 {(location.pathname === '/admin' || location.pathname === '/admin/') && (
                   <div className="admin-time-segmented" role="group" aria-label="Kỳ thống kê">
                     <button
                       type="button"
-                      aria-pressed={days === 7}
-                      onClick={() => setDays(7)}
+                      aria-pressed={preset === '7d'}
+                      onClick={() => setPreset('7d')}
                     >
-                      7 ngày qua
+                      7 ngày
                     </button>
                     <button
                       type="button"
-                      aria-pressed={days === 30}
-                      onClick={() => setDays(30)}
+                      aria-pressed={preset === '30d'}
+                      onClick={() => setPreset('30d')}
                     >
-                      30 ngày qua
+                      30 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={preset === '90d'}
+                      onClick={() => setPreset('90d')}
+                    >
+                      90 ngày
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={preset === 'custom'}
+                      onClick={() => setPreset('custom')}
+                    >
+                      Tùy chọn
                     </button>
                   </div>
                 )}
               </div>
             </div>
           </header>
-          <Outlet context={{ days, setDays }} />
+          <Outlet context={{ preset, range, setPreset, setCustomRange }} />
         </div>
       </div>
     </div>

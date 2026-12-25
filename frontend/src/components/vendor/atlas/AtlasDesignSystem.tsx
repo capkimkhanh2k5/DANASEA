@@ -44,6 +44,7 @@ export function AtlasPageHeader({ title, subtitle, actions }: AtlasPageHeaderPro
 // 2. METRIC CARD
 export interface AtlasMetricCardProps {
   label: string;
+  labelAction?: React.ReactNode;
   value: React.ReactNode;
   subtext?: string;
   accent?: 'amber' | 'emerald' | 'rose' | 'sky' | 'slate';
@@ -53,6 +54,7 @@ export interface AtlasMetricCardProps {
 
 export function AtlasMetricCard({
   label,
+  labelAction,
   value,
   subtext,
   accent,
@@ -74,9 +76,10 @@ export function AtlasMetricCard({
         accent ? accentClasses[accent] : ''
       } ${onClick ? 'cursor-pointer hover:border-slate-300' : ''}`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-slate-600">
-          {label}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-slate-600 inline-flex items-center gap-1">
+          <span>{label}</span>
+          {labelAction}
         </span>
         {icon && <span className="text-slate-500">{icon}</span>}
       </div>

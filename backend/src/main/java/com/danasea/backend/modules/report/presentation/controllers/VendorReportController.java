@@ -3,6 +3,8 @@ package com.danasea.backend.modules.report.presentation.controllers;
 import com.danasea.backend.modules.report.application.usecases.ExportReportCsvUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetBookingReportUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetRevenueReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorBreakdownReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorCashflowLedgerUseCase;
 import com.danasea.backend.modules.report.domain.enums.GroupByPeriod;
 import com.danasea.backend.modules.report.domain.enums.ReportType;
 import com.danasea.backend.modules.report.domain.models.BookingReportItem;
@@ -10,6 +12,8 @@ import com.danasea.backend.modules.report.domain.models.RevenueReportItem;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.report.presentation.dtos.BookingReportResponse;
 import com.danasea.backend.modules.report.presentation.dtos.RevenueReportResponse;
+import com.danasea.backend.modules.report.presentation.dtos.VendorBreakdownResponse;
+import com.danasea.backend.modules.report.presentation.dtos.VendorCashflowResponse;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
@@ -40,6 +44,8 @@ public class VendorReportController {
     private final GetRevenueReportUseCase getRevenueReportUseCase;
     private final GetBookingReportUseCase getBookingReportUseCase;
     private final ExportReportCsvUseCase exportReportCsvUseCase;
+    private final GetVendorBreakdownReportUseCase getVendorBreakdownReportUseCase;
+    private final GetVendorCashflowLedgerUseCase getVendorCashflowLedgerUseCase;
     private final VendorInternalApi vendorInternalApi;
 
     @GetMapping("/revenue")
@@ -92,6 +98,26 @@ public class VendorReportController {
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"");
 
         return ResponseEntity.ok().headers(headers).body(csvBytes);
+    }
+
+    @GetMapping("/breakdown")
+    public ResponseEntity<VendorBreakdownResponse> getBreakdownReport(
+            @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        UUID vendorId = resolveCurrentVendorId();
+        TimeRange timeRange = TimeRange.of(from, to);
+        return ResponseEntity.ok(getVendorBreakdownReportUseCase.execute(vendorId, timeRange));
+    }
+
+    @GetMapping("/cashflow")
+    public ResponseEntity<VendorCashflowResponse> getCashflowLedger(
+            @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        UUID vendorId = resolveCurrentVendorId();
+        TimeRange timeRange = TimeRange.of(from, to);
+        return ResponseEntity.ok(getVendorCashflowLedgerUseCase.execute(vendorId, timeRange));
     }
 
     private UUID resolveCurrentVendorId() {

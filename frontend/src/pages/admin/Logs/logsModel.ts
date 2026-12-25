@@ -724,7 +724,7 @@ export function filterAuditLogs(
       }
     }
 
-    // Entity filter (case-insensitive and snake_case/PascalCase fallback for demo mode)
+    // Entity filter (case-insensitive and snake_case/PascalCase normalization)
     if (entityFilter !== 'ALL') {
       const normLogEntity = log.entityType.replace(/_/g, '').toUpperCase();
       const normFilterEntity = entityFilter.replace(/_/g, '').toUpperCase();

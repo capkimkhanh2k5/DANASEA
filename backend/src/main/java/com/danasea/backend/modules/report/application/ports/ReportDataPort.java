@@ -70,4 +70,44 @@ public interface ReportDataPort {
      * Lấy danh sách Review đánh giá trong khoảng thời gian TimeRange (hỗ trợ lọc theo vendorId).
      */
     List<ReviewRecord> findReviews(TimeRange timeRange, UUID vendorId);
+
+    /** Lấy danh sách dịch vụ thuộc quyền quản lý của một Vendor. */
+    default List<ServiceRecord> findServicesByVendor(UUID vendorId) {
+        return List.of();
+    }
+
+    /** Lấy danh sách ServiceSlot theo tập hợp slot ID. */
+    default List<ServiceSlotRecord> findServiceSlotsByIds(Collection<UUID> slotIds) {
+        return List.of();
+    }
+
+    /** Đếm số dịch vụ đang mở bán (PUBLISHED) toàn hệ thống. */
+    default long countActiveServices() {
+        return 0L;
+    }
+
+    /** Đếm số yêu cầu hoàn tiền đang chờ xử lý (PENDING) toàn hệ thống. */
+    default long countPendingRefunds() {
+        return 0L;
+    }
+
+    /** Lấy toàn bộ giao dịch thanh toán (mọi trạng thái) phát sinh trong khoảng thời gian. */
+    default List<PaymentRecord> findAllPayments(TimeRange timeRange) {
+        return List.of();
+    }
+
+    /** Đếm số booking giữ chỗ (hold) đã quá hạn thanh toán trong khoảng thời gian. */
+    default long countExpiredHolds(TimeRange timeRange) {
+        return 0L;
+    }
+
+    /** Đếm số hồ sơ rủi ro/kiểm duyệt AI đang chờ xử lý (NEEDS_REVIEW). */
+    default long countPendingAiRiskCases() {
+        return 0L;
+    }
+
+    /** Đếm số sub-order được điều phối đi sớm sang ca khác (actualSlotId != slotId). */
+    default long countEarlyDispatchedSubOrders(UUID vendorId, TimeRange timeRange) {
+        return 0L;
+    }
 }

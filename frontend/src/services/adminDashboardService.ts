@@ -4,6 +4,8 @@ import { formatDisplayCode } from '../utils/displayCode';
 import type {
   AdminDashboardResponse,
   AdminDashboardQueryParams,
+  AdminExportReportType,
+  AdminReportGroupBy,
   ReportQueryParams,
   RevenueReportResponse,
   BookingReportResponse,
@@ -119,10 +121,10 @@ export const adminDashboardService = {
 
   // GET /api/admin/reports/export - Tải file CSV báo cáo tài chính hoặc vận hành
   async exportReportCsv(params: {
-    type: 'revenue' | 'booking' | 'vendor';
+    type: AdminExportReportType;
     from: string;
     to: string;
-    groupBy?: string;
+    groupBy?: AdminReportGroupBy;
     vendorId?: string;
   }): Promise<Blob> {
     const queryParams: Record<string, string> = {

@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
   Clock,
@@ -13,7 +12,6 @@ import {
   Info,
   Copy,
 } from 'lucide-react';
-import { MOCK_ADMIN_DISPUTES } from '../../../data/adminMockData';
 import { adminDisputeService, getAdminDisputeError } from '../../../services/adminDisputeService';
 import { adminOrderService } from '../../../services/adminOrderService';
 import { adminVendorService } from '../../../services/adminVendorService';
@@ -33,8 +31,6 @@ import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   filterDisputes,
   calculateDisputeMetrics,
-  resolveDisputeWithRefund,
-  dismissDispute,
   DISPUTE_CATEGORY_LABELS,
   type DisputeExtended,
   type DisputeStatusFilter,
@@ -66,24 +62,16 @@ function formatDateTime(isoStr?: string | null): string {
 }
 
 export function Disputes() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
   // Data & Selection State
-  const [disputes, setDisputes] = useState<DisputeExtended[]>(() => demo ? MOCK_ADMIN_DISPUTES : []);
-  const [loading, setLoading] = useState(() => !demo);
+  const [disputes, setDisputes] = useState<DisputeExtended[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [selectedDisputeId, setSelectedDisputeId] = useState<string>(() => demo ? (MOCK_ADMIN_DISPUTES[0]?.id || '') : '');
+  const [selectedDisputeId, setSelectedDisputeId] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<DisputeStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Resolution Deliberation State
-  const [resolutionNote, setResolutionNote] = useState<string>(
-    demo
-      ? (MOCK_ADMIN_DISPUTES[0]?.resolutionNote ||
-        'Xác minh hiện trường: Nhà cung cấp chưa đảm bảo tiêu chuẩn trang bị an toàn mặt nước. Đề xuất hoàn 50% chi phí dịch vụ cho khách hàng.')
-      : ''
-  );
+  const [resolutionNote, setResolutionNote] = useState<string>('');
 
   // Modals State
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
@@ -94,8 +82,6 @@ export function Disputes() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     (async () => {
       try {
@@ -195,7 +181,7 @@ export function Disputes() {
     return () => {
       isMounted = false;
     };
-  }, [demo]);
+  }, []);
 
   // Metrics
   const metrics = useMemo(() => calculateDisputeMetrics(disputes), [disputes]);
@@ -233,23 +219,6 @@ export function Disputes() {
 
   const handleExecuteRefund = async () => {
     if (!selectedDispute) return;
-    if (demo) {
-      const { updatedList, targetDispute, refundAmount } = resolveDisputeWithRefund(
-        disputes,
-        selectedDispute.id,
-        refundPercentage,
-        resolutionNote,
-        'Admin DANASEA',
-        demo
-      );
-
-      setDisputes(updatedList);
-      setIsRefundModalOpen(false);
-      setNotice(
-        `Đã phát lệnh hoàn ${refundAmount.toLocaleString('vi-VN')} đ (${refundPercentage}%) cho du khách ${targetDispute?.customerName} (Mô phỏng SEPAY - Demo)`
-      );
-      return;
-    }
 
     try {
       await adminDisputeService.resolveDispute(selectedDispute.id, {
@@ -269,20 +238,6 @@ export function Disputes() {
 
   const handleDismissSubmit = async () => {
     if (!selectedDispute) return;
-    if (demo) {
-      const { updatedList, targetDispute } = dismissDispute(
-        disputes,
-        selectedDispute.id,
-        dismissReason,
-        'Admin DANASEA',
-        demo
-      );
-
-      setDisputes(updatedList);
-      setIsDismissModalOpen(false);
-      setNotice(`Đã bác bỏ khiếu nại #${targetDispute?.id} (Demo)`);
-      return;
-    }
 
     try {
       await adminDisputeService.resolveDispute(selectedDispute.id, {
@@ -754,7 +709,7 @@ export function Disputes() {
                         onClick={() => setIsRefundModalOpen(true)}
                       >
                         <RotateCcw size={15} aria-hidden="true" />
-                        Chấp thuận &amp; Hoàn tiền (Mô phỏng)
+                        Chấp thuận &amp; Hoàn tiền
                       </AdminButton>
                     </>
                   ) : (
@@ -785,8 +740,8 @@ export function Disputes() {
         open={isRefundModalOpen}
         onClose={() => setIsRefundModalOpen(false)}
         variant="modal"
-        title="Lệnh Hoàn Tiền Bảo Vệ Du Khách (Mô phỏng)"
-        description="Ghi nhận lệnh hoàn tiền bảo chứng về tài khoản khách hàng trong phiên kiểm thử."
+        title="Lệnh Hoàn Tiền Bảo Vệ Du Khách"
+        description="Ghi nhận lệnh hoàn tiền bảo chứng về tài khoản khách hàng theo phán quyết của Ban Quản trị."
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
             <AdminButton onClick={() => setIsRefundModalOpen(false)}>Hủy</AdminButton>
@@ -839,7 +794,7 @@ export function Disputes() {
           </div>
 
           <div style={{ fontSize: 11, color: 'var(--admin-muted, #737373)', fontStyle: 'italic' }}>
-            * Lưu ý: Thao tác chỉ mô phỏng trong phiên Demo. Hệ thống không gọi cổng thanh toán thực tế.
+            * Lưu ý: Phán quyết hoàn tiền sẽ được ghi nhận trực tiếp vào hồ sơ tranh chấp trên hệ thống.
           </div>
         </div>
       </AdminDialog>

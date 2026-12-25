@@ -7,6 +7,10 @@ import {
   type BookingMetric,
   type RevenueMetric,
 } from '../dashboardModel.ts';
+import {
+  parseAdminDashboardOverview,
+  parseFlashSaleSummary,
+} from '../dashboardData.ts';
 
 describe('Admin Dashboard Calculations — Date Ranges & Zero State (Scenario 1 & 3)', () => {
   test('getDateRange(7) generates exactly 7 days ending at target date', () => {
@@ -278,6 +282,281 @@ describe('Admin Dashboard Operations — Settlements & Payout Requests Aggregati
     );
     assert.equal(alertsState.kind, 'alerts');
     assert.equal(alertsState.countLabel, '1');
+  });
+
+  test('loads booking outcomes from /admin/reports/bookings (zero /admin/orders pagination loop) and reads extended adminTotals', async () => {
+    const { loadAdminDashboard } = await import('../dashboardData.ts');
+    let orderPaginationCalled = false;
+    const mockGet = async (path: string, config?: { params?: Record<string, string | number> }) => {
+      if (path === '/admin/orders' && config?.params?.sort === 'id,asc') {
+        orderPaginationCalled = true;
+      }
+      if (path === '/admin/reports/bookings') {
+        return {
+          data: {
+            items: [
+              { periodKey: '2026-11-08', totalOrders: 12, completedOrders: 7, cancelledOrders: 2, inProgressOrders: 3 },
+              { periodKey: '2026-11-09', totalOrders: 8, completedOrders: 6, cancelledOrders: 1 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/dashboard') {
+        return {
+          data: {
+            collectedCash: 15000000,
+            totalRefunds: 500000,
+            inProgressOrders: 4,
+            activeVendors: 11,
+            activeServices: 28,
+            pendingRefunds: 2,
+            vendorBadgeDistribution: { TOP_RATED: 3, VERIFIED: 5, NONE: 3 },
+            alerts: [
+              {
+                vendorId: 'v-over',
+                businessName: 'Overload Tour',
+                issueType: 'OVERLOADED',
+                severity: 'CRITICAL',
+                message: 'Quá tải 97%',
+                metricValue: 97,
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/revenue' || path === '/admin/reports/vendors') {
+        return { data: { items: [] } };
+      }
+      if (path === '/admin/services') {
+        return { data: [] };
+      }
+      return { data: { content: [], totalElements: 0 } };
+    };
+
+    const data = await loadAdminDashboard(mockGet as Parameters<typeof loadAdminDashboard>[0], { from: '2026-11-08', to: '2026-11-14' }, new AbortController().signal);
+    assert.equal(orderPaginationCalled, false);
+    assert.equal(data.bookings?.length, 2);
+    assert.equal(data.bookings?.[0].inProgressOrders, 3);
+    assert.equal(data.bookings?.[1].inProgressOrders, 1);
+    assert.equal(data.adminTotals?.activeVendors, 11);
+    assert.equal(data.adminTotals?.activeServices, 28);
+    assert.equal(data.adminTotals?.pendingRefunds, 2);
+    assert.equal(data.allAlerts?.length, 1);
+    assert.equal(data.badgeRiskAlerts?.length, 0);
+  });
+});
+
+describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi-Alert & Delta Comparison', () => {
+  test('getDateRange(90) generates exactly 90 inclusive calendar days', () => {
+    const fixedNow = new Date('2026-11-14T10:00:00+07:00');
+    const range = getDateRange(90, fixedNow);
+    assert.equal(range.to, '2026-11-14');
+    assert.equal(range.from, '2026-08-17');
+  });
+
+  test('workloadGroups exposes all 6 operational queues including pending refunds sorted by SLA urgency', async () => {
+    const { workloadGroups } = await import('../dashboardModel.ts');
+    assert.equal(workloadGroups.length, 6);
+    const keys = workloadGroups.map(g => g.key);
+    assert.ok(keys.includes('disputes'));
+    assert.ok(keys.includes('refunds'));
+    assert.ok(keys.includes('services'));
+    assert.ok(keys.includes('vendors'));
+    assert.ok(keys.includes('roleApplications'));
+    assert.ok(keys.includes('settlements'));
+    assert.equal(workloadGroups[0].priority, 1);
+    assert.equal(workloadGroups[1].priority, 1);
+  });
+
+  test('aggregateCancellationReasons maps RefundReason enums to Vietnamese and merges unknown counts sorted desc', async () => {
+    const { aggregateCancellationReasons } = await import('../dashboardModel.ts');
+    const reasons = aggregateCancellationReasons([
+      {
+        periodKey: '2026-11-08',
+        totalOrders: 20,
+        completedOrders: 10,
+        cancelledOrders: 10,
+        cancellationReasonBreakdown: {
+          WEATHER: 5,
+          VENDOR_FAULT: 2,
+          CUSTOMER_CANCEL: 1,
+        },
+      },
+      {
+        periodKey: '2026-11-09',
+        totalOrders: 10,
+        completedOrders: 6,
+        cancelledOrders: 4,
+        cancellationReasonBreakdown: {
+          WEATHER: 2,
+          DISPUTE: 1,
+        },
+      },
+    ]);
+
+    assert.equal(reasons.length, 5);
+    assert.equal(reasons[0].reasonCode, 'WEATHER');
+    assert.equal(reasons[0].count, 7);
+    assert.equal(reasons[0].sharePercent, 50);
+    assert.equal(reasons[0].label, 'Thời tiết xấu / Sóng lớn');
+    const unknownEntry = reasons.find(r => r.reasonCode === 'UNKNOWN');
+    assert.ok(unknownEntry);
+    assert.equal(unknownEntry.count, 3);
+  });
+
+  test('loadAdminDashboard fetches previousRevenue, cancellationReasons, all 3 alert types, and extended topVendors metrics', async () => {
+    const { loadAdminDashboard } = await import('../dashboardData.ts');
+    const { summarizeRevenueComparison } = await import('../dashboardModel.ts');
+
+    const mockGet = async (path: string, config?: { params?: Record<string, string | number> }) => {
+      if (path === '/admin/reports/revenue') {
+        if (config?.params?.from === '2026-11-01') {
+          return {
+            data: {
+              items: [
+                { periodKey: '2026-11-01', collectedCash: 5000000, gmv: 5000000, platformCommission: 500000, refunds: 200000 },
+              ],
+            },
+          };
+        }
+        return {
+          data: {
+            items: [
+              { periodKey: '2026-11-08', collectedCash: 8000000, gmv: 8000000, platformCommission: 800000, refunds: 100000 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/bookings') {
+        return {
+          data: {
+            items: [
+              {
+                periodKey: '2026-11-08',
+                totalOrders: 10,
+                completedOrders: 7,
+                cancelledOrders: 3,
+                cancellationReasonBreakdown: { WEATHER: 2, VENDOR_FAULT: 1 },
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/reports/vendors') {
+        return {
+          data: {
+            items: [
+              {
+                vendorId: 'v-1',
+                businessName: 'Danabeach Club',
+                badgeTier: 'TOP_RATED',
+                revenue: 8000000,
+                netPayout: 7200000,
+                totalOrders: 10,
+                completedOrders: 7,
+                cancelledOrders: 3,
+                cancellationRate: 30,
+                slotOccupancyRate: 96,
+                rating: 4.6,
+                ratingCount: 15,
+                severity: 'WARNING',
+                issues: ['HIGH_CANCELLATION', 'OVERLOADED', 'BADGE_AT_RISK'],
+              },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/dashboard') {
+        return {
+          data: {
+            collectedCash: 8000000,
+            totalRefunds: 100000,
+            inProgressOrders: 0,
+            activeVendors: 5,
+            activeServices: 18,
+            pendingRefunds: 1,
+            vendorBadgeDistribution: { TOP_RATED: 2, VERIFIED: 2, NONE: 1 },
+            alerts: [
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'HIGH_CANCELLATION', severity: 'CRITICAL', message: 'Hủy 30%', metricValue: 30 },
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'OVERLOADED', severity: 'WARNING', message: 'Lấp đầy 96%', metricValue: 96 },
+              { vendorId: 'v-1', businessName: 'Danabeach Club', issueType: 'BADGE_AT_RISK', severity: 'WARNING', message: 'Điểm 4.6', metricValue: 4.6 },
+            ],
+          },
+        };
+      }
+      if (path === '/admin/services') {
+        return { data: [] };
+      }
+      return { data: { content: [], totalElements: 0 } };
+    };
+
+    const data = await loadAdminDashboard(
+      mockGet as Parameters<typeof loadAdminDashboard>[0],
+      { from: '2026-11-08', to: '2026-11-14' },
+      new AbortController().signal,
+    );
+
+    assert.equal(data.previousRevenue?.length, 1);
+    const cmp = summarizeRevenueComparison(data.revenue ?? [], data.previousRevenue);
+    assert.equal(cmp.current.gmv, 8000000);
+    assert.equal(cmp.previous?.gmv, 5000000);
+    assert.equal(cmp.current.payout, 7100000);
+    assert.equal(cmp.previous?.payout, 4300000);
+
+    assert.equal(data.cancellationReasons?.length, 2);
+    assert.equal(data.cancellationReasons?.[0].reasonCode, 'WEATHER');
+    assert.equal(data.allAlerts?.length, 3);
+    assert.equal(data.badgeRiskAlerts?.length, 1);
+    assert.equal(data.topVendors?.[0].slotOccupancyRate, 96);
+    assert.equal(data.topVendors?.[0].cancellationRate, 30);
+    assert.equal(data.topVendors?.[0].severity, 'WARNING');
+  });
+
+  test('Phase 4 parses paymentTelemetry and flashSaleSummary cleanly from Admin APIs', () => {
+    const overview = parseAdminDashboardOverview({
+      collectedCash: 12_000_000,
+      totalRefunds: 500_000,
+      inProgressOrders: 4,
+      activeVendors: 6,
+      activeServices: 20,
+      pendingRefunds: 1,
+      paymentProviderCounts: { VNPAY: 12, PAYPAL: 4, MOMO: 4 },
+      paymentProviderAmounts: { VNPAY: 7_200_000, PAYPAL: 3_600_000, MOMO: 1_200_000 },
+      totalPaymentAttempts: 25,
+      failedPaymentCount: 5,
+      paymentFailureRate: 20.0,
+      expiredHoldCount: 6,
+      pendingRiskCasesCount: 3,
+      alerts: [],
+    });
+
+    assert.equal(overview.paymentTelemetry.totalAttempts, 25);
+    assert.equal(overview.paymentTelemetry.failedCount, 5);
+    assert.equal(overview.paymentTelemetry.failureRate, 20);
+    assert.equal(overview.paymentTelemetry.expiredHoldCount, 6);
+    assert.equal(overview.paymentTelemetry.pendingRiskCasesCount, 3);
+    assert.equal(overview.paymentTelemetry.providerBreakdown.length, 3);
+    assert.equal(overview.paymentTelemetry.providerBreakdown[0].provider, 'VNPAY');
+    assert.equal(overview.paymentTelemetry.providerBreakdown[0].sharePercent, 60);
+
+    const flashSummary = parseFlashSaleSummary([
+      {
+        flashSale: { status: 'ENABLED', quota: 100, budget: 5_000_000 },
+        usage: { consumedQuantity: 70, reservedQuantity: 10, consumedBudget: 3_500_000 },
+      },
+      {
+        flashSale: { status: 'DRAFT', quota: 50, budget: 2_000_000 },
+        usage: { consumedQuantity: 0, reservedQuantity: 0, consumedBudget: 0 },
+      },
+    ]);
+
+    assert.equal(flashSummary.activeCount, 1);
+    assert.equal(flashSummary.draftCount, 1);
+    assert.equal(flashSummary.activeQuota, 100);
+    assert.equal(flashSummary.consumedQuantity, 70);
+    assert.equal(flashSummary.reservedQuantity, 10);
+    assert.equal(flashSummary.sellThroughRate, 70);
+    assert.equal(flashSummary.budgetUtilizationRate, 70);
   });
 });
 

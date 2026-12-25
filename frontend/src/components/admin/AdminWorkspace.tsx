@@ -68,10 +68,6 @@ export function AdminFilterTabs({ label, value, items, onChange }: {
   </div>;
 }
 
-export function AdminPreviewBanner(_props: { demo: boolean; href: string }) {
-  return null;
-}
-
 export function AdminNotice({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
   return <div className="admin-notice" data-visible={Boolean(message)} role="status" aria-live="polite" aria-atomic="true">
     <CheckCircle2 size={18} aria-hidden="true" /><span>{message}</span>{message && <button type="button" onClick={onDismiss} aria-label="Đóng thông báo"><X size={16} /></button>}

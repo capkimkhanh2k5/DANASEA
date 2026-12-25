@@ -21,6 +21,19 @@ public final class DashboardMetrics {
     private final double cancellationRate;
     private final List<VendorDiagnosisAlert> alerts;
     private final Map<String, Long> vendorBadgeDistribution;
+    private final BigDecimal collectedCash;
+    private final BigDecimal totalRefunds;
+    private final long inProgressOrders;
+    private final long activeVendors;
+    private final long activeServices;
+    private final long pendingRefunds;
+    private Map<String, Long> paymentProviderCounts = java.util.Collections.emptyMap();
+    private Map<String, BigDecimal> paymentProviderAmounts = java.util.Collections.emptyMap();
+    private long totalPaymentAttempts;
+    private long failedPaymentCount;
+    private double paymentFailureRate;
+    private long expiredHoldCount;
+    private long pendingRiskCasesCount;
 
     public DashboardMetrics(
             BigDecimal totalRevenue,
@@ -53,6 +66,40 @@ public final class DashboardMetrics {
             double cancellationRate,
             List<VendorDiagnosisAlert> alerts,
             Map<String, Long> vendorBadgeDistribution) {
+        this(
+                totalRevenue,
+                netRevenue,
+                newOrders,
+                completedOrders,
+                cancelledOrders,
+                completionRate,
+                cancellationRate,
+                alerts,
+                vendorBadgeDistribution,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                Math.max(0L, newOrders - completedOrders - cancelledOrders),
+                0L,
+                0L,
+                0L);
+    }
+
+    public DashboardMetrics(
+            BigDecimal totalRevenue,
+            BigDecimal netRevenue,
+            long newOrders,
+            long completedOrders,
+            long cancelledOrders,
+            double completionRate,
+            double cancellationRate,
+            List<VendorDiagnosisAlert> alerts,
+            Map<String, Long> vendorBadgeDistribution,
+            BigDecimal collectedCash,
+            BigDecimal totalRefunds,
+            long inProgressOrders,
+            long activeVendors,
+            long activeServices,
+            long pendingRefunds) {
         this.totalRevenue = totalRevenue != null ? totalRevenue : BigDecimal.ZERO;
         this.netRevenue = netRevenue != null ? netRevenue : BigDecimal.ZERO;
         this.newOrders = newOrders;
@@ -68,6 +115,12 @@ public final class DashboardMetrics {
                 vendorBadgeDistribution != null
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(vendorBadgeDistribution))
                         : Collections.emptyMap();
+        this.collectedCash = collectedCash != null ? collectedCash : BigDecimal.ZERO;
+        this.totalRefunds = totalRefunds != null ? totalRefunds : BigDecimal.ZERO;
+        this.inProgressOrders = Math.max(0L, inProgressOrders);
+        this.activeVendors = Math.max(0L, activeVendors);
+        this.activeServices = Math.max(0L, activeServices);
+        this.pendingRefunds = Math.max(0L, pendingRefunds);
     }
 
     /** Tạo DashboardMetrics với tính toán tỷ lệ tự động và an toàn (tránh chia cho 0). */
@@ -163,8 +216,109 @@ public final class DashboardMetrics {
         return alerts;
     }
 
+    public DashboardMetrics withPlatformTotals(
+            BigDecimal collectedCash,
+            BigDecimal totalRefunds,
+            long inProgressOrders,
+            long activeVendors,
+            long activeServices,
+            long pendingRefunds) {
+        return new DashboardMetrics(
+                totalRevenue,
+                netRevenue,
+                newOrders,
+                completedOrders,
+                cancelledOrders,
+                completionRate,
+                cancellationRate,
+                alerts,
+                vendorBadgeDistribution,
+                collectedCash,
+                totalRefunds,
+                inProgressOrders,
+                activeVendors,
+                activeServices,
+                pendingRefunds);
+    }
+
+    public DashboardMetrics withDomainTelemetry(
+            Map<String, Long> paymentProviderCounts,
+            Map<String, BigDecimal> paymentProviderAmounts,
+            long totalPaymentAttempts,
+            long failedPaymentCount,
+            double paymentFailureRate,
+            long expiredHoldCount,
+            long pendingRiskCasesCount) {
+        this.paymentProviderCounts =
+                paymentProviderCounts == null
+                        ? java.util.Collections.emptyMap()
+                        : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(paymentProviderCounts));
+        this.paymentProviderAmounts =
+                paymentProviderAmounts == null
+                        ? java.util.Collections.emptyMap()
+                        : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(paymentProviderAmounts));
+        this.totalPaymentAttempts = Math.max(0L, totalPaymentAttempts);
+        this.failedPaymentCount = Math.max(0L, failedPaymentCount);
+        this.paymentFailureRate = Math.max(0.0, Math.min(100.0, paymentFailureRate));
+        this.expiredHoldCount = Math.max(0L, expiredHoldCount);
+        this.pendingRiskCasesCount = Math.max(0L, pendingRiskCasesCount);
+        return this;
+    }
+
+    public Map<String, Long> getPaymentProviderCounts() {
+        return paymentProviderCounts;
+    }
+
+    public Map<String, BigDecimal> getPaymentProviderAmounts() {
+        return paymentProviderAmounts;
+    }
+
+    public long getTotalPaymentAttempts() {
+        return totalPaymentAttempts;
+    }
+
+    public long getFailedPaymentCount() {
+        return failedPaymentCount;
+    }
+
+    public double getPaymentFailureRate() {
+        return paymentFailureRate;
+    }
+
+    public long getExpiredHoldCount() {
+        return expiredHoldCount;
+    }
+
+    public long getPendingRiskCasesCount() {
+        return pendingRiskCasesCount;
+    }
+
     public Map<String, Long> getVendorBadgeDistribution() {
         return vendorBadgeDistribution;
+    }
+
+    public BigDecimal getCollectedCash() {
+        return collectedCash;
+    }
+
+    public BigDecimal getTotalRefunds() {
+        return totalRefunds;
+    }
+
+    public long getInProgressOrders() {
+        return inProgressOrders;
+    }
+
+    public long getActiveVendors() {
+        return activeVendors;
+    }
+
+    public long getActiveServices() {
+        return activeServices;
+    }
+
+    public long getPendingRefunds() {
+        return pendingRefunds;
     }
 
     @Override

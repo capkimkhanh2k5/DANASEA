@@ -7,7 +7,6 @@ import {
   filterPromotions,
   isCompensationOrPersonalVoucher,
   parseOptionalMoneyAmount,
-  savePromotion,
   toVietnamDateString,
   toVietnamEndOfDayIso,
   toVietnamStartOfDayIso,
@@ -273,31 +272,6 @@ describe('promotionsModel — category scope, timezone +07:00 & limits', () => {
 
     assert.equal(parseOptionalMoneyAmount('  '), null);
     assert.equal(parseOptionalMoneyAmount('250000'), 250000);
-  });
-
-  test('savePromotion in demo mode preserves categoryId, +07:00 timestamps, and threshold values', () => {
-    const { updatedList, savedItem } = savePromotion(
-      [],
-      makeForm({
-        code: 'SANHO15',
-        targetScope: 'CATEGORY',
-        categoryId: 'cat-diving',
-        minOrderAmount: '400000',
-        maxDiscountAmount: '120000',
-        maxUsesPerUser: '2',
-        validFrom: '2026-12-25',
-        validTo: '2026-12-27',
-      }),
-      null,
-      true
-    );
-    assert.equal(updatedList.length, 1);
-    assert.equal(savedItem?.categoryId, 'cat-diving');
-    assert.equal(savedItem?.minOrderAmount, 400000);
-    assert.equal(savedItem?.maxDiscountAmount, 120000);
-    assert.equal(savedItem?.maxUsesPerUser, 2);
-    assert.equal(savedItem?.validFrom, '2026-12-25T00:00:00+07:00');
-    assert.equal(savedItem?.validTo, '2026-12-27T23:59:59+07:00');
   });
 });
 

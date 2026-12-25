@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Anchor, Compass, FileCheck, FileText, History, ShieldCheck, Waves, Wind } from 'lucide-react';
+import { Anchor, Compass, FileCheck, FileText, ShieldCheck, Waves, Wind } from 'lucide-react';
 import type { ServiceStatus } from '../../../types';
 import { AdminBadge } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminDisclosure, AdminNotice } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { AdminDocumentPreviewModal } from '../../../components/admin/AdminDocumentPreviewModal';
-import type { ServiceRecord, ServiceReviewEvent } from './serviceApprovalModel';
+import type { ServiceRecord } from './serviceApprovalModel';
 import { adminServiceApprovalService } from '../../../services/adminServiceApprovalService';
 import { resolveEntityDisplayCode } from '../../../utils/displayCode';
 import type { SafetyDocumentResponse } from '../../../types/adminServiceApproval';
@@ -50,14 +50,10 @@ export function ServiceStatusBadge({ status }: { status: ServiceStatus | string 
 
 export function ServiceDetail({
   service,
-  timeline,
-  demo,
   adminNote,
   onAdminNoteChange,
 }: {
   service: ServiceRecord;
-  timeline: ServiceReviewEvent[];
-  demo: boolean;
   adminNote: string;
   onAdminNoteChange: (note: string) => void;
 }) {
@@ -76,7 +72,7 @@ export function ServiceDetail({
   useEffect(() => {
     setSafetyDocs([]);
     setPreviewDoc(null);
-    if (demo || !service?.id) return;
+    if (!service?.id) return;
     let isMounted = true;
     setLoadingDocs(true);
     adminServiceApprovalService.getSafetyDocuments(service.id)
@@ -90,10 +86,10 @@ export function ServiceDetail({
         if (isMounted) setLoadingDocs(false);
       });
     return () => { isMounted = false; };
-  }, [service?.id, demo]);
+  }, [service?.id]);
 
   const handleRetrySafetyDocPreview = async () => {
-    if (isRetryingPreview || demo || !service?.id) return;
+    if (isRetryingPreview || !service?.id) return;
     setIsRetryingPreview(true);
     try {
       const freshDocs = await adminServiceApprovalService.getSafetyDocuments(service.id);
@@ -285,7 +281,7 @@ export function ServiceDetail({
             <p className="admin-detail-note">Đang tải danh sách chứng chỉ an toàn...</p>
           ) : safetyDocs.length === 0 ? (
             <p className="admin-detail-note">
-              {demo ? 'Dịch vụ mẫu – chưa liên kết tệp chứng nhận an toàn thực tế.' : 'Chưa có chứng từ an toàn nào được tải lên.'}
+              Chưa có chứng từ an toàn nào được tải lên.
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -347,7 +343,7 @@ export function ServiceDetail({
                               : docStatus === 'SUPERSEDED'
                                 ? { label: 'Đã thay thế', tone: 'neutral' as const }
                                 : { label: 'Chờ duyệt', tone: 'amber' as const };
-                      const canReviewDoc = (docStatus === 'PENDING' || docStatus === 'PENDING_REVIEW') && !demo;
+                      const canReviewDoc = docStatus === 'PENDING' || docStatus === 'PENDING_REVIEW';
                       return (
                         <>
                           <AdminBadge tone={badge.tone}>{badge.label}</AdminBadge>
@@ -498,52 +494,8 @@ export function ServiceDetail({
           />
         </label>
         <p className="admin-detail-note">
-          {demo ? 'Ghi chú này được lưu trong phiên xem thử demo hiện tại.' : 'Ghi chú rà soát nội bộ phục vụ biên bản thẩm định.'}
+          Ghi chú rà soát nội bộ phục vụ biên bản thẩm định.
         </p>
-      </section>
-
-      {/* 8. Local Session Timeline */}
-      <section className="admin-detail-section" aria-labelledby="service-timeline-heading">
-        <div className="admin-services-section-heading">
-          <h4 id="service-timeline-heading">
-            <History size={18} aria-hidden="true" />
-            Lịch sử thao tác cục bộ
-          </h4>
-        </div>
-        <p className="admin-detail-note">
-          Chỉ ghi lại thao tác kiểm duyệt trong phiên làm việc này. Dữ liệu sẽ khôi phục khi tải lại trang.
-        </p>
-        {timeline.length === 0 ? (
-          <p className="admin-services-timeline-empty">
-            Chưa có thao tác trong phiên. Chọn phê duyệt, tạm ngưng hoặc từ chối để thử nghiệm quy trình.
-          </p>
-        ) : (
-          <ol className="admin-timeline">
-            {[...timeline].reverse().map((event, index) => (
-              <li key={`${event.at}-${index}`}>
-                <div>
-                  <strong>
-                    {event.kind === 'approve'
-                      ? 'Phê duyệt xuất bản (demo)'
-                      : event.kind === 'pause'
-                      ? 'Tạm ngưng mở bán (demo)'
-                      : 'Từ chối duyệt (demo)'}
-                  </strong>
-                  <time dateTime={event.at}>{formatDateTime(event.at)}</time>
-                </div>
-                <span>
-                  Admin xem thử · Trạng thái trước: <em>{event.previousStatus}</em>
-                </span>
-                {event.reason && (
-                  <p className="admin-services-timeline-reason">
-                    <strong>Lý do từ chối:</strong> {event.reason}
-                  </p>
-                )}
-                {event.note && <p>{event.note}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
       </section>
 
       <AdminDocumentPreviewModal

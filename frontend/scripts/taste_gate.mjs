@@ -179,7 +179,6 @@ const SLOP_RULES = [
     id: 'emoji-icons',
     name: 'Emoji used as bullet or icon instead of SVG (tells.md §1, craft-floor.md)',
     regex: /(?:>|'|"|`)[^<]*[🔥🚀✨⭐🎉⛵🏖️🎯💡🧭🛡️]/,
-    ignoreIn: [/adminMockData/i],
   },
 
   // Category 2: Tells Wave 2 (tells.md §2, distill.md)
@@ -187,7 +186,7 @@ const SLOP_RULES = [
     id: 'redundant-sync-status',
     name: 'Redundant sync / decorative verification badge (tells.md §2, distill.md)',
     regex: /(Đã đồng bộ|Đã xác thực tài khoản|Cảng vụ trực tuyến|Hệ thống trực tuyến|●\s*Đã duyệt|●\s*Đã xác minh|●\s*live)/i,
-    ignoreIn: [/Auth/i, /adminMockData/i],
+    ignoreIn: [/Auth/i],
   },
   {
     id: 'fake-status-dot',
@@ -203,7 +202,7 @@ const SLOP_RULES = [
     id: 'decorative-trust-chips',
     name: 'Decorative trust / certification badge chips with colored icons (tells.md §1, distill.md, quieter.md)',
     regex: /(?:Bảo hiểm Bảo Việt \d+M|Chuẩn cứu sinh SOLAS|Hiệp hội Du lịch ĐN|Bao Viet \d+M Insurance|SOLAS Rescue Standard)/i,
-    ignoreIn: [/LegalPolicyPage/i, /adminMockData/i],
+    ignoreIn: [/LegalPolicyPage/i],
   },
 
   // Category 3: Tells Wave 3 (tells.md §3)

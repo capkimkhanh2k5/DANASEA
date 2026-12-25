@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Check,
   ChevronDown,
@@ -12,7 +11,6 @@ import {
   Shield,
   X,
 } from 'lucide-react';
-import { MOCK_ADMIN_AUDIT_LOGS } from '../../../data/adminMockData';
 import { adminAuditLogService, getAdminAuditLogError } from '../../../services/adminAuditLogService';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import {
@@ -23,7 +21,6 @@ import {
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
   ENTITY_LABELS,
-  filterAuditLogs,
   formatDateTimeVN,
   getActionMeta,
   getLogEntityDisplayPrefix,
@@ -105,12 +102,9 @@ const PLANNED_ENTITIES: { value: LogEntityFilter; label: string }[] = [
 ];
 
 export function Logs() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
   // State
-  const [logs, setLogs] = useState<AdminAuditLogItem[]>(() => demo ? MOCK_ADMIN_AUDIT_LOGS : []);
-  const [loading, setLoading] = useState(() => !demo);
+  const [logs, setLogs] = useState<AdminAuditLogItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -120,11 +114,10 @@ export function Logs() {
   const [showTechnicalJson, setShowTechnicalJson] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [previewState, setPreviewState] = useState<'normal' | 'loading' | 'error' | 'empty'>('normal');
   const PAGE_SIZE = 8;
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(() => demo ? Math.max(1, Math.ceil(MOCK_ADMIN_AUDIT_LOGS.length / PAGE_SIZE)) : 1);
-  const [totalElements, setTotalElements] = useState(() => demo ? MOCK_ADMIN_AUDIT_LOGS.length : 0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Debounce search input (350ms) to prevent request flooding
@@ -152,10 +145,6 @@ export function Logs() {
   };
 
   useEffect(() => {
-    if (demo) {
-      return;
-    }
-
     const abortController = new AbortController();
     setLoading(true);
     setErrorMessage(null);
@@ -197,7 +186,7 @@ export function Logs() {
     return () => {
       abortController.abort();
     };
-  }, [demo, currentPage, debouncedSearch, selectedAction, selectedEntity, refreshKey]);
+  }, [currentPage, debouncedSearch, selectedAction, selectedEntity, refreshKey]);
 
   // Action options categorized into active Backend actions and planned actions
   const activeActionOptions = useMemo(() => {
@@ -249,28 +238,14 @@ export function Logs() {
     return [...PLANNED_ENTITIES].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
   }, []);
 
-  // Filtered data (Demo mode filters in-memory; live mode uses server-side filtered logs)
-  const filteredLogs = useMemo(() => {
-    if (demo) {
-      return filterAuditLogs(logs, search, selectedAction, selectedEntity);
-    }
-    return logs;
-  }, [demo, logs, search, selectedAction, selectedEntity]);
-
-  const calculatedTotalPages = demo
-    ? (Math.ceil(filteredLogs.length / PAGE_SIZE) || 1)
-    : Math.max(1, totalPages);
+  const filteredLogs = logs;
+  const calculatedTotalPages = Math.max(1, totalPages);
   const activePage = Math.min(Math.max(1, currentPage), calculatedTotalPages);
-
-  const paginatedLogs = useMemo(() => {
-    if (!demo) return filteredLogs;
-    const start = (activePage - 1) * PAGE_SIZE;
-    return filteredLogs.slice(start, start + PAGE_SIZE);
-  }, [demo, filteredLogs, activePage]);
+  const paginatedLogs = filteredLogs;
 
   // Transparent statistics: Global total vs. page-level operational indicators
   const stats = useMemo(() => {
-    const totalStored = demo ? filteredLogs.length : totalElements;
+    const totalStored = totalElements;
     const pageApprovals = logs.filter(l =>
       l.action.includes('APPROVE') ||
       l.action.includes('VERIFY') ||
@@ -284,7 +259,7 @@ export function Logs() {
       l.action.includes('FAILED')
     ).length;
     return { totalStored, pageApprovals, pageResolutions };
-  }, [demo, filteredLogs.length, totalElements, logs]);
+  }, [totalElements, logs]);
 
   // Reset all filters
   const handleResetFilters = () => {
@@ -298,10 +273,6 @@ export function Logs() {
 
   // Real data refresh handler
   const handleRefresh = () => {
-    if (demo) {
-      setNotice('Đã làm mới dữ liệu nhật ký kiểm toán (Demo).');
-      return;
-    }
     setLoading(true);
     setErrorMessage(null);
     setRefreshKey(k => k + 1);
@@ -341,49 +312,7 @@ export function Logs() {
 
   return (
     <main className="admin-workspace-page" aria-label="Trang nhật ký kiểm toán hệ thống">
-      {/* Demo State Controller (Dev only) */}
-      {demo && (
-        <div className="admin-demo-controls-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, fontSize: 12 }}>
-          <label htmlFor="logs-preview-select" style={{ color: 'var(--admin-muted)', fontWeight: 500 }}>
-            Mô phỏng trạng thái trang:
-          </label>
-          <select
-            id="logs-preview-select"
-            aria-label="Mô phỏng trạng thái trang"
-            value={previewState}
-            onChange={e => setPreviewState(e.target.value as 'normal' | 'loading' | 'error' | 'empty')}
-            className="admin-field"
-            style={{ minHeight: 32, width: 'auto', padding: '4px 10px', fontSize: 12 }}
-          >
-            <option value="normal">Bình thường ({logs.length} bản ghi)</option>
-            <option value="loading">Đang tải nhật ký</option>
-            <option value="error">Lỗi kết nối nhật ký</option>
-            <option value="empty">Nhật ký trống</option>
-          </select>
-        </div>
-      )}
-
-      {/* State Switcher */}
-      {previewState === 'loading' ? (
-        <AdminState kind="loading" title="Đang tải nhật ký kiểm toán hệ thống…" />
-      ) : previewState === 'error' ? (
-        <AdminState
-          kind="error"
-          title="Không thể tải nhật ký kiểm toán"
-          description="Đã xảy ra lỗi khi truy xuất bản ghi từ hệ thống lưu trữ kiểm toán. Vui lòng thử lại sau."
-          action={
-            <AdminButton variant="secondary" onClick={() => setPreviewState('normal')}>
-              Thử tải lại
-            </AdminButton>
-          }
-        />
-      ) : previewState === 'empty' ? (
-        <AdminState
-          kind="empty"
-          title="Chưa có bản ghi nhật ký nào"
-          description="Hệ thống chưa ghi nhận thao tác kiểm toán nào trong cơ sở dữ liệu."
-        />
-      ) : (
+      {(
         <div className="admin-logs-container">
           {/* Summary KPI Strip: Distinguishes between global DB total and current page indicators */}
           <section
@@ -653,7 +582,7 @@ export function Logs() {
               <AdminPagination
                 currentPage={activePage}
                 totalPages={calculatedTotalPages}
-                totalRecords={demo ? filteredLogs.length : totalElements}
+                totalRecords={totalElements}
                 pageSize={PAGE_SIZE}
                 recordLabel="bản ghi nhật ký"
                 onPageChange={setCurrentPage}

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { Eye, Search, RefreshCw, XCircle } from 'lucide-react';
 import { adminPartnerApplicationService, getAdminPartnerApplicationError } from '../../../services/adminPartnerApplicationService';
 import type { PartnerApplicationResponse, PartnerApplicationStatus, SpringPage } from '../../../types/partnerApplication';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
-import { filterApplications, formatDate, getStatusTone, getStatusLabel, MOCK_PARTNER_APPLICATIONS } from './roleApplicationsModel';
+import { formatDate, getStatusTone, getStatusLabel } from './roleApplicationsModel';
 import { RoleApplicationDetail } from './RoleApplicationDetail';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import './RoleApplications.css';
@@ -21,10 +20,6 @@ type ApplicationListResult = {
 );
 
 export function RoleApplications() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
-  const [demoApplications, setDemoApplications] = useState(MOCK_PARTNER_APPLICATIONS);
   const [result, setResult] = useState<ApplicationListResult>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -39,7 +34,6 @@ export function RoleApplications() {
   const requestKey = JSON.stringify([currentPage, status, query, refreshVersion]);
 
   useEffect(() => {
-    if (demo) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -71,28 +65,18 @@ export function RoleApplications() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [demo, currentPage, status, query, requestKey]);
+  }, [currentPage, status, query, requestKey]);
 
   const currentResult = result?.requestKey === requestKey ? result : undefined;
-  const loading = !demo && !currentResult;
-  const errorMessage = demo ? undefined : currentResult?.error;
-  const demoMatches = demo ? filterApplications(demoApplications, query, status) : [];
-  const totalRecords = demo ? demoMatches.length : currentResult?.page?.totalElements ?? 0;
-  const totalPages = demo ? Math.ceil(totalRecords / PAGE_SIZE) : currentResult?.page?.totalPages ?? 0;
+  const loading = !currentResult;
+  const errorMessage = currentResult?.error;
+  const totalRecords = currentResult?.page?.totalElements ?? 0;
+  const totalPages = currentResult?.page?.totalPages ?? 0;
   const activePage = Math.min(currentPage, Math.max(1, totalPages));
-  const pageStart = (activePage - 1) * PAGE_SIZE;
-  const paginated = demo ? demoMatches.slice(pageStart, pageStart + PAGE_SIZE) : currentResult?.page?.content ?? [];
-
-  const countDemoStatus = (value: PartnerApplicationStatus) =>
-    demo ? demoApplications.filter(app => app.status === value).length : undefined;
+  const paginated = currentResult?.page?.content ?? [];
 
   const fetchApplications = () => {
-    if (demo) {
-      setDemoApplications(MOCK_PARTNER_APPLICATIONS);
-      setNotice('Đã làm mới danh sách đơn mẫu trong phiên demo.');
-    } else {
-      setRefreshVersion(version => version + 1);
-    }
+    setRefreshVersion(version => version + 1);
   };
 
   const resetFilters = () => {
@@ -107,24 +91,6 @@ export function RoleApplications() {
   };
 
   const handleApprove = async (id: string) => {
-    if (demo) {
-      setDemoApplications(prev => prev.map(a => a.id === id ? {
-        ...a,
-        status: 'APPROVED' as const,
-        reviewedBy: 'Quản trị viên DANASEA',
-        reviewedAt: new Date().toISOString(),
-      } : a));
-      if (selectedApp?.id === id) {
-        setSelectedApp(prev => prev ? {
-          ...prev,
-          status: 'APPROVED' as const,
-          reviewedBy: 'Quản trị viên DANASEA',
-          reviewedAt: new Date().toISOString(),
-        } : null);
-      }
-      setNotice(`Đã phê duyệt thành công đơn đối tác (Bản demo). Tài khoản khách hàng đã được cấp quyền đối tác.`);
-      return;
-    }
     try {
       setIsSubmitting(true);
       const updated = await adminPartnerApplicationService.approveApplication(id);
@@ -141,26 +107,6 @@ export function RoleApplications() {
   };
 
   const handleReject = async (id: string, reason: string) => {
-    if (demo) {
-      setDemoApplications(prev => prev.map(a => a.id === id ? {
-        ...a,
-        status: 'REJECTED' as const,
-        rejectionReason: reason,
-        reviewedBy: 'Quản trị viên DANASEA',
-        reviewedAt: new Date().toISOString(),
-      } : a));
-      if (selectedApp?.id === id) {
-        setSelectedApp(prev => prev ? {
-          ...prev,
-          status: 'REJECTED' as const,
-          rejectionReason: reason,
-          reviewedBy: 'Quản trị viên DANASEA',
-          reviewedAt: new Date().toISOString(),
-        } : null);
-      }
-      setNotice(`Đã từ chối đơn đối tác với lý do rõ ràng (Bản demo).`);
-      return;
-    }
     try {
       setIsSubmitting(true);
       const updated = await adminPartnerApplicationService.rejectApplication(id, reason);
@@ -192,10 +138,10 @@ export function RoleApplications() {
             }
           }}
           items={[
-            { value: 'all', label: 'Tất cả', count: demo ? demoApplications.length : undefined },
-            { value: 'PENDING', label: 'Chờ duyệt', count: countDemoStatus('PENDING') },
-            { value: 'APPROVED', label: 'Đã duyệt', count: countDemoStatus('APPROVED') },
-            { value: 'REJECTED', label: 'Từ chối', count: countDemoStatus('REJECTED') },
+            { value: 'all', label: 'Tất cả' },
+            { value: 'PENDING', label: 'Chờ duyệt' },
+            { value: 'APPROVED', label: 'Đã duyệt' },
+            { value: 'REJECTED', label: 'Từ chối' },
           ]}
         />
 
@@ -324,7 +270,7 @@ export function RoleApplications() {
         )}
 
         <div className="admin-vendors-list-footer text-xs text-slate-500 text-center">
-          Hiển thị {paginated.length} đơn {demo ? 'mẫu (Demo Mode)' : 'từ hệ thống DANASEA'} · Chi tiết thẩm định mở trong ngăn riêng, giữ nguyên danh sách và bộ lọc.
+          Hiển thị {paginated.length} đơn từ hệ thống DANASEA · Chi tiết thẩm định mở trong ngăn riêng, giữ nguyên danh sách và bộ lọc.
         </div>
       </section>
 

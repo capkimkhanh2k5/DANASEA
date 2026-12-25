@@ -1,6 +1,5 @@
 import '../../OfferList.css';
 import React, { useEffect, useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Plus,
   Search,
@@ -16,7 +15,6 @@ import {
   ShieldAlert,
   Store,
 } from 'lucide-react';
-import { MOCK_ADMIN_PROMOTIONS } from '../../../data/adminMockData';
 import { adminDiscountCodeService, getAdminDiscountError } from '../../../services/adminDiscountCodeService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import { adminVendorService } from '../../../services/adminVendorService';
@@ -41,8 +39,6 @@ import {
   filterPromotions,
   isCompensationOrPersonalVoucher,
   validatePromotionForm,
-  savePromotion,
-  togglePromotionActive,
   promotionStatus,
   isPromotionDepleted,
   getVietnamTodayString,
@@ -110,14 +106,11 @@ const statusLabels = {
 };
 
 export function AdminPromotions() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
   // Data & Selection State
-  const [promotions, setPromotions] = useState<DiscountCode[]>(() => demo ? MOCK_ADMIN_PROMOTIONS : []);
+  const [promotions, setPromotions] = useState<DiscountCode[]>([]);
   const [categories, setCategories] = useState<AdminCategoryDto[]>([]);
   const [vendors, setVendors] = useState<AdminVendorResponse[]>([]);
-  const [loading, setLoading] = useState(() => !demo);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<PromotionStatusFilter>('all');
@@ -151,8 +144,6 @@ export function AdminPromotions() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) return;
-
     let isMounted = true;
     const controller = new AbortController();
 
@@ -179,7 +170,7 @@ export function AdminPromotions() {
       isMounted = false;
       controller.abort();
     };
-  }, [demo]);
+  }, []);
 
   const showNotice = (text: string) => {
     setNotice(text);
@@ -308,26 +299,6 @@ export function AdminPromotions() {
       return;
     }
 
-    if (demo) {
-      const { updatedList, savedItem } = savePromotion(
-        promotions,
-        formData,
-        editingPromo ? editingPromo.id : null,
-        demo
-      );
-
-      setPromotions(updatedList);
-      setIsDrawerOpen(false);
-      showNotice(
-        editingPromo
-          ? `Đã cập nhật mã ưu đãi ${savedItem?.code}`
-          : formData.targetScope === 'CATEGORY'
-            ? `Đã tạo thành công mã ưu đãi theo danh mục ${savedItem?.code}`
-            : `Đã tạo thành công mã ưu đãi toàn sàn ${savedItem?.code}`
-      );
-      return;
-    }
-
     const parsedMinOrder = parseOptionalMoneyAmount(formData.minOrderAmount);
     const parsedMaxCap =
       formData.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(formData.maxDiscountAmount) : null;
@@ -408,21 +379,6 @@ export function AdminPromotions() {
 
   const handleConfirmToggle = async () => {
     if (!pendingTogglePromo) return;
-
-    if (demo) {
-      const { updatedList, targetPromo, nextState } = togglePromotionActive(
-        promotions,
-        pendingTogglePromo.id,
-        demo
-      );
-
-      setPromotions(updatedList);
-      setPendingTogglePromo(null);
-      showNotice(
-        `Đã ${nextState ? 'kích hoạt' : 'tạm dừng'} mã ưu đãi ${targetPromo?.code}`
-      );
-      return;
-    }
 
     try {
       const nextActive = !pendingTogglePromo.isActive;

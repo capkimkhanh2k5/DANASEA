@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { adminNavigation } from './adminRoutes';
 
 interface AdminNavigationProps {
@@ -9,8 +9,6 @@ interface AdminNavigationProps {
 }
 
 export function AdminNavigation({ isExpanded, onNavigate }: AdminNavigationProps) {
-  const { search } = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(search).get('demo') === '1';
   const [hoveredTooltip, setHoveredTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
 
   useEffect(() => {
@@ -53,7 +51,7 @@ export function AdminNavigation({ isExpanded, onNavigate }: AdminNavigationProps
             {group.items.map((item) => (
               <NavLink
                 key={item.to}
-                to={`${item.to}${demo ? '?demo=1' : ''}`}
+                to={item.to}
                 end={item.to === '/admin'}
                 aria-label={item.label}
                 onMouseEnter={(e) => showItemTooltip(e.currentTarget, item.label)}

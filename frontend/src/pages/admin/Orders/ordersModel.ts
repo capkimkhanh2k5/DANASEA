@@ -130,9 +130,3 @@ export function getOrderStatusMeta(status: string): { label: string; tone: 'teal
   };
   return map[status] || { label: status, tone: 'neutral' };
 }
-
-export function simulateRefund(orders: SubOrder[], input: { demo: boolean; masterOrderId: string; subOrderId: string; reason: string }) {
-  const target = orders.find(order => order.id === input.subOrderId && order.masterOrderId === input.masterOrderId);
-  if (!input.demo || !input.reason.trim() || !target || target.status === 'REFUNDED') return orders;
-  return orders.map(order => order === target ? { ...order, status: 'REFUNDED' as const } : order);
-}

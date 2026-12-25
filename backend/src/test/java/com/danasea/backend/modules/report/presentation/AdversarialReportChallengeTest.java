@@ -17,6 +17,8 @@ import com.danasea.backend.modules.report.application.usecases.ExportReportCsvUs
 import com.danasea.backend.modules.report.application.usecases.GetAdminDashboardUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetBookingReportUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetRevenueReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorBreakdownReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorCashflowLedgerUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetVendorDashboardUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetVendorPerformanceReportUseCase;
 import com.danasea.backend.modules.report.domain.enums.GroupByPeriod;
@@ -81,6 +83,10 @@ class AdversarialReportChallengeTest {
     @Mock private GetVendorPerformanceReportUseCase getVendorPerformanceReportUseCase;
 
     @Mock private ExportReportCsvUseCase exportReportCsvUseCase;
+
+    @Mock private GetVendorBreakdownReportUseCase getVendorBreakdownReportUseCase;
+
+    @Mock private GetVendorCashflowLedgerUseCase getVendorCashflowLedgerUseCase;
 
     @Mock private GetAdminDashboardUseCase getAdminDashboardUseCase;
 

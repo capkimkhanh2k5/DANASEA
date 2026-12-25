@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Building2,
   CreditCard,
@@ -15,7 +14,6 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
-import { MOCK_ADMIN_PAYOUTS } from '../../../data/adminMockData';
 import { adminSettlementService, getAdminSettlementError } from '../../../services/adminSettlementService';
 import { adminVendorService } from '../../../services/adminVendorService';
 import { adminPayoutService } from '../../../services/adminPayoutService';
@@ -39,8 +37,6 @@ import {
   filterPayouts,
   calculatePayoutMetrics,
   formatDisplayCode,
-  approvePayout,
-  rejectPayout,
   exportPayoutsCsv,
   type PayoutExtended,
   type PayoutStatusFilter,
@@ -48,14 +44,11 @@ import {
 import './AdminPayouts.css';
 
 export function AdminPayouts() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
   // Data & Selection State
-  const [payouts, setPayouts] = useState<PayoutExtended[]>(() => demo ? MOCK_ADMIN_PAYOUTS : []);
-  const [loading, setLoading] = useState(() => !demo);
+  const [payouts, setPayouts] = useState<PayoutExtended[]>([]);
+  const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [selectedPayoutId, setSelectedPayoutId] = useState<string>(() => demo ? (MOCK_ADMIN_PAYOUTS[0]?.id || '') : '');
+  const [selectedPayoutId, setSelectedPayoutId] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<PayoutStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -80,7 +73,6 @@ export function AdminPayouts() {
 
   // Load Settlements and Vendors
   const loadSettlementsData = useCallback(() => {
-    if (demo) return;
     setLoading(true);
     setErrorMessage(null);
 
@@ -169,7 +161,7 @@ export function AdminPayouts() {
         setErrorMessage(msg);
         setLoading(false);
       });
-  }, [demo]);
+  }, []);
 
   useEffect(() => {
     loadSettlementsData();
@@ -183,7 +175,7 @@ export function AdminPayouts() {
 
   // Load Line Items for Selected Settlement
   useEffect(() => {
-    if (demo || !selectedPayoutId || !selectedSettlementId) {
+    if (!selectedPayoutId || !selectedSettlementId) {
       setSelectedDetail(null);
       return;
     }
@@ -213,7 +205,7 @@ export function AdminPayouts() {
     return () => {
       isMounted = false;
     };
-  }, [demo, selectedPayoutId, selectedSettlementId]);
+  }, [selectedPayoutId, selectedSettlementId]);
 
   // Metrics
   const metrics = useMemo(() => calculatePayoutMetrics(payouts), [payouts]);
@@ -246,22 +238,6 @@ export function AdminPayouts() {
   // Handlers
   const handleApproveDisbursement = async () => {
     if (!selectedPayout) return;
-    if (demo) {
-      const { updatedList, targetPayout } = approvePayout(
-        payouts,
-        selectedPayout.id,
-        bankRefCode,
-        'Admin DANASEA',
-        demo
-      );
-
-      setPayouts(updatedList);
-      setIsApproveModalOpen(false);
-      setNotice(
-        `Đã duyệt giải ngân ${targetPayout?.amount.toLocaleString('vi-VN')} đ cho đối tác ${targetPayout?.vendorName} (Mô phỏng Napas247)`
-      );
-      return;
-    }
 
     try {
       // 1. If status is REQUESTED, approve it
@@ -307,20 +283,6 @@ export function AdminPayouts() {
 
   const handleRejectPayoutSubmit = async () => {
     if (!selectedPayout) return;
-    if (demo) {
-      const { updatedList, targetPayout } = rejectPayout(
-        payouts,
-        selectedPayout.id,
-        rejectReason,
-        'Vũ Hải Đăng (Admin)',
-        demo
-      );
-
-      setPayouts(updatedList);
-      setIsRejectModalOpen(false);
-      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(targetPayout?.payoutCode || targetPayout?.id || '', 'PAYV')}`);
-      return;
-    }
 
     try {
       await adminPayoutService.rejectPayout(selectedPayout.id, rejectReason);
@@ -876,8 +838,8 @@ export function AdminPayouts() {
         open={isApproveModalOpen}
         onClose={() => setIsApproveModalOpen(false)}
         variant="modal"
-        title="Xác nhận phê duyệt giải ngân Napas247 (Demo)"
-        description="Thao tác này ghi nhận lệnh chuyển tiền chi trả cho đối tác trong phiên kiểm thử."
+        title="Xác nhận phê duyệt giải ngân Napas247"
+        description="Thao tác này ghi nhận lệnh chuyển tiền chi trả cho đối tác trên hệ thống."
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
             <AdminButton onClick={() => setIsApproveModalOpen(false)}>Hủy</AdminButton>

@@ -313,7 +313,7 @@
   cursor: not-allowed;
 }
 
-/* Demo/Empty Placeholder State */
+/* Empty Placeholder State */
 .admin-doc-viewer-empty {
   position: absolute;
   inset: 0;

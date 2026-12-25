@@ -28,12 +28,12 @@ const SLOP_CHECKS = [
   // 1. Tells Wave 1
   { name: 'violet-indigo-palette', regex: /(from|to|via)-(purple|violet|indigo)-\d+/, ignore: [/AtlasDesignSystem/] },
   { name: 'gradient-text', regex: /(bg-clip-text\s+text-transparent|text-transparent\s+bg-clip-text)/, ignore: [/AtlasDesignSystem/] },
-  { name: 'emoji-chrome', regex: /(?:>|'|"|`)[^<]*[🔥🚀✨⭐🎉⛵🏖️🎯💡🧭🛡️]/, ignore: [/adminMockData/, /mockData/, /AtlasDesignSystem/, /flowLogger/, /MessagesPopup/, /Inbox/, /VendorMessages/] },
+  { name: 'emoji-chrome', regex: /(?:>|'|"|`)[^<]*[🔥🚀✨⭐🎉⛵🏖️🎯💡🧭🛡️]/, ignore: [/mockData/, /AtlasDesignSystem/, /flowLogger/, /MessagesPopup/, /Inbox/, /VendorMessages/] },
 
   // 2. Tells Wave 2
-  { name: 'redundant-sync-status', regex: /(Đã đồng bộ|Đã xác thực tài khoản|Cảng vụ trực tuyến|Hệ thống trực tuyến|●\s*Đã duyệt|●\s*Đã xác minh|●\s*live)/i, ignore: [/Auth/, /adminMockData/] },
+  { name: 'redundant-sync-status', regex: /(Đã đồng bộ|Đã xác thực tài khoản|Cảng vụ trực tuyến|Hệ thống trực tuyến|●\s*Đã duyệt|●\s*Đã xác minh|●\s*live)/i, ignore: [/Auth/] },
   { name: 'fake-status-dot', regex: /bg-(emerald|green)-500[^"'\n]*rounded-full[^"'\n]*animate-pulse/ },
-  { name: 'decorative-trust-chips', regex: /(?:Bảo hiểm Bảo Việt \d+M|Chuẩn cứu sinh SOLAS|Hiệp hội Du lịch ĐN|Bao Viet \d+M Insurance|SOLAS Rescue Standard)/i, ignore: [/LegalPolicyPage/, /adminMockData/] },
+  { name: 'decorative-trust-chips', regex: /(?:Bảo hiểm Bảo Việt \d+M|Chuẩn cứu sinh SOLAS|Hiệp hội Du lịch ĐN|Bao Viet \d+M Insurance|SOLAS Rescue Standard)/i, ignore: [/LegalPolicyPage/] },
 
   // 3. Tells Wave 3 & 4
   { name: 'performative-labels', regex: /(Field notes|Quietly trusted by|On our desks|Góc nhìn chuyên gia|Lời khuyên từ chuyên gia)/i },

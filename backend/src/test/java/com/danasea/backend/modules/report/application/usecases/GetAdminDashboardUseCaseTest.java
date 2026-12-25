@@ -14,6 +14,7 @@ import com.danasea.backend.modules.report.domain.enums.VendorIssueType;
 import com.danasea.backend.modules.report.domain.models.DashboardMetrics;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.report.domain.models.VendorDiagnosisAlert;
+import com.danasea.backend.modules.report.presentation.dtos.AdminDashboardResponse;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.modules.vendor.domain.models.VerificationStatus;
@@ -122,18 +123,29 @@ class GetAdminDashboardUseCaseTest {
         when(reportDataPort.findServiceSlots(eq(timeRange), eq(null)))
                 .thenReturn(Collections.emptyList());
         when(reportDataPort.findApprovedVendors()).thenReturn(Collections.emptyList());
+        when(reportDataPort.countActiveServices()).thenReturn(14L);
+        when(reportDataPort.countPendingRefunds()).thenReturn(3L);
 
         DashboardMetrics metrics = useCase.execute(timeRange, null);
+        AdminDashboardResponse response = AdminDashboardResponse.from(metrics);
 
         // GMV = 1M + 2M + 500k = 3.5M
         assertThat(metrics.getTotalRevenue()).isEqualByComparingTo("3500000");
         // Net revenue sàn = Platform commission (100k + 200k = 300k)
         assertThat(metrics.getNetRevenue()).isEqualByComparingTo("300000");
+        assertThat(metrics.getCollectedCash()).isEqualByComparingTo("3500000");
+        assertThat(metrics.getTotalRefunds()).isEqualByComparingTo("0");
         assertThat(metrics.getNewOrders()).isEqualTo(3);
         assertThat(metrics.getCompletedOrders()).isEqualTo(2);
         assertThat(metrics.getCancelledOrders()).isEqualTo(1);
+        assertThat(metrics.getInProgressOrders()).isEqualTo(0);
+        assertThat(metrics.getActiveServices()).isEqualTo(14L);
+        assertThat(metrics.getPendingRefunds()).isEqualTo(3L);
         assertThat(metrics.getCompletionRate()).isEqualTo(66.67);
         assertThat(metrics.getCancellationRate()).isEqualTo(33.33);
+        assertThat(response.getCollectedCash()).isEqualByComparingTo("3500000");
+        assertThat(response.getActiveServices()).isEqualTo(14L);
+        assertThat(response.getPendingRefunds()).isEqualTo(3L);
     }
 
     @Test
@@ -287,5 +299,93 @@ class GetAdminDashboardUseCaseTest {
         assertThat(metrics.getCompletionRate()).isEqualTo(0.0);
         assertThat(metrics.getCancellationRate()).isEqualTo(0.0);
         assertThat(metrics.getAlerts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Tổng hợp payment telemetry (VNPay/PayPal), hold hết hạn và AI risk queue")
+    void shouldAggregatePaymentGatewayTelemetryHoldsAndRiskCases() {
+        OffsetDateTime dt = LocalDate.of(2026, 10, 5).atTime(10, 0).atZone(zone).toOffsetDateTime();
+        when(reportDataPort.findSubOrders(eq(timeRange), any())).thenReturn(Collections.emptyList());
+        ReportFinancialTestFixtures.paidOrders(reportDataPort, Collections.emptyList());
+        Mockito.lenient()
+                .when(reportDataPort.findRefunds(eq(timeRange), any()))
+                .thenReturn(Collections.emptyList());
+        Mockito.lenient()
+                .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                .thenReturn(Collections.emptyList());
+        when(reportDataPort.findServiceSlots(eq(timeRange), any()))
+                .thenReturn(Collections.emptyList());
+        when(reportDataPort.findApprovedVendors()).thenReturn(Collections.emptyList());
+
+        when(reportDataPort.findAllPayments(eq(timeRange)))
+                .thenReturn(
+                        List.of(
+                                new com.danasea.backend.modules.report.application.ports
+                                        .PaymentRecord(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        BigDecimal.valueOf(1_500_000),
+                                        com.danasea.backend.modules.order.domain.models.PaymentStatus
+                                                .SUCCESS,
+                                        com.danasea.backend.modules.order.domain.models
+                                                .PaymentProvider.VNPAY,
+                                        dt,
+                                        dt,
+                                        dt),
+                                new com.danasea.backend.modules.report.application.ports
+                                        .PaymentRecord(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        BigDecimal.valueOf(2_500_000),
+                                        com.danasea.backend.modules.order.domain.models.PaymentStatus
+                                                .SUCCESS,
+                                        com.danasea.backend.modules.order.domain.models
+                                                .PaymentProvider.PAYPAL,
+                                        dt,
+                                        dt,
+                                        dt),
+                                new com.danasea.backend.modules.report.application.ports
+                                        .PaymentRecord(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        BigDecimal.valueOf(500_000),
+                                        com.danasea.backend.modules.order.domain.models.PaymentStatus
+                                                .FAILED,
+                                        com.danasea.backend.modules.order.domain.models
+                                                .PaymentProvider.VNPAY,
+                                        dt,
+                                        dt,
+                                        null),
+                                new com.danasea.backend.modules.report.application.ports
+                                        .PaymentRecord(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        BigDecimal.valueOf(800_000),
+                                        com.danasea.backend.modules.order.domain.models.PaymentStatus
+                                                .SUCCESS,
+                                        com.danasea.backend.modules.order.domain.models
+                                                .PaymentProvider.MOMO,
+                                        dt,
+                                        dt,
+                                        dt)));
+        when(reportDataPort.countExpiredHolds(eq(timeRange))).thenReturn(7L);
+        when(reportDataPort.countPendingAiRiskCases()).thenReturn(4L);
+
+        DashboardMetrics metrics = useCase.execute(timeRange, null);
+        AdminDashboardResponse response = AdminDashboardResponse.from(metrics);
+
+        assertThat(response.getTotalPaymentAttempts()).isEqualTo(4L);
+        assertThat(response.getFailedPaymentCount()).isEqualTo(1L);
+        assertThat(response.getPaymentFailureRate()).isEqualTo(25.0);
+        assertThat(response.getPaymentProviderAmounts())
+                .containsEntry("PAYPAL", BigDecimal.valueOf(2_500_000))
+                .containsEntry("VNPAY", BigDecimal.valueOf(1_500_000))
+                .containsEntry("MOMO", BigDecimal.valueOf(800_000));
+        assertThat(response.getPaymentProviderCounts())
+                .containsEntry("PAYPAL", 1L)
+                .containsEntry("VNPAY", 1L)
+                .containsEntry("MOMO", 1L);
+        assertThat(response.getExpiredHoldCount()).isEqualTo(7L);
+        assertThat(response.getPendingRiskCasesCount()).isEqualTo(4L);
     }
 }

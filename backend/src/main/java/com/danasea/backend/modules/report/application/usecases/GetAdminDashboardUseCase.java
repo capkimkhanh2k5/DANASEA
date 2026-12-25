@@ -236,14 +236,90 @@ public class GetAdminDashboardUseCase {
             }
         }
 
+        BigDecimal collectedCash =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::cash)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalRefunds =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::refunds)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long inProgressOrders = Math.max(0L, newOrders - completedOrders - cancelledOrders);
+        long activeVendors =
+                vendorId == null ? vendors.size() : (vendorMap.containsKey(vendorId) ? 1L : 0L);
+        long activeServices = reportDataPort.countActiveServices();
+        long pendingRefunds = reportDataPort.countPendingRefunds();
+
+        List<com.danasea.backend.modules.report.application.ports.PaymentRecord> allPayments =
+                reportDataPort.findAllPayments(timeRange);
+        if (allPayments == null) {
+            allPayments = List.of();
+        }
+        Map<String, Long> rawProviderCounts = new LinkedHashMap<>();
+        Map<String, BigDecimal> rawProviderAmounts = new LinkedHashMap<>();
+        long totalPaymentAttempts = allPayments.size();
+        long failedPaymentCount = 0L;
+        for (var payment : allPayments) {
+            if (payment == null) {
+                continue;
+            }
+            if (payment.status()
+                    == com.danasea.backend.modules.order.domain.models.PaymentStatus.FAILED) {
+                failedPaymentCount++;
+            } else if (payment.status()
+                    == com.danasea.backend.modules.order.domain.models.PaymentStatus.SUCCESS) {
+                String provider =
+                        payment.provider() != null ? payment.provider().name() : "UNKNOWN";
+                rawProviderCounts.merge(provider, 1L, Long::sum);
+                BigDecimal amount =
+                        payment.amount() != null ? payment.amount() : BigDecimal.ZERO;
+                rawProviderAmounts.merge(provider, amount, BigDecimal::add);
+            }
+        }
+        Map<String, Long> paymentProviderCounts = new LinkedHashMap<>();
+        Map<String, BigDecimal> paymentProviderAmounts = new LinkedHashMap<>();
+        rawProviderAmounts.entrySet().stream()
+                .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
+                .forEach(
+                        entry -> {
+                            paymentProviderAmounts.put(entry.getKey(), entry.getValue());
+                            paymentProviderCounts.put(
+                                    entry.getKey(),
+                                    rawProviderCounts.getOrDefault(entry.getKey(), 0L));
+                        });
+        double paymentFailureRate =
+                totalPaymentAttempts == 0L
+                        ? 0.0
+                        : Math.min(
+                                100.0,
+                                Math.round((failedPaymentCount * 1000.0) / totalPaymentAttempts)
+                                        / 10.0);
+        long expiredHoldCount = reportDataPort.countExpiredHolds(timeRange);
+        long pendingRiskCasesCount = reportDataPort.countPendingAiRiskCases();
+
         return DashboardMetrics.of(
-                totalRevenue,
-                netRevenue,
-                newOrders,
-                completedOrders,
-                cancelledOrders,
-                alerts,
-                badgeDistribution);
+                        totalRevenue,
+                        netRevenue,
+                        newOrders,
+                        completedOrders,
+                        cancelledOrders,
+                        alerts,
+                        badgeDistribution)
+                .withPlatformTotals(
+                        collectedCash,
+                        totalRefunds,
+                        inProgressOrders,
+                        activeVendors,
+                        activeServices,
+                        pendingRefunds)
+                .withDomainTelemetry(
+                        paymentProviderCounts,
+                        paymentProviderAmounts,
+                        totalPaymentAttempts,
+                        failedPaymentCount,
+                        paymentFailureRate,
+                        expiredHoldCount,
+                        pendingRiskCasesCount);
     }
 
     public DashboardMetrics execute(TimeRange timeRange) {

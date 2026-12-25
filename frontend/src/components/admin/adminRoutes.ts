@@ -1,9 +1,10 @@
-import { Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Zap } from 'lucide-react';
+import { BarChart3, Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Zap } from 'lucide-react';
 
 export const adminNavigation = [
   {
     id: 'overview', label: 'Điều hành', icon: LayoutDashboard, items: [
       { to: '/admin', label: 'Tổng quan', pageTitle: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin/reports', label: 'Báo cáo chuyên sâu', pageTitle: 'Báo cáo phân tích hệ thống', icon: BarChart3 },
       { to: '/admin/copilot', label: 'Trợ lý DaNaBot', pageTitle: 'Trợ lý AI DaNaBot', icon: Sparkles },
     ]
   },

@@ -1,10 +1,15 @@
-import type { MOCK_ADMIN_PAYOUTS } from '../../../data/adminMockData';
-import type { BadgeTier, PayoutRequestStatus } from '../../../types';
+import type { BadgeTier, PayoutRequest } from '../../../types';
 import { formatDisplayCode } from '../../../utils/displayCode';
 
 export { formatDisplayCode };
 
-export type PayoutExtended = (typeof MOCK_ADMIN_PAYOUTS)[0] & {
+export type PayoutExtended = PayoutRequest & {
+  vendorName?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  periodText?: string;
+  totalOrdersCount?: number;
   payoutCode?: string | null;
   settlementCode?: string | null;
   bankReference?: string | null;
@@ -71,56 +76,6 @@ export function calculatePayoutMetrics(payouts: PayoutExtended[]) {
     totalPendingAmount,
     totalApprovedAmount,
     totalPaidAmount,
-  };
-}
-
-export function approvePayout(
-  payouts: PayoutExtended[],
-  id: string,
-  bankRef: string,
-  processedBy: string,
-  demo: boolean
-): { updatedList: PayoutExtended[]; targetPayout: PayoutExtended | null } {
-  const target = payouts.find(p => p.id === id);
-  if (!demo || !target) {
-    return { updatedList: payouts, targetPayout: null };
-  }
-
-  const updated: PayoutExtended = {
-    ...target,
-    status: 'PAID' as PayoutRequestStatus,
-    processedBy: processedBy || 'Ban Quản trị DANASEA',
-    processedAt: new Date().toISOString(),
-  };
-
-  return {
-    updatedList: payouts.map(p => (p.id === id ? updated : p)),
-    targetPayout: updated,
-  };
-}
-
-export function rejectPayout(
-  payouts: PayoutExtended[],
-  id: string,
-  reason: string,
-  processedBy: string,
-  demo: boolean
-): { updatedList: PayoutExtended[]; targetPayout: PayoutExtended | null } {
-  const target = payouts.find(p => p.id === id);
-  if (!demo || !target) {
-    return { updatedList: payouts, targetPayout: null };
-  }
-
-  const updated: PayoutExtended = {
-    ...target,
-    status: 'REJECTED' as PayoutRequestStatus,
-    processedBy: processedBy || 'Ban Quản trị DANASEA',
-    processedAt: new Date().toISOString(),
-  };
-
-  return {
-    updatedList: payouts.map(p => (p.id === id ? updated : p)),
-    targetPayout: updated,
   };
 }
 

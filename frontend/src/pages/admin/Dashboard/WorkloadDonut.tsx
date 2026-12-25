@@ -1,124 +1,56 @@
-import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock3 } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Clock3 } from 'lucide-react';
 import { AdminState } from '../../../components/admin/AdminUI';
 import { formatNumber, formatWorkloadPercent, type OperationCounts, workloadGroups } from './dashboardModel';
-
-type TooltipPlacement = 'left' | 'right' | 'top' | 'bottom';
 
 interface WorkloadDonutProps {
   counts?: OperationCounts;
   loading: boolean;
-  demo?: boolean;
 }
 
-export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutProps) {
+export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
   const navigate = useNavigate();
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  const [placement, setPlacement] = useState<TooltipPlacement>('left');
-  const cardRef = useRef<HTMLElement | null>(null);
-  const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
-  const href = (path: string) => `${path}${demo ? '?demo=1' : ''}`;
-
-  // Exactly 4 groups
-  const groups = workloadGroups.map(g => ({
-    ...g,
-    count: counts ? (counts[g.key] ?? 0) : 0,
-    isUnknown: !counts || counts[g.key] === null,
-  }));
+  const groups = workloadGroups
+    .map(g => {
+      const raw = counts ? counts[g.key] : null;
+      const isUnknown = raw === null || raw === undefined;
+      return {
+        ...g,
+        count: isUnknown ? 0 : raw,
+        isUnknown,
+      };
+    })
+    .sort((a, b) => {
+      if (a.count > 0 !== b.count > 0) return a.count > 0 ? -1 : 1;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return b.count - a.count;
+    });
 
   const totalCount = groups.reduce((sum, g) => sum + g.count, 0);
-  const anyUnknown = !counts || groups.some(g => g.isUnknown);
+  const unknownGroups = groups.filter(g => g.isUnknown);
+  const anyUnknown = !counts || unknownGroups.length > 0;
   const allZero = !anyUnknown && totalCount === 0;
-
-  // Donut SVG parameters - ~190px diameter
-  const cx = 95;
-  const cy = 95;
-  const radius = 68;
-  const strokeWidth = 24;
-  const circumference = 2 * Math.PI * radius;
-
-  const segments = groups.reduce<Array<(typeof groups)[number] & {
-    fraction: number;
-    strokeDasharray: string;
-    strokeDashoffset: number;
-    percent: string;
-  }>>((acc, g) => {
-    const fraction = totalCount > 0 ? g.count / totalCount : 0;
-    const offsetFraction = acc.reduce((sum, item) => sum + item.fraction, 0);
-    const strokeDasharray = `${fraction * circumference} ${circumference}`;
-    const strokeDashoffset = -offsetFraction * circumference;
-    const percent = formatWorkloadPercent(g.count, totalCount);
-
-    acc.push({
-      ...g,
-      fraction,
-      strokeDasharray,
-      strokeDashoffset,
-      percent,
-    });
-    return acc;
-  }, []);
-
-  const activeSegment = segments.find(s => s.key === hoveredKey);
-
-  useLayoutEffect(() => {
-    if (!hoveredKey) return;
-    const updatePlacement = () => {
-      const chartEl = chartContainerRef.current;
-      const tipEl = tooltipRef.current;
-      if (!chartEl || !tipEl) return;
-
-      const chartRect = chartEl.getBoundingClientRect();
-      const tipW = tipEl.offsetWidth || 180;
-      const tipH = tipEl.offsetHeight || 82;
-      const gap = 14;
-
-      const mainBounds = chartEl.closest('.admin-main, main')?.getBoundingClientRect();
-      const minLeft = mainBounds ? mainBounds.left + 8 : 8;
-      const maxRight = mainBounds ? Math.min(window.innerWidth - 8, mainBounds.right - 8) : window.innerWidth - 8;
-
-      // Priority 1: Left of Donut (never overlaps Donut, title, center count, or right-hand legend)
-      if (chartRect.left - tipW - gap >= minLeft) {
-        setPlacement('left');
-        return;
-      }
-
-      // Priority 2: Right of Donut only when legend stacks vertically below on <= 768px
-      const isStackedLegend = window.innerWidth <= 768;
-      if (isStackedLegend && chartRect.right + tipW + gap <= maxRight) {
-        setPlacement('right');
-        return;
-      }
-
-      // Priority 3: Above Donut only if clear of card header, otherwise safely below Donut outside the ring
-      const headerBottom = cardRef.current?.querySelector('.admin-dashboard-block-header')?.getBoundingClientRect().bottom ?? 0;
-      if (chartRect.top - tipH - gap >= headerBottom + 8) {
-        setPlacement('top');
-        return;
-      }
-
-      setPlacement('bottom');
-    };
-
-    updatePlacement();
-    window.addEventListener('resize', updatePlacement);
-    return () => window.removeEventListener('resize', updatePlacement);
-  }, [hoveredKey]);
-
-  const handleNavigate = (path: string) => {
-    navigate(href(path));
-  };
+  const maxItemCount = Math.max(1, ...groups.map(g => g.count));
 
   return (
-    <section ref={cardRef} className="admin-card admin-dashboard-workload-block" aria-label="Công việc chờ xử lý">
+    <section className="admin-card admin-dashboard-workload-block" aria-label="Hàng đợi công việc ưu tiên">
       <div className="admin-dashboard-block-header">
-        <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Clock3 size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} />
-          Công việc chờ xử lý
-        </h2>
+        <div>
+          <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Clock3 size={17} strokeWidth={2.2} style={{ color: '#0B5D6F' }} aria-hidden="true" />
+            Hàng đợi công việc ưu tiên
+          </h2>
+          <p className="admin-dashboard-block-sub">
+            6 hàng đợi vận hành sắp theo SLA xử lý · Nhấn để mở
+          </p>
+        </div>
+        {!loading && (
+          <div className="admin-queue-total-pill">
+            <strong>{anyUnknown ? `${formatNumber(totalCount)}+` : formatNumber(totalCount)}</strong>
+            <span>mục chờ</span>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -128,136 +60,70 @@ export function WorkloadDonut({ counts, loading, demo = false }: WorkloadDonutPr
           compact
           kind="empty"
           title="Không có công việc đang chờ"
-          description="Tất cả hồ sơ, dịch vụ, quyết toán và khiếu nại đã được xử lý xong."
+          description="Tất cả khiếu nại, hoàn tiền, dịch vụ, đối tác và quyết toán đã được xử lý xong."
         />
       ) : (
-        <div className="admin-donut-wrapper">
-          {/* SVG Donut Visual */}
-          <div ref={chartContainerRef} className="admin-donut-chart-container" onPointerLeave={() => setHoveredKey(null)}>
-            {activeSegment && (
-              <div
-                ref={tooltipRef}
-                className={`admin-donut-tooltip admin-donut-tooltip--${placement}`}
-                role="tooltip"
+        <div className="admin-priority-queue-list" role="list" aria-label="Chi tiết 6 nhóm công việc chờ xử lý">
+          {groups.map(item => {
+            const pct = formatWorkloadPercent(item.count, totalCount);
+            const barWidth = item.count > 0 ? Math.max(8, Math.round((item.count / maxItemCount) * 100)) : 0;
+            const slaTone =
+              item.priority === 1
+                ? 'admin-sla-pill--urgent'
+                : item.priority === 2
+                  ? 'admin-sla-pill--normal'
+                  : 'admin-sla-pill--routine';
+
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="listitem"
+                className="admin-priority-queue-row"
+                onClick={() => navigate(item.path)}
+                title={`${item.actionLabel} (${item.isUnknown ? 'Chưa xác định' : `${item.count} mục`})`}
               >
-                <span className="admin-donut-tooltip-title">{activeSegment.label}</span>
-                <div className="admin-donut-tooltip-metric">
-                  <strong>{formatNumber(activeSegment.count)} mục chờ</strong>
-                  <span className="admin-donut-tooltip-pct">{activeSegment.percent}%</span>
-                </div>
-                <small>{activeSegment.actionLabel}</small>
-              </div>
-            )}
-
-            <svg
-              className="admin-donut-svg"
-              viewBox="0 0 190 190"
-              role="img"
-              aria-label={`Biểu đồ tròn công việc chờ xử lý: tổng ${totalCount} mục`}
-            >
-              {/* Background circle track */}
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke="#F1F5F9"
-                strokeWidth={strokeWidth}
-              />
-
-              {/* Segments group rotated to start at top (12 o'clock) */}
-              <g transform={`rotate(-90 ${cx} ${cy})`}>
-                {segments.map(seg => {
-                  if (seg.count <= 0) return null;
-                  const isHovered = hoveredKey === seg.key;
-
-                  return (
-                    <circle
-                      key={seg.key}
-                      className="admin-donut-segment"
-                      cx={cx}
-                      cy={cy}
-                      r={radius}
-                      fill="none"
-                      stroke={seg.color}
-                      strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
-                      strokeDasharray={seg.strokeDasharray}
-                      strokeDashoffset={seg.strokeDashoffset}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`${seg.label}: ${seg.count} mục (${seg.percent}%). Nhấn Enter để mở.`}
-                      onMouseEnter={() => setHoveredKey(seg.key)}
-                      onFocus={() => setHoveredKey(seg.key)}
-                      onBlur={() => setHoveredKey(null)}
-                      onClick={() => handleNavigate(seg.path)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleNavigate(seg.path);
-                        }
-                      }}
-                      style={{
-                        cursor: 'pointer',
-                        transition: 'stroke-width 0.2s ease, opacity 0.2s ease',
-                        opacity: hoveredKey && !isHovered ? 0.65 : 1,
-                      }}
+                <div className="admin-priority-queue-top">
+                  <div className="admin-priority-queue-left">
+                    <span
+                      className="admin-legend-dot"
+                      style={{ backgroundColor: item.color }}
+                      aria-hidden="true"
                     />
-                  );
-                })}
-              </g>
-
-              {/* Center counter */}
-              <text
-                x={cx}
-                y={cy - 6}
-                textAnchor="middle"
-                className="admin-donut-center-value"
-                fontFamily="inherit"
-              >
-                {anyUnknown ? `${totalCount}+` : totalCount}
-              </text>
-              <text
-                x={cx}
-                y={cy + 15}
-                textAnchor="middle"
-                className="admin-donut-center-label"
-                fontFamily="inherit"
-              >
-                mục chờ
-              </text>
-            </svg>
-          </div>
-
-          {/* Interactive Legend List - Single Vertical Column (Right) */}
-          <div className="admin-donut-legend-column" role="list" aria-label="Chi tiết các nhóm công việc chờ xử lý">
-            {segments.map(seg => {
-              const isHovered = hoveredKey === seg.key;
-
-              return (
-                <button
-                  key={seg.key}
-                  type="button"
-                  role="listitem"
-                  className={`admin-donut-legend-row ${isHovered ? 'admin-donut-legend-row--active' : ''}`}
-                  onMouseEnter={() => setHoveredKey(seg.key)}
-                  onMouseLeave={() => setHoveredKey(null)}
-                  onClick={() => handleNavigate(seg.path)}
-                  title={`Đi đến module ${seg.label} (${seg.count} mục chờ)`}
-                >
-                  <div className="admin-donut-legend-row-left">
-                    <span className="admin-legend-dot" style={{ backgroundColor: seg.color }} aria-hidden="true" />
-                    <span className="admin-donut-legend-name">{seg.label}</span>
+                    <span className="admin-priority-queue-name">{item.label}</span>
+                    <span className={`admin-sla-pill ${slaTone}`}>{item.slaLabel}</span>
                   </div>
-                  <div className="admin-donut-legend-row-right">
-                    <strong className="admin-donut-legend-count">
-                      {seg.isUnknown ? '—' : `${formatNumber(seg.count)}`}
+                  <div className="admin-priority-queue-right">
+                    <strong className="admin-priority-queue-count">
+                      {item.isUnknown ? '—' : formatNumber(item.count)}
                     </strong>
-                    <span className="admin-donut-legend-percent">{seg.percent}%</span>
+                    <span className="admin-priority-queue-pct">
+                      {item.isUnknown ? 'Chưa rõ' : `${pct}%`}
+                    </span>
+                    <ArrowUpRight size={14} className="admin-priority-queue-arrow" aria-hidden="true" />
                   </div>
-                </button>
-              );
-            })}
-          </div>
+                </div>
+                <div className="admin-priority-bar-track" aria-hidden="true">
+                  <div
+                    className="admin-priority-bar-fill"
+                    style={{
+                      width: `${barWidth}%`,
+                      backgroundColor: item.color,
+                    }}
+                  />
+                </div>
+              </button>
+            );
+          })}
+
+          {anyUnknown && unknownGroups.length > 0 && (
+            <div className="admin-queue-unknown-note" role="status">
+              <AlertCircle size={13} aria-hidden="true" />
+              <span>
+                Chưa đọc được số lượng từ máy chủ: {unknownGroups.map(g => g.label).join(', ')}.
+              </span>
+            </div>
+          )}
         </div>
       )}
     </section>

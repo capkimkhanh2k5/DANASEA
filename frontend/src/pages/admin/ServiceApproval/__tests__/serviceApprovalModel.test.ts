@@ -1,11 +1,9 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyServiceDecision,
   excludeDraftServices,
   filterServices,
   type ServiceRecord,
-  type ServiceReviewState,
 } from '../serviceApprovalModel.ts';
 
 function makeService(
@@ -64,16 +62,5 @@ describe('serviceApprovalModel — DRAFT exclusion & filtering', () => {
     assert.equal(filterServices(sample, '', 'DRAFT', 'all').length, 0);
     assert.equal(filterServices(sample, '', 'all', 'cat-tour').length, 2);
     assert.equal(filterServices(sample, '', 'PENDING_APPROVAL', 'all').length, 1);
-  });
-
-  test('applyServiceDecision refuses to approve or reject DRAFT services in demo mode', () => {
-    const state: ServiceReviewState = { services: sample, timeline: [] };
-    const next = applyServiceDecision(
-      state,
-      { serviceId: 'srv-draft-1', kind: 'approve', reason: '', note: '', at: '2026-11-29T10:00:00Z' },
-      true
-    );
-    assert.equal(next.services.find(s => s.id === 'srv-draft-1')?.status, 'DRAFT' as unknown as ServiceRecord['status']);
-    assert.equal(next.timeline.length, 0);
   });
 });

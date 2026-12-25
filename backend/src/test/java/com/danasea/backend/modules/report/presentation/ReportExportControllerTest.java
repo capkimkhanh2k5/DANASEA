@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.danasea.backend.modules.report.application.usecases.ExportReportCsvUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorBreakdownReportUseCase;
+import com.danasea.backend.modules.report.application.usecases.GetVendorCashflowLedgerUseCase;
 import com.danasea.backend.modules.report.domain.enums.GroupByPeriod;
 import com.danasea.backend.modules.report.domain.enums.ReportType;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
@@ -51,6 +53,10 @@ class ReportExportControllerTest {
     private MockMvc vendorMockMvc;
 
     @Mock private ExportReportCsvUseCase exportReportCsvUseCase;
+
+    @Mock private GetVendorBreakdownReportUseCase getVendorBreakdownReportUseCase;
+
+    @Mock private GetVendorCashflowLedgerUseCase getVendorCashflowLedgerUseCase;
 
     @Mock private VendorInternalApi vendorInternalApi;
 

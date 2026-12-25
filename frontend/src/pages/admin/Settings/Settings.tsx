@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Info,
   Pencil,
@@ -33,9 +32,6 @@ import {
 import './Settings.css';
 
 export function Settings() {
-  const location = useLocation();
-  const demo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === '1';
-
   // API Data State
   const [commissionRules, setCommissionRules] = useState<CommissionRuleDto[]>([]);
   const [systemConfigs, setSystemConfigs] = useState<SystemConfigDto[]>([]);
@@ -43,9 +39,8 @@ export function Settings() {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
-  // Notice & Preview states
+  // Notice
   const [notice, setNotice] = useState<string | null>(null);
-  const [previewState, setPreviewState] = useState<'normal' | 'loading' | 'error' | 'empty'>('normal');
 
   // Dialog State 1: Commission Rule Edit (Category or Onboarding)
   const [editingRule, setEditingRule] = useState<CommissionRuleDto | null>(null);
@@ -408,33 +403,10 @@ export function Settings() {
 
   return (
     <main className="admin-workspace-page admin-settings-page" aria-label="Trang cấu hình hoa hồng">
-      {/* Top Toolbar (Chỉ hiển thị khi bật chế độ demo) */}
-      {demo && (
-        <div className="admin-settings-toolbar">
-          <div className="admin-settings-actions">
-            <div className="admin-settings-preview-ctrl">
-              <label htmlFor="settings-preview-select">Xem thử:</label>
-              <select
-                id="settings-preview-select"
-                aria-label="Mô phỏng trạng thái trang"
-                value={previewState}
-                onChange={e => setPreviewState(e.target.value as 'normal' | 'loading' | 'error' | 'empty')}
-                className="admin-settings-preview-select"
-              >
-                <option value="normal">Bình thường</option>
-                <option value="loading">Đang tải</option>
-                <option value="error">Lỗi kết nối</option>
-                <option value="empty">Dữ liệu trống</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Main Viewport States */}
-      {previewState === 'loading' || (isLoading && previewState === 'normal') ? (
+      {isLoading ? (
         <AdminState kind="loading" title="Đang tải dữ liệu cấu hình hệ thống & biểu phí hoa hồng…" />
-      ) : previewState === 'error' || (fetchError && previewState === 'normal') ? (
+      ) : fetchError ? (
         <AdminState
           kind="error"
           title="Không thể tải bảng cấu hình hoa hồng"
@@ -445,7 +417,7 @@ export function Settings() {
             </AdminButton>
           }
         />
-      ) : previewState === 'empty' || (commissionRules.length === 0 && previewState === 'normal') ? (
+      ) : commissionRules.length === 0 ? (
         <AdminState
           kind="empty"
           title="Chưa có quy tắc hoa hồng nào"

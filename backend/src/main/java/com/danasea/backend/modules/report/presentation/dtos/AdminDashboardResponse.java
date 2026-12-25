@@ -19,6 +19,19 @@ public class AdminDashboardResponse {
     private double cancellationRate;
     private List<ReportAlertDto> alerts = new ArrayList<>();
     private Map<String, Long> vendorBadgeDistribution = new LinkedHashMap<>();
+    private BigDecimal collectedCash = BigDecimal.ZERO;
+    private BigDecimal totalRefunds = BigDecimal.ZERO;
+    private long inProgressOrders;
+    private long activeVendors;
+    private long activeServices;
+    private long pendingRefunds;
+    private Map<String, Long> paymentProviderCounts = new LinkedHashMap<>();
+    private Map<String, BigDecimal> paymentProviderAmounts = new LinkedHashMap<>();
+    private long totalPaymentAttempts;
+    private long failedPaymentCount;
+    private double paymentFailureRate;
+    private long expiredHoldCount;
+    private long pendingRiskCasesCount;
 
     public AdminDashboardResponse() {
         this.status = "ADMIN_ACCESS_GRANTED";
@@ -83,7 +96,38 @@ public class AdminDashboardResponse {
                 metrics.getCompletionRate(),
                 metrics.getCancellationRate(),
                 alertDtos,
-                metrics.getVendorBadgeDistribution());
+                metrics.getVendorBadgeDistribution())
+                .withExtendedTotals(
+                        metrics.getCollectedCash(),
+                        metrics.getTotalRefunds(),
+                        metrics.getInProgressOrders(),
+                        metrics.getActiveVendors(),
+                        metrics.getActiveServices(),
+                        metrics.getPendingRefunds())
+                .withDomainTelemetry(
+                        metrics.getPaymentProviderCounts(),
+                        metrics.getPaymentProviderAmounts(),
+                        metrics.getTotalPaymentAttempts(),
+                        metrics.getFailedPaymentCount(),
+                        metrics.getPaymentFailureRate(),
+                        metrics.getExpiredHoldCount(),
+                        metrics.getPendingRiskCasesCount());
+    }
+
+    private AdminDashboardResponse withExtendedTotals(
+            BigDecimal collectedCash,
+            BigDecimal totalRefunds,
+            long inProgressOrders,
+            long activeVendors,
+            long activeServices,
+            long pendingRefunds) {
+        this.collectedCash = collectedCash != null ? collectedCash : BigDecimal.ZERO;
+        this.totalRefunds = totalRefunds != null ? totalRefunds : BigDecimal.ZERO;
+        this.inProgressOrders = Math.max(0L, inProgressOrders);
+        this.activeVendors = Math.max(0L, activeVendors);
+        this.activeServices = Math.max(0L, activeServices);
+        this.pendingRefunds = Math.max(0L, pendingRefunds);
+        return this;
     }
 
     public String getStatus() {
@@ -159,5 +203,139 @@ public class AdminDashboardResponse {
                 vendorBadgeDistribution != null
                         ? new LinkedHashMap<>(vendorBadgeDistribution)
                         : new LinkedHashMap<>();
+    }
+
+    public BigDecimal getCollectedCash() {
+        return collectedCash;
+    }
+
+    public void setCollectedCash(BigDecimal collectedCash) {
+        this.collectedCash = collectedCash != null ? collectedCash : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getTotalRefunds() {
+        return totalRefunds;
+    }
+
+    public void setTotalRefunds(BigDecimal totalRefunds) {
+        this.totalRefunds = totalRefunds != null ? totalRefunds : BigDecimal.ZERO;
+    }
+
+    public long getInProgressOrders() {
+        return inProgressOrders;
+    }
+
+    public void setInProgressOrders(long inProgressOrders) {
+        this.inProgressOrders = Math.max(0L, inProgressOrders);
+    }
+
+    public long getActiveVendors() {
+        return activeVendors;
+    }
+
+    public void setActiveVendors(long activeVendors) {
+        this.activeVendors = Math.max(0L, activeVendors);
+    }
+
+    public long getActiveServices() {
+        return activeServices;
+    }
+
+    public void setActiveServices(long activeServices) {
+        this.activeServices = Math.max(0L, activeServices);
+    }
+
+    public long getPendingRefunds() {
+        return pendingRefunds;
+    }
+
+    public void setPendingRefunds(long pendingRefunds) {
+        this.pendingRefunds = Math.max(0L, pendingRefunds);
+    }
+
+    private AdminDashboardResponse withDomainTelemetry(
+            Map<String, Long> paymentProviderCounts,
+            Map<String, BigDecimal> paymentProviderAmounts,
+            long totalPaymentAttempts,
+            long failedPaymentCount,
+            double paymentFailureRate,
+            long expiredHoldCount,
+            long pendingRiskCasesCount) {
+        this.paymentProviderCounts =
+                paymentProviderCounts != null
+                        ? new LinkedHashMap<>(paymentProviderCounts)
+                        : new LinkedHashMap<>();
+        this.paymentProviderAmounts =
+                paymentProviderAmounts != null
+                        ? new LinkedHashMap<>(paymentProviderAmounts)
+                        : new LinkedHashMap<>();
+        this.totalPaymentAttempts = Math.max(0L, totalPaymentAttempts);
+        this.failedPaymentCount = Math.max(0L, failedPaymentCount);
+        this.paymentFailureRate = Math.max(0.0, Math.min(100.0, paymentFailureRate));
+        this.expiredHoldCount = Math.max(0L, expiredHoldCount);
+        this.pendingRiskCasesCount = Math.max(0L, pendingRiskCasesCount);
+        return this;
+    }
+
+    public Map<String, Long> getPaymentProviderCounts() {
+        return paymentProviderCounts;
+    }
+
+    public void setPaymentProviderCounts(Map<String, Long> paymentProviderCounts) {
+        this.paymentProviderCounts =
+                paymentProviderCounts != null
+                        ? new LinkedHashMap<>(paymentProviderCounts)
+                        : new LinkedHashMap<>();
+    }
+
+    public Map<String, BigDecimal> getPaymentProviderAmounts() {
+        return paymentProviderAmounts;
+    }
+
+    public void setPaymentProviderAmounts(Map<String, BigDecimal> paymentProviderAmounts) {
+        this.paymentProviderAmounts =
+                paymentProviderAmounts != null
+                        ? new LinkedHashMap<>(paymentProviderAmounts)
+                        : new LinkedHashMap<>();
+    }
+
+    public long getTotalPaymentAttempts() {
+        return totalPaymentAttempts;
+    }
+
+    public void setTotalPaymentAttempts(long totalPaymentAttempts) {
+        this.totalPaymentAttempts = Math.max(0L, totalPaymentAttempts);
+    }
+
+    public long getFailedPaymentCount() {
+        return failedPaymentCount;
+    }
+
+    public void setFailedPaymentCount(long failedPaymentCount) {
+        this.failedPaymentCount = Math.max(0L, failedPaymentCount);
+    }
+
+    public double getPaymentFailureRate() {
+        return paymentFailureRate;
+    }
+
+    public void setPaymentFailureRate(double paymentFailureRate) {
+        this.paymentFailureRate = Math.max(0.0, Math.min(100.0, paymentFailureRate));
+    }
+
+    public long getExpiredHoldCount() {
+        return expiredHoldCount;
+    }
+
+    public void setExpiredHoldCount(long expiredHoldCount) {
+        this.expiredHoldCount = Math.max(0L, expiredHoldCount);
+    }
+
+    public long getPendingRiskCasesCount() {
+        return pendingRiskCasesCount;
+    }
+
+    public void setPendingRiskCasesCount(long pendingRiskCasesCount) {
+        this.pendingRiskCasesCount = Math.max(0L, pendingRiskCasesCount);
     }
 }

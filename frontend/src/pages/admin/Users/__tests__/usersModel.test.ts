@@ -96,12 +96,11 @@ describe('usersModel — filterUsers and toggleUserLock', () => {
     assert.equal(active.length, 2);
   });
 
-  test('toggles lock state in demo mode', () => {
+  test('toggles lock state cleanly', () => {
     const { updatedList, nextLockedState } = toggleUserLock(
       sampleUsers,
       '11111111-1111-1111-1111-111111111111',
-      'Testing lock',
-      true
+      'Testing lock'
     );
     assert.equal(nextLockedState, true);
     const updatedUser = updatedList.find(u => u.id === '11111111-1111-1111-1111-111111111111');
