@@ -91,6 +91,8 @@
 - [x] GET /api/vendor/reports/revenue?from=&to=&groupBy=
 - [x] GET /api/vendor/reports/bookings?from=&to=&groupBy=
 - [x] GET /api/vendor/reports/export?type=&from=&to=&groupBy= (CSV)
+- [x] GET /api/vendor/reports/breakdown?from=&to=
+- [x] GET /api/vendor/reports/cashflow?from=&to=
 
 ### Thống kê, dashboard và báo cáo — Quy ước và kiểm chứng
 - Vendor được lấy từ tài khoản đăng nhập; `vendorId` từ client không thay đổi phạm vi vendor.

@@ -39,7 +39,7 @@ import {
   filterPromotions,
   isCompensationOrPersonalVoucher,
   validatePromotionForm,
-  isPromotionExpired,
+  promotionStatus,
   isPromotionDepleted,
   getVietnamTodayString,
   getLastDayOfMonth,
@@ -108,6 +108,8 @@ const statusLabels = {
 export function AdminPromotions() {
   // Data & Selection State
   const [promotions, setPromotions] = useState<DiscountCode[]>([]);
+  const [categories, setCategories] = useState<AdminCategoryDto[]>([]);
+  const [vendors, setVendors] = useState<AdminVendorResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -296,6 +298,11 @@ export function AdminPromotions() {
       setFormError(validation.error || 'Dữ liệu không hợp lệ');
       return;
     }
+
+    const parsedMinOrder = parseOptionalMoneyAmount(formData.minOrderAmount);
+    const parsedMaxCap =
+      formData.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(formData.maxDiscountAmount) : null;
+    const parsedMaxUsesPerUser = parseOptionalPositiveInt(formData.maxUsesPerUser);
 
     try {
       if (editingPromo) {
