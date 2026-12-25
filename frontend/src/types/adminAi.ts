@@ -93,8 +93,8 @@ export interface VendorDiagnosticItem {
   businessName: string;
   gmv: number;
   totalBookings: number;
-  cancellationRate: number;
-  slotOccupancyRate: number;
+  cancellationRate: number | null;
+  slotOccupancyRate: number | null;
   ratingAvg: number;
   ratingCount: number;
   severity: 'HEALTHY' | 'WARNING' | 'CRITICAL' | string;

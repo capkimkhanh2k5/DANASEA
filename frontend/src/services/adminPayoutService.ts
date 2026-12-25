@@ -1,6 +1,18 @@
 import { apiClient } from './apiClient';
 import type { PayoutRequestItem, SpringPage } from './vendorPayoutService';
 
+export interface AdminPayoutDetail extends PayoutRequestItem {
+  payoutCode?: string | null;
+  vendorName?: string | null;
+  bankName?: string | null;
+  bankAccountHolder?: string | null;
+  bankAccountNumber?: string | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  settlementStatus?: import('../types/adminSettlement').SettlementStatus | null;
+  settlementNetPayableAmount?: number | null;
+}
+
 export interface AdminPayoutFilter {
   vendorId?: string;
   settlementId?: string;
@@ -28,21 +40,21 @@ export const adminPayoutService = {
    * Get all payout requests across all vendors
    */
   async getPayoutRequests(filter: AdminPayoutFilter = {}): Promise<SpringPage<PayoutRequestItem>> {
-    try {
-      const params: Record<string, string | number> = {
-        page: filter.page ?? 0,
-        size: filter.size ?? 20,
-      };
-      if (filter.vendorId) params.vendorId = filter.vendorId;
-      if (filter.settlementId) params.settlementId = filter.settlementId;
-      if (filter.status && filter.status !== 'ALL') params.status = filter.status;
+    const params: Record<string, string | number> = {
+      page: filter.page ?? 0,
+      size: filter.size ?? 20,
+    };
+    if (filter.vendorId) params.vendorId = filter.vendorId;
+    if (filter.settlementId) params.settlementId = filter.settlementId;
+    if (filter.status && filter.status !== 'ALL') params.status = filter.status;
 
-      const res = await apiClient.get<SpringPage<PayoutRequestItem>>('/admin/payout-requests', { params });
-      return res.data;
-    } catch (err) {
-      console.warn('[adminPayoutService] Failed to load payout requests:', err);
-      return { content: [], totalElements: 0, totalPages: 0, size: filter.size ?? 20, number: filter.page ?? 0 };
-    }
+    const res = await apiClient.get<SpringPage<PayoutRequestItem>>('/admin/payout-requests', { params });
+    return res.data;
+  },
+
+  async getPayoutDetail(id: string): Promise<AdminPayoutDetail> {
+    const { data } = await apiClient.get<AdminPayoutDetail>(`/admin/payout-requests/${encodeURIComponent(id)}`);
+    return data;
   },
 
   /**

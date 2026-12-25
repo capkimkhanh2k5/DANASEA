@@ -23,7 +23,7 @@ export function TopVendorsCard({ vendors, loading, rangeLabel }: TopVendorsCardP
             Top 5 đối tác theo doanh thu
           </h2>
           <p className="admin-dashboard-block-sub">
-            {rangeLabel} · Đóng góp thị phần, lấp đầy slot & tỷ lệ hủy · Nhấn để xem báo cáo đối tác
+            {rangeLabel} · Xếp hạng theo doanh thu trong kỳ
           </p>
         </div>
         <Link to="/admin/reports" className="admin-button admin-button--text">

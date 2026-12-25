@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, FileSearch, Filter, Search } from 'lucide-react';
 import { adminServiceApprovalService, getAdminServiceError } from '../../../services/adminServiceApprovalService';
@@ -9,6 +10,7 @@ import { AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminFilterTabs, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
+  canReviewService,
   excludeDraftServices,
   filterServices,
   type ServiceDecisionKind,
@@ -44,11 +46,16 @@ function mapResultToRecord(
     nameEn: s.nameEn || '',
     slug: s.slug || '',
     description: s.description || '',
+    descriptionEn: s.descriptionEn ?? undefined,
+    latitude: s.latitude,
+    longitude: s.longitude,
+    videoUrl: s.videoUrl,
+    reviewStatus: s.status,
     price: s.price,
     basePrice: s.price,
     durationMinutes: s.durationMinutes || 60,
     capacityPerSlot: s.capacityPerSlot != null ? Number(s.capacityPerSlot) : undefined,
-    locationName: s.locationName || s.address || 'Đà Nẵng',
+    locationName: s.locationName || s.address || '—',
     address: s.address || '',
     status: (s.status === 'PUBLISHED' ? 'ACTIVE' : s.status === 'PENDING_REVIEW' ? 'PENDING_APPROVAL' : s.status) as unknown as ServiceRecord['status'],
     rejectionReason: s.rejectionReason || '',
@@ -56,8 +63,8 @@ function mapResultToRecord(
     weatherSensitive: Boolean(s.weatherSensitive),
     minWindKmh: s.minWindKmh != null && Number(s.minWindKmh) > 0 ? Number(s.minWindKmh) : undefined,
     maxWaveM: s.maxWaveM != null && Number(s.maxWaveM) > 0 ? Number(s.maxWaveM) : undefined,
-    avgRating: s.avgRating || 5.0,
-    ratingCount: s.ratingCount || 0,
+    avgRating: s.avgRating,
+    ratingCount: s.ratingCount,
     viewCount: s.viewCount || 0,
     thumbnailUrl: thumb,
     createdAt: s.createdAt,
@@ -73,13 +80,13 @@ export function ServiceApproval() {
   const [selectedId, setSelectedId] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
+  const queue = useSearchParams()[0].get('queue');
+  const [status, setStatus] = useState(queue === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : 'all');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   // Decision Modals & Review State
   const [decisionKind, setDecisionKind] = useState<ServiceDecisionKind>('approve');
   const [decisionOpen, setDecisionOpen] = useState(false);
-  const [adminNote, setAdminNote] = useState('Đã rà soát thông tin khai báo và điều kiện vận hành biển.');
   const [rejectReason, setRejectReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -186,22 +193,24 @@ export function ServiceApproval() {
 
   const openServiceDrawer = (service: ServiceRecord) => {
     setSelectedId(service.id);
-    setRejectReason(service.rejectionReason || '');
+    setRejectReason('');
+    setDecisionOpen(false);
     setNotice(null);
     setDrawerOpen(true);
   };
 
   const initiateDecision = (kind: ServiceDecisionKind) => {
-    if (selected?.status === 'DRAFT') return;
+    if (!canReviewService(selected?.reviewStatus) || isSubmitting) return;
     setDecisionKind(kind);
     if (kind === 'reject') {
-      setRejectReason(selected?.rejectionReason || '');
+      setRejectReason('');
     }
     setDecisionOpen(true);
   };
 
   const confirmDecision = async () => {
-    if (!selected || !decisionOpen) return;
+    if (!selected || !decisionOpen || isSubmitting || !canReviewService(selected.reviewStatus)) return;
+    if (decisionKind === 'reject' && !rejectReason.trim()) return;
 
     try {
       setIsSubmitting(true);
@@ -210,14 +219,14 @@ export function ServiceApproval() {
         const nextStatus = (result.status === 'PUBLISHED' ? 'ACTIVE' : result.status) as unknown as ServiceRecord['status'];
         setReview(prev => ({
           ...prev,
-          services: prev.services.map(s => s.id === selected.id ? { ...s, status: nextStatus } : s)
+          services: prev.services.map(s => s.id === selected.id ? { ...s, status: nextStatus, reviewStatus: result.status } : s)
         }));
         setNotice(`Đã phê duyệt xuất bản tour "${selected.name}".`);
       } else if (decisionKind === 'reject') {
         await adminServiceApprovalService.rejectService(selected.id, rejectReason);
         setReview(prev => ({
           ...prev,
-          services: prev.services.map(s => s.id === selected.id ? { ...s, status: 'REJECTED' as unknown as ServiceRecord['status'], rejectionReason: rejectReason } : s)
+          services: prev.services.map(s => s.id === selected.id ? { ...s, reviewStatus: 'REJECTED', status: 'REJECTED' as unknown as ServiceRecord['status'], rejectionReason: rejectReason } : s)
         }));
         setNotice(`Đã từ chối duyệt tour "${selected.name}".`);
       }
@@ -463,7 +472,7 @@ export function ServiceApproval() {
                 {selected.status === 'ACTIVE' ? (
                   <span className="text-sm font-semibold text-emerald-800 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-300 inline-flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Dịch vụ đã phê duyệt &amp; Đang mở bán
+                    Dịch vụ đã xuất bản
                   </span>
                 ) : selected.status === 'PAUSED' ? (
                   <span className="text-sm font-semibold text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-300">
@@ -473,7 +482,7 @@ export function ServiceApproval() {
                   <span className="text-sm font-semibold text-slate-600 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200">
                     Bản nháp đối tác · Chưa gửi duyệt
                   </span>
-                ) : (
+                ) : canReviewService(selected.reviewStatus) && (
                   <>
                     <AdminButton
                       disabled={isSubmitting}
@@ -501,8 +510,6 @@ export function ServiceApproval() {
             <ServiceDetail
               key={selected.id}
               service={selected}
-              adminNote={adminNote}
-              onAdminNoteChange={setAdminNote}
             />
             {drawerOpen && <AdminNotice message={notice} onDismiss={() => setNotice(null)} />}
           </>
@@ -525,7 +532,7 @@ export function ServiceApproval() {
             <AdminButton disabled={isSubmitting} onClick={() => setDecisionOpen(false)}>Quay lại</AdminButton>
             <AdminButton
               variant={decisionKind === 'reject' ? 'danger' : 'primary'}
-              disabled={isSubmitting || !selected || (decisionKind === 'reject' && !rejectReason.trim())}
+              disabled={isSubmitting || !canReviewService(selected?.reviewStatus) || (decisionKind === 'reject' && !rejectReason.trim())}
               onClick={confirmDecision}
             >
               {isSubmitting
@@ -565,7 +572,7 @@ export function ServiceApproval() {
 
           {decisionKind === 'approve' && (
             <p>
-              Khi xác nhận, dịch vụ này sẽ chuyển sang trạng thái <strong>ACTIVE (Đang mở bán)</strong> và hiển thị trên cổng đặt vé cho du khách.
+              Khi xác nhận, dịch vụ sẽ chuyển sang trạng thái <strong>Đã xuất bản</strong>.
             </p>
           )}
 

@@ -37,6 +37,7 @@ export interface AdminServiceResult {
   ratingCount?: number;
   viewCount?: number;
   images?: ServiceImageResult[];
+  videoUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }

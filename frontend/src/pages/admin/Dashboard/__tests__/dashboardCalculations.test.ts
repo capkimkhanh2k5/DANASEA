@@ -414,7 +414,7 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
           return {
             data: {
               items: [
-                { periodKey: '2026-11-01', collectedCash: 5000000, gmv: 5000000, platformCommission: 500000, refunds: 200000 },
+                { periodKey: '2026-11-01', netVendorPayout: 4300000, collectedCash: 5000000, gmv: 5000000, platformCommission: 500000, refunds: 200000 },
               ],
             },
           };
@@ -422,7 +422,7 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
         return {
           data: {
             items: [
-              { periodKey: '2026-11-08', collectedCash: 8000000, gmv: 8000000, platformCommission: 800000, refunds: 100000 },
+              { periodKey: '2026-11-08', netVendorPayout: 7200000, discountAmount: 0, orderCount: 9, collectedCash: 8000000, gmv: 8000000, platformCommission: 800000, refunds: 100000 },
             ],
           },
         };
@@ -500,7 +500,9 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
     const cmp = summarizeRevenueComparison(data.revenue ?? [], data.previousRevenue);
     assert.equal(cmp.current.gmv, 8000000);
     assert.equal(cmp.previous?.gmv, 5000000);
-    assert.equal(cmp.current.payout, 7100000);
+    assert.equal(cmp.current.payout, 7200000);
+    assert.equal(data.revenue?.[0].discountAmount, 0);
+    assert.equal(data.revenue?.[0].orderCount, 9);
     assert.equal(cmp.previous?.payout, 4300000);
 
     assert.equal(data.cancellationReasons?.length, 2);
@@ -530,6 +532,7 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
       alerts: [],
     });
 
+    assert.ok(overview.paymentTelemetry);
     assert.equal(overview.paymentTelemetry.totalAttempts, 25);
     assert.equal(overview.paymentTelemetry.failedCount, 5);
     assert.equal(overview.paymentTelemetry.failureRate, 20);
@@ -560,3 +563,11 @@ describe('Admin Dashboard Phase 2 — 6-Queue SLA, Cancellation Breakdown, Multi
   });
 });
 
+
+test('vendor payout distinguishes missing, zero and negative amounts', async () => {
+  const { summarizeRevenueList } = await import('../dashboardModel.ts');
+  const row = { periodKey: '2026-11-08', collectedCash: 100, gmv: 100, platformCommission: 10, refunds: 0 };
+  assert.ok(Number.isNaN(summarizeRevenueList([row]).payout));
+  assert.equal(summarizeRevenueList([{ ...row, netVendorPayout: 0 }]).payout, 0);
+  assert.equal(summarizeRevenueList([{ ...row, netVendorPayout: -5 }]).payout, -5);
+});

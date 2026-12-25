@@ -474,6 +474,26 @@ export function evaluateDraftSubmissionGate(params: {
   };
 }
 
+// CommissionPolicyAdapter.parseRate accepts either a fraction or a percentage.
+export function platformRatePercent(raw?: string | null) {
+  if (!raw?.trim()) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 100) return null;
+  return String(value <= 1 ? Number((value * 100).toFixed(4)) : value);
+}
+
+export function draftTerms(sale: FlashSaleRecord, payload: FlashSaleTermsPayload): FlashSaleTermsPayload {
+  if (!sale.campaignId) return payload;
+  // The editor displays minutes only. The campaign requires the exact original instants.
+  const { serviceId, optionId, startsAt, endsAt } = sale;
+  return { ...payload, serviceId, optionId, startsAt, endsAt };
+}
+
+export function sumUsage(items: AdminFlashSaleDetail[], key: 'reservedBudget' | 'consumedBudget') {
+  if (items.some(item => !Number.isFinite(item.usage?.[key]))) return undefined;
+  return items.reduce((total, item) => total + item.usage[key], 0);
+}
+
 export function validatePolicyForm(
   form: PolicyFormState
 ): { valid: boolean; error: string | null; payload?: CreateFlashSalePolicyPayload } {
@@ -485,7 +505,8 @@ export function validatePolicyForm(
   }
 
   const rateTrimmed = form.ratePercent.trim();
-  const ratePercent = rateTrimmed ? Number(rateTrimmed) : 0;
+  if (!rateTrimmed) return { valid: false, error: 'Chưa tải được tỷ lệ hoa hồng của sàn.' };
+  const ratePercent = Number(rateTrimmed);
   const maxRatioPercent = Number(form.maxRatioPercent);
   const unitCostTrimmed = form.unitCost.trim() || '0';
   const minMarginTrimmed = form.minimumMargin.trim() || '0';

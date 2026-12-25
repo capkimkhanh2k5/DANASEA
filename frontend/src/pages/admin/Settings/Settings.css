@@ -518,6 +518,12 @@
   gap: 16px;
 }
 
+.admin-safety-group .admin-settings-card {
+  min-height: auto;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
 .admin-safety-group-header {
   border-top: 1px solid var(--admin-border, #d9e3e7);
   padding-top: 24px;

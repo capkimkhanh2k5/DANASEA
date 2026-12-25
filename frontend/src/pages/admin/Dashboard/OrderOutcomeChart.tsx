@@ -61,11 +61,25 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
       },
       legend: {
         top: 0,
-        right: 0,
-        textStyle: { color: '#475569', fontSize: 11.5 },
+        left: 'center',
+        itemWidth: 16,
+        itemHeight: 10,
+        formatter: (name: string) => {
+          const counts: Record<string, number> = {
+            'Hoàn thành': totalCompleted,
+            'Đang xử lý': totalInProgress,
+            'Đã hủy': totalCancelled,
+          };
+          return name in counts ? `${name}: ${formatNumber(counts[name])}` : name;
+        },
+        textStyle: { color: '#334155', fontSize: 13 },
       },
+      media: [
+        { query: { maxWidth: 540 }, option: { grid: { top: 74 } } },
+        { query: { minWidth: 541 }, option: { grid: { top: 40 } } },
+      ],
       grid: {
-        top: 36,
+        top: 40,
         left: 42,
         right: 44,
         bottom: 26,
@@ -74,21 +88,21 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
         type: 'category',
         data: categories,
         axisLine: { lineStyle: { color: '#E2E8F0' } },
-        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+        axisLabel: { color: '#475569', fontSize: 12, interval: 'auto', hideOverlap: true, showMinLabel: true, showMaxLabel: true },
       },
       yAxis: [
         {
           type: 'value',
           minInterval: 1,
-          splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#64748B', fontSize: 11 },
+          splitLine: { lineStyle: { color: '#DFE7EE' } },
+          axisLabel: { color: '#475569', fontSize: 12 },
         },
         {
           type: 'value',
           min: 0,
           max: 100,
           splitLine: { show: false },
-          axisLabel: { color: '#DC2626', fontSize: 11, formatter: '{value}%' },
+          axisLabel: { color: '#B91C1C', fontSize: 12, formatter: '{value}%' },
         },
       ],
       series: [
@@ -122,26 +136,14 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
           yAxisIndex: 1,
           smooth: true,
           symbol: 'circle',
-          symbolSize: 5,
-          lineStyle: { width: 2, type: 'dotted', color: '#DC2626' },
+          symbolSize: 6,
+          lineStyle: { width: 2.5, type: 'dotted', color: '#DC2626' },
           itemStyle: { color: '#DC2626' },
-          markLine: {
-            silent: true,
-            symbol: 'none',
-            lineStyle: { color: '#D97706', type: 'dashed', width: 1.2 },
-            label: {
-              formatter: 'Ngưỡng 20%',
-              color: '#B45309',
-              fontSize: 10,
-              position: 'insideEndTop',
-            },
-            data: [{ yAxis: 20 }],
-          },
           data: cancelRateData,
         },
       ],
     };
-  }, [points]);
+  }, [points, totalCompleted, totalInProgress, totalCancelled]);
 
   return (
     <section className="admin-card admin-dashboard-chart-block" aria-label="Biểu đồ kết quả đơn hàng">
@@ -151,24 +153,9 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
             <BarChart3 size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} aria-hidden="true" />
             Kết quả đơn hàng 3 trạng thái
           </h2>
-          <p className="admin-dashboard-block-sub">Hoàn thành · Đang xử lý · Đã hủy & tỷ lệ hủy ngày</p>
         </div>
 
         <div className="admin-chart-total-highlight">
-          <div className="admin-chart-legend-row">
-            <span className="admin-legend-item">
-              <span className="admin-legend-dot" style={{ backgroundColor: '#10B981' }} />
-              Hoàn thành: <strong>{formatNumber(totalCompleted)}</strong>
-            </span>
-            <span className="admin-legend-item">
-              <span className="admin-legend-dot" style={{ backgroundColor: '#0284C7' }} />
-              Đang xử lý: <strong>{formatNumber(totalInProgress)}</strong>
-            </span>
-            <span className="admin-legend-item">
-              <span className="admin-legend-dot" style={{ backgroundColor: '#F43F5E' }} />
-              Hủy: <strong>{formatNumber(totalCancelled)}</strong>
-            </span>
-          </div>
           {!loading && !error && totalAll > 0 && (
             <span
               className={`admin-cancel-rate-badge ${
@@ -200,10 +187,11 @@ export function OrderOutcomeChart({ points, loading, error, onRetry }: OrderOutc
           description="Không phát sinh đơn hàng trong khoảng thời gian đã chọn."
         />
       ) : (
-        <div className="admin-echart-container">
+        <div className="admin-echart-container admin-echart-fill">
           <EChartBox
+            renderer="svg"
             option={option}
-            className="w-full h-[240px]"
+            className="admin-echart-plot"
             ariaLabel={`Biểu đồ cột chồng kết quả đơn hàng ${points.length} ngày`}
           />
         </div>

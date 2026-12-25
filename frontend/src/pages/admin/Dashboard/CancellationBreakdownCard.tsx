@@ -61,17 +61,21 @@ export function CancellationBreakdownCard({
           return `<strong>${item.label}</strong><br/>Số đơn: <strong>${formatNumber(item.count)}</strong> (${item.sharePercent}%)`;
         },
       },
+      media: [
+        { query: { maxWidth: 480 }, option: { grid: { left: 105 }, yAxis: { axisLabel: { width: 92 } } } },
+        { query: { minWidth: 481 }, option: { grid: { left: 165 }, yAxis: { axisLabel: { width: 152 } } } },
+      ],
       grid: {
         top: 8,
         right: 84,
-        bottom: 12,
+        bottom: 26,
         left: 165,
       },
       xAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: '#F1F5F9' } },
-        axisLabel: { color: '#64748B', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#DFE7EE' } },
+        axisLabel: { color: '#475569', fontSize: 12, hideOverlap: true },
       },
       yAxis: {
         type: 'category',
@@ -101,7 +105,7 @@ export function CancellationBreakdownCard({
             show: true,
             position: 'right',
             color: '#334155',
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: 600,
             formatter: (params: { dataIndex: number }) => {
               const item = sortedAsc[params.dataIndex];
@@ -114,16 +118,13 @@ export function CancellationBreakdownCard({
   }, [sortedAsc]);
 
   return (
-    <section className="admin-card admin-dashboard-ranking-block" aria-label="Phân rã lý do hủy đơn toàn sàn">
+    <section className="admin-card admin-dashboard-ranking-block" aria-label="Lý do hủy đơn toàn sàn">
       <div className="admin-dashboard-block-header">
         <div>
           <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <CloudRain size={17} strokeWidth={2.2} style={{ color: '#0284C7' }} aria-hidden="true" />
-            Phân rã lý do hủy đơn
+            Lý do hủy đơn
           </h2>
-          <p className="admin-dashboard-block-sub">
-            Tách rõ hủy do thời tiết biển, lỗi đối tác và khách hủy
-          </p>
         </div>
         <div className="admin-chart-total-highlight">
           <span className="admin-chart-total-label">Tổng đơn hủy</span>
@@ -150,10 +151,11 @@ export function CancellationBreakdownCard({
           description="Hệ thống không ghi nhận đơn hủy nào trong khoảng thời gian này."
         />
       ) : (
-        <div className="admin-echart-container">
+        <div className="admin-echart-container admin-echart-fill">
           <EChartBox
+            renderer="svg"
             option={option}
-            className="w-full h-[220px]"
+            className="admin-echart-plot"
             ariaLabel="Biểu đồ thanh ngang phân bổ lý do hủy đơn toàn sàn"
           />
         </div>

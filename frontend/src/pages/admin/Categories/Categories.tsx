@@ -62,7 +62,7 @@ export function Categories() {
         nameEn: c.nameEn || '',
         slug: c.slug,
         parentId: c.parentId || '',
-        iconUrl: c.iconUrl || 'surfing',
+        iconUrl: c.iconUrl ?? '',
         isActive: c.isActive,
         requiresSafetyCert: c.requiresSafetyCert ?? null,
       }));
@@ -164,7 +164,7 @@ export function Categories() {
       if (editingCategory) {
         const updated = await adminCategoryService.updateCategory(editingCategory.id, {
           name: formName.trim(),
-          nameEn: formNameEn.trim() || undefined,
+          nameEn: formNameEn.trim(),
           slug: formSlug.trim(),
           isActive: formIsActive,
           requiresSafetyCert: formRequiresCert,
@@ -175,7 +175,7 @@ export function Categories() {
           nameEn: updated.nameEn || '',
           slug: updated.slug,
           parentId: updated.parentId ?? c.parentId ?? '',
-          iconUrl: updated.iconUrl || c.iconUrl || 'surfing',
+          iconUrl: updated.iconUrl ?? '',
           isActive: updated.isActive,
           requiresSafetyCert: updated.requiresSafetyCert ?? c.requiresSafetyCert ?? null,
         } : c));
@@ -193,7 +193,7 @@ export function Categories() {
           nameEn: created.nameEn || '',
           slug: created.slug,
           parentId: created.parentId || '',
-          iconUrl: created.iconUrl || 'surfing',
+          iconUrl: created.iconUrl ?? '',
           isActive: created.isActive,
           requiresSafetyCert: created.requiresSafetyCert ?? null,
         };
@@ -513,17 +513,19 @@ export function Categories() {
             />
           </div>
 
-          <div className="admin-categories-toggle-row">
-            <span>
-              <strong>Kích hoạt hiển thị</strong>
-              <small>Cho phép du khách tìm kiếm và đặt dịch vụ thuộc nhóm này</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={formIsActive}
-              onChange={e => setFormIsActive(e.target.checked)}
-            />
-          </div>
+          {editingCategory && (
+            <div className="admin-categories-toggle-row">
+              <span>
+                <strong>Kích hoạt hiển thị</strong>
+                <small>Cho phép du khách tìm kiếm và đặt dịch vụ thuộc nhóm này</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={formIsActive}
+                onChange={e => setFormIsActive(e.target.checked)}
+              />
+            </div>
+          )}
         </form>
       </AdminDialog>
 

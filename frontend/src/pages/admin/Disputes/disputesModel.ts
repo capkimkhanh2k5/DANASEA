@@ -1,3 +1,4 @@
+import type { DisputeResponse } from '../../../types/adminDispute';
 import type { Dispute } from '../../../types';
 import { matchesDisplayCodeOrId, resolveEntityDisplayCode } from '../../../utils/displayCode';
 
@@ -7,6 +8,8 @@ export type DisputeExtended = Dispute & {
   vendorName?: string;
   serviceName?: string;
   orderAmount?: number;
+  outcome?: DisputeResponse['status'];
+  refundPercentage?: number | null;
   evidenceImages?: string[];
   disputeCode?: string | null;
   orderId?: string;
@@ -21,6 +24,11 @@ export type DisputeStatusFilter = 'all' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 export type DisputeCategoryFilter = 'all' | 'SERVICE_QUALITY' | 'WEATHER_CANCELLATION' | 'OVERCHARGING' | 'SAFETY_ISSUE';
 
 export const DISPUTE_CATEGORY_LABELS: Record<string, string> = {
+  SERVICE_NOT_AS_DESCRIBED: 'Dịch vụ không đúng mô tả',
+  VENDOR_NO_SHOW: 'Đối tác không có mặt',
+  SAFETY_CONCERN: 'Vấn đề an toàn',
+  PAYMENT_ISSUE: 'Sự cố thanh toán',
+  OTHER: 'Khác',
   SERVICE_QUALITY: 'Chất lượng dịch vụ',
   WEATHER_CANCELLATION: 'Thời tiết & Hủy tour',
   OVERCHARGING: 'Phụ thu không đúng',
@@ -75,10 +83,10 @@ export function calculateDisputeMetrics(disputes: DisputeExtended[]) {
   for (const d of disputes) {
     if (d.status === 'OPEN') {
       openCount++;
-      totalDisputedAmount += d.orderAmount || 0;
+      if (d.orderAmount != null) totalDisputedAmount += d.orderAmount;
     } else if (d.status === 'IN_PROGRESS') {
       inProgressCount++;
-      totalDisputedAmount += d.orderAmount || 0;
+      if (d.orderAmount != null) totalDisputedAmount += d.orderAmount;
     } else if (d.status === 'RESOLVED') {
       resolvedCount++;
     }
@@ -92,4 +100,29 @@ export function calculateDisputeMetrics(disputes: DisputeExtended[]) {
     resolvedCount,
     totalDisputedAmount,
   };
+}
+
+export function disputedItem<T extends { subOrderId?: string | null; id?: string | null }>(items: T[], id: string) {
+  return id ? items.find(item => (item.subOrderId || item.id) === id) : undefined;
+}
+
+export function disputeFields(d: Pick<DisputeResponse, 'reason' | 'status' | 'refundPercentage' | 'adminNote' | 'resolvedBy' | 'resolvedByName' | 'resolvedAt'>) {
+  const status = d.status === 'OPEN' ? 'OPEN' : d.status === 'UNDER_REVIEW' ? 'IN_PROGRESS' : 'RESOLVED';
+  return {
+    status, outcome: d.status, category: d.reason, refundPercentage: d.refundPercentage,
+    resolutionNote: d.adminNote ?? '', resolvedBy: d.resolvedBy ?? '',
+    resolvedByName: d.resolvedByName, resolvedAt: d.resolvedAt ?? '',
+  } as const;
+}
+
+export function refundPreview(amount: number | undefined, percent: number) {
+  return amount != null && Number.isFinite(amount) && amount >= 0 && percent > 0 && percent <= 100
+    ? Math.round(amount * percent / 100) : undefined;
+}
+
+export function draftFields(note: string, action?: string, percent?: number | null) {
+  if (action === 'RESOLVED_REJECTED') return { dismissReason: note, resolutionNote: '' };
+  const rate = action === 'RESOLVED_REFUND' ? 100
+    : action === 'RESOLVED_PARTIAL' && percent != null && percent > 0 && percent < 100 ? percent : undefined;
+  return { dismissReason: '', resolutionNote: note, rate };
 }
