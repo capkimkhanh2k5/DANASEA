@@ -292,7 +292,7 @@ export function VendorOverviewDeck({
           </div>
           <PillarFooter
             rows={[
-              { label: "Phương tiện sẵn sàng", value: `${fleetStats.operational}/${fleetStats.total}`, toneClass: "font-bold text-emerald-700" },
+              { label: "Phương tiện sẵn sàng", value: fleetStats.operational == null ? "Chưa có dữ liệu" : `${fleetStats.operational}/${fleetStats.total}`, toneClass: "font-bold text-emerald-700" },
               { label: "Phản hồi review / Khiếu nại", value: `${reviewStats.responseRate}% · ${disputeStats.openCount} mở`, toneClass: "font-semibold text-slate-900" },
             ]}
           />

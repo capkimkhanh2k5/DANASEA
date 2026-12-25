@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.danasea.backend.modules.booking.domain.models.Booking;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,7 +17,12 @@ public class EquipmentStore {
 
     private final JdbcTemplate jdbc;
 
-    public record Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity) {
+    public record Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity,
+                            String status) {
+        public Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity) {
+            this(id, equipmentCode, name, compatibilityGroup, capacity, null);
+        }
+
         public Equipment {
             if ((equipmentCode == null || equipmentCode.isBlank()) && id != null) {
                 equipmentCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_EQUIPMENT);
@@ -50,11 +56,20 @@ public class EquipmentStore {
     }
 
     public List<Equipment> list(UUID vendorId) {
+        return listAt(vendorId, LocalDateTime.now(Booking.VIETNAM_ZONE));
+    }
+
+    List<Equipment> listAt(UUID vendorId, LocalDateTime now) {
         return jdbc.query("""
-                SELECT id,equipment_code,name,compatibility_group,capacity FROM vendor_equipment
-                WHERE vendor_id=? ORDER BY name,id
+                SELECT e.id, e.equipment_code, e.name, e.compatibility_group, e.capacity,
+                       CASE WHEN EXISTS (
+                           SELECT 1 FROM equipment_maintenance m
+                           WHERE m.equipment_id = e.id AND m.starts_at <= ? AND m.ends_at > ?
+                       ) THEN 'MAINTENANCE' ELSE 'OPERATIONAL' END AS status
+                FROM vendor_equipment e WHERE e.vendor_id = ? ORDER BY e.name, e.id
                 """, (rs, i) -> new Equipment(rs.getObject("id", UUID.class), rs.getString("equipment_code"),
-                rs.getString("name"), rs.getString("compatibility_group"), rs.getInt("capacity")), vendorId);
+                rs.getString("name"), rs.getString("compatibility_group"), rs.getInt("capacity"),
+                rs.getString("status")), now, now, vendorId);
     }
 
     public Optional<Equipment> equipment(UUID vendorId, UUID id, boolean lock) {

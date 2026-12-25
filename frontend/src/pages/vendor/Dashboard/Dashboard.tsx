@@ -49,7 +49,7 @@ export function Dashboard() {
   const [slots, setSlots] = useState<OperationSlot[]>([]);
 
   const [fleetStats, setFleetStats] = useState<FleetStats>({
-    total: 0, operational: 0, maintenance: 0, inspection: 0,
+    total: 0, operational: null, maintenance: null, inspection: null,
     jetskiReady: 0, jetskiTotal: 0, boatReady: 0, boatTotal: 0,
   });
   const [reviewStats, setReviewStats] = useState<ReviewSummaryStats>({

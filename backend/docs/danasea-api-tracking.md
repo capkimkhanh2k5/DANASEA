@@ -198,7 +198,7 @@
 - [x] GET /api/vendor/services/{id}/operating-schedule/exceptions (Liệt kê ngoại lệ)
 - [x] POST /api/vendor/services/{id}/operating-schedule/exceptions (Đóng bán theo khoảng ngày hoặc giờ)
 - [x] DELETE /api/vendor/services/{id}/operating-schedule/exceptions/{exceptionId} (Bỏ ngoại lệ)
-- [x] GET /api/vendor/equipment (Danh mục thiết bị)
+- [x] GET /api/vendor/equipment (status: OPERATIONAL | MAINTENANCE, [starts_at, ends_at) UTC+7; Danh mục thiết bị)
 - [x] POST /api/vendor/equipment (Đăng ký thiết bị)
 - [x] PUT /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gán thiết bị vào ca)
 - [x] DELETE /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gỡ liên kết thiết bị khỏi đơn vị ca)

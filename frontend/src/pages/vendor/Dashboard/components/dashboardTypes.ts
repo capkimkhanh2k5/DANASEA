@@ -43,9 +43,9 @@ export interface VendorSlotSummary {
 
 export interface FleetStats {
   total: number;
-  operational: number;
-  maintenance: number;
-  inspection: number;
+  operational: number | null;
+  maintenance: number | null;
+  inspection: number | null;
   jetskiReady: number;
   jetskiTotal: number;
   boatReady: number;

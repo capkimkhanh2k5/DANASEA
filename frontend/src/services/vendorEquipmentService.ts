@@ -1,6 +1,7 @@
 import { apiClient } from './apiClient';
 
 export interface BackendEquipment {
+  status?: string | null;
   id: string;
   vendorId?: string;
   name: string;
@@ -30,10 +31,15 @@ export const vendorEquipmentService = {
   /**
    * Fetch real equipment from Backend API GET /api/vendor/equipment
    */
+  async fetchEquipment(): Promise<BackendEquipment[]> {
+    const { data } = await apiClient.get<BackendEquipment[]>('/vendor/equipment');
+    if (!Array.isArray(data)) throw new Error('Danh sách thiết bị không hợp lệ');
+    return data;
+  },
+
   async getEquipment(): Promise<BackendEquipment[]> {
     try {
-      const res = await apiClient.get<BackendEquipment[]>('/vendor/equipment');
-      return res.data || [];
+      return await vendorEquipmentService.fetchEquipment();
     } catch (err) {
       console.warn('[vendorEquipmentService] Failed to fetch equipment from API, falling back:', err);
       return [];
