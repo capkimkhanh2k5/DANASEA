@@ -13,7 +13,7 @@ export {
   toVietnamStartOfDayIso,
 };
 
-export type PromotionStatusFilter = 'all' | 'active' | 'inactive' | 'expired' | 'depleted';
+export type PromotionStatusFilter = 'all' | 'active' | 'upcoming' | 'inactive' | 'expired' | 'depleted';
 export type PromotionTypeFilter = 'all' | DiscountType;
 export type PromotionTargetScope = 'ALL' | 'CATEGORY';
 
@@ -24,6 +24,13 @@ export function isPromotionExpired(promo: DiscountCode): boolean {
 
 export function isPromotionDepleted(promo: DiscountCode): boolean {
   return promo.maxUses > 0 && promo.usedCount >= promo.maxUses;
+}
+
+export function promotionStatus(promo: DiscountCode): Exclude<PromotionStatusFilter, 'all'> {
+  if (isPromotionExpired(promo)) return 'expired';
+  if (isPromotionDepleted(promo)) return 'depleted';
+  if (!promo.isActive) return 'inactive';
+  return promo.validFrom && Date.parse(promo.validFrom) > Date.now() ? 'upcoming' : 'active';
 }
 
 export function isCompensationOrPersonalVoucher(promo: DiscountCode): boolean {
@@ -69,17 +76,7 @@ export function filterPromotions(
       matchesScope = promo.categoryId === categoryFilter;
     }
 
-    let matchesStatus = true;
-    if (status === 'active') {
-      matchesStatus = promo.isActive && !isPromotionExpired(promo) && !isPromotionDepleted(promo);
-    } else if (status === 'inactive') {
-      matchesStatus = !promo.isActive && !isPromotionExpired(promo) && !isPromotionDepleted(promo);
-    } else if (status === 'expired') {
-      matchesStatus = isPromotionExpired(promo);
-    } else if (status === 'depleted') {
-      matchesStatus = isPromotionDepleted(promo);
-    }
-
+    const matchesStatus = status === 'all' || promotionStatus(promo) === status;
     return matchesSearch && matchesType && matchesScope && matchesStatus;
   });
 }
@@ -145,7 +142,10 @@ export function computeNextValidToOnStartChange(newValidFrom: string, currentVal
   return currentValidTo;
 }
 
-export function validatePromotionForm(data: PromotionFormData): { valid: boolean; error?: string } {
+export function validatePromotionForm(
+  data: PromotionFormData,
+  todayVn: string = getVietnamTodayString()
+): { valid: boolean; error?: string } {
   if (!data.code.trim()) {
     return { valid: false, error: 'Mã ưu đãi không được để trống' };
   }
@@ -155,20 +155,33 @@ export function validatePromotionForm(data: PromotionFormData): { valid: boolean
   if (data.targetScope === 'CATEGORY' && !data.categoryId.trim()) {
     return { valid: false, error: 'Vui lòng chọn danh mục dịch vụ áp dụng mã ưu đãi' };
   }
-  if (data.discountType === 'PERCENTAGE' && (data.discountValue < 1 || data.discountValue > 100)) {
-    return { valid: false, error: 'Mức giảm theo phần trăm phải nằm trong khoảng từ 1% đến 100%' };
+  if (data.discountType === 'PERCENTAGE' && (data.discountValue < 1 || data.discountValue > 90)) {
+    return { valid: false, error: 'Mức giảm theo phần trăm toàn sàn phải nằm trong khoảng từ 1% đến 90%' };
   }
-  if (data.discountType === 'FIXED' && data.discountValue < 1000) {
-    return { valid: false, error: 'Mức giảm cố định tối thiểu là 1.000 VNĐ' };
+  if (data.discountType === 'FIXED') {
+    if (!Number.isInteger(data.discountValue) || data.discountValue < 1000) {
+      return { valid: false, error: 'Mức giảm cố định phải là số nguyên từ 1.000 VNĐ trở lên' };
+    }
   }
   const minOrder = parseOptionalMoneyAmount(data.minOrderAmount);
-  if (minOrder !== null && (!Number.isFinite(minOrder) || minOrder < 0)) {
-    return { valid: false, error: 'Đơn tối thiểu không hợp lệ (phải từ 0 VNĐ trở lên)' };
+  if (minOrder !== null && (!Number.isInteger(minOrder) || minOrder < 0)) {
+    return { valid: false, error: 'Đơn tối thiểu không hợp lệ (phải là số nguyên từ 0 VNĐ trở lên)' };
+  }
+  if (data.discountType === 'FIXED') {
+    if (minOrder === null || minOrder <= data.discountValue) {
+      return {
+        valid: false,
+        error: 'Mã giảm cố định (VNĐ) bắt buộc nhập đơn tối thiểu lớn hơn mức giảm',
+      };
+    }
+    if (data.maxDiscountAmount.trim()) {
+      return { valid: false, error: 'Mã giảm cố định không sử dụng trường mức giảm tối đa' };
+    }
   }
   if (data.discountType === 'PERCENTAGE') {
     const maxCap = parseOptionalMoneyAmount(data.maxDiscountAmount);
-    if (maxCap !== null && (!Number.isFinite(maxCap) || maxCap < 1000)) {
-      return { valid: false, error: 'Mức giảm tối đa phải từ 1.000 VNĐ trở lên' };
+    if (maxCap !== null && (!Number.isInteger(maxCap) || maxCap < 1000)) {
+      return { valid: false, error: 'Mức giảm tối đa phải là số nguyên từ 1.000 VNĐ trở lên' };
     }
   }
   if (data.maxUses < 1) {
@@ -178,8 +191,14 @@ export function validatePromotionForm(data: PromotionFormData): { valid: boolean
   if (perUser !== null && (!Number.isInteger(perUser) || perUser < 1)) {
     return { valid: false, error: 'Giới hạn lượt mỗi khách phải là số nguyên từ 1 trở lên' };
   }
+  if (perUser !== null && perUser > data.maxUses) {
+    return { valid: false, error: 'Giới hạn lượt mỗi khách không được vượt quá tổng số lượt dùng' };
+  }
   if (data.validFrom && data.validTo && data.validTo < data.validFrom) {
     return { valid: false, error: 'Ngày kết thúc phải từ ngày bắt đầu trở đi' };
+  }
+  if (data.isActive && data.validTo && data.validTo < todayVn) {
+    return { valid: false, error: 'Ngày kết thúc không được nằm ở quá khứ khi mã đang kích hoạt' };
   }
   return { valid: true };
 }

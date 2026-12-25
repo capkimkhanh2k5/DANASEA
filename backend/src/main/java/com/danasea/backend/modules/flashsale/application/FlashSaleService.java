@@ -8,6 +8,7 @@ import com.danasea.backend.modules.flashsale.domain.FlashSaleException;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Policy;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Snapshot;
+import com.danasea.backend.modules.flashsale.infrastructure.FlashSaleCacheService;
 import com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolicyAdapter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,14 +39,18 @@ public class FlashSaleService implements FlashSaleBookingPort {
     private final FlashSaleStore store;
     private final AuditLogInternalApi audit;
     private final CommissionPolicyAdapter commissionPolicy;
+    private FlashSaleCacheService cache;
     private Clock clock=Clock.systemUTC();
+    private boolean customClock = false;
     @Autowired
     public FlashSaleService(FlashSaleStore store,AuditLogInternalApi audit,
             @Autowired(required=false) CommissionPolicyAdapter commissionPolicy) {
         this.store=store; this.audit=audit; this.commissionPolicy=commissionPolicy;
     }
     public FlashSaleService(FlashSaleStore store,AuditLogInternalApi audit) { this(store,audit,null); }
-    public void setClock(Clock clock) { this.clock=Objects.requireNonNull(clock); }
+    @Autowired(required = false)
+    public void setCache(FlashSaleCacheService cache) { this.cache = cache; }
+    public void setClock(Clock clock) { this.clock=Objects.requireNonNull(clock); this.customClock = true; }
     private Policy resolvePolicy(UUID vendorId, UUID serviceId) {
         if(commissionPolicy!=null) return commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null);
         return store.latestPolicy(vendorId);
@@ -71,13 +76,30 @@ public class FlashSaleService implements FlashSaleBookingPort {
         throw new FlashSaleException("COMMISSION_POLICY_MISSING");
     }
     public record Terms(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, OffsetDateTime startsAt,
-            OffsetDateTime endsAt, Integer quota, BigDecimal budget) {}
-    public record CampaignItemRequest(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, Integer quota, BigDecimal budget) {}
+            OffsetDateTime endsAt, Integer quota, BigDecimal budget, Integer maxPerUser) {
+        public Terms(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, OffsetDateTime startsAt,
+                OffsetDateTime endsAt, Integer quota, BigDecimal budget) {
+            this(serviceId, optionId, unitSubsidy, startsAt, endsAt, quota, budget, null);
+        }
+    }
+    public record CampaignItemRequest(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, Integer quota, BigDecimal budget,
+            Integer maxPerUser) {
+        public CampaignItemRequest(UUID serviceId, UUID optionId, BigDecimal unitSubsidy, Integer quota, BigDecimal budget) {
+            this(serviceId, optionId, unitSubsidy, quota, budget, null);
+        }
+    }
     public record CreateCampaignRequest(String name, String scopeType, UUID scopeTargetId,
             OffsetDateTime startsAt, OffsetDateTime endsAt, List<CampaignItemRequest> items) {}
     public record PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
             BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
-            Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency) {}
+            Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser) {
+        public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
+                BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
+                Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency) {
+            this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,null);
+        }
+    }
     public record AdminDetail(FlashSale flashSale,Snapshot financialPreview,FlashSaleStore.Usage usage,String policyIssue) {}
     public record CampaignDetail(FlashSaleCampaign campaign,String status,int itemCount,int enabledCount,int draftCount,
             int cancelledCount,int totalQuota,int usedQuota,BigDecimal totalBudget,BigDecimal consumedBudget,List<AdminDetail> items) {}
@@ -97,7 +119,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
     public AdminDetail create(Terms t,UUID actor) {
         validate(t); eligibleOption(t.serviceId(),t.optionId());
         var s=new FlashSale(UUID.randomUUID(),t.serviceId(),t.optionId(),"DRAFT",t.unitSubsidy(),t.startsAt().toInstant(),
-                t.endsAt().toInstant(),t.quota(),t.budget(),null,null,actor,null);
+                t.endsAt().toInstant(),t.quota(),t.budget(),null,null,actor,null,null,t.maxPerUser());
         store.save(s); log(actor,"FLASH_SALE_CREATED",s.id()); return detail(s.id());
     }
     public AdminDetail update(UUID id,Terms t,UUID actor) {
@@ -111,7 +133,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
             }
         }
         store.save(new FlashSale(id,t.serviceId(),t.optionId(),"DRAFT",t.unitSubsidy(),t.startsAt().toInstant(),t.endsAt().toInstant(),
-                t.quota(),t.budget(),null,null,old.createdBy(),old.campaignId(),null));
+                t.quota(),t.budget(),null,null,old.createdBy(),old.campaignId(),null,t.maxPerUser()));
         log(actor,"FLASH_SALE_UPDATED",id); return detail(id);
     }
     public AdminDetail activate(UUID id,UUID actor) {
@@ -126,12 +148,17 @@ public class FlashSaleService implements FlashSaleBookingPort {
         if(s.budget().compareTo(snapshot.subsidyAmount())<0) throw new FlashSaleException("BUDGET_BELOW_ONE_UNIT");
         FlashSale enabledSale = s.enabled(option.price(), policy);
         store.save(enabledSale);
+        if (cache != null) cache.evictAfterCommit(id);
         log(actor,"FLASH_SALE_ACTIVATED",id);
         return buildDetail(enabledSale, Map.of(option.optionId(), option), Map.of());
     }
     public AdminDetail cancel(UUID id,UUID actor) {
         var s=store.sale(id,true);
-        if(!"CANCELLED".equals(s.status())) { store.save(s.cancelled()); log(actor,"FLASH_SALE_CANCELLED",id); }
+        if(!"CANCELLED".equals(s.status())) {
+            store.save(s.cancelled());
+            if (cache != null) cache.evictAfterCommit(id);
+            log(actor,"FLASH_SALE_CANCELLED",id);
+        }
         return detail(id);
     }
     public void delete(UUID id,UUID actor) {
@@ -208,7 +235,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
         Map<UUID, FlashSaleStore.Option> prefetchedOptions = new HashMap<>();
         for(CampaignItemRequest item : req.items()) {
             if(item==null) throw new FlashSaleException("INVALID_FLASH_SALE_TERMS");
-            Terms t = new Terms(item.serviceId(), item.optionId(), item.unitSubsidy(), req.startsAt(), req.endsAt(), item.quota(), item.budget());
+            Terms t = new Terms(item.serviceId(), item.optionId(), item.unitSubsidy(), req.startsAt(), req.endsAt(), item.quota(), item.budget(), item.maxPerUser());
             validate(t);
             String key = t.serviceId()+":"+t.optionId();
             if(!seenOptions.add(key)) throw new FlashSaleException("DUPLICATE_CAMPAIGN_OPTION");
@@ -227,7 +254,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
         List<FlashSale> savedSales = new ArrayList<>();
         for(Terms t : validatedTerms) {
             var s = new FlashSale(UUID.randomUUID(), t.serviceId(), t.optionId(), "DRAFT", t.unitSubsidy(),
-                    t.startsAt().toInstant(), t.endsAt().toInstant(), t.quota(), t.budget(), null, null, actor, campaignId);
+                    t.startsAt().toInstant(), t.endsAt().toInstant(), t.quota(), t.budget(), null, null, actor, campaignId, null, t.maxPerUser());
             store.save(s);
             savedSales.add(s);
         }
@@ -285,6 +312,9 @@ public class FlashSaleService implements FlashSaleBookingPort {
                 updated.add(s);
             }
         }
+        if (cache != null) {
+            cache.evictSalesAfterCommit(updated.stream().map(FlashSale::id).toList());
+        }
         log(actor,"FLASH_SALE_CAMPAIGN_ACTIVATED",id);
         return buildCampaignDetail(c, updated, batchOptions(updated), batchUsages(updated));
     }
@@ -300,6 +330,9 @@ public class FlashSaleService implements FlashSaleBookingPort {
             } else {
                 updated.add(s);
             }
+        }
+        if (cache != null) {
+            cache.evictSalesAfterCommit(updated.stream().map(FlashSale::id).toList());
         }
         log(actor,"FLASH_SALE_CAMPAIGN_CANCELLED",id);
         return buildCampaignDetail(c, updated, batchOptions(updated), batchUsages(updated));
@@ -351,6 +384,12 @@ public class FlashSaleService implements FlashSaleBookingPort {
         return pageSales.stream().map(s -> buildDetail(s, optionMap, usageMap)).toList();
     }
     @Transactional(readOnly=true) public List<PublicOffer> active() {
+        if (cache != null && !customClock) {
+            return cache.getOrLoadActiveOffers(this::loadActiveOffers);
+        }
+        return loadActiveOffers();
+    }
+    private List<PublicOffer> loadActiveOffers() {
         Instant now = clock.instant();
         List<FlashSale> activeSales = store.enabledSales().stream().filter(s -> s.activeAt(now)).toList();
         return toPublicOffers(activeSales);
@@ -410,7 +449,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
                 .divide(s.unitSubsidy(),0,RoundingMode.FLOOR).min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
         return new PublicOffer(s.id(),s.serviceId(),s.optionId(),o.name(),o.image(),s.originalUnitPrice(),
                 s.originalUnitPrice().subtract(s.unitSubsidy()),s.unitSubsidy(),s.unitSubsidy().multiply(BigDecimal.valueOf(100))
-                .divide(s.originalUnitPrice(),4,RoundingMode.HALF_UP),s.startsAt(),s.endsAt(),remaining,remaining>0?"AVAILABLE":"SOLD_OUT","VND");
+                .divide(s.originalUnitPrice(),4,RoundingMode.HALF_UP),s.startsAt(),s.endsAt(),remaining,remaining>0?"AVAILABLE":"SOLD_OUT","VND",s.maxPerUser());
     }
     private Map<UUID, FlashSaleStore.Option> batchOptions(List<FlashSale> sales) {
         if (sales == null || sales.isEmpty()) return Map.of();
@@ -436,6 +475,12 @@ public class FlashSaleService implements FlashSaleBookingPort {
     }
     @Override public void remember(UUID customer,String key,String fingerprint,UUID booking) { key(key); store.saveRequest(customer,key,fingerprint,booking); }
     @Override public Snapshot reserve(UUID sale,UUID service,UUID option,BigDecimal verifiedPrice,String pricing,int quantity,UUID booking,UUID item) {
+        return reserve(sale, service, option, verifiedPrice, pricing, quantity, booking, item, null);
+    }
+    @Override public Snapshot reserve(UUID sale,UUID service,UUID option,BigDecimal verifiedPrice,String pricing,int quantity,UUID booking,UUID item,UUID customerId) {
+        if (cache != null && !customClock && cache.isMarkedSoldOut(sale)) {
+            throw new FlashSaleException("FLASH_SALE_QUOTA_EXHAUSTED");
+        }
         var s=store.sale(sale,true);
         if(!s.serviceId().equals(service) || !s.optionId().equals(option)) throw new FlashSaleException("FLASH_SALE_OPTION_MISMATCH");
         if(!s.activeAt(clock.instant())) throw new FlashSaleException("FLASH_SALE_UNAVAILABLE");
@@ -446,9 +491,42 @@ public class FlashSaleService implements FlashSaleBookingPort {
         Policy policy=effectivePolicy(s, o.vendorId());
         var snapshot=FlashSalePricing.calculate(s.originalUnitPrice(),quantity,policy,s.unitSubsidy());
         var usage=store.usage(s.id());
-        if(quantity>s.quota()-usage.quantity()) throw new FlashSaleException("FLASH_SALE_QUOTA_EXHAUSTED");
-        if(snapshot.subsidyAmount().compareTo(s.budget().subtract(usage.budget()))>0) throw new FlashSaleException("FLASH_SALE_BUDGET_EXHAUSTED");
-        store.allocate(s.id(),booking,item,pricing,snapshot); return snapshot;
+        int remainingAfterCheck = s.quota() - usage.quantity();
+        BigDecimal remainingBudget = s.budget().subtract(usage.budget());
+        boolean fullyDepletedNow = remainingAfterCheck <= 0 || remainingBudget.compareTo(s.unitSubsidy()) < 0;
+        if(quantity > remainingAfterCheck) {
+            if (cache != null && !customClock && fullyDepletedNow) {
+                cache.markSoldOut(s.id());
+            }
+            throw new FlashSaleException("FLASH_SALE_QUOTA_EXHAUSTED");
+        }
+        if(snapshot.subsidyAmount().compareTo(remainingBudget)>0) {
+            if (cache != null && !customClock && fullyDepletedNow) {
+                cache.markSoldOut(s.id());
+            }
+            throw new FlashSaleException("FLASH_SALE_BUDGET_EXHAUSTED");
+        }
+        if (s.maxPerUser() != null && customerId != null) {
+            int customerUsed = store.usageByCustomer(s.id(), customerId);
+            if (customerUsed + quantity > s.maxPerUser()) {
+                throw new FlashSaleException("FLASH_SALE_USER_LIMIT_EXCEEDED");
+            }
+        }
+        store.allocate(s.id(),booking,item,customerId,pricing,snapshot);
+        if (cache != null && !customClock) {
+            cache.evictActiveAfterCommit();
+            int afterQty = remainingAfterCheck - quantity;
+            BigDecimal afterBudget = remainingBudget.subtract(snapshot.subsidyAmount());
+            if (afterQty <= 0 || afterBudget.compareTo(s.unitSubsidy()) < 0) {
+                cache.markSoldOutAfterCommit(s.id());
+            }
+        }
+        return snapshot;
+    }
+    @Override public void evictCacheForBooking(UUID bookingId) {
+        if (cache != null && !customClock && bookingId != null) {
+            cache.evictSalesAfterCommit(store.saleIdsByBooking(bookingId));
+        }
     }
     @Override @Transactional(readOnly=true) public Optional<Snapshot> snapshot(UUID item) { return store.snapshot(item); }
     @Override @Transactional(readOnly=true) public boolean hasAllocation(UUID booking) { return store.hasAllocation(booking); }
@@ -475,8 +553,14 @@ public class FlashSaleService implements FlashSaleBookingPort {
         if(t==null || t.serviceId()==null || t.optionId()==null || t.startsAt()==null || t.endsAt()==null || t.quota()==null
                 || t.quota()<=0 || !t.startsAt().isBefore(t.endsAt()) || !t.endsAt().toInstant().isAfter(clock.instant()))
             throw new FlashSaleException("INVALID_FLASH_SALE_TERMS");
+        if (t.maxPerUser() != null && (t.maxPerUser() <= 0 || t.maxPerUser() > t.quota())) {
+            throw new FlashSaleException("INVALID_FLASH_SALE_TERMS");
+        }
         FlashSalePricing.money(t.unitSubsidy()); FlashSalePricing.money(t.budget());
         if(t.unitSubsidy().signum()<=0 || t.budget().signum()<=0) throw new FlashSaleException("INVALID_FLASH_SALE_TERMS");
+        if (t.unitSubsidy().stripTrailingZeros().scale() > 0 || t.budget().stripTrailingZeros().scale() > 0) {
+            throw new FlashSaleException("INVALID_MONEY_PRECISION");
+        }
         if(t.budget().compareTo(t.unitSubsidy())<0) throw new FlashSaleException("BUDGET_BELOW_ONE_UNIT");
     }
     private static void key(String key) { if(key==null || key.isBlank() || key.length()>120) throw new FlashSaleException("FLASH_SALE_IDEMPOTENCY_KEY_REQUIRED"); }

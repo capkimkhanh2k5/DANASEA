@@ -55,7 +55,7 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
         return new FlashSale(uuid(r,"id"),uuid(r,"service_id"),uuid(r,"option_id"),
                 r.getString("status"),r.getBigDecimal("unit_subsidy"),r.getTimestamp("starts_at").toInstant(),r.getTimestamp("ends_at").toInstant(),
                 r.getInt("quota"),r.getBigDecimal("budget"),r.getBigDecimal("original_unit_price"),uuid(r,"policy_id"),
-                uuid(r,"created_by"),uuid(r,"campaign_id"),policySnapshot);
+                uuid(r,"created_by"),uuid(r,"campaign_id"),policySnapshot,r.getObject("max_per_user", Integer.class));
     };
     private static final RowMapper<FlashSaleCampaign> CAMPAIGN = (r,n) -> new FlashSaleCampaign(
             uuid(r,"id"),r.getString("name"),r.getString("scope_type"),uuid(r,"scope_target_id"),
@@ -130,14 +130,14 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
         db.update("""
             INSERT INTO flash_sales(id,service_id,option_id,status,unit_subsidy,starts_at,ends_at,quota,budget,
             original_unit_price,policy_id,created_by,campaign_id,snapshot_policy_version,snapshot_commission_rate,
-            snapshot_maximum_subsidy_ratio,snapshot_estimated_unit_cost,snapshot_minimum_unit_margin,snapshot_policy_provenance)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET service_id=EXCLUDED.service_id,option_id=EXCLUDED.option_id,
+            snapshot_maximum_subsidy_ratio,snapshot_estimated_unit_cost,snapshot_minimum_unit_margin,snapshot_policy_provenance,max_per_user)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET service_id=EXCLUDED.service_id,option_id=EXCLUDED.option_id,
             status=EXCLUDED.status,unit_subsidy=EXCLUDED.unit_subsidy,starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at,
             quota=EXCLUDED.quota,budget=EXCLUDED.budget,original_unit_price=EXCLUDED.original_unit_price,policy_id=EXCLUDED.policy_id,
             campaign_id=EXCLUDED.campaign_id,snapshot_policy_version=EXCLUDED.snapshot_policy_version,
             snapshot_commission_rate=EXCLUDED.snapshot_commission_rate,snapshot_maximum_subsidy_ratio=EXCLUDED.snapshot_maximum_subsidy_ratio,
             snapshot_estimated_unit_cost=EXCLUDED.snapshot_estimated_unit_cost,snapshot_minimum_unit_margin=EXCLUDED.snapshot_minimum_unit_margin,
-            snapshot_policy_provenance=EXCLUDED.snapshot_policy_provenance
+            snapshot_policy_provenance=EXCLUDED.snapshot_policy_provenance,max_per_user=EXCLUDED.max_per_user
             """,s.id(),s.serviceId(),s.optionId(),s.status(),s.unitSubsidy(),Timestamp.from(s.startsAt()),Timestamp.from(s.endsAt()),
                 s.quota(),s.budget(),s.originalUnitPrice(),s.policyId(),s.createdBy(),s.campaignId(),
                 ps != null ? ps.version() : null,
@@ -145,7 +145,8 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
                 ps != null ? ps.maximumRatio() : null,
                 ps != null ? ps.unitCost() : null,
                 ps != null ? ps.minimumMargin() : null,
-                ps != null ? ps.provenance() : null);
+                ps != null ? ps.provenance() : null,
+                s.maxPerUser());
     }
     @Override public void delete(UUID id) { db.update("DELETE FROM flash_sales WHERE id=?",id); }
     @Override public void saveCampaign(FlashSaleCampaign c) {
@@ -244,16 +245,29 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
                 });
         return result;
     }
+    @Override public int usageByCustomer(UUID saleId, UUID customerId) {
+        if (customerId == null) return 0;
+        Integer count = db.queryForObject(
+                "SELECT coalesce(sum(quantity),0) FROM flash_sale_allocations WHERE flash_sale_id=? AND customer_id=? AND state<>'RELEASED'",
+                Integer.class, saleId, customerId);
+        return count != null ? count : 0;
+    }
     @Override public void allocate(UUID sale,UUID booking,UUID item,String pricing,Snapshot s) {
+        allocate(sale, booking, item, null, pricing, s);
+    }
+    @Override public void allocate(UUID sale,UUID booking,UUID item,UUID customerId,String pricing,Snapshot s) {
         db.update("""
-            INSERT INTO flash_sale_allocations(id,flash_sale_id,booking_id,booking_item_id,state,pricing_unit,quantity,
+            INSERT INTO flash_sale_allocations(id,flash_sale_id,booking_id,booking_item_id,customer_id,state,pricing_unit,quantity,
             original_unit_price,original_amount,policy_id,policy_version,commission_rate,commission_amount,unit_subsidy,subsidy_amount,
-            customer_payable,vendor_receivable,platform_contribution) VALUES (?,?,?,?,'RESERVED',?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,UUID.randomUUID(),sale,booking,item,pricing,s.quantity(),s.originalUnitPrice(),s.originalAmount(),s.policyId(),s.policyVersion(),
+            customer_payable,vendor_receivable,platform_contribution) VALUES (?,?,?,?,?,'RESERVED',?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,UUID.randomUUID(),sale,booking,item,customerId,pricing,s.quantity(),s.originalUnitPrice(),s.originalAmount(),s.policyId(),s.policyVersion(),
                 s.commissionRate(),s.commissionAmount(),s.unitSubsidy(),s.subsidyAmount(),s.customerPayable(),s.vendorReceivable(),s.platformContribution());
     }
     @Override public Optional<Snapshot> snapshot(UUID item) { return db.query("SELECT * FROM flash_sale_allocations WHERE booking_item_id=?",SNAPSHOT,item).stream().findFirst(); }
     @Override public boolean hasAllocation(UUID booking) { return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM flash_sale_allocations WHERE booking_id=?)",Boolean.class,booking)); }
+    @Override public List<UUID> saleIdsByBooking(UUID booking) {
+        return db.queryForList("SELECT DISTINCT flash_sale_id FROM flash_sale_allocations WHERE booking_id=?", UUID.class, booking);
+    }
     @Override public Request lockRequest(UUID customer,String key) {
         db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",customer+":"+key);
         return db.query("SELECT booking_id,fingerprint FROM flash_sale_hold_requests WHERE customer_id=? AND request_key=?",

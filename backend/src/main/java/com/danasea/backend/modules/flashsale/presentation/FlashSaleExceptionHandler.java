@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class FlashSaleExceptionHandler {
     @ExceptionHandler(FlashSaleException.class)
     public ResponseEntity<?> business(FlashSaleException e) {
-        int status=e.code().endsWith("NOT_FOUND")?404:e.code().equals("IDEMPOTENCY_KEY_REUSED")?409:422;
+        int status = e.code().endsWith("NOT_FOUND") ? 404
+                : ("IDEMPOTENCY_KEY_REUSED".equals(e.code()) || "FLASH_SALE_USER_LIMIT_EXCEEDED".equals(e.code())) ? 409
+                : 422;
         return ResponseEntity.status(status).body(Map.of("code",e.code(),"message",e.getMessage()));
     }
 }

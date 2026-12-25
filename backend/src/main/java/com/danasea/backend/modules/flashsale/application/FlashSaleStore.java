@@ -48,9 +48,14 @@ public interface FlashSaleStore {
     void deleteCampaign(UUID id);
     Usage usage(UUID id);
     default Map<UUID, Usage> usagesBySaleIds(Collection<UUID> saleIds) { return Map.of(); }
+    default int usageByCustomer(UUID saleId, UUID customerId) { return 0; }
     void allocate(UUID saleId, UUID bookingId, UUID itemId, String pricingUnit, Snapshot snapshot);
+    default void allocate(UUID saleId, UUID bookingId, UUID itemId, UUID customerId, String pricingUnit, Snapshot snapshot) {
+        allocate(saleId, bookingId, itemId, pricingUnit, snapshot);
+    }
     Optional<Snapshot> snapshot(UUID itemId);
     boolean hasAllocation(UUID bookingId);
+    default List<UUID> saleIdsByBooking(UUID bookingId) { return List.of(); }
     Request lockRequest(UUID customerId, String key);
     void saveRequest(UUID customerId, String key, String fingerprint, UUID bookingId);
 }

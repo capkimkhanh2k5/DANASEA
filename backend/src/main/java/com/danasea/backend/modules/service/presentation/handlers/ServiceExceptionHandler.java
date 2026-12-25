@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.service.presentation.handlers;
 
+import com.danasea.backend.modules.service.domain.exceptions.ActiveFlashSaleOptionLockedException;
 import com.danasea.backend.modules.service.domain.exceptions.CategoryInactiveException;
 import com.danasea.backend.modules.service.domain.exceptions.CategoryNotFoundException;
 import com.danasea.backend.modules.service.domain.exceptions.ImageNotFoundException;
@@ -70,6 +71,12 @@ public class ServiceExceptionHandler extends LocalizedExceptionHandlerSupport {
     public ResponseEntity<ErrorResponse> handleInvalidDocumentState(InvalidDocumentStateException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(error("INVALID_DOCUMENT_STATE"));
+    }
+
+    @ExceptionHandler(ActiveFlashSaleOptionLockedException.class)
+    public ResponseEntity<ErrorResponse> handleActiveFlashSaleOptionLocked(ActiveFlashSaleOptionLockedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(error(ex.getErrorCode()));
     }
 
     @ExceptionHandler(ServiceImagesRequiredException.class)

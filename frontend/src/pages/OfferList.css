@@ -1,0 +1,102 @@
+.offer-list {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.admin-flash-sales, .admin-promotions) {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+:is(.admin-flash-sales, .admin-promotions) .admin-filter-tabs {
+  padding: 0;
+  gap: 22px;
+  scrollbar-width: thin;
+}
+
+:is(.admin-flash-sales, .admin-promotions) .admin-pagination {
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0;
+}
+
+:is(.offer-list, .admin-flash-sales__toolbar, .admin-promotions__controls) button:focus-visible {
+  outline: 2px solid #0b5d6f;
+  outline-offset: 2px;
+}
+
+@container (max-width: 860px) {
+  .offer-list,
+  .offer-list > tbody,
+  .offer-list > tbody > tr {
+    display: block;
+    width: 100%;
+  }
+
+  /* Keep column headers available to assistive technology. */
+  .offer-list > thead:not(:has(input)),
+  .offer-list > thead:has(input) th:not(:first-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    padding: 0;
+  }
+
+  .offer-list > thead:has(input) :is(tr, th:first-child) {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+
+  .offer-list > thead input { vertical-align: middle; }
+
+  .offer-list > tbody > tr:has(> td[data-label]) {
+    position: relative;
+    padding: 14px;
+    border-bottom: 1px solid #dbe4eb;
+  }
+
+  .offer-list > tbody > tr > td[data-label] {
+    display: block;
+    width: auto;
+    padding: 5px 0;
+    text-align: left;
+    border: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .offer-list td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    font: 500 12px/1.5 Inter, sans-serif;
+    color: #526377;
+    margin-bottom: 2px;
+  }
+
+  .offer-list > tbody > tr > td.admin-flash-sales__checkbox-col {
+    position: absolute;
+    right: 14px;
+    top: 12px;
+  }
+
+  .offer-list > tbody > tr > td.admin-flash-sales__checkbox-col + td {
+    padding-right: 46px;
+  }
+
+  .offer-list > tbody > tr > td[colspan] { display: block; }
+  .offer-list td:last-child > div { justify-content: flex-start; }
+  .offer-list :is(.admin-flash-sales__num, .admin-flash-sales__cell-sub) { white-space: normal; }
+
+  :is(.admin-flash-sales, .admin-promotions) .admin-pagination {
+    justify-content: center;
+    padding: 12px 8px;
+  }
+
+  :is(.admin-flash-sales, .admin-promotions) .admin-pagination__controls {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}

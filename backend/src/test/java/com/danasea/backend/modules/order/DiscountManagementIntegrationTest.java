@@ -163,7 +163,7 @@ class DiscountManagementIntegrationTest {
                     null,
                     DiscountType.FIXED,
                     new BigDecimal("50000.00"),
-                    BigDecimal.ZERO,
+                    new BigDecimal("100000.00"),
                     null,
                     null,
                     null,

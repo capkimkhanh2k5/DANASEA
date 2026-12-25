@@ -82,6 +82,7 @@ public class SecurityConfig {
 								"/api/v1/catalog", "/api/v1/catalog/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/vendors", "/api/vendors/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/flash-sales/active", "/api/flash-sales/*").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/discount-codes/public").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/recently-viewed").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/ai/knowledge/**").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/assistant/chat").permitAll()

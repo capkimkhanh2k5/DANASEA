@@ -23,7 +23,9 @@ public record OrderResponse(
         String contactName,
         String contactPhone,
         String contactEmail,
-        String customerNotes
+        String customerNotes,
+        BigDecimal flashSaleDiscountAmount,
+        BigDecimal voucherDiscountAmount
 ) {
     public OrderResponse {
         if ((orderCode == null || orderCode.isBlank()) && id != null) {
@@ -50,6 +52,14 @@ public record OrderResponse(
             BigDecimal totalAmount, BigDecimal discountAmount, List<SubOrderResponse> items,
             OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime paymentDeadline, String orderCode) {
         this(id, bookingId, customerId, status, totalAmount, discountAmount, items, createdAt, updatedAt,
-                paymentDeadline, orderCode, null, null, null, null);
+                paymentDeadline, orderCode, null, null, null, null, null, null);
+    }
+
+    public OrderResponse(UUID id, UUID bookingId, UUID customerId, MasterOrderStatus status,
+            BigDecimal totalAmount, BigDecimal discountAmount, List<SubOrderResponse> items,
+            OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime paymentDeadline, String orderCode,
+            String contactName, String contactPhone, String contactEmail, String customerNotes) {
+        this(id, bookingId, customerId, status, totalAmount, discountAmount, items, createdAt, updatedAt,
+                paymentDeadline, orderCode, contactName, contactPhone, contactEmail, customerNotes, null, null);
     }
 }

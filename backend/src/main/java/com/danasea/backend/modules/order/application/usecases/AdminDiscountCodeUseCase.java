@@ -15,15 +15,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.danasea.backend.modules.order.application.DiscountCodeRules;
+import com.danasea.backend.modules.order.application.DiscountConfigurationSupport;
 import com.danasea.backend.modules.order.domain.exceptions.InvalidDiscountException;
 import com.danasea.backend.modules.order.domain.models.DiscountScope;
 import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
+import com.danasea.backend.modules.order.domain.models.DiscountType;
+import com.danasea.backend.modules.order.domain.ports.CommissionPolicyPort;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.presentation.dtos.CreateDiscountCodeRequest;
 import com.danasea.backend.modules.order.presentation.dtos.DiscountCodeResponse;
 import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeRequest;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceOptionRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 
 @Service
@@ -32,6 +36,8 @@ public class AdminDiscountCodeUseCase {
     private final JpaDiscountCodeRepository discountCodeRepository;
     private final JpaServiceRepository serviceRepository;
     private final JpaCategoryRepository categoryRepository;
+    private CommissionPolicyPort commissionPolicyPort;
+    private JpaServiceOptionRepository serviceOptionRepository;
 
     @Autowired
     public AdminDiscountCodeUseCase(
@@ -41,6 +47,16 @@ public class AdminDiscountCodeUseCase {
         this.discountCodeRepository = discountCodeRepository;
         this.serviceRepository = serviceRepository;
         this.categoryRepository = categoryRepository;
+    }
+
+    @Autowired(required = false)
+    public void setCommissionPolicyPort(CommissionPolicyPort commissionPolicyPort) {
+        this.commissionPolicyPort = commissionPolicyPort;
+    }
+
+    @Autowired(required = false)
+    public void setServiceOptionRepository(JpaServiceOptionRepository serviceOptionRepository) {
+        this.serviceOptionRepository = serviceOptionRepository;
     }
 
     public AdminDiscountCodeUseCase(JpaDiscountCodeRepository discountCodeRepository, JpaServiceRepository serviceRepository) {
@@ -137,7 +153,7 @@ public class AdminDiscountCodeUseCase {
         entity.setValidTo(request.validTo());
         entity.setIsActive(request.isActive() != null ? request.isActive() : true);
 
-        validateConfiguration(entity);
+        validateConfiguration(entity, true);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);
         return DiscountCodeResponse.fromEntity(saved);
     }
@@ -160,8 +176,11 @@ public class AdminDiscountCodeUseCase {
         }
 
         DiscountCodeRules.applyUpdates(entity, request);
+        if (entity.getDiscountType() == DiscountType.FIXED && request.maxDiscountAmount() == null) {
+            entity.setMaxDiscountAmount(null);
+        }
 
-        validateConfiguration(entity);
+        validateConfiguration(entity, false);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);
         return DiscountCodeResponse.fromEntity(saved);
     }
@@ -178,22 +197,13 @@ public class AdminDiscountCodeUseCase {
                 || Boolean.TRUE.equals(request.clearMaxDiscountAmount())
                 || Boolean.TRUE.equals(request.clearMaxUsesPerUser());
     }
-    private void validateConfiguration(DiscountCodeJpaEntity entity) {
-        DiscountCodeRules.validate(entity);
-        if (entity.getCategoryId() != null && categoryRepository != null
-                && !categoryRepository.existsById(entity.getCategoryId())) {
-            throw new InvalidDiscountException("DISCOUNT_CATEGORY_INVALID", "Discount category was not found.");
-        }
-        if (entity.getServiceId() != null) {
-            if (serviceRepository == null) {
-                throw new IllegalStateException("Service ownership lookup is not configured.");
-            }
-            var service = serviceRepository.findById(entity.getServiceId())
-                    .orElseThrow(() -> new InvalidDiscountException("DISCOUNT_SERVICE_INVALID", "Discount service was not found."));
-            if (entity.getScope() == DiscountScope.VENDOR && !entity.getVendorId().equals(service.getVendorId())) {
-                throw new InvalidDiscountException("DISCOUNT_SERVICE_INVALID", "Discount service does not belong to the vendor.");
-            }
-        }
+
+    private void validateConfiguration(DiscountCodeJpaEntity entity, boolean isCreate) {
+        boolean enforceFutureValidTo = isCreate || Boolean.TRUE.equals(entity.getIsActive());
+        DiscountCodeRules.validate(entity, DiscountConfigurationSupport.buildContext(
+                entity, enforceFutureValidTo, commissionPolicyPort, serviceRepository, serviceOptionRepository));
+        DiscountConfigurationSupport.validateCategory(entity.getCategoryId(), categoryRepository);
+        DiscountConfigurationSupport.validateService(entity, serviceRepository);
     }
 
 }

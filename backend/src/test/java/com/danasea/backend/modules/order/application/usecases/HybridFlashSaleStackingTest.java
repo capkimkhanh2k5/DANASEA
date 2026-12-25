@@ -165,6 +165,10 @@ class HybridFlashSaleStackingTest {
         assertThat(preview.valid()).isTrue();
         assertThat(preview.totalDiscountAmount()).isEqualByComparingTo("150000.00");
         assertThat(preview.finalPayableAmount()).isEqualByComparingTo("450000.00");
+        assertThat(preview.preFlashSaleTotalAmount()).isEqualByComparingTo("650000.00");
+        assertThat(preview.flashSaleDiscountAmount()).isEqualByComparingTo("50000.00");
+        assertThat(preview.voucherDiscountAmount()).isEqualByComparingTo("150000.00");
+        assertThat(preview.combinedDiscountAmount()).isEqualByComparingTo("200000.00");
 
         var result = createOrderUseCase.execute(new CreateOrderCommand(customerId, bookingId, "k2-key", "SHOP150K"));
         var sub = result.subOrders().get(0);
@@ -173,6 +177,8 @@ class HybridFlashSaleStackingTest {
         // Customer pays 450k, Platform keeps 65k - 50k = +15k, Vendor receives 650k - 150k - 65k = 435k
         assertThat(result.totalAmount()).isEqualByComparingTo("450000.00");
         assertThat(result.discountAmount()).isEqualByComparingTo("200000.00");
+        assertThat(result.flashSaleDiscountAmount()).isEqualByComparingTo("50000.00");
+        assertThat(result.voucherDiscountAmount()).isEqualByComparingTo("150000.00");
         assertThat(sub.subtotalAmount()).isEqualByComparingTo("650000.00");
         assertThat(savedSub.getCommissionBasisAmount()).isEqualByComparingTo("650000.00");
         assertThat(sub.commissionAmount()).isEqualByComparingTo("65000.00");
@@ -291,6 +297,25 @@ class HybridFlashSaleStackingTest {
     }
 
     @Test
+    void flashSaleStackedWithVendorVoucherEqualToReceivable_blocksZeroVendorPayout() {
+        Snapshot snapshot = sampleFlashSaleSnapshot(); // vendorReceivable = 585k, customerPayable = 600k
+        stubBooking("600000.00", true, snapshot);
+
+        DiscountCodeJpaEntity exactZeroPayoutCode = vendorCode("ZERO585K", DiscountType.FIXED, "585000", "600000");
+        when(discountRepo.findByCodeIgnoreCase("ZERO585K")).thenReturn(Optional.of(exactZeroPayoutCode));
+        when(discountRepo.findByCodeForUpdate("ZERO585K")).thenReturn(Optional.of(exactZeroPayoutCode));
+
+        var preview = discountPreviewUseCase.execute(customerId, new DiscountPreviewRequest(bookingId, "ZERO585K"));
+        assertThat(preview.valid()).isFalse();
+        assertThat(preview.errorCode()).isEqualTo("DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
+
+        assertThatThrownBy(() -> createOrderUseCase.execute(
+                new CreateOrderCommand(customerId, bookingId, "zero-payout-key", "ZERO585K")))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
+    }
+
+    @Test
     void mixedCartWithFlashSaleAndNormalItem_allowsPlatformVoucherOnNormalItemOnly() {
         UUID fsItemId = bookingItemId;
         UUID normalItemId = UUID.randomUUID();
@@ -334,11 +359,17 @@ class HybridFlashSaleStackingTest {
         // 10% applies ONLY to normal 400k item = 40k discount; Flash Sale item stays 600k -> total 960k
         assertThat(preview.totalDiscountAmount()).isEqualByComparingTo("40000.00");
         assertThat(preview.finalPayableAmount()).isEqualByComparingTo("960000.00");
+        assertThat(preview.preFlashSaleTotalAmount()).isEqualByComparingTo("1050000.00");
+        assertThat(preview.flashSaleDiscountAmount()).isEqualByComparingTo("50000.00");
+        assertThat(preview.voucherDiscountAmount()).isEqualByComparingTo("40000.00");
+        assertThat(preview.combinedDiscountAmount()).isEqualByComparingTo("90000.00");
 
         var order = createOrderUseCase.execute(new CreateOrderCommand(customerId, bookingId, "mixed-cart-key", "DANASEA10"));
         assertThat(order.totalAmount()).isEqualByComparingTo("960000.00");
         // Total discount = 50k FS subsidy + 40k platform voucher = 90k
         assertThat(order.discountAmount()).isEqualByComparingTo("90000.00");
+        assertThat(order.flashSaleDiscountAmount()).isEqualByComparingTo("50000.00");
+        assertThat(order.voucherDiscountAmount()).isEqualByComparingTo("40000.00");
     }
 
     private Snapshot sampleFlashSaleSnapshot() {

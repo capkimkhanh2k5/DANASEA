@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V76",
+  "reviewedMigrations": "V1-V77",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -3030,6 +3030,12 @@
             "timestamp with time zone",
             true,
             ""
+          ],
+          [
+            "customer_id",
+            "uuid",
+            true,
+            ""
           ]
         ]
       },
@@ -3250,6 +3256,12 @@
           [
             "snapshot_policy_provenance",
             "character varying(200)",
+            false,
+            ""
+          ],
+          [
+            "max_per_user",
+            "integer",
             false,
             ""
           ]
@@ -7466,6 +7478,19 @@
         "validated": true
       },
       {
+        "name": "flash_sale_allocations_customer_id_fkey",
+        "child": "public.flash_sale_allocations",
+        "parent": "public.users",
+        "childcolumns": [
+          "customer_id"
+        ],
+        "parentcolumns": [
+          "id"
+        ],
+        "definition": "FOREIGN KEY (customer_id) REFERENCES users(id) ON DELETE RESTRICT",
+        "validated": true
+      },
+      {
         "name": "flash_sale_allocations_flash_sale_id_fkey",
         "child": "public.flash_sale_allocations",
         "parent": "public.flash_sales",
@@ -8208,7 +8233,7 @@
         "name": "flash_sale_allocation_guard",
         "enabled": "O",
         "definition": "CREATE TRIGGER flash_sale_allocation_guard BEFORE INSERT OR UPDATE ON public.flash_sale_allocations FOR EACH ROW EXECUTE FUNCTION guard_flash_sale_allocation()",
-        "function_md5": "55ef34e35fd693f34a4ec6b1b2dcd4c1"
+        "function_md5": "f77a2f8ffb5fcb6853c1510b4d70657f"
       },
       {
         "table_name": "public.flash_sales",

@@ -17,6 +17,13 @@ public interface JpaDiscountRedemptionRepository extends JpaRepository<DiscountR
 
     long countByDiscountCodeIdAndCustomerId(UUID discountCodeId, UUID customerId);
 
+    @Query("SELECT r.discountCodeId, COUNT(r) FROM DiscountRedemptionJpaEntity r "
+            + "WHERE r.customerId = :customerId AND r.discountCodeId IN :discountCodeIds "
+            + "GROUP BY r.discountCodeId")
+    List<Object[]> countByCustomerAndDiscountCodeIds(
+            @Param("customerId") UUID customerId,
+            @Param("discountCodeIds") List<UUID> discountCodeIds);
+
     List<DiscountRedemptionJpaEntity> findByMasterOrderId(UUID masterOrderId);
 
     Optional<DiscountRedemptionJpaEntity> findByMasterOrderIdAndDiscountCodeId(UUID masterOrderId, UUID discountCodeId);

@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
@@ -123,6 +124,8 @@ class DiscountCodeRulesTest {
 
         DiscountCodeJpaEntity platformWithCategory = validPlatformEntity();
         platformWithCategory.setCategoryId(UUID.randomUUID());
+        platformWithCategory.setDiscountType(DiscountType.PERCENTAGE);
+        platformWithCategory.setDiscountValue(new BigDecimal("15.00"));
         platformWithCategory.setMinOrderAmount(BigDecimal.ZERO);
         platformWithCategory.setMaxDiscountAmount(new BigDecimal("100000.00"));
         platformWithCategory.setValidFrom(now);
@@ -133,12 +136,13 @@ class DiscountCodeRulesTest {
         platformWithServiceAndEndOnly.setValidTo(now.plusDays(3));
         DiscountCodeRules.validate(platformWithServiceAndEndOnly);
 
-        DiscountCodeJpaEntity percentage100 = validPlatformEntity();
-        percentage100.setDiscountType(DiscountType.PERCENTAGE);
-        percentage100.setDiscountValue(new BigDecimal("100.00"));
-        percentage100.setValidFrom(now);
-        percentage100.setValidTo(now.plusDays(1));
-        DiscountCodeRules.validate(percentage100);
+        DiscountCodeJpaEntity percentage90 = validPlatformEntity();
+        percentage90.setDiscountType(DiscountType.PERCENTAGE);
+        percentage90.setDiscountValue(new BigDecimal("90.00"));
+        percentage90.setMaxDiscountAmount(new BigDecimal("50000.00"));
+        percentage90.setValidFrom(now);
+        percentage90.setValidTo(now.plusDays(1));
+        DiscountCodeRules.validate(percentage90);
 
         DiscountCodeJpaEntity vendorScoped = new DiscountCodeJpaEntity();
         vendorScoped.setScope(DiscountScope.VENDOR);
@@ -147,10 +151,69 @@ class DiscountCodeRulesTest {
         vendorScoped.setServiceId(UUID.randomUUID());
         vendorScoped.setDiscountType(DiscountType.FIXED);
         vendorScoped.setDiscountValue(new BigDecimal("25000.00"));
+        vendorScoped.setMinOrderAmount(new BigDecimal("100000.00"));
         DiscountCodeRules.validate(vendorScoped);
 
         DiscountCodeJpaEntity validReplacement = validReplacementEntity();
         DiscountCodeRules.validate(validReplacement);
+    }
+
+    @Test
+    @DisplayName("validate enforces commission-aware caps, receivable headroom, and active expiration via ValidationContext")
+    void validateEnforcesValidationContextRules() {
+        OffsetDateTime now = OffsetDateTime.now();
+
+        DiscountCodeJpaEntity vendorPct = new DiscountCodeJpaEntity();
+        vendorPct.setCode("VPCT");
+        vendorPct.setScope(DiscountScope.VENDOR);
+        vendorPct.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorPct.setVendorId(UUID.randomUUID());
+        vendorPct.setDiscountType(DiscountType.PERCENTAGE);
+        vendorPct.setDiscountValue(new BigDecimal("74"));
+
+        DiscountCodeRules.ValidationContext ctx25 = new DiscountCodeRules.ValidationContext(
+                now, false, new BigDecimal("0.25"), null);
+        assertThatCode(() -> DiscountCodeRules.validate(vendorPct, ctx25)).doesNotThrowAnyException();
+
+        vendorPct.setDiscountValue(new BigDecimal("75"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(vendorPct, ctx25))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_PERCENTAGE_EXCEEDS_VENDOR_PAYOUT");
+
+        DiscountCodeJpaEntity vendorFixed = new DiscountCodeJpaEntity();
+        vendorFixed.setCode("VFIX");
+        vendorFixed.setScope(DiscountScope.VENDOR);
+        vendorFixed.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorFixed.setVendorId(UUID.randomUUID());
+        vendorFixed.setDiscountType(DiscountType.FIXED);
+        vendorFixed.setDiscountValue(new BigDecimal("80000"));
+        vendorFixed.setMinOrderAmount(new BigDecimal("90000"));
+
+        DiscountCodeRules.ValidationContext ctx10 = new DiscountCodeRules.ValidationContext(
+                now, false, new BigDecimal("0.10"), new BigDecimal("90000"));
+        assertThatCode(() -> DiscountCodeRules.validate(vendorFixed, ctx10)).doesNotThrowAnyException();
+
+        vendorFixed.setMinOrderAmount(new BigDecimal("85000"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(vendorFixed, ctx10))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_FIXED_EXCEEDS_MIN_ORDER");
+
+        vendorFixed.setMinOrderAmount(new BigDecimal("200000"));
+        vendorFixed.setDiscountValue(new BigDecimal("81000"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(vendorFixed, ctx10))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXCEEDS_VENDOR_RECEIVABLE");
+
+        DiscountCodeJpaEntity pastEnd = validPlatformEntity();
+        pastEnd.setValidFrom(now.minusDays(5));
+        pastEnd.setValidTo(now.minusMinutes(1));
+        assertThatCode(() -> DiscountCodeRules.validate(
+                pastEnd, new DiscountCodeRules.ValidationContext(now, false, null, null)))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> DiscountCodeRules.validate(
+                pastEnd, new DiscountCodeRules.ValidationContext(now, true, null, null)))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXPIRED_END_DATE");
     }
 
     @ParameterizedTest(name = "validate rejects invalid replacement voucher: {0}")
@@ -226,9 +289,16 @@ class DiscountCodeRulesTest {
         DiscountCodeJpaEntity negativeValue = validPlatformEntity();
         negativeValue.setDiscountValue(new BigDecimal("-5.00"));
 
-        DiscountCodeJpaEntity over100Pct = validPlatformEntity();
-        over100Pct.setDiscountType(DiscountType.PERCENTAGE);
-        over100Pct.setDiscountValue(new BigDecimal("100.01"));
+        DiscountCodeJpaEntity platformOver90Pct = validPlatformEntity();
+        platformOver90Pct.setDiscountType(DiscountType.PERCENTAGE);
+        platformOver90Pct.setDiscountValue(new BigDecimal("91.00"));
+
+        DiscountCodeJpaEntity vendorOver80Pct = validPlatformEntity();
+        vendorOver80Pct.setScope(DiscountScope.VENDOR);
+        vendorOver80Pct.setSponsorType(DiscountSponsorType.VENDOR);
+        vendorOver80Pct.setVendorId(UUID.randomUUID());
+        vendorOver80Pct.setDiscountType(DiscountType.PERCENTAGE);
+        vendorOver80Pct.setDiscountValue(new BigDecimal("81.00"));
 
         DiscountCodeJpaEntity equalDates = validPlatformEntity();
         equalDates.setValidFrom(now);
@@ -263,6 +333,8 @@ class DiscountCodeRulesTest {
         negativeMinOrder.setMinOrderAmount(new BigDecimal("-0.01"));
 
         DiscountCodeJpaEntity zeroMaxDiscount = validPlatformEntity();
+        zeroMaxDiscount.setDiscountType(DiscountType.PERCENTAGE);
+        zeroMaxDiscount.setDiscountValue(new BigDecimal("10"));
         zeroMaxDiscount.setMaxDiscountAmount(BigDecimal.ZERO);
 
         DiscountCodeJpaEntity zeroMaxUses = validPlatformEntity();
@@ -271,13 +343,33 @@ class DiscountCodeRulesTest {
         DiscountCodeJpaEntity zeroMaxUsesPerUser = validPlatformEntity();
         zeroMaxUsesPerUser.setMaxUsesPerUser(0);
 
+        DiscountCodeJpaEntity userLimitExceedsMax = validPlatformEntity();
+        userLimitExceedsMax.setMaxUses(5);
+        userLimitExceedsMax.setMaxUsesPerUser(6);
+
+        DiscountCodeJpaEntity fixedWithMaxCap = validPlatformEntity();
+        fixedWithMaxCap.setMaxDiscountAmount(new BigDecimal("50000"));
+
+        DiscountCodeJpaEntity fixedMissingMinOrder = validPlatformEntity();
+        fixedMissingMinOrder.setMinOrderAmount(null);
+
+        DiscountCodeJpaEntity fixedEqualMinOrder = validPlatformEntity();
+        fixedEqualMinOrder.setMinOrderAmount(new BigDecimal("50000"));
+
+        DiscountCodeJpaEntity fractionalFixed = validPlatformEntity();
+        fractionalFixed.setDiscountValue(new BigDecimal("50000.50"));
+
+        DiscountCodeJpaEntity fractionalMinOrder = validPlatformEntity();
+        fractionalMinOrder.setMinOrderAmount(new BigDecimal("100000.50"));
+
         return Stream.of(
                 Arguments.of("null scope", "INVALID_DISCOUNT", nullScope),
                 Arguments.of("null discountType", "INVALID_DISCOUNT", nullType),
                 Arguments.of("null discountValue", "INVALID_DISCOUNT", nullValue),
                 Arguments.of("zero discountValue", "INVALID_DISCOUNT", zeroValue),
                 Arguments.of("negative discountValue", "INVALID_DISCOUNT", negativeValue),
-                Arguments.of("percentage > 100", "DISCOUNT_PERCENTAGE_INVALID", over100Pct),
+                Arguments.of("platform percentage > 90", "DISCOUNT_PERCENTAGE_INVALID", platformOver90Pct),
+                Arguments.of("vendor percentage > 80", "DISCOUNT_PERCENTAGE_INVALID", vendorOver80Pct),
                 Arguments.of("validTo == validFrom", "DISCOUNT_DATE_RANGE_INVALID", equalDates),
                 Arguments.of("validTo < validFrom", "DISCOUNT_DATE_RANGE_INVALID", reversedDates),
                 Arguments.of("vendor scope without vendorId", "VENDOR_ID_REQUIRED", vendorWithoutId),
@@ -288,7 +380,13 @@ class DiscountCodeRulesTest {
                 Arguments.of("negative minOrderAmount", "INVALID_DISCOUNT", negativeMinOrder),
                 Arguments.of("zero maxDiscountAmount", "INVALID_DISCOUNT", zeroMaxDiscount),
                 Arguments.of("zero maxUses", "INVALID_DISCOUNT", zeroMaxUses),
-                Arguments.of("zero maxUsesPerUser", "INVALID_DISCOUNT", zeroMaxUsesPerUser)
+                Arguments.of("zero maxUsesPerUser", "INVALID_DISCOUNT", zeroMaxUsesPerUser),
+                Arguments.of("maxUsesPerUser > maxUses", "DISCOUNT_USER_LIMIT_EXCEEDS_MAX_USES", userLimitExceedsMax),
+                Arguments.of("fixed with maxDiscountAmount", "DISCOUNT_MAX_CAP_NOT_ALLOWED_FOR_FIXED", fixedWithMaxCap),
+                Arguments.of("fixed without minOrderAmount", "DISCOUNT_FIXED_EXCEEDS_MIN_ORDER", fixedMissingMinOrder),
+                Arguments.of("fixed equal to minOrderAmount", "DISCOUNT_FIXED_EXCEEDS_MIN_ORDER", fixedEqualMinOrder),
+                Arguments.of("fractional fixed discount", "INVALID_MONEY_PRECISION", fractionalFixed),
+                Arguments.of("fractional minOrderAmount", "INVALID_MONEY_PRECISION", fractionalMinOrder)
         );
     }
 
@@ -299,6 +397,7 @@ class DiscountCodeRulesTest {
         entity.setSponsorType(DiscountSponsorType.PLATFORM);
         entity.setDiscountType(DiscountType.FIXED);
         entity.setDiscountValue(new BigDecimal("50000.00"));
+        entity.setMinOrderAmount(new BigDecimal("100000.00"));
         return entity;
     }
 

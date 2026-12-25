@@ -67,6 +67,8 @@ export interface OrderResponse extends OrderContact {
   status: MasterOrderStatus | string;
   totalAmount: number;
   discountAmount?: number;
+  flashSaleDiscountAmount?: number;
+  voucherDiscountAmount?: number;
   finalAmount?: number;
   createdAt: string;
   updatedAt?: string;
@@ -119,9 +121,40 @@ export interface DiscountPreviewResponse {
   scope?: string;
   sponsorType?: string;
   originalTotalAmount: number;
+  preFlashSaleTotalAmount?: number;
+  flashSaleDiscountAmount?: number;
+  voucherDiscountAmount?: number;
   totalDiscountAmount: number;
+  combinedDiscountAmount?: number;
   finalPayableAmount: number;
   itemBreakdown?: ItemDiscountPreviewResponse[];
+}
+
+export interface PublicDiscountCodeResponse {
+  id: string;
+  code: string;
+  scope: string;
+  discountType: 'PERCENTAGE' | 'FIXED' | string;
+  discountValue: number;
+  minOrderAmount?: number | null;
+  maxDiscountAmount?: number | null;
+  maxUses?: number | null;
+  usedCount?: number | null;
+  maxUsesPerUser?: number | null;
+  userUsedCount?: number | null;
+  remainingUserUses?: number | null;
+  validFrom?: string | null;
+  validTo?: string | null;
+  serviceId?: string | null;
+  categoryId?: string | null;
+}
+
+export interface PublicDiscountCodePageResponse {
+  content: PublicDiscountCodeResponse[];
+  totalElements?: number;
+  totalPages?: number;
+  size?: number;
+  number?: number;
 }
 
 export type PaymentProviderType = 'VNPAY' | 'MOMO' | 'SEPAY' | 'PAYPAL' | 'PAYOS' | 'ZALOPAY';

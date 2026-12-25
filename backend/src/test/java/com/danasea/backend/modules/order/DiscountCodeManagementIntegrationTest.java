@@ -194,7 +194,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
         code.setSponsorType(DiscountSponsorType.PLATFORM);
         code.setDiscountType(DiscountType.FIXED);
         code.setDiscountValue(new BigDecimal("50000.00"));
-        code.setMinOrderAmount(BigDecimal.ZERO);
+        code.setMinOrderAmount(new BigDecimal("100000.00"));
         code.setMaxUses(10);
         code.setUsedCount(4);
         code.setMaxUsesPerUser(1);
@@ -281,7 +281,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
                 null,
                 DiscountType.FIXED,
                 new BigDecimal("20000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 100,
                 1,
@@ -346,7 +346,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
                 serviceA.getId(),
                 DiscountType.FIXED,
                 new BigDecimal("15000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 20,
                 1,
@@ -366,7 +366,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
                 serviceB.getId(),
                 DiscountType.FIXED,
                 new BigDecimal("15000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 20,
                 1,
@@ -414,7 +414,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
                 null,
                 DiscountType.FIXED,
                 new BigDecimal("20000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 50,
                 1,
@@ -443,7 +443,7 @@ public class DiscountCodeManagementIntegrationTest extends BaseSecurityIntegrati
                 null,
                 DiscountType.FIXED,
                 new BigDecimal("20000.00"),
-                BigDecimal.ZERO,
+                new BigDecimal("100000.00"),
                 null,
                 50,
                 1,

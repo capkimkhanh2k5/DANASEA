@@ -62,20 +62,22 @@ class DiscountAllocationEngineTest {
             ItemAllocation allocA = result.itemAllocations().stream().filter(a -> a.itemId().equals(itemA.itemId())).findFirst().orElseThrow();
             ItemAllocation allocB = result.itemAllocations().stream().filter(a -> a.itemId().equals(itemB.itemId())).findFirst().orElseThrow();
 
-            // 100,000 / 300,000 = 33,333.33 -> floor 33,333.33, remainder .333...
-            // 200,000 / 300,000 = 66,666.67 -> floor 66,666.66, remainder .666...
-            // B has largest remainder, so B gets +0.01
-            assertThat(allocA.totalDiscountAmount()).isEqualByComparingTo("33333.33");
-            assertThat(allocB.totalDiscountAmount()).isEqualByComparingTo("66666.67");
+            // Whole-VND Hare-Niemeyer:
+            // 100,000 * 100k/300k = 33,333.333... -> floor 33,333, remainder 0.333...
+            // 100,000 * 200k/300k = 66,666.666... -> floor 66,666, remainder 0.666...
+            // B has largest remainder, so B gets +1 VND
+            assertThat(allocA.totalDiscountAmount()).isEqualByComparingTo("33333.00");
+            assertThat(allocB.totalDiscountAmount()).isEqualByComparingTo("66667.00");
             assertThat(allocA.totalDiscountAmount().add(allocB.totalDiscountAmount())).isEqualByComparingTo("100000.00");
 
             // Sàn tài trợ: cơ sở hoa hồng giữ nguyên giá gốc, vendor nhận đủ payout
-            assertThat(allocA.platformDiscountAmount()).isEqualByComparingTo("33333.33");
+            assertThat(allocA.platformDiscountAmount()).isEqualByComparingTo("33333.00");
             assertThat(allocA.vendorDiscountAmount()).isEqualByComparingTo("0.00");
             assertThat(allocA.commissionBasisAmount()).isEqualByComparingTo("100000.00");
             assertThat(allocA.commissionAmount()).isEqualByComparingTo("10000.00");
             assertThat(allocA.vendorPayoutAmount()).isEqualByComparingTo("90000.00");
-            assertThat(allocA.finalSubtotal()).isEqualByComparingTo("66666.67");
+            assertThat(allocA.finalSubtotal()).isEqualByComparingTo("66667.00");
+            assertThat(allocB.finalSubtotal()).isEqualByComparingTo("133333.00");
         }
 
         @Test
@@ -133,6 +135,87 @@ class DiscountAllocationEngineTest {
             assertThat(result.valid()).isTrue();
             assertThat(result.totalDiscountAmount()).isEqualByComparingTo("50000.00");
             assertThat(result.finalPayableAmount()).isEqualByComparingTo("950000.00");
+        }
+
+        @Test
+        @DisplayName("Đồng bộ công thức K2 (5A) ngay trong engine cho item đang hưởng Flash Sale")
+        void testFlashSaleK2CommissionSyncInEngine() {
+            UUID v1 = UUID.randomUUID();
+            CandidateItem flashItem = new CandidateItem(
+                    UUID.randomUUID(),
+                    v1,
+                    UUID.randomUUID(),
+                    new BigDecimal("600000.00"),
+                    new BigDecimal("0.10"),
+                    null,
+                    true,
+                    new BigDecimal("650000.00"),
+                    new BigDecimal("65000.00"),
+                    new BigDecimal("585000.00")
+            );
+
+            DiscountCode vendorVoucher = new DiscountCode();
+            vendorVoucher.setId(UUID.randomUUID());
+            vendorVoucher.setCode("SHOP150K");
+            vendorVoucher.setScope(DiscountScope.VENDOR);
+            vendorVoucher.setSponsorType(DiscountSponsorType.VENDOR);
+            vendorVoucher.setVendorId(v1);
+            vendorVoucher.setDiscountType(DiscountType.FIXED);
+            vendorVoucher.setDiscountValue(new BigDecimal("150000.00"));
+            vendorVoucher.setIsActive(true);
+
+            AllocationResult result = engine.evaluateAndAllocate(vendorVoucher, List.of(flashItem), OffsetDateTime.now(), 0);
+            assertThat(result.valid()).isTrue();
+            ItemAllocation alloc = result.itemAllocations().get(0);
+            assertThat(alloc.vendorDiscountAmount()).isEqualByComparingTo("150000.00");
+            assertThat(alloc.commissionBasisAmount()).isEqualByComparingTo("650000.00");
+            assertThat(alloc.commissionAmount()).isEqualByComparingTo("65000.00");
+            assertThat(alloc.vendorPayoutAmount()).isEqualByComparingTo("435000.00");
+            assertThat(alloc.finalSubtotal()).isEqualByComparingTo("450000.00");
+        }
+
+        @Test
+        @DisplayName("Phân bổ Hare-Niemeyer bước 1 VNĐ nguyên (3 item đều nhau chia 100đ) và làm tròn % sang 1 VNĐ nguyên")
+        void testWholeVndRoundingAcrossSplitAndPercentage() {
+            UUID v = UUID.randomUUID();
+            UUID svc = UUID.randomUUID();
+            List<CandidateItem> threeEqual = List.of(
+                    new CandidateItem(UUID.randomUUID(), v, svc, new BigDecimal("100000.00"), new BigDecimal("0.10"), null),
+                    new CandidateItem(UUID.randomUUID(), v, svc, new BigDecimal("100000.00"), new BigDecimal("0.10"), null),
+                    new CandidateItem(UUID.randomUUID(), v, svc, new BigDecimal("100000.00"), new BigDecimal("0.10"), null)
+            );
+            DiscountCode hundredFixed = new DiscountCode();
+            hundredFixed.setId(UUID.randomUUID());
+            hundredFixed.setCode("SPLIT100");
+            hundredFixed.setScope(DiscountScope.PLATFORM);
+            hundredFixed.setSponsorType(DiscountSponsorType.PLATFORM);
+            hundredFixed.setDiscountType(DiscountType.FIXED);
+            hundredFixed.setDiscountValue(new BigDecimal("100.00"));
+            hundredFixed.setIsActive(true);
+
+            AllocationResult splitResult = engine.evaluateAndAllocate(hundredFixed, threeEqual, OffsetDateTime.now(), 0);
+            assertThat(splitResult.valid()).isTrue();
+            assertThat(splitResult.totalDiscountAmount()).isEqualByComparingTo("100.00");
+            assertThat(splitResult.itemAllocations())
+                    .extracting(a -> a.totalDiscountAmount().toPlainString())
+                    .containsExactly("34.00", "33.00", "33.00");
+
+            CandidateItem oddPrice = new CandidateItem(
+                    UUID.randomUUID(), v, svc, new BigDecimal("123450.00"), new BigDecimal("0.10"), null);
+            DiscountCode pct7 = new DiscountCode();
+            pct7.setId(UUID.randomUUID());
+            pct7.setCode("PCT7");
+            pct7.setScope(DiscountScope.PLATFORM);
+            pct7.setSponsorType(DiscountSponsorType.PLATFORM);
+            pct7.setDiscountType(DiscountType.PERCENTAGE);
+            pct7.setDiscountValue(new BigDecimal("7"));
+            pct7.setIsActive(true);
+
+            AllocationResult pctResult = engine.evaluateAndAllocate(pct7, List.of(oddPrice), OffsetDateTime.now(), 0);
+            assertThat(pctResult.valid()).isTrue();
+            // 7% of 123,450 = 8,641.50 -> payable = 114,808.50 rounded CEILING to 114,809.00 so discount never exceeds cap -> 8,641.00
+            assertThat(pctResult.totalDiscountAmount()).isEqualByComparingTo("8641.00");
+            assertThat(pctResult.finalPayableAmount()).isEqualByComparingTo("114809.00");
         }
     }
 
