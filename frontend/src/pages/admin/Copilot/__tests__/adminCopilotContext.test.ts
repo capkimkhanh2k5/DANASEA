@@ -1,3 +1,4 @@
+import { contextPage, contextQuery } from '../contextSearch.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -68,7 +69,7 @@ describe('Admin DaNaBot — Context & Display Code Synchronization', () => {
     );
   });
 
-  it('reconstructs raw UUID from manual short display code in Context Picker', () => {
+  it('resolves legacy short code references in text', () => {
     assert.equal(resolveDisplayCodeToUuid('ORD-00010039'), seedOrderUuid);
     assert.equal(resolveDisplayCodeToUuid('#ORD-00010039'), seedOrderUuid);
     assert.equal(resolveDisplayCodeToUuid('DISP-00050012'), seedDisputeUuid);
@@ -132,5 +133,20 @@ describe('Admin DaNaBot — Context & Display Code Synchronization', () => {
     clearPinnedSessionStorage();
     assert.equal(getStoredPinnedSession(), null);
     assert.equal(sessionStorage.getItem(DANABOT_PINNED_SESSION_KEY), null);
+  });
+});
+
+describe('Admin context picker search', () => {
+  it('matches ORD and DISP with or without a leading hash', () => {
+    for (const code of ['ORD-00010040', 'DISP-00050012']) {
+      assert.equal(contextQuery(' #' + code + ' '), contextQuery(code.toLowerCase()));
+    }
+  });
+
+  it('searches later pages and avoids loading them during normal browsing', async () => {
+    const load = async ({ page }: { page: number }) => ({ content: [page], totalPages: 3 });
+    assert.deepEqual((await contextPage(load, 0, true, () => true)).content, [0, 1, 2]);
+    assert.deepEqual((await contextPage(load, 1, false, () => true)).content, [1]);
+    assert.deepEqual((await contextPage(load, 0, true, () => false)).content, [0]);
   });
 });

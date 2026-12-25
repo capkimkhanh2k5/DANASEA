@@ -323,7 +323,7 @@ const VendorDiagnosticsTableCard: React.FC<{ artifact: CopilotArtifact }> = ({ a
                     style={{
                       textAlign: 'center',
                       fontWeight: 600,
-                      color: isCritical || v.cancellationRate > 0.15 ? '#dc2626' : 'inherit',
+                      color: isCritical || (v.cancellationRate != null && v.cancellationRate > 15) ? '#dc2626' : 'inherit',
                     }}
                   >
                     {formatPercent(v.cancellationRate)}
@@ -707,7 +707,7 @@ const OrderRiskAssessmentCard: React.FC<{ artifact: CopilotArtifact }> = ({ arti
           <span className="copilot-artifact-title">Đơn #{formatDisplayCode(risk.orderId, 'ORD')}</span>
         </div>
         <div className="copilot-artifact-period" title={risk.status}>
-          {risk.ruleVersion} · {formatAssessmentStatusLabel(risk.status)}
+          {risk.ruleVersion && risk.ruleVersion + ' · '}{formatAssessmentStatusLabel(risk.status)}
         </div>
       </div>
 
