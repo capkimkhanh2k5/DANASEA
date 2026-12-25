@@ -1,7 +1,9 @@
 package com.danasea.backend.modules.ai.infrastructure.redis;
 
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
+import com.danasea.backend.modules.ai.domain.exceptions.AiServiceUnavailableException;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,49 +54,72 @@ public class RedisConfirmationCardStore implements ConfirmationCardStorePort {
     @Override
     public void save(ConfirmationCard card) {
         String key = KEY_PREFIX + card.getId();
+        String json;
         try {
-            String json = objectMapper.writeValueAsString(card);
-            Duration ttl = ConfirmationCard.STATUS_CONFIRMED.equals(card.getStatus()) ? OUTCOME_TTL : TTL;
-            if (redisTemplate != null) {
+            json = objectMapper.writeValueAsString(card);
+        } catch (JacksonException e) {
+            log.error("Failed to serialize confirmation card", e);
+            throw new IllegalStateException("Unable to persist confirmation card", e);
+        }
+
+        Duration ttl = ConfirmationCard.STATUS_CONFIRMED.equals(card.getStatus()) ? OUTCOME_TTL : TTL;
+        if (redisTemplate != null) {
+            try {
                 redisTemplate.opsForValue().set(key, json, ttl);
-            } else {
+            } catch (Exception e) {
+                log.error("Failed to save confirmation card", e);
+                throw new AiServiceUnavailableException("Unable to persist confirmation card", e);
+            }
+        } else {
+            try {
                 removeExpired();
                 if (inMemoryFallback.size() >= 10000 && !inMemoryFallback.containsKey(key))
                     throw new IllegalStateException("Confirmation cache is full");
                 inMemoryFallback.put(key, new CachedValue(json, Instant.now(clock).plus(ttl)));
+            } catch (IllegalStateException e) {
+                log.error("Failed to save confirmation card", e);
+                throw new IllegalStateException("Unable to persist confirmation card", e);
             }
-        } catch (Exception e) {
-            log.error("Failed to save confirmation card", e);
-            throw new IllegalStateException("Unable to persist confirmation card", e);
         }
     }
 
     @Override
     public Optional<ConfirmationCard> findById(String id) {
         String key = KEY_PREFIX + id;
-        try {
-            String json;
-            if (redisTemplate != null) {
+        String json;
+        if (redisTemplate != null) {
+            try {
                 json = redisTemplate.opsForValue().get(key);
-            } else {
-                CachedValue cached = inMemoryFallback.get(key);
-                if (cached != null && cached.expiresAt().isAfter(Instant.now(clock))) json = cached.value();
-                else { inMemoryFallback.remove(key); json = null; }
+            } catch (Exception e) {
+                log.error("Failed to get confirmation card", e);
+                throw new AiServiceUnavailableException("Unable to read confirmation card", e);
             }
-            if (json != null) {
-                return Optional.of(objectMapper.readValue(json, ConfirmationCard.class));
-            }
-        } catch (Exception e) {
-            log.error("Failed to get confirmation card", e);
+        } else {
+            CachedValue cached = inMemoryFallback.get(key);
+            if (cached != null && cached.expiresAt().isAfter(Instant.now(clock))) json = cached.value();
+            else { inMemoryFallback.remove(key); json = null; }
         }
-        return Optional.empty();
+        if (json == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(objectMapper.readValue(json, ConfirmationCard.class));
+        } catch (JacksonException e) {
+            log.error("Failed to deserialize confirmation card", e);
+            return Optional.empty();
+        }
     }
 
     @Override
     public void delete(String id) {
         String key = KEY_PREFIX + id;
         if (redisTemplate != null) {
-            redisTemplate.delete(key);
+            try {
+                redisTemplate.delete(key);
+            } catch (Exception e) {
+                log.error("Failed to delete confirmation card", e);
+                throw new AiServiceUnavailableException("Unable to delete confirmation card", e);
+            }
         } else {
             inMemoryFallback.remove(key);
         }
@@ -114,7 +139,8 @@ public class RedisConfirmationCardStore implements ConfirmationCardStorePort {
                     ? Optional.of(token)
                     : Optional.empty();
         } catch (Exception exception) {
-            throw new IllegalStateException("Unable to acquire confirmation processing lock", exception);
+            log.error("Failed to acquire confirmation processing lock", exception);
+            throw new AiServiceUnavailableException("Unable to acquire confirmation processing lock", exception);
         }
     }
 

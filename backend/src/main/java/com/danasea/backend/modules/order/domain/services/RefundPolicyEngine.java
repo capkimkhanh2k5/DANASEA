@@ -2,7 +2,10 @@ package com.danasea.backend.modules.order.domain.services;
 
 import com.danasea.backend.modules.order.domain.models.RefundEvaluationResult;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -14,6 +17,17 @@ import java.time.LocalDateTime;
 public class RefundPolicyEngine {
     public static final String STANDARD_POLICY = "STANDARD_24H_V2";
     public static final String LEGACY_POLICY = "LEGACY_TIERED_V1";
+
+    private final LocalizedMessageService messages;
+
+    @Autowired
+    public RefundPolicyEngine(@Autowired(required = false) LocalizedMessageService messages) {
+        this.messages = messages != null ? messages : LocalizedMessageService.standalone();
+    }
+
+    public RefundPolicyEngine() {
+        this(LocalizedMessageService.standalone());
+    }
 
     public RefundEvaluationResult evaluate(
             RefundReason reason,
@@ -149,9 +163,15 @@ public class RefundPolicyEngine {
     }
 
     public String getRefundPolicySummary() {
-        return "Refund policy: 100% more than 24 hours before departure and 0% within 24 hours or"
-                   + " for no-shows. Verified dangerous weather, vendor fault and system fault"
-                   + " receive a full refund.";
+        return "Refund policy: " + getRefundPolicySummary(SupportedLanguage.EN);
+    }
+
+    public String getRefundPolicySummary(SupportedLanguage language) {
+        return messages.get("policy.summary.refund", language != null ? language : SupportedLanguage.DEFAULT);
+    }
+
+    public String getLocalizedRefundPolicySummary(String language) {
+        return getRefundPolicySummary(SupportedLanguage.fromTag(language).orElse(SupportedLanguage.DEFAULT));
     }
 
     public String getRefundPolicySummary(String policyType) {
@@ -165,7 +185,15 @@ public class RefundPolicyEngine {
     }
 
     public String getCancellationPolicySummary() {
-        return getRefundPolicySummary();
+        return getCancellationPolicySummary(SupportedLanguage.EN);
+    }
+
+    public String getCancellationPolicySummary(SupportedLanguage language) {
+        return messages.get("policy.summary.cancellation", language != null ? language : SupportedLanguage.DEFAULT);
+    }
+
+    public String getCancellationPolicySummary(String language) {
+        return getCancellationPolicySummary(SupportedLanguage.fromTag(language).orElse(SupportedLanguage.DEFAULT));
     }
 
     public String getPolicyDescription(

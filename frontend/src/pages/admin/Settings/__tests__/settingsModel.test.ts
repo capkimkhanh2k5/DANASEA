@@ -1,6 +1,7 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  safetyPatch,
   parseSafetyRebatePercent,
   toSafetyRebatePayload,
   validateSafetyRebateRate,
@@ -65,13 +66,16 @@ describe('settingsModel — P0-1 Safety Rebate Unit & Conversion', () => {
 });
 
 describe('settingsModel — Commission Rules Validation', () => {
-  test('validateCommissionRatePercent validates 0 to 100 percentage range', () => {
+  test('validateCommissionRatePercent validates integer 0 to 100 percentage range', () => {
     assert.equal(validateCommissionRatePercent('5.0'), null);
     assert.equal(validateCommissionRatePercent(7), null);
-    assert.equal(validateCommissionRatePercent('12.5'), null);
+    assert.equal(validateCommissionRatePercent('12'), null);
     assert.equal(validateCommissionRatePercent('0'), null);
     assert.equal(validateCommissionRatePercent('100'), null);
 
+    assert.notEqual(validateCommissionRatePercent('12.5'), null);
+    assert.notEqual(validateCommissionRatePercent('12.25'), null);
+    assert.notEqual(validateCommissionRatePercent('0.5'), null);
     assert.notEqual(validateCommissionRatePercent(''), null);
     assert.notEqual(validateCommissionRatePercent('-0.5'), null);
     assert.notEqual(validateCommissionRatePercent('100.1'), null);
@@ -159,13 +163,26 @@ describe('settingsModel — Category Groups & Purple Ban compliance', () => {
     assert.equal(SYSTEM_DEFAULTS.safetyRebateEnabled, true);
   });
 
-  test('formatPercentDisplay formats integer and decimal rates cleanly', () => {
+  test('formatPercentDisplay formats integer rates and NaN cleanly', () => {
     assert.equal(formatPercentDisplay(10), '10');
     assert.equal(formatPercentDisplay(10.0), '10');
     assert.equal(formatPercentDisplay(5), '5');
     assert.equal(formatPercentDisplay(2), '2');
-    assert.equal(formatPercentDisplay(7.5), '7.5');
-    assert.equal(formatPercentDisplay(12.3), '12.3');
+    assert.equal(formatPercentDisplay(0), '0');
+    assert.equal(formatPercentDisplay(100), '100');
     assert.equal(formatPercentDisplay(NaN), '0');
   });
+});
+
+test('safety patch preserves zero and omits unchanged thresholds', () => {
+  const rule = { maxWaveHeightM: 2, maxWindGustKmh: 30 };
+  assert.deepEqual(safetyPatch(rule, '2', '0'), { maxWindGustKmh: 0 });
+  assert.deepEqual(safetyPatch(rule, '1.25'), { maxWaveHeightM: 1.25 });
+  assert.equal(typeof safetyPatch(rule, '2'), 'string');
+});
+
+test('safety patch rejects blank, negative and below-caution values', () => {
+  for (const value of ['', ' ', '-1', 'NaN', '0.99']) {
+    assert.equal(typeof safetyPatch({ cautionWaveHeightM: 1 }, value), 'string');
+  }
 });

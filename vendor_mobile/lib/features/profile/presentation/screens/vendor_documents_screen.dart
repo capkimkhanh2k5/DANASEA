@@ -38,7 +38,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
     await _docRepo.getVendorDocuments();
   }
 
-  Future<void> _openUploadBottomSheet(VendorDocType type, String currentFileName) async {
+  Future<void> _openUploadBottomSheet(VendorDocType type) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.white,
@@ -89,7 +89,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
       );
       await _loadDocuments();
       if (!mounted) return;
-      ToastNotification.showSuccess(context, 'Đã tải giấy tờ lên Cloud thành công (Chờ thẩm định)');
+      ToastNotification.showSuccess(context, 'Đã tải giấy tờ lên thành công');
     } catch (e) {
       if (!mounted) return;
       ToastNotification.showError(context, 'Lỗi tải giấy tờ lên Cloud: $e');
@@ -295,7 +295,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        _openUploadBottomSheet(doc.docType, doc.fileName);
+                        _openUploadBottomSheet(doc.docType);
                       },
                       icon: const Icon(Icons.cloud_upload_outlined, size: 16),
                       label: const Text('Tải bản mới', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -321,34 +321,8 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
   Widget build(BuildContext context) {
     final docs = _db.vendorDocuments;
 
-    final businessLicense = docs.firstWhere(
-      (d) => d.docType == VendorDocType.businessLicense,
-      orElse: () => VendorDocumentModel(
-        id: '',
-        vendorId: _db.currentVendor.id,
-        docType: VendorDocType.businessLicense,
-        fileUrl: '',
-        status: DocumentReviewStatus.pending,
-        fileName: 'Chưa tải lên giấy phép kinh doanh',
-        fileSize: '0 KB',
-        uploadedAt: DateTime.now(),
-      ),
-    );
-
-    final safetyCert = docs.firstWhere(
-      (d) => d.docType == VendorDocType.safetyCert,
-      orElse: () => VendorDocumentModel(
-        id: '',
-        vendorId: _db.currentVendor.id,
-        docType: VendorDocType.safetyCert,
-        fileUrl: '',
-        status: DocumentReviewStatus.pending,
-        fileName: 'Chưa tải lên chứng nhận an toàn biển',
-        fileSize: '0 KB',
-        uploadedAt: DateTime.now(),
-      ),
-    );
-
+    final businessLicense = docs.where((d) => d.docType == VendorDocType.businessLicense).firstOrNull;
+    final safetyCert = docs.where((d) => d.docType == VendorDocType.safetyCert).firstOrNull;
     final bool hasBusinessLicense = docs.any((d) => d.docType == VendorDocType.businessLicense && d.fileUrl.isNotEmpty);
     final bool hasSafetyCert = docs.any((d) => d.docType == VendorDocType.safetyCert && d.fileUrl.isNotEmpty);
     final bool hasBank = (_db.currentVendor.bankAccountNumber ?? '').isNotEmpty;
@@ -377,7 +351,9 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
           },
         ),
       ),
-      body: RefreshIndicator(
+      body: _db.staleSources.contains('Giấy tờ')
+          ? Center(child: TextButton(onPressed: _loadDocuments, child: const Text('Không tải được giấy tờ. Thử lại')))
+          : RefreshIndicator(
         onRefresh: _loadDocuments,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -541,13 +517,12 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 subtitle: 'Loại: Giấy tờ pháp lý doanh nghiệp',
                 icon: Icons.policy_rounded,
                 doc: businessLicense,
-                onView: () => _openDocumentViewer(
+                onView: businessLicense == null ? null : () => _openDocumentViewer(
                   businessLicense,
                   'Giấy phép kinh doanh',
                 ),
                 onUploadNew: () => _openUploadBottomSheet(
                   VendorDocType.businessLicense,
-                  businessLicense.fileName,
                 ),
               ),
               const SizedBox(height: 14),
@@ -560,13 +535,12 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 doc: safetyCert,
                 description:
                     'Chứng nhận an toàn thể thao biển và năng lực cứu hộ cứu nạn cấp bởi Ban quản lý bán đảo Sơn Trà và các bãi biển du lịch Đà Nẵng.',
-                onView: () => _openDocumentViewer(
+                onView: safetyCert == null ? null : () => _openDocumentViewer(
                   safetyCert,
                   'Chứng nhận an toàn biển',
                 ),
                 onUploadNew: () => _openUploadBottomSheet(
                   VendorDocType.safetyCert,
-                  safetyCert.fileName,
                 ),
               ),
               const SizedBox(height: 16),
@@ -598,7 +572,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Giấy tờ sau khi được gửi lại sẽ chuyển sang trạng thái "Đang chờ duyệt". Admin hệ thống DANASEA sẽ thẩm định và phản hồi kết quả trong vòng 24h - 48h làm việc.',
+                            'Giấy tờ sau khi được gửi lại sẽ chuyển sang trạng thái "Đang chờ duyệt". Admin hệ thống DANASEA sẽ thẩm định.',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Color(0xFF64748B),
@@ -623,9 +597,9 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
     required String title,
     required String subtitle,
     required IconData icon,
-    required VendorDocumentModel doc,
+    required VendorDocumentModel? doc,
     String? description,
-    required VoidCallback onView,
+    required VoidCallback? onView,
     required VoidCallback onUploadNew,
   }) {
     String statusNote;
@@ -633,7 +607,13 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
     Color statusNoteBg;
     IconData statusNoteIcon;
 
-    switch (doc.status) {
+    final uploadedAt = doc?.uploadedAt;
+    switch (doc?.status) {
+      case null:
+        statusNote = 'Chưa tải lên tài liệu.';
+        statusNoteColor = Colors.blueGrey;
+        statusNoteBg = const Color(0xFFF1F5F9);
+        statusNoteIcon = Icons.upload_file;
       case DocumentReviewStatus.approved:
         statusNote = 'Giấy tờ hợp lệ và đã được Admin DANASEA phê duyệt chính thức.';
         statusNoteColor = const Color(0xFF059669);
@@ -641,13 +621,13 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
         statusNoteIcon = Icons.check_circle_outline_rounded;
         break;
       case DocumentReviewStatus.pending:
-        statusNote = 'Hồ sơ đang trong quá trình thẩm định. Thời gian xử lý: 24h - 48h làm việc.';
+        statusNote = 'Hồ sơ đang trong quá trình thẩm định.';
         statusNoteColor = const Color(0xFFD97706);
         statusNoteBg = const Color(0xFFFFFBEB);
         statusNoteIcon = Icons.schedule_rounded;
         break;
       case DocumentReviewStatus.rejected:
-        statusNote = 'Giấy tờ bị từ chối do mờ hoặc hết hạn. Vui lòng tải lại bản công chứng mới.';
+        statusNote = 'Giấy tờ bị từ chối. Vui lòng tải lại tài liệu.';
         statusNoteColor = AppColors.primary;
         statusNoteBg = const Color(0xFFFEF2F2);
         statusNoteIcon = Icons.error_outline_rounded;
@@ -705,7 +685,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              StatusBadge(status: doc.status.toBadgeStatus()),
+              if (doc != null) StatusBadge(status: doc.status.toBadgeStatus()),
             ],
           ),
 
@@ -718,7 +698,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
           ],
           const SizedBox(height: 12),
 
-          // File Capsule Box
+          if (doc != null)
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -754,22 +734,11 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${doc.fileSize} • Tải lên: ${doc.uploadedAt.day.toString().padLeft(2, '0')}/${doc.uploadedAt.month.toString().padLeft(2, '0')}/${doc.uploadedAt.year}',
+                        uploadedAt == null ? doc.fileSize : '${doc.fileSize} • Tải lên: ${uploadedAt.day.toString().padLeft(2, '0')}/${uploadedAt.month.toString().padLeft(2, '0')}/${uploadedAt.year}',
                         style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
                       ),
                     ],
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.cloud_download_outlined, color: AppColors.secondary, size: 20),
-                  tooltip: 'Tải về máy',
-                  onPressed: () {
-                    ToastNotification.show(
-                      context,
-                      message: 'Đang tải xuống ${doc.fileName}...',
-                      type: ToastType.success,
-                    );
-                  },
                 ),
               ],
             ),
@@ -825,9 +794,9 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 child: ElevatedButton.icon(
                   onPressed: onUploadNew,
                   icon: const Icon(Icons.file_upload_outlined, size: 16),
-                  label: const Text('Tải lại file mới', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  label: Text(doc == null ? 'Tải lên' : 'Tải lại file mới', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: doc.status == DocumentReviewStatus.rejected
+                    backgroundColor: doc?.status == DocumentReviewStatus.rejected
                         ? AppColors.primary
                         : AppColors.secondary,
                     foregroundColor: Colors.white,

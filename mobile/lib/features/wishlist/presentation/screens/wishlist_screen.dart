@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/catalog_repository.dart';
@@ -174,17 +175,17 @@ class _WishlistScreenState extends State<WishlistScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.network(
-                  item.imageUrls.isNotEmpty
-                      ? item.imageUrls.first
-                      : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    color: AppColors.surfaceContainerHigh,
-                    child: const Icon(Icons.waves, color: AppColors.secondary),
-                  ),
-                ),
-                // Vendor pill
+                if (item.imageUrls.isEmpty || item.imageUrls.first.trim().isEmpty)
+                  const MissingServiceImage()
+                else
+                  Image.network(
+                    item.imageUrls.first,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      color: AppColors.surfaceContainerHigh,
+                      child: const Icon(Icons.waves, color: AppColors.secondary),
+                    ),
+                  ),                // Vendor pill
                 Positioned(
                   top: 10,
                   left: 10,

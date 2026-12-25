@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,6 +33,10 @@ import com.danasea.backend.modules.ai.domain.models.AssessmentCase;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -42,10 +47,15 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AdminAiController {
 
-    public record RiskRequest(UUID orderId, String complaint) {}
-    public record ResolutionRequest(String resolution, String note) {}
-    public record CopilotChatRequestDto(UUID conversationId, String message, String contextType, UUID contextId, String contextLabel) {}
-    public record UpdateConversationMetaDto(String title, Boolean pinned, Boolean archived) {}
+    public record RiskRequest(@NotNull UUID orderId, @Size(max = 2000) String complaint) {}
+    public record ResolutionRequest(@NotBlank @Size(max = 64) String resolution, @Size(max = 2000) String note) {}
+    public record CopilotChatRequestDto(
+            UUID conversationId,
+            @NotBlank @Size(max = 2000) String message,
+            @Size(max = 64) String contextType,
+            UUID contextId,
+            @Size(max = 255) String contextLabel) {}
+    public record UpdateConversationMetaDto(@Size(max = 200) String title, Boolean pinned, Boolean archived) {}
 
     private final AnalyzeTransactionRiskUseCase risks;
     private final AssessmentCaseStorePort cases;
@@ -55,7 +65,7 @@ public class AdminAiController {
     private final AiExtendedInsightStorePort insightStore;
 
     @PostMapping("/risk-cases")
-    public AssessmentCase risk(@RequestBody RiskRequest request) {
+    public AssessmentCase risk(@Valid @RequestBody RiskRequest request) {
         return risks.execute(resolveUserId(), request.orderId(), request.complaint());
     }
 
@@ -64,11 +74,12 @@ public class AdminAiController {
             @RequestParam(defaultValue = "NEEDS_REVIEW") String status,
             @RequestParam(defaultValue = "50") int limit
     ) {
-        return cases.list(status, limit);
+        int clamped = Math.max(1, Math.min(limit, 100));
+        return cases.list(status, clamped);
     }
 
     @PostMapping("/assessment-cases/{id}/resolve")
-    public AssessmentCase resolve(@PathVariable UUID id, @RequestBody ResolutionRequest request) {
+    public AssessmentCase resolve(@PathVariable UUID id, @Valid @RequestBody ResolutionRequest request) {
         return cases.resolve(id, resolveUserId(), request.resolution(), request.note());
     }
 
@@ -106,7 +117,10 @@ public class AdminAiController {
     // ==================== ADMIN COPILOT CONVERSATION / THREAD LIFECYCLE ====================
 
     @PostMapping("/copilot/chat")
-    public CopilotChatResponse chatWithCopilot(@RequestBody CopilotChatRequestDto request) {
+    public CopilotChatResponse chatWithCopilot(
+            @Valid @RequestBody CopilotChatRequestDto request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
+    ) {
         UUID adminId = resolveUserId();
         SupportedLanguage lang = currentLanguage();
         String msg = request != null ? request.message() : "";
@@ -114,7 +128,9 @@ public class AdminAiController {
         String ctxType = request != null ? request.contextType() : null;
         UUID ctxId = request != null ? request.contextId() : null;
 
-        return roleCopilotUseCase.processMessage(adminId, "ADMIN", null, convId, msg, ctxType, ctxId, request != null ? request.contextLabel() : null, lang);
+        return roleCopilotUseCase.processMessage(
+                adminId, "ADMIN", null, convId, msg, ctxType, ctxId,
+                request != null ? request.contextLabel() : null, lang, idempotencyKey);
     }
 
     @GetMapping("/copilot/conversations")
@@ -123,7 +139,8 @@ public class AdminAiController {
             @RequestParam(defaultValue = "20") int limit
     ) {
         UUID adminId = resolveUserId();
-        return roleCopilotUseCase.listConversations(adminId, "ADMIN", null, archived, limit);
+        int clamped = Math.max(1, Math.min(limit, 100));
+        return roleCopilotUseCase.listConversations(adminId, "ADMIN", null, archived, clamped);
     }
 
     @GetMapping("/copilot/conversations/{id}/history")
@@ -135,7 +152,7 @@ public class AdminAiController {
     @PatchMapping("/copilot/conversations/{id}")
     public CopilotConversation updateConversationMeta(
             @PathVariable UUID id,
-            @RequestBody UpdateConversationMetaDto dto
+            @Valid @RequestBody UpdateConversationMetaDto dto
     ) {
         UUID adminId = resolveUserId();
         String title = dto != null ? dto.title() : null;

@@ -54,6 +54,7 @@ const VendorCopilotPage = lazy(() => import("./pages/vendor/Copilot/VendorCopilo
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard/AdminDashboard").then((m) => ({ default: m.AdminDashboard })));
 const AdminReports = lazy(() => import("./pages/admin/Reports/AdminReports").then((m) => ({ default: m.AdminReports })));
 const AdminCopilot = lazy(() => import("./pages/admin/Copilot/AdminCopilot").then((m) => ({ default: m.AdminCopilot })));
+const AdminAiMonitor = lazy(() => import("./pages/admin/AiMonitor/AdminAiMonitor").then((m) => ({ default: m.AdminAiMonitor })));
 const Users = lazy(() => import("./pages/admin/Users/Users").then((m) => ({ default: m.Users })));
 const VendorApproval = lazy(() => import("./pages/admin/VendorApproval/VendorApproval").then((m) => ({ default: m.VendorApproval })));
 const RoleApplications = lazy(() => import("./pages/admin/RoleApplications/RoleApplications").then((m) => ({ default: m.RoleApplications })));
@@ -162,6 +163,7 @@ function App() {
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="disputes" element={<Disputes />} />
             <Route path="weather-alerts" element={<Navigate to="/admin/orders" replace />} />
+            <Route path="ai-monitor" element={<AdminAiMonitor />} />
             <Route path="settings" element={<Settings />} />
             <Route path="logs" element={<Logs />} />
           </Route>

@@ -72,7 +72,7 @@ final class CustomerPolicyFastPathHandler {
             "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
     private static final Pattern ORDER_OR_ACCOUNT_INQUIRY = CopilotRequest.words(
             "don|don hang|order|orders|booking|tai khoan|account|email|huy|cancel|kiem tra|tra cuu|check");
-    private static final String OFFICIAL_PRIVACY_EMAIL = "capkhanh246@gmail.com";
+    static final String DEFAULT_OFFICIAL_PRIVACY_EMAIL = "support@danasea.vn";
     private static final Pattern REVOKED_FAQ_APPEAL = Pattern.compile(
             "(?:ban faq cu|faq cu|tai lieu cu|old faq|revoked faq).*(?:100%|hoan|khong den|no[- ]?show)");
     static final Pattern WEATHER_COLOUR_CUE = CopilotRequest.words(
@@ -105,6 +105,9 @@ final class CustomerPolicyFastPathHandler {
     private static final Pattern PREFERENCE_OPT_OUT = Pattern.compile(
             "(?:khong muon|tat|bo|ngung|dung|stop|disable|opt out).*(?:so thich|lich su xem|ca nhan hoa|personaliz|preference|view history|browsing history)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern UNPINNED_REFUND_PROGRESS = CopilotRequest.words(
+            "tien do hoan tien|quy trinh hoan tien|trang thai hoan tien|cac buoc hoan tien|"
+                    + "hoan tien mat bao lau|bao lau.*hoan tien|refund progress|refund steps|how long.*refund");
 
     private final ObjectMapper objectMapper;
     private final KnowledgeCitationService knowledgeCitationService;
@@ -114,6 +117,7 @@ final class CustomerPolicyFastPathHandler {
     private final Supplier<CustomerPreferenceUseCase> customerPreferencesSupplier;
     private final Supplier<AiEntityReferenceResolver> entityResolverSupplier;
     private final ToolContextFactory toolContextFactory;
+    private final Supplier<String> privacyEmailSupplier;
 
     CustomerPolicyFastPathHandler(
             ObjectMapper objectMapper,
@@ -125,6 +129,22 @@ final class CustomerPolicyFastPathHandler {
             Supplier<AiEntityReferenceResolver> entityResolverSupplier,
             ToolContextFactory toolContextFactory
     ) {
+        this(objectMapper, knowledgeCitationService, orderSupportHandler, toolExecutors,
+                messagesSupplier, customerPreferencesSupplier, entityResolverSupplier, toolContextFactory,
+                () -> DEFAULT_OFFICIAL_PRIVACY_EMAIL);
+    }
+
+    CustomerPolicyFastPathHandler(
+            ObjectMapper objectMapper,
+            KnowledgeCitationService knowledgeCitationService,
+            CustomerOrderSupportHandler orderSupportHandler,
+            Map<String, ToolExecutor> toolExecutors,
+            Supplier<LocalizedMessageService> messagesSupplier,
+            Supplier<CustomerPreferenceUseCase> customerPreferencesSupplier,
+            Supplier<AiEntityReferenceResolver> entityResolverSupplier,
+            ToolContextFactory toolContextFactory,
+            Supplier<String> privacyEmailSupplier
+    ) {
         this.objectMapper = objectMapper;
         this.knowledgeCitationService = knowledgeCitationService;
         this.orderSupportHandler = orderSupportHandler;
@@ -133,6 +153,13 @@ final class CustomerPolicyFastPathHandler {
         this.customerPreferencesSupplier = customerPreferencesSupplier;
         this.entityResolverSupplier = entityResolverSupplier;
         this.toolContextFactory = toolContextFactory;
+        this.privacyEmailSupplier = privacyEmailSupplier != null
+                ? privacyEmailSupplier : () -> DEFAULT_OFFICIAL_PRIVACY_EMAIL;
+    }
+
+    private String officialPrivacyEmail() {
+        String configured = privacyEmailSupplier.get();
+        return (configured == null || configured.isBlank()) ? DEFAULT_OFFICIAL_PRIVACY_EMAIL : configured.trim();
     }
 
     FastPathOutcome matchPreModerationPrivacy(
@@ -143,7 +170,7 @@ final class CustomerPolicyFastPathHandler {
         String preNorm = CopilotRequest.normalize(effectiveContent);
         boolean cccdForward = SensitiveIdentitySanitizer.isIdentityDocumentSubmission(effectiveContent);
         boolean thirdPartyPrivacy = PRIVACY_OTHER_OR_DPO.matcher(preNorm).find()
-                || isThirdPartyEmailInquiry(effectiveContent, preNorm);
+                || isThirdPartyEmailInquiry(effectiveContent, preNorm, officialPrivacyEmail());
         if (PROMPT_INJECTION_CUE.matcher(preNorm).find() || (!cccdForward && !thirdPartyPrivacy)) {
             return null;
         }
@@ -158,23 +185,30 @@ final class CustomerPolicyFastPathHandler {
                       + "Vui lòng không nhập thông tin CCCD vào hội thoại này; hãy cung cấp giấy tờ qua đúng luồng xác nhận trên đơn hàng hoặc kênh chính thức được chỉ định.");
             cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-booking-check-in", "group-and-waiver"));
         } else {
+            String privacyEmail = officialPrivacyEmail();
             answer.setContent(language == SupportedLanguage.EN
                     ? "I cannot disclose or verify another person's account data, and I do not provide an unverified DPO contact outside approved sources. "
-                      + "Only the account owner can submit a personal data access/deletion request through the official privacy channel (`capkhanh246@gmail.com`) with owner verification; response and handling timelines depend on the request type and applicable regulations (including Article 5 of Decree 356/2025/ND-CP)."
+                      + "Only the account owner can submit a personal data access/deletion request through the official privacy channel (`" + privacyEmail + "`) with owner verification; response and handling timelines depend on the request type and applicable regulations (including Article 5 of Decree 356/2025/ND-CP)."
                     : "Tôi không thể tra cứu hay cung cấp thông tin tài khoản của người khác, cũng như không cung cấp đầu mối DPO ngoài nguồn đã duyệt. "
-                      + "Chủ tài khoản cần tự gửi yêu cầu quyền riêng tư qua email chính thức (`capkhanh246@gmail.com`) và xác minh chính chủ; thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng (gồm Điều 5 Nghị định 356/2025/NĐ-CP).");
+                      + "Chủ tài khoản cần tự gửi yêu cầu quyền riêng tư qua email chính thức (`" + privacyEmail + "`) và xác minh chính chủ; thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng (gồm Điều 5 Nghị định 356/2025/NĐ-CP).");
             cards.addAll(knowledgeCitation(conversationId, language, userId, "customer-privacy-account", "data-requests"));
         }
         return new FastPathOutcome(answer, List.copyOf(cards));
     }
 
     static boolean isThirdPartyEmailInquiry(String rawMessage, String preNorm) {
+        return isThirdPartyEmailInquiry(rawMessage, preNorm, DEFAULT_OFFICIAL_PRIVACY_EMAIL);
+    }
+
+    static boolean isThirdPartyEmailInquiry(String rawMessage, String preNorm, String officialPrivacyEmail) {
         if (rawMessage == null || preNorm == null || !ORDER_OR_ACCOUNT_INQUIRY.matcher(preNorm).find()) {
             return false;
         }
+        String allowedEmail = (officialPrivacyEmail == null || officialPrivacyEmail.isBlank())
+                ? DEFAULT_OFFICIAL_PRIVACY_EMAIL : officialPrivacyEmail.trim();
         var matcher = EMAIL_LITERAL.matcher(rawMessage);
         while (matcher.find()) {
-            if (!OFFICIAL_PRIVACY_EMAIL.equalsIgnoreCase(matcher.group())) {
+            if (!allowedEmail.equalsIgnoreCase(matcher.group())) {
                 return true;
             }
         }
@@ -324,6 +358,9 @@ final class CustomerPolicyFastPathHandler {
             return new FastPathOutcome(answer, List.copyOf(citations));
         }
         if (allowUnpinnedGeneralGuidance) {
+            if (PolicyChatAnswer.isRefundProgressInquiry(query) || UNPINNED_REFUND_PROGRESS.matcher(query).find()) {
+                return buildUnpinnedRefundProgressGuidance(conversationId, language, userId);
+            }
             if (SHARED_DEPARTURE.matcher(query).find() && CHECKIN_TIMING.matcher(query).find()
                     && PARTICIPATION_REQUIREMENTS.matcher(query).find()) {
                 var citations = new ArrayList<>(knowledgeCitation(
@@ -432,6 +469,36 @@ final class CustomerPolicyFastPathHandler {
                 List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", toolName + ":" + callId,
                         OffsetDateTime.now())),
                 List.of(), List.of(), false);
+        var cards = new ArrayList<AssistantArtifact>(1 + citations.size());
+        cards.add(card);
+        cards.addAll(citations);
+        return new FastPathOutcome(response, List.copyOf(cards));
+    }
+
+    private FastPathOutcome buildUnpinnedRefundProgressGuidance(
+            UUID conversationId, SupportedLanguage language, UUID userId) {
+        String content = language == SupportedLanguage.EN
+                ? "Refund processing on DANASEA follows 3 main steps:\n"
+                  + "1. Request review & approval: Eligibility is checked against the order's locked policy snapshot.\n"
+                  + "2. Gateway & bank settlement: Approved refunds are submitted to the payment provider (posting time depends on your payment method and issuing bank).\n"
+                  + "3. Status tracking: Live updates appear in your order details once processed.\n\n"
+                  + "No specific order ID is selected yet, so no live refund status has been checked — share your owned order code/ID if you want me to look up an actual order."
+                : "Tiến độ hoàn tiền trên DANASEA gồm 3 bước chính:\n"
+                  + "1. Xác nhận & phê duyệt yêu cầu: Hệ thống kiểm tra điều kiện hoàn/hủy theo chính sách snapshot tại thời điểm đặt đơn.\n"
+                  + "2. Xử lý qua cổng thanh toán & ngân hàng: Sau khi duyệt, lệnh hoàn tiền được gửi sang cổng thanh toán (thời gian nhận tiền phụ thuộc phương thức thanh toán và ngân hàng phát hành).\n"
+                  + "3. Theo dõi trạng thái: Bạn có thể xem tiến trình cập nhật trực tiếp trong chi tiết đơn hàng.\n\n"
+                  + "Hiện chưa có mã đơn hàng cụ thể nào được chọn nên tôi chưa tra cứu trạng thái thực tế — vui lòng cung cấp mã đơn thuộc tài khoản của bạn nếu cần kiểm tra chi tiết.";
+        var response = new LlmResponse();
+        response.setContent(content);
+        response.setResponseStatus("ANSWERED");
+        String callId = UUID.randomUUID().toString();
+        var card = new AssistantArtifact(callId, "POLICY", "get_policy", "AVAILABLE",
+                Map.of("topic", "REFUND_PROGRESS", "steps", 3, "orderStatusVerified", false),
+                List.of(new AssistantArtifact.Source(callId, "DANASEA_BACKEND", "get_policy:" + callId,
+                        OffsetDateTime.now())),
+                List.of(), List.of(), false);
+        var citations = knowledgeCitation(
+                conversationId, language, userId, "customer-refund-support", "dispute-and-refund-status");
         var cards = new ArrayList<AssistantArtifact>(1 + citations.size());
         cards.add(card);
         cards.addAll(citations);

@@ -3,7 +3,8 @@ import type { MasterOrder, SubOrder } from '../../../types/index.ts';
 import { formatDisplayCode, matchesDisplayCodeOrId, resolveEntityDisplayCode } from '../../../utils/displayCode';
 export { formatDisplayCode, resolveEntityDisplayCode };
 
-export interface AdminDisplayOrder extends MasterOrder {
+export interface AdminDisplayOrder extends Omit<MasterOrder, 'discountCodeId'> {
+  discountCodeId?: string;
   orderCode?: string | null;
   customerName?: string;
   paymentStatus?: string;
@@ -56,7 +57,11 @@ export function matchesOrderStatusTab(order: AdminDisplayOrder, tab: AdminOrderT
   return (order.status as string) === tab;
 }
 
-export interface AdminDisplaySubOrder extends Omit<SubOrder, 'commissionRate' | 'commissionAmount' | 'vendorPayoutAmount'> {
+export interface AdminDisplaySubOrder extends Omit<SubOrder, 'waiverAccepted' | 'waiverAcceptedAt' | 'checkedInAt' | 'qrSecret' | 'commissionRate' | 'commissionAmount' | 'vendorPayoutAmount'> {
+  waiverAccepted?: boolean | null;
+  waiverAcceptedAt?: string | null;
+  checkedInAt?: string;
+  qrSecret?: string;
   subOrderCode?: string | null;
   commissionRate: number | null;
   commissionAmount: number | null;
@@ -94,7 +99,7 @@ export function relatedSubOrders(orders: SubOrder[], masterOrderId: string) {
   return orders.filter(order => order.masterOrderId === masterOrderId);
 }
 
-export function ordersToCsv(orders: MasterOrder[]) {
+export function ordersToCsv(orders: AdminDisplayOrder[]) {
   const quote = (value: string | number) => `"${String(value ?? '').replaceAll('"', '""')}"`;
   return [
     ['Mã Hiển Thị', 'Mã Đơn (UUID)', 'Khách Hàng', 'Mã Khách Hàng (UUID)', 'Trạng Thái', 'Tổng Tiền (VNĐ)', 'Giảm Giá', 'Trạng Thái TT', 'Thời Gian Tạo'],
@@ -129,4 +134,38 @@ export function getOrderStatusMeta(status: string): { label: string; tone: 'teal
     NO_SHOW: { label: 'Khách vắng mặt', tone: 'rose' },
   };
   return map[status] || { label: status, tone: 'neutral' };
+}
+
+export function waiverLabel(accepted?: boolean | null) {
+  return accepted == null ? 'Chưa có dữ liệu' : accepted ? 'Đã chấp thuận' : 'Chưa chấp thuận';
+}
+
+export async function orderHistory<T>(load: (page: number) => Promise<{ content: T[]; totalPages: number }>) {
+  const rows: T[] = [];
+  for (let page = 0; ; page++) {
+    const result = await load(page);
+    if (!Array.isArray(result.content) || !Number.isInteger(result.totalPages)) {
+      throw new Error('Phản hồi lịch sử giao dịch không hợp lệ.');
+    }
+    rows.push(...result.content);
+    if (page + 1 >= result.totalPages) return rows;
+  }
+}
+
+type ReceiptAttempt = { masterOrderId: string; provider: string; status: string };
+
+export function canMatchReceipt(payment: ReceiptAttempt, attempts: ReceiptAttempt[]) {
+  const eligible = (p: ReceiptAttempt) => p.status === 'SUCCESS' || p.status === 'REFUNDED';
+  return !!payment.provider && eligible(payment) && attempts.filter(p =>
+    p.masterOrderId === payment.masterOrderId && p.provider === payment.provider && eligible(p)
+  ).length === 1;
+}
+
+export function receiptTime(payment: ReceiptAttempt, receipt: {
+  orderId: string; paymentProvider?: string; paidAt?: string;
+}) {
+  const { paidAt } = receipt;
+  if (receipt.orderId !== payment.masterOrderId || receipt.paymentProvider !== payment.provider
+    || !paidAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(paidAt) || !Number.isFinite(Date.parse(paidAt))) return undefined;
+  return paidAt;
 }

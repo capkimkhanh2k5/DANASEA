@@ -75,6 +75,7 @@ export interface AssistantChatResponse {
   generatedTextVerified?: boolean;
   guestRemainingTurns?: number;
   guestLimit?: number;
+  guestToken?: string;
 }
 
 export interface AiRecommendationRequest {

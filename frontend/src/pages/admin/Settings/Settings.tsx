@@ -15,11 +15,12 @@ import {
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import type { AdminCategoryDto } from '../../../types/adminCategory';
 import type {
+  CategorySafetyRuleResponse,
   CommissionRuleDto,
   SystemConfigDto,
 } from '../../../types/adminSetting';
 import {
-  DEFAULT_SETTINGS,
+  safetyPatch,
   formatPercentDisplay,
   getCategoryGroupMeta,
   parseSafetyRebatePercent,
@@ -30,6 +31,109 @@ import {
   type DisplayCategoryRule,
 } from './settingsModel';
 import './Settings.css';
+
+function SafetyRules({ categories }: { categories: AdminCategoryDto[] }) {
+  const [rules, setRules] = useState<CategorySafetyRuleResponse[]>();
+  const [categoryId, setCategoryId] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    adminSettingService.getCategorySafetyRules(controller.signal).then(rows => {
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(rows)) throw new Error('Dữ liệu an toàn không hợp lệ');
+      setRules(rows);
+      setCategoryId(rows[0]?.categoryId ?? '');
+    }).catch(err => {
+      if (!controller.signal.aborted) setError(getAdminSettingError(err).message);
+    });
+    return () => controller.abort();
+  }, [retry]);
+
+  const rule = rules?.find(row => row.categoryId === categoryId);
+  const [wave, setWave] = useState<string>();
+  const [gust, setGust] = useState<string>();
+  function resetDraft() {
+    setWave(undefined);
+    setGust(undefined);
+    setError('');
+    setMessage('');
+  }
+
+  async function save() {
+    if (!rule || saving) return;
+    setMessage('');
+    setError('');
+    const payload = safetyPatch(rule, wave, gust);
+    if (typeof payload === 'string') {
+      setError(payload);
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await adminSettingService.updateCategorySafetyRule(categoryId, payload);
+      if (updated.categoryId !== categoryId) {
+        setError('Danh mục trả về không khớp. Vui lòng tải lại trang.');
+        return;
+      }
+      setRules(list => list?.map(row => row.categoryId === categoryId ? updated : row));
+      resetDraft();
+      setMessage('Đã cập nhật ngưỡng an toàn.');
+    } catch (err) {
+      setError(getAdminSettingError(err, true).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="admin-safety-group" aria-labelledby="heading-safety-group">
+      <div className="admin-safety-group-header">
+        <h2 id="heading-safety-group" className="admin-safety-group-title">Ngưỡng cảnh báo an toàn biển</h2>
+        {rule && (
+          <select aria-label="Danh mục an toàn biển" className="admin-form-input" disabled={saving}
+            value={categoryId} onChange={e => { resetDraft(); setCategoryId(e.target.value); }}>
+            {rules?.map(row => (
+              <option key={row.categoryId} value={row.categoryId}>
+                {row.categoryName || categories.find(c => c.id === row.categoryId)?.name || row.categorySlug || row.categoryId}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {error && <div role="alert">{error}</div>}
+      {!rules && (error
+        ? <AdminButton onClick={() => { setError(''); setRetry(n => n + 1); }}>Thử tải lại</AdminButton>
+        : <span>Đang tải ngưỡng an toàn…</span>)}
+      {rules && !rule && <span>Chưa cấu hình ngưỡng an toàn.</span>}
+      {rule && (
+        <>
+          <div className="admin-settings-grid-row">
+            <label className="admin-settings-card">
+              <span className="admin-card-category"><Waves size={16} />Chiều cao sóng tối đa (m)</span>
+              <input className="admin-form-input" type="number" min={rule.cautionWaveHeightM ?? 0} step="any"
+                disabled={saving} placeholder="Chưa cấu hình" value={wave ?? rule.maxWaveHeightM ?? ''}
+                onChange={e => { setWave(e.target.value); setMessage(''); }} />
+            </label>
+            <label className="admin-settings-card">
+              <span className="admin-card-category"><Wind size={16} />Tốc độ gió giật tối đa (km/h)</span>
+              <input className="admin-form-input" type="number" min="0" step="any" disabled={saving}
+                placeholder="Chưa cấu hình" value={gust ?? rule.maxWindGustKmh ?? ''}
+                onChange={e => { setGust(e.target.value); setMessage(''); }} />
+            </label>
+          </div>
+          {message && <span role="status">{message}</span>}
+          <AdminButton variant="primary" disabled={saving || (wave == null && gust == null)} onClick={save}>
+            {saving ? 'Đang lưu…' : 'Lưu ngưỡng an toàn'}
+          </AdminButton>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function Settings() {
   // API Data State
@@ -111,9 +215,9 @@ export function Settings() {
   }, [systemConfigs]);
 
   const platformRatePercent = useMemo(() => {
-    if (!platformConfig?.value) return 10.0;
+    if (!platformConfig?.value?.trim()) return null;
     const num = Number(platformConfig.value.trim());
-    return isNaN(num) ? 10.0 : num;
+    return Number.isFinite(num) ? num : null;
   }, [platformConfig]);
 
   const onboardingRule = useMemo(() => {
@@ -217,7 +321,7 @@ export function Settings() {
   // --------------------------------------------------------------------------
   const handleOpenEditRule = (rule: CommissionRuleDto) => {
     setEditingRule(rule);
-    setRuleRateDraft(String(rule.commissionRatePercent));
+    setRuleRateDraft(String(rule.commissionRatePercent ?? ''));
     setRuleDurationDraft(rule.durationDays != null ? String(rule.durationDays) : '');
     setRuleIsActiveDraft(rule.isActive);
     setRuleError(null);
@@ -245,7 +349,7 @@ export function Settings() {
     const nextRate = Number(ruleRateDraft.trim());
     const isRateUnchanged = nextRate === editingRule.commissionRatePercent;
     const isDurationUnchanged = editingRule.targetType === 'ONBOARDING'
-      ? parsedDuration === (editingRule.durationDays ?? 90)
+      ? parsedDuration === editingRule.durationDays
       : true;
     const isActiveUnchanged = ruleIsActiveDraft === editingRule.isActive;
 
@@ -288,6 +392,7 @@ export function Settings() {
   // Handlers: Dialog 2 — Edit Platform Commission Rate (Global)
   // --------------------------------------------------------------------------
   const handleOpenEditPlatformRate = () => {
+    if (platformRatePercent == null) return;
     setPlatformRateDraft(String(platformRatePercent));
     setPlatformRateError(null);
     setIsEditingPlatformRate(true);
@@ -417,17 +522,6 @@ export function Settings() {
             </AdminButton>
           }
         />
-      ) : commissionRules.length === 0 ? (
-        <AdminState
-          kind="empty"
-          title="Chưa có quy tắc hoa hồng nào"
-          description="Bảng quy tắc hoa hồng hệ thống hiện đang trống hoặc chưa được nạp dữ liệu ban đầu."
-          action={
-            <AdminButton variant="primary" onClick={() => loadData()}>
-              Tải lại danh sách
-            </AdminButton>
-          }
-        />
       ) : (
         <div className="admin-settings-container">
           {/* KHU VỰC 1 — BA THẺ CHỈ SỐ CHIẾN LƯỢC (3 STAT CARDS) */}
@@ -444,6 +538,7 @@ export function Settings() {
                 <button
                   type="button"
                   className="admin-card-action-btn"
+                  disabled={platformRatePercent == null}
                   onClick={handleOpenEditPlatformRate}
                   aria-label="Chỉnh sửa hoa hồng mặc định"
                 >
@@ -455,8 +550,8 @@ export function Settings() {
               <div className="admin-card-body">
                 <div className="admin-metric-value-row">
                   <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{formatPercentDisplay(platformRatePercent)}</span>
-                    <span className="admin-setting-value-unit">%</span>
+                    <span className="admin-setting-value-number">{platformRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(platformRatePercent)}</span>
+                    {platformRatePercent != null && <span className="admin-setting-value-unit">%</span>}
                   </div>
                   <span className="admin-subbadge admin-subbadge--neutral">
                     Mức sàn cơ bản
@@ -491,13 +586,13 @@ export function Settings() {
                 <div className="admin-metric-value-row">
                   <div className="admin-setting-value-wrap">
                     <span className="admin-setting-value-number">
-                      {onboardingRule ? formatPercentDisplay(onboardingRule.commissionRatePercent) : '5'}
+                      {onboardingRule?.commissionRatePercent != null ? formatPercentDisplay(onboardingRule.commissionRatePercent) : 'Chưa cấu hình'}
                     </span>
-                    <span className="admin-setting-value-unit">%</span>
+                    {onboardingRule?.commissionRatePercent != null && <span className="admin-setting-value-unit">%</span>}
                   </div>
                   <div className="admin-card-badges-wrap">
                     <span className="admin-subbadge">
-                      {onboardingRule?.durationDays ?? 90} ngày đầu
+                      {onboardingRule?.durationDays == null ? 'Chưa cấu hình thời hạn' : onboardingRule.durationDays + ' ngày đầu'}
                     </span>
                     {onboardingRule && (
                       <span
@@ -605,7 +700,7 @@ export function Settings() {
                         </td>
                         <td>
                           <span className="admin-rate-text">
-                            {rule.commissionRatePercent.toFixed(1)}%
+                            {rule.commissionRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(rule.commissionRatePercent) + '%'}
                           </span>
                         </td>
                         <td>
@@ -661,58 +756,7 @@ export function Settings() {
             />
           </section>
 
-          {/* KHU VỰC 3 — BẢO TOÀN TÍNH NĂNG CŨ: THAM CHIẾU AN TOÀN BIỂN */}
-          <div className="admin-safety-group" role="region" aria-labelledby="heading-safety-group">
-            <div className="admin-safety-group-header">
-              <h2 id="heading-safety-group" className="admin-safety-group-title">
-                Ngưỡng cảnh báo an toàn biển
-              </h2>
-            </div>
-
-            <div className="admin-settings-grid-row">
-              {/* Card Tham chiếu Chiều cao sóng */}
-              <section className="admin-settings-card" aria-labelledby="heading-wave-card">
-                <div className="admin-card-header-row">
-                  <div className="admin-card-category" id="heading-wave-card">
-                    <span className="admin-card-category-icon" aria-hidden="true">
-                      <Waves size={16} />
-                    </span>
-                    <span>Chiều cao sóng tham chiếu</span>
-                  </div>
-                </div>
-
-                <div className="admin-card-body">
-                  <span className="admin-setting-label">Ngưỡng cảnh báo an toàn</span>
-                  <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{DEFAULT_SETTINGS.maxSafeWave}</span>
-                    <span className="admin-setting-value-unit">m</span>
-                  </div>
-                  <p className="admin-setting-description">Ngưỡng tham chiếu vận hành thể thao biển.</p>
-                </div>
-              </section>
-
-              {/* Card Tham chiếu Tốc độ gió giật */}
-              <section className="admin-settings-card" aria-labelledby="heading-wind-card">
-                <div className="admin-card-header-row">
-                  <div className="admin-card-category" id="heading-wind-card">
-                    <span className="admin-card-category-icon" aria-hidden="true">
-                      <Wind size={16} />
-                    </span>
-                    <span>Tốc độ gió giật</span>
-                  </div>
-                </div>
-
-                <div className="admin-card-body">
-                  <span className="admin-setting-label">Ngưỡng tham chiếu cảnh báo</span>
-                  <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{DEFAULT_SETTINGS.maxSafeWind}</span>
-                    <span className="admin-setting-value-unit">km/h</span>
-                  </div>
-                  <p className="admin-setting-description">Ngưỡng tham chiếu cảnh báo gió giật.</p>
-                </div>
-              </section>
-            </div>
-          </div>
+          <SafetyRules categories={categories} />
         </div>
       )}
 
@@ -764,7 +808,7 @@ export function Settings() {
                 <input
                   id="rule-rate-input"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min="0"
                   max="100"
                   value={ruleRateDraft}
@@ -773,7 +817,7 @@ export function Settings() {
                     setRuleError(null);
                   }}
                   className={`admin-form-input ${ruleError ? 'admin-form-input--invalid' : ''}`}
-                  placeholder="Ví dụ: 7.0"
+                  placeholder="Ví dụ: 7"
                   autoFocus
                   required
                 />
@@ -799,7 +843,7 @@ export function Settings() {
                       setRuleError(null);
                     }}
                     className={`admin-form-input ${ruleError ? 'admin-form-input--invalid' : ''}`}
-                    placeholder="Mặc định: 90"
+                    placeholder="Số ngày"
                     required
                   />
                   <span className="admin-form-suffix" aria-hidden="true">ngày</span>
@@ -881,7 +925,7 @@ export function Settings() {
                 <input
                   id="platform-rate-input"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min="0"
                   max="100"
                   value={platformRateDraft}
@@ -1048,7 +1092,7 @@ export function Settings() {
                 Cơ chế phân tầng biểu phí hoa hồng:
               </span>
               <ul className="admin-criteria-list">
-                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent.toFixed(1)}%</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
+                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(platformRatePercent) + '%'}</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
                 <li>Danh mục này chưa thiết lập quy tắc hoa hồng riêng trong cơ sở dữ liệu.</li>
                 <li>Khi phát sinh đơn hàng, hệ thống quyết toán tự động áp dụng mức sàn chung của nền tảng.</li>
               </ul>

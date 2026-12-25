@@ -7,6 +7,7 @@ import {
 } from "../../../services/vendorReportService";
 import { vendorService } from "../../../services/vendorService";
 import { reviewService } from "../../../services/reviewService";
+import { summarizeFleet } from "./fleetStats";
 import { vendorEquipmentService } from "../../../services/vendorEquipmentService";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
 import { disputeService } from "../../../services/disputeService";
@@ -79,7 +80,7 @@ export async function fetchVendorDashboardPayload(
     vendorReportService.getRevenueReport(currentRange.from, currentRange.to, "day"),
     vendorReportService.getBookingReport(currentRange.from, currentRange.to, "day"),
     vendorReportService.getBreakdownReport(currentRange.from, currentRange.to),
-    vendorEquipmentService.getEquipment(),
+    vendorEquipmentService.fetchEquipment(),
     reviewService.getVendorReviews(0, 100),
     vendorPromotionService.getPromotions(0, 20),
     disputeService.getVendorDisputes(undefined, 0, 20),
@@ -108,33 +109,7 @@ export async function fetchVendorDashboardPayload(
     .filter(([res]) => res.status === "rejected")
     .map(([, label]) => label);
 
-  const equipment = eqRes.status === "fulfilled" ? eqRes.value || [] : [];
-  const operational = equipment.filter(
-    (i) => !("status" in i) || (i as { status?: string }).status === "OPERATIONAL",
-  ).length;
-  const maintenance = equipment.filter(
-    (i) => "status" in i && (i as { status?: string }).status === "MAINTENANCE",
-  ).length;
-  const jetskis = equipment.filter(
-    (i) => i.compatibilityGroup === "JET_SKI" || i.name.toLowerCase().includes("mô tô"),
-  );
-  const boats = equipment.filter(
-    (i) => i.compatibilityGroup === "SPEEDBOAT" || i.name.toLowerCase().includes("cano"),
-  );
-  const fleetStats: FleetStats = {
-    total: equipment.length,
-    operational,
-    maintenance,
-    inspection: Math.max(0, equipment.length - operational - maintenance),
-    jetskiReady: jetskis.filter(
-      (j) => !("status" in j) || (j as { status?: string }).status !== "MAINTENANCE",
-    ).length,
-    jetskiTotal: jetskis.length,
-    boatReady: boats.filter(
-      (b) => !("status" in b) || (b as { status?: string }).status !== "MAINTENANCE",
-    ).length,
-    boatTotal: boats.length,
-  };
+  const fleetStats = summarizeFleet(eqRes.status === "fulfilled" ? eqRes.value : null);
 
   const reviews = reviewsRes.status === "fulfilled" && reviewsRes.value?.content ? reviewsRes.value.content : [];
   const avg = reviews.length > 0 ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length : 0;

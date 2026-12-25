@@ -99,7 +99,11 @@ function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
 
 function parseRevenue(value: unknown, range: DateRange): RevenueMetric[] {
   return reportRows(value, range).map(row => {
-    return { periodKey: row.periodKey, collectedCash: numeric(row.collectedCash), gmv: numeric(row.gmv), platformCommission: numeric(row.platformCommission), refunds: numeric(row.refunds) };
+    return { periodKey: row.periodKey, collectedCash: numeric(row.collectedCash), gmv: numeric(row.gmv), platformCommission: numeric(row.platformCommission), refunds: numeric(row.refunds),
+      netVendorPayout: row.netVendorPayout == null ? undefined : numeric(row.netVendorPayout),
+      discountAmount: row.discountAmount == null ? undefined : numeric(row.discountAmount),
+      orderCount: row.orderCount == null ? undefined : orderCount(row.orderCount),
+    };
   });
 }
 function parseOrders(value: unknown): RecentOrder[] {
@@ -179,21 +183,19 @@ export function parseAdminDashboardOverview(value: unknown): {
   badgeRiskAlerts: BadgeRiskAlert[];
   allAlerts: BadgeRiskAlert[];
   adminTotals: AdminOverviewTotals;
-  paymentTelemetry: AdminPaymentTelemetry;
+  paymentTelemetry: AdminPaymentTelemetry | null;
 } {
   const payload = record(value);
   let vendorBadgeDistribution: VendorBadgeDistribution | null = null;
   if (payload.vendorBadgeDistribution && typeof payload.vendorBadgeDistribution === 'object' && !Array.isArray(payload.vendorBadgeDistribution)) {
     const raw = payload.vendorBadgeDistribution as Record<string, unknown>;
-    const toNonNegativeInt = (v: unknown) => {
-      const n = Number(v);
-      return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
-    };
-    vendorBadgeDistribution = {
-      TOP_RATED: toNonNegativeInt(raw.TOP_RATED),
-      VERIFIED: toNonNegativeInt(raw.VERIFIED),
-      NONE: toNonNegativeInt(raw.NONE),
-    };
+    if ([raw.TOP_RATED, raw.VERIFIED, raw.NONE].every(v => v != null)) {
+      vendorBadgeDistribution = {
+        TOP_RATED: orderCount(raw.TOP_RATED),
+        VERIFIED: orderCount(raw.VERIFIED),
+        NONE: orderCount(raw.NONE),
+      };
+    }
   }
 
   const rawAlerts = Array.isArray(payload.alerts) ? payload.alerts : [];
@@ -216,17 +218,14 @@ export function parseAdminDashboardOverview(value: unknown): {
       message: row.message || 'Đối tác TOP_RATED có nguy cơ rớt hạng.',
     }));
 
-  const safeNumber = (v: unknown) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : 0;
-  };
+  const optionalNumber = (v: unknown) => v == null ? null : numeric(v);
   const adminTotals: AdminOverviewTotals = {
-    collectedCash: safeNumber(payload.collectedCash),
-    totalRefunds: safeNumber(payload.totalRefunds),
-    inProgressOrders: safeNumber(payload.inProgressOrders),
-    activeVendors: safeNumber(payload.activeVendors),
-    activeServices: safeNumber(payload.activeServices),
-    pendingRefunds: safeNumber(payload.pendingRefunds),
+    collectedCash: optionalNumber(payload.collectedCash),
+    totalRefunds: optionalNumber(payload.totalRefunds),
+    inProgressOrders: optionalNumber(payload.inProgressOrders),
+    activeVendors: optionalNumber(payload.activeVendors),
+    activeServices: optionalNumber(payload.activeServices),
+    pendingRefunds: optionalNumber(payload.pendingRefunds),
   };
 
   const rawCounts =
@@ -241,8 +240,8 @@ export function parseAdminDashboardOverview(value: unknown): {
   const unsortedProviders = providers
     .map((provider) => ({
       provider: provider.toUpperCase(),
-      count: Math.max(0, Math.trunc(safeNumber(rawCounts[provider]))),
-      amount: Math.max(0, safeNumber(rawAmounts[provider])),
+      count: Math.max(0, Math.trunc(numeric(rawCounts[provider]))),
+      amount: Math.max(0, numeric(rawAmounts[provider])),
     }))
     .filter((item) => item.count > 0 || item.amount > 0)
     .sort((a, b) => b.amount - a.amount || b.count - a.count);
@@ -254,14 +253,16 @@ export function parseAdminDashboardOverview(value: unknown): {
       totalProviderAmount > 0 ? Math.round((p.amount / totalProviderAmount) * 1000) / 10 : 0,
   }));
 
-  const paymentTelemetry: AdminPaymentTelemetry = {
+  const hasTelemetry = [payload.totalPaymentAttempts, payload.failedPaymentCount, payload.paymentFailureRate,
+    payload.expiredHoldCount, payload.pendingRiskCasesCount].every(value => value != null);
+  const paymentTelemetry = hasTelemetry ? {
     providerBreakdown,
-    totalAttempts: Math.max(0, Math.trunc(safeNumber(payload.totalPaymentAttempts))),
-    failedCount: Math.max(0, Math.trunc(safeNumber(payload.failedPaymentCount))),
-    failureRate: Math.max(0, Math.min(100, safeNumber(payload.paymentFailureRate))),
-    expiredHoldCount: Math.max(0, Math.trunc(safeNumber(payload.expiredHoldCount))),
-    pendingRiskCasesCount: Math.max(0, Math.trunc(safeNumber(payload.pendingRiskCasesCount))),
-  };
+    totalAttempts: Math.max(0, Math.trunc(numeric(payload.totalPaymentAttempts))),
+    failedCount: Math.max(0, Math.trunc(numeric(payload.failedPaymentCount))),
+    failureRate: Math.max(0, Math.min(100, numeric(payload.paymentFailureRate))),
+    expiredHoldCount: Math.max(0, Math.trunc(numeric(payload.expiredHoldCount))),
+    pendingRiskCasesCount: Math.max(0, Math.trunc(numeric(payload.pendingRiskCasesCount))),
+  } : null;
 
   return { vendorBadgeDistribution, badgeRiskAlerts, allAlerts, adminTotals, paymentTelemetry };
 }
@@ -377,7 +378,7 @@ export async function loadAdminDashboard(get: DashboardGet, range: DateRange, si
       topServingVendors: parseTopServingVendors(data),
     }), 'báo cáo đối tác'),
     read('/admin/partner-applications', { ...page, status: 'PENDING' }, count, 'đơn xét duyệt vai trò'),
-    readOptional('/admin/dashboard', { from: range.from, to: range.to }, parseAdminDashboardOverview),
+    read('/admin/dashboard', { from: range.from, to: range.to }, parseAdminDashboardOverview, 'tổng quan hệ thống'),
     readOptional('/admin/flash-sales', { page: 0, size: 50 }, parseFlashSaleSummary),
   ]);
   // Khi API payout hoặc settlement trả về null (lỗi mạng hoặc 404), dữ liệu chưa đầy đủ:

@@ -172,10 +172,10 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
               child: Column(
                 children: [
                   // Symbolic animated avatar with verified badge
-                  const SymbolicVendorAvatar(
+                  SymbolicVendorAvatar(
                     radius: 44,
                     animate: true,
-                    showVerifiedBadge: true,
+                    showVerifiedBadge: _db.currentVendor.verificationStatus == VendorVerificationStatus.approved,
                   ),
                   const SizedBox(height: 12),
                   LocalizedText(
@@ -188,31 +188,33 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(AppShapes.rFull),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.verified_user, size: 14, color: AppColors.secondary),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: LocalizedText(
-                            'Đã xác thực',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.secondary,
-                              fontWeight: FontWeight.bold,
+                  if (vendor.verificationStatus == VendorVerificationStatus.approved) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(AppShapes.rFull),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.verified_user, size: 14, color: AppColors.secondary),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: LocalizedText(
+                              'Đã xác thực',
+                              style: AppTypography.labelSm.copyWith(
+                                color: AppColors.secondary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 12),
 
                   // Contact Metadata Pills

@@ -79,7 +79,7 @@ class CommissionPolicyAdapterTest {
     }
 
     @Test
-    @DisplayName("Correctly handles decimal format in PLATFORM_COMMISSION_RATE")
+    @DisplayName("A stored 0.15 means 0.15 percent, never a legacy fraction")
     void handlesDecimalFormatInPlatformRate() {
         UUID vendorId = UUID.randomUUID();
 
@@ -89,7 +89,7 @@ class CommissionPolicyAdapterTest {
         when(configRepo.findByKey("PLATFORM_COMMISSION_RATE")).thenReturn(Optional.of(config));
 
         BigDecimal rate = adapter.getCommissionRate(vendorId);
-        assertThat(rate).isEqualByComparingTo("0.150000");
+        assertThat(rate).isEqualByComparingTo("0.001500");
     }
 
     @Test

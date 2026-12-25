@@ -103,8 +103,10 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
 
     if (guestConvId) {
       let hydratedMessages: AiChatMessage[] = [];
+      let claimSucceeded = false;
       try {
         await aiService.claimConversation(guestConvId);
+        claimSucceeded = true;
         const history = await aiService.getConversationHistory(guestConvId, 40);
         hydratedMessages = mapHistoryMessagesToChatMessages(history) as AiChatMessage[];
       } catch (err) {
@@ -117,7 +119,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       clearGuestAiThread();
       resetGuestChatCount();
       set({
-        conversationId: guestConvId,
+        conversationId: claimSucceeded ? guestConvId : undefined,
         conversationWasGuest: false,
         userClearedThread: false,
         messages: hydratedMessages.length > 0 ? hydratedMessages : fallbackMessages,
@@ -289,8 +291,11 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       const apiError = err as { response?: { status?: number; data?: { message?: string; code?: string } } };
       const code = apiError.response?.data?.code;
       const limitHit = isGuest && (code === 'GUEST_CHAT_LIMIT_REACHED' || apiError.response?.status === 401);
+      const staleGuestSession = isGuest && apiError.response?.status === 403 && Boolean(activeConversationId);
       if (limitHit) {
         setGuestChatCount(GUEST_FREE_CHAT_LIMIT);
+      } else if (staleGuestSession) {
+        clearGuestAiThread();
       } else {
         console.error('[AI Chat] API request failed:', err);
       }
@@ -309,10 +314,12 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       };
       set((state) => {
         const nextMessages = [...state.messages, systemErrorMessage];
-        if (isGuest) {
-          saveGuestAiThread({ conversationId: state.conversationId, messages: nextMessages });
+        const nextConversationId = staleGuestSession ? undefined : state.conversationId;
+        if (isGuest && !staleGuestSession) {
+          saveGuestAiThread({ conversationId: nextConversationId, messages: nextMessages });
         }
         return {
+          conversationId: nextConversationId,
           messages: nextMessages,
           guestRemainingTurns: limitHit ? 0 : state.guestRemainingTurns,
           isGenerating: false,

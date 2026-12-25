@@ -43,3 +43,29 @@ export function filterVendors(vendors: VendorRecord[], query: string, status: st
     return matchesSearch && matchesStatus && matchesTier;
   });
 }
+
+export function vendorRating(vendor: Pick<VendorRecord, 'ratingCount' | 'ratingAvg'>) {
+  if (vendor.ratingCount === 0) return 'Chưa có đánh giá';
+  if (vendor.ratingCount == null || vendor.ratingAvg == null) return '—';
+  return `${vendor.ratingAvg} / 5 · ${vendor.ratingCount} đánh giá`;
+}
+
+type ReviewDocument = Pick<VendorDocumentResponse, 'docType' | 'createdAt' | 'status'>;
+
+export function documentBlockReason(documents: ReviewDocument[] = []) {
+  const reasons: string[] = [];
+  for (const [type, label] of [['BUSINESS_LICENSE', 'Giấy phép kinh doanh'], ['SAFETY_CERT', 'Chứng nhận an toàn']]) {
+    const latest = documents.filter(doc => doc.docType === type)
+      .reduce<ReviewDocument | undefined>((prev, doc) =>
+        prev && Date.parse(prev.createdAt) > Date.parse(doc.createdAt) ? prev : doc, undefined);
+    if (!latest) reasons.push('Thiếu ' + label.toLocaleLowerCase('vi'));
+    else if (latest.status === 'PENDING') reasons.push(label + ' đang chờ kiểm tra');
+    else if (latest.status === 'REJECTED') reasons.push(label + ' đã bị từ chối');
+    else if (latest.status !== 'APPROVED') reasons.push(label + ' chưa xác định trạng thái');
+  }
+  return reasons.length ? reasons.join('. ') + '.' : '';
+}
+
+export function canApproveVendor(status?: VendorRecord['verificationStatus'], documents: ReviewDocument[] = []) {
+  return status === 'PENDING' && !documentBlockReason(documents);
+}

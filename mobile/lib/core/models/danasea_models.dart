@@ -465,7 +465,7 @@ class RefundModel {
   final String? masterOrderId;
   final String serviceName;
   final int amount;
-  final double refundPercentage;
+  final double? refundPercentage;
   final RefundReason reason;
   final String? rawReason;
   final RefundStatus status;

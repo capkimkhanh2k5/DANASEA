@@ -16,6 +16,6 @@ Retention depends on the data category, the processing purpose, and legal obliga
 
 ## Submitting a personal data request
 
-Under Vietnam Law on Personal Data Protection No. 91/2025/QH15 and Decree No. 356/2025/ND-CP, you may review or update profile details, manage personalization preferences in account settings, or email `capkhanh246@gmail.com` to request access, correction, restriction, or deletion of personal data.
+Under Vietnam Law on Personal Data Protection No. 91/2025/QH15 and Decree No. 356/2025/ND-CP, you may review or update profile details, manage personalization preferences in account settings, or email `support@danasea.vn` to request access, correction, restriction, or deletion of personal data.
 
 Specify your account email, request type, and scope, then complete the team's identity verification process. Response and completion periods depend on the type of request and applicable rules, including Article 5 of Decree No. 356/2025/ND-CP. The privacy team will explain how to verify your identity and notify you of the outcome. Requests concerning another person’s account require valid authorization and cannot be handled through the AI assistant.

@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.application.usecases;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -10,8 +11,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -33,12 +37,16 @@ import com.danasea.backend.modules.ai.application.tools.SearchKnowledgeTool;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutor;
 import com.danasea.backend.modules.ai.application.tools.VendorFeatureTool;
+import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
 import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
+import com.danasea.backend.modules.ai.domain.services.AssistantAuditLogService;
 import com.danasea.backend.modules.ai.domain.services.MessageLanguageResolver;
 import com.danasea.backend.modules.ai.infrastructure.knowledge.AiKnowledgeProperties;
+import com.danasea.backend.modules.ai.infrastructure.observability.AiTelemetryTracker;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.shared.i18n.LocalizedException;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -59,6 +67,7 @@ public class RoleCopilotUseCase {
     ) {}
 
     private static final int MAX_MESSAGE_CHARS = 2000;
+    private static final int RECENT_HISTORY_LIMIT = 20;
 
     private static final Pattern REVIEW_DRAFT_FOLLOWUP = CopilotRequest.words(
             "viet lai|ngan hon|rut gon|sua lai|dieu chinh|giong|than thien|lich su|khong hua|"
@@ -81,8 +90,33 @@ public class RoleCopilotUseCase {
     private AiEntityReferenceResolver entityResolver;
     @Autowired(required = false)
     private AiEvalFaultInjector evalFaultInjector;
+    private final ConcurrentHashMap<UUID, Boolean> activeConversationLocks = new ConcurrentHashMap<>();
     private SearchKnowledgeTool searchKnowledgeTool;
     private AiKnowledgeProperties knowledgeProperties;
+    private AssistantAuditLogService auditLogService;
+    private AiTelemetryTracker telemetryTracker;
+    private MeterRegistry meterRegistry;
+    private ChatIdempotencyService chatIdempotencyService;
+
+    @Autowired(required = false)
+    public void setAuditLogService(AssistantAuditLogService auditLogService) {
+        this.auditLogService = auditLogService;
+    }
+
+    @Autowired(required = false)
+    public void setTelemetryTracker(AiTelemetryTracker telemetryTracker) {
+        this.telemetryTracker = telemetryTracker;
+    }
+
+    @Autowired(required = false)
+    public void setMeterRegistry(MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
+    }
+
+    @Autowired(required = false)
+    public void setChatIdempotencyService(ChatIdempotencyService chatIdempotencyService) {
+        this.chatIdempotencyService = chatIdempotencyService;
+    }
 
     @Autowired(required = false)
     public void setSearchKnowledgeTool(SearchKnowledgeTool searchKnowledgeTool) {
@@ -233,7 +267,7 @@ public class RoleCopilotUseCase {
 
     public List<CopilotMessage> getConversationHistory(UUID id, UUID actorUserId, String actorRole, UUID vendorId) {
         requireConversationScope(id, actorUserId, actorRole, vendorId);
-        return insightStore.listCopilotMessages(id);
+        return insightStore.listRecentCopilotMessages(id, RECENT_HISTORY_LIMIT);
     }
 
     public CopilotConversation updateConversationMeta(UUID id, UUID actorUserId, String actorRole, UUID vendorId,
@@ -271,86 +305,202 @@ public class RoleCopilotUseCase {
             UUID actorUserId, String actorRole, UUID vendorId, UUID conversationId,
             String messageContent, String contextType, UUID contextId, String contextLabel, SupportedLanguage language
     ) {
+        return processMessage(actorUserId, actorRole, vendorId, conversationId, messageContent,
+                contextType, contextId, contextLabel, language, null);
+    }
+
+    public CopilotChatResponse processMessage(
+            UUID actorUserId, String actorRole, UUID vendorId, UUID conversationId,
+            String messageContent, String contextType, UUID contextId, String contextLabel, SupportedLanguage language,
+            String idempotencyKey
+    ) {
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
             return processWithinBudget(actorUserId, actorRole, vendorId, conversationId, messageContent,
-                    contextType, contextId, contextLabel, language);
+                    contextType, contextId, contextLabel, language, idempotencyKey);
         }
     }
 
     private CopilotChatResponse processWithinBudget(
             UUID actorUserId, String actorRole, UUID vendorId, UUID conversationId,
-            String messageContent, String contextType, UUID contextId, String contextLabel, SupportedLanguage language
+            String messageContent, String contextType, UUID contextId, String contextLabel, SupportedLanguage language,
+            String idempotencyKey
     ) {
-        boolean admin = "ADMIN".equals(actorRole);
-        if (!admin && (!"VENDOR".equals(actorRole) || vendorId == null)) {
-            throw new AccessDeniedException("Copilot role or vendor scope is invalid");
-        }
-        SupportedLanguage effectiveLanguage = language != null ? language : SupportedLanguage.VI;
-        String effectiveContent = messageContent != null ? messageContent.trim() : "";
-        if (effectiveContent.length() > MAX_MESSAGE_CHARS) {
-            int end = Character.isHighSurrogate(effectiveContent.charAt(MAX_MESSAGE_CHARS - 1))
-                    ? MAX_MESSAGE_CHARS - 1 : MAX_MESSAGE_CHARS;
-            effectiveContent = effectiveContent.substring(0, end);
-        }
-
-        if (!moderationPort.isSafe(effectiveContent)) {
-            throw new LocalizedException("AI_MODERATION_BLOCKED", "ai.moderation.blocked");
-        }
-
-        // 1. Get or create conversation (Multi-Session Thread)
-        SupportedLanguage turnLanguage = MessageLanguageResolver.resolve(effectiveContent, effectiveLanguage);
-        boolean isEn = turnLanguage == SupportedLanguage.EN;
-        CopilotConversation conversation;
-        if (conversationId != null) {
-            conversation = requireConversationScope(conversationId, actorUserId, actorRole, vendorId);
-        } else {
-            conversation = insightStore.createCopilotConversation(
-                    actorUserId, actorRole, vendorId, turnLanguage.code(),
-                    null, contextType, contextId);
-        }
-
-        UUID convId = conversation.id();
-
-        // 2. Auto-generate title if newly created or empty
-        insightStore.autoGenerateCopilotTitleIfEmpty(convId, effectiveContent);
-
-        // 3. Append User Message
-        insightStore.appendCopilotMessage(convId, "USER", effectiveContent, null, null, true,
-                contextType, contextId, contextLabel);
-
-        List<Map<String, Object>> artifacts = new ArrayList<>();
-        List<String> toolsUsed = new ArrayList<>();
+        long startNanos = System.nanoTime();
+        String telemetryStatus = "SUCCESS";
+        String telemetryErrorCode = null;
         String[] routeHolder = {"fast_path"};
-        KnowledgeAccessScope knowledgeScope = admin
-                ? KnowledgeAccessScope.admin(actorUserId, KnowledgeAccessScope.fromSecurityContext().permissions())
-                : KnowledgeAccessScope.vendor(actorUserId, vendorId);
-        var toolContext = new ToolExecutionContext(turnLanguage, convId, actorUserId, knowledgeScope);
-        String attachmentType = contextType != null ? contextType : conversation.contextType();
-        UUID attachmentId = contextId != null ? contextId : conversation.contextId();
-        String assistantResponse = answer(effectiveContent, admin, vendorId, isEn, toolContext,
-                attachmentType, attachmentId, contextLabel, artifacts, toolsUsed, routeHolder);
-
-        log.info("AI_CHAT_ROUTE_TRACE role={} conversationId={} route={} toolCount={} tools={}",
-                actorRole, convId, routeHolder[0], toolsUsed.size(), toolsUsed);
-
-        // 6. Persist Assistant Message
-        String artifactsJson = null;
+        ChatIdempotencyService.Claim idempotencyClaim = null;
+        UUID lockedConvId = null;
         try {
-            if (!artifacts.isEmpty()) artifactsJson = mapper.writeValueAsString(artifacts);
-        } catch (Exception ignored) {}
+            boolean admin = "ADMIN".equals(actorRole);
+            if (!admin && (!"VENDOR".equals(actorRole) || vendorId == null)) {
+                throw new AccessDeniedException("Copilot role or vendor scope is invalid");
+            }
+            SupportedLanguage effectiveLanguage = language != null ? language : SupportedLanguage.VI;
+            String effectiveContent = messageContent != null ? messageContent.trim() : "";
+            if (effectiveContent.length() > MAX_MESSAGE_CHARS) {
+                int end = Character.isHighSurrogate(effectiveContent.charAt(MAX_MESSAGE_CHARS - 1))
+                        ? MAX_MESSAGE_CHARS - 1 : MAX_MESSAGE_CHARS;
+                effectiveContent = effectiveContent.substring(0, end);
+            }
 
-        String toolsUsedStr = toolsUsed.isEmpty() ? null : String.join(",", toolsUsed);
-        insightStore.appendCopilotMessage(convId, "ASSISTANT", assistantResponse, artifactsJson, toolsUsedStr, false);
+            if (!moderationPort.isSafe(effectiveContent)) {
+                telemetryStatus = "MODERATION_BLOCKED";
+                telemetryErrorCode = "AI_MODERATION_BLOCKED";
+                recordCopilotAudit(conversationId, actorUserId, effectiveContent,
+                        "BLOCKED: Prompt injection detected", null);
+                throw new LocalizedException("AI_MODERATION_BLOCKED", "ai.moderation.blocked");
+            }
 
-        return new CopilotChatResponse(
-                "success",
-                convId,
-                assistantResponse,
-                "ASSISTANT",
-                artifacts,
-                toolsUsed,
-                false
-        );
+            SupportedLanguage turnLanguage = MessageLanguageResolver.resolve(effectiveContent, effectiveLanguage);
+            boolean isEn = turnLanguage == SupportedLanguage.EN;
+
+            if (idempotencyKey != null && !idempotencyKey.isBlank() && chatIdempotencyService != null) {
+                idempotencyClaim = chatIdempotencyService.begin(
+                        actorUserId, idempotencyKey.trim(), conversationId, effectiveContent, turnLanguage);
+                if (idempotencyClaim.replay()) {
+                    routeHolder[0] = "idempotent_replay";
+                    return mapper.convertValue(idempotencyClaim.response(), CopilotChatResponse.class);
+                }
+            }
+
+            // 1. Get or create conversation (Multi-Session Thread)
+            CopilotConversation conversation;
+            if (conversationId != null) {
+                conversation = requireConversationScope(conversationId, actorUserId, actorRole, vendorId);
+            } else {
+                conversation = insightStore.createCopilotConversation(
+                        actorUserId, actorRole, vendorId, turnLanguage.code(),
+                        null, contextType, contextId);
+            }
+
+            UUID convId = conversation.id();
+            if (activeConversationLocks.putIfAbsent(convId, Boolean.TRUE) != null) {
+                throw new AiStateConflictException("This conversation is already processing another message");
+            }
+            lockedConvId = convId;
+
+            if (idempotencyClaim != null) {
+                chatIdempotencyService.bind(idempotencyClaim, convId);
+            }
+
+            // 2. Auto-generate title if newly created or empty
+            insightStore.autoGenerateCopilotTitleIfEmpty(convId, effectiveContent);
+
+            // 3. Append User Message
+            insightStore.appendCopilotMessage(convId, "USER", effectiveContent, null, null, true,
+                    contextType, contextId, contextLabel);
+
+            List<Map<String, Object>> artifacts = new ArrayList<>();
+            List<String> toolsUsed = new ArrayList<>();
+            KnowledgeAccessScope knowledgeScope = admin
+                    ? KnowledgeAccessScope.admin(actorUserId, KnowledgeAccessScope.fromSecurityContext().permissions())
+                    : KnowledgeAccessScope.vendor(actorUserId, vendorId);
+            var toolContext = new ToolExecutionContext(turnLanguage, convId, actorUserId, knowledgeScope);
+            String attachmentType = contextType != null ? contextType : conversation.contextType();
+            UUID attachmentId = contextId != null ? contextId : conversation.contextId();
+            String assistantResponse = answer(effectiveContent, admin, vendorId, isEn, toolContext,
+                    attachmentType, attachmentId, contextLabel, artifacts, toolsUsed, routeHolder);
+
+            log.info("AI_CHAT_ROUTE_TRACE role={} conversationId={} route={} toolCount={} tools={}",
+                    actorRole, convId, routeHolder[0], toolsUsed.size(), toolsUsed);
+
+            // 6. Persist Assistant Message
+            String artifactsJson = null;
+            try {
+                if (!artifacts.isEmpty()) artifactsJson = mapper.writeValueAsString(artifacts);
+            } catch (Exception ignored) {}
+
+            String toolsUsedStr = toolsUsed.isEmpty() ? null : String.join(",", toolsUsed);
+            insightStore.appendCopilotMessage(convId, "ASSISTANT", assistantResponse, artifactsJson, toolsUsedStr, false);
+
+            CopilotChatResponse response = new CopilotChatResponse(
+                    "success",
+                    convId,
+                    assistantResponse,
+                    "ASSISTANT",
+                    artifacts,
+                    toolsUsed,
+                    false
+            );
+            recordCopilotAudit(convId, actorUserId, effectiveContent,
+                    "COPILOT_REPLY role=" + actorRole + " route=" + routeHolder[0],
+                    maskIdempotencyKey(idempotencyKey));
+            if (idempotencyClaim != null) {
+                chatIdempotencyService.complete(
+                        idempotencyClaim,
+                        mapper.convertValue(response, new TypeReference<Map<String, Object>>() { }));
+            }
+            return response;
+        } catch (RuntimeException ex) {
+            if (!"MODERATION_BLOCKED".equals(telemetryStatus)) {
+                telemetryStatus = "ERROR";
+                telemetryErrorCode = ex.getClass().getSimpleName();
+            }
+            if (idempotencyClaim != null) {
+                try {
+                    chatIdempotencyService.fail(idempotencyClaim);
+                } catch (Exception failEx) {
+                    log.warn("Failed to mark copilot idempotency claim FAILED: {}", failEx.getMessage());
+                }
+            }
+            throw ex;
+        } finally {
+            if (lockedConvId != null) {
+                activeConversationLocks.remove(lockedConvId);
+            }
+            long elapsedNanos = Math.max(0L, System.nanoTime() - startNanos);
+            recordCopilotTelemetry(actorRole, routeHolder[0], telemetryStatus, telemetryErrorCode, elapsedNanos);
+        }
+    }
+
+    private void recordCopilotAudit(
+            UUID conversationId, UUID actorUserId, String requestMessage, String responseMessage, String keyMasked) {
+        if (auditLogService == null || conversationId == null) {
+            return;
+        }
+        try {
+            auditLogService.logChatAction(conversationId, actorUserId, requestMessage, responseMessage, keyMasked);
+        } catch (Exception e) {
+            log.error("Failed to record copilot audit log conversationId={}", conversationId, e);
+        }
+    }
+
+    private void recordCopilotTelemetry(
+            String actorRole, String route, String status, String errorCode, long elapsedNanos) {
+        String safeRole = actorRole == null ? "unknown" : actorRole;
+        long latencyMs = elapsedNanos / 1_000_000L;
+        if (telemetryTracker != null) {
+            telemetryTracker.record(
+                    route,
+                    "copilot:" + safeRole.toLowerCase(Locale.ROOT),
+                    "copilot",
+                    status,
+                    latencyMs,
+                    null,
+                    null,
+                    null,
+                    errorCode);
+        }
+        if (meterRegistry != null) {
+            Timer.builder("danasea.ai.copilot.turn.latency")
+                    .tag("role", safeRole)
+                    .tag("route", route != null ? route : "unknown")
+                    .tag("status", status)
+                    .register(meterRegistry)
+                    .record(Duration.ofNanos(elapsedNanos));
+        }
+    }
+
+    private static String maskIdempotencyKey(String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        String trimmed = key.trim();
+        if (trimmed.length() <= 6) {
+            return "***";
+        }
+        return trimmed.substring(0, 3) + "***" + trimmed.substring(trimmed.length() - 3);
     }
 
     private String answer(

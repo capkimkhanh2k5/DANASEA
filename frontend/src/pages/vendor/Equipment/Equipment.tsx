@@ -24,6 +24,7 @@ import {
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
 import { vendorService } from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
+import { equipmentStatus } from "../Dashboard/fleetStats";
 import { toast } from "../../../store/useToastStore";
 import { extractErrorMessage } from "../../../utils/errorHandler";
 import { formatDisplayCode } from "../../../utils/displayCode";
@@ -36,6 +37,7 @@ export interface EquipmentItem {
   compatibilityGroup: string;
   capacity: number;
   assignedService: string;
+  status: "OPERATIONAL" | "MAINTENANCE" | null;
 }
 
 const CATEGORY_LABELS: Record<EquipmentItem["category"], string> = {
@@ -102,6 +104,7 @@ function mapBackendEquipment(
     compatibilityGroup: eq.compatibilityGroup || "VESSEL",
     capacity: eq.capacity ?? 0,
     assignedService: matched ? matched.name.split("–")[0]?.trim() || matched.name : "Chưa gắn dịch vụ",
+    status: equipmentStatus(eq.status),
   };
 }
 
@@ -130,6 +133,7 @@ export function Equipment() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OPERATIONAL" | "MAINTENANCE">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
@@ -140,7 +144,7 @@ export function Equipment() {
     try {
       const [servicesRes, backendList] = await Promise.all([
         vendorService.getMyServices().catch(() => []),
-        vendorEquipmentService.getEquipment(),
+        vendorEquipmentService.fetchEquipment(),
       ]);
       const svcList = (servicesRes || []).map((s) => ({ id: s.id, name: s.name }));
       setVendorServices(svcList);
@@ -208,6 +212,12 @@ export function Equipment() {
           reason: maintReason.trim(),
         }
       );
+      try {
+        const refreshed = await vendorEquipmentService.fetchEquipment();
+        setItems((refreshed || []).map((eq) => mapBackendEquipment(eq, vendorServices)));
+      } catch {
+        // Preserve success notice even if background list refresh fails
+      }
       const affected = Array.isArray(res?.affectedBookings) ? res.affectedBookings.length : 0;
       setMaintAffectedCount(affected);
       if (affected > 0) {
@@ -231,6 +241,7 @@ export function Equipment() {
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (selectedCategory !== "ALL" && item.category !== selectedCategory) return false;
+      if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
@@ -242,7 +253,7 @@ export function Equipment() {
       }
       return true;
     });
-  }, [items, selectedCategory, searchQuery]);
+  }, [items, selectedCategory, statusFilter, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const paginatedItems = filteredItems.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -251,6 +262,11 @@ export function Equipment() {
   const countSafety = items.filter((i) => i.category === "SAFETY").length;
   const countSports = items.filter((i) => i.category === "SPORTS").length;
   const countNav = items.filter((i) => i.category === "NAVIGATION").length;
+
+  const hasKnownStatus = items.length === 0 || items.every((i) => i.status !== null);
+  const countOperational = items.filter((i) => i.status === "OPERATIONAL").length;
+  const countMaintenance = items.filter((i) => i.status === "MAINTENANCE").length;
+  const hasActiveFilter = Boolean(searchQuery || selectedCategory !== "ALL" || statusFilter !== "ALL");
 
   const handleOpenAdd = () => {
     setNewName("");
@@ -291,6 +307,7 @@ export function Equipment() {
 
   const handleResetFilters = () => {
     setSelectedCategory("ALL");
+    setStatusFilter("ALL");
     setSearchQuery("");
     setCurrentPage(1);
   };
@@ -344,16 +361,16 @@ export function Equipment() {
           icon={<Anchor className="w-5 h-5 text-sky-600" />}
         />
         <AtlasMetricCard
-          label="Phương tiện máy"
-          value={countVessel}
-          accent="amber"
-          icon={<Wrench className="w-5 h-5 text-amber-600" />}
-        />
-        <AtlasMetricCard
-          label="Cứu sinh & an toàn"
-          value={countSafety}
+          label="Đang sẵn sàng"
+          value={hasKnownStatus ? countOperational : "Chưa có dữ liệu"}
           accent="emerald"
           icon={<ShieldCheck className="w-5 h-5 text-emerald-600" />}
+        />
+        <AtlasMetricCard
+          label="Đang bảo trì"
+          value={hasKnownStatus ? countMaintenance : "Chưa có dữ liệu"}
+          accent="amber"
+          icon={<Wrench className="w-5 h-5 text-amber-600" />}
         />
       </div>
 
@@ -400,7 +417,21 @@ export function Equipment() {
             )}
           </div>
 
-          {(searchQuery || selectedCategory !== "ALL") && (
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as "ALL" | "OPERATIONAL" | "MAINTENANCE");
+              setCurrentPage(1);
+            }}
+            aria-label="Lọc theo trạng thái vận hành"
+            className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs shrink-0"
+          >
+            <option value="ALL">Tất cả trạng thái</option>
+            <option value="OPERATIONAL">Đang sẵn sàng</option>
+            <option value="MAINTENANCE">Đang bảo trì</option>
+          </select>
+
+          {hasActiveFilter && (
             <button
               type="button"
               onClick={handleResetFilters}
@@ -419,8 +450,9 @@ export function Equipment() {
                 <th className="py-3.5 px-4 w-[140px]">Mã thiết bị</th>
                 <th className="py-3.5 px-4">Tên phương tiện / thiết bị</th>
                 <th className="py-3.5 px-4 w-[180px]">Phân loại</th>
-                <th className="py-3.5 px-4 text-center w-[120px]">Sức chứa</th>
-                <th className="py-3.5 px-4 w-[160px]">Nhóm tương thích</th>
+                <th className="py-3.5 px-4 text-center w-[110px]">Sức chứa</th>
+                <th className="py-3.5 px-4 w-[150px]">Nhóm tương thích</th>
+                <th className="py-3.5 px-4 text-center w-[140px]">Trạng thái</th>
                 <th className="py-3.5 px-4 text-right w-[100px]">Bảo dưỡng</th>
               </tr>
             </thead>
@@ -433,12 +465,13 @@ export function Equipment() {
                     <td className="py-3 px-4"><div className="h-4 bg-slate-200/80 rounded w-28" /></td>
                     <td className="py-3 px-4 text-center"><div className="h-4 bg-slate-200/80 rounded w-12 mx-auto" /></td>
                     <td className="py-3 px-4"><div className="h-4 bg-slate-200/80 rounded w-24" /></td>
+                    <td className="py-3 px-4 text-center"><div className="h-4 bg-slate-200/80 rounded w-20 mx-auto" /></td>
                     <td className="py-3 px-4 text-right"><div className="h-6 bg-slate-200/80 rounded w-6 ml-auto" /></td>
                   </tr>
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center text-slate-600">
+                  <td colSpan={7} className="py-16 text-center text-slate-600">
                     <div className="flex flex-col items-center justify-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600">
                         <AlertTriangle className="w-6 h-6" />
@@ -475,6 +508,17 @@ export function Equipment() {
                     <td className="py-3 px-4">
                       <AtlasBadge label={item.compatibilityGroup} variant="neutral" />
                     </td>
+                    <td className="py-3 px-4 text-center">
+                      {item.status === "OPERATIONAL" && (
+                        <AtlasBadge label="Sẵn sàng" variant="success" dot={true} />
+                      )}
+                      {item.status === "MAINTENANCE" && (
+                        <AtlasBadge label="Bảo trì" variant="warning" dot={true} />
+                      )}
+                      {item.status == null && (
+                        <span className="text-xs text-slate-400">Chưa có dữ liệu</span>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
@@ -490,24 +534,24 @@ export function Equipment() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center text-slate-500">
+                  <td colSpan={7} className="py-16 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
                         <LifeBuoy className="w-6 h-6" />
                       </div>
                       <div>
                         <h4 className="text-sm font-bold text-slate-900">
-                          {searchQuery || selectedCategory !== "ALL"
+                          {hasActiveFilter
                             ? "Không tìm thấy thiết bị phù hợp"
                             : "Chưa có phương tiện hoặc thiết bị nào"}
                         </h4>
                         <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                          {searchQuery || selectedCategory !== "ALL"
+                          {hasActiveFilter
                             ? "Thử thay đổi từ khóa hoặc đặt lại bộ lọc."
                             : "Nhấn nút bên dưới để khai báo thiết bị mới."}
                         </p>
                       </div>
-                      {!searchQuery && selectedCategory === "ALL" && (
+                      {!hasActiveFilter && (
                         <AtlasButton
                           variant="primary"
                           size="sm"
@@ -622,6 +666,7 @@ export function Equipment() {
                   variant="outline"
                   size="md"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isCreating}
                 >
                   Hủy bỏ
                 </AtlasButton>

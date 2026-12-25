@@ -1,10 +1,10 @@
-import { FileText, Info } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import type { VerificationStatus } from '../../../types';
 import { AdminBadge } from '../../../components/admin/AdminUI';
-import { AdminButton, AdminDisclosure } from '../../../components/admin/AdminWorkspace';
+import { AdminDisclosure } from '../../../components/admin/AdminWorkspace';
 import { getBadgeTierLabel, getBadgeTierTone } from '../../../utils/badgeTier';
 import { formatDisplayCode } from '../../../utils/displayCode';
-import { formatTaxCode, type VendorRecord } from './vendorApprovalModel';
+import { vendorRating, formatTaxCode, type VendorRecord } from './vendorApprovalModel';
 
 function date(value?: string) {
   if (!value) return 'Chưa có dữ liệu';
@@ -27,7 +27,7 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
 }) {
   return <div className="admin-vendors-profile">
     <section className="admin-detail-section admin-vendors-profile-summary" aria-label="Thông tin chính">
-      <div className="admin-vendors-profile-heading"><img src={vendor.avatarUrl} alt="" width="56" height="56" /><div><span className="admin-vendors-mono" title={vendor.id}>#{formatDisplayCode((vendor as { vendorCode?: string }).vendorCode || vendor.id, 'VEN')}</span>
+      <div className="admin-vendors-profile-heading"><img src={vendor.avatarUrl} alt="" width="56" height="56" /><div><span className="admin-vendors-mono">#{formatDisplayCode((vendor as { vendorCode?: string }).vendorCode || vendor.id, 'VEN')}</span>
         <div className="admin-vendors-profile-badges"><VendorStatus status={vendor.verificationStatus} /><AdminBadge tone={getBadgeTierTone(vendor.badgeTier)}>{getBadgeTierLabel(vendor.badgeTier)}</AdminBadge></div></div></div>
       <p>{vendor.address}</p>
       {vendor.verificationStatus === 'REJECTED' && vendor.rejectionReason && (
@@ -36,7 +36,7 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
         </div>
       )}
       <dl className="admin-detail-grid"><div><dt>Email</dt><dd>{vendor.email || 'Chưa cập nhật'}</dd></div><div><dt>Điện thoại</dt><dd>{vendor.phone || 'Chưa cập nhật'}</dd></div>
-        <div><dt>Mã số thuế</dt><dd>{formatTaxCode(vendor.taxCode) === 'Chưa cập nhật' ? <span style={{ fontStyle: 'italic', color: '#64748b' }}>Chưa cập nhật</span> : <span className="admin-vendors-mono">{vendor.taxCode}</span>}</dd></div><div><dt>Đánh giá</dt><dd>{vendor.ratingAvg} / 5 · {vendor.ratingCount} đánh giá</dd></div></dl>
+        <div><dt>Mã số thuế</dt><dd>{formatTaxCode(vendor.taxCode) === 'Chưa cập nhật' ? <span style={{ fontStyle: 'italic', color: '#64748b' }}>Chưa cập nhật</span> : <span className="admin-vendors-mono">{vendor.taxCode}</span>}</dd></div><div><dt>Đánh giá</dt><dd>{vendorRating(vendor)}</dd></div></dl>
     </section>
 
     <section className="admin-detail-section" aria-labelledby="vendor-documents-heading">
@@ -50,7 +50,7 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
             const isLicense = doc.docType === 'BUSINESS_LICENSE';
             const docTitle = isLicense
               ? 'Giấy phép Đăng ký Kinh doanh (GPKD)'
-              : (doc.docType === 'SAFETY_CERT' ? 'Chứng nhận An toàn Giao thông Đường thủy' : doc.docType);
+              : (doc.docType === 'SAFETY_CERT' ? 'Chứng nhận An toàn Giao thông Đường thủy' : 'Chứng từ khác');
             const statusLabel = doc.status === 'APPROVED' ? 'Đã duyệt' : (doc.status === 'PENDING' ? 'Chờ kiểm tra' : 'Từ chối');
             const statusTone = doc.status === 'APPROVED' ? 'teal' : (doc.status === 'PENDING' ? 'amber' : 'rose');
 
@@ -62,7 +62,7 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
                     <strong>{docTitle}</strong>
                     <AdminBadge tone={statusTone as 'teal' | 'amber' | 'rose'}>{statusLabel}</AdminBadge>
                   </div>
-                  <small>Mã số hồ sơ: #{formatDisplayCode(doc.id, 'DOC')} · Loại: {doc.docType}</small>
+                  <small>Mã số hồ sơ: #{formatDisplayCode(doc.id, 'DOC')}</small>
                   {doc.reviewedBy && (
                     <span className="admin-vendors-doc-meta">
                       Người duyệt: <strong>{doc.reviewedByName || 'Không xác định'}</strong> {doc.reviewedAt ? `(${date(doc.reviewedAt)})` : ''}
@@ -125,11 +125,11 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
     </AdminDisclosure>
 
     <AdminDisclosure title="Thông tin bổ sung" description="Định danh và ngày cập nhật hồ sơ">
-      <dl className="admin-detail-grid"><div><dt>Mã người dùng</dt><dd title={vendor.userId}>#{formatDisplayCode(vendor.userId, 'USR')}</dd></div><div><dt>Ngày tạo</dt><dd>{date(vendor.createdAt)}</dd></div>
+      <dl className="admin-detail-grid"><div><dt>Mã người dùng</dt><dd>#{formatDisplayCode(vendor.userId, 'USR')}</dd></div><div><dt>Ngày tạo</dt><dd>{date(vendor.createdAt)}</dd></div>
         <div><dt>Ngày đăng ký</dt><dd>{date(vendor.registrationDate)}</dd></div><div><dt>Cập nhật gần nhất</dt><dd>{date(vendor.updatedAt)}</dd></div>
         <div><dt>Dịch vụ đang hoạt động</dt><dd>{vendor.activeServicesCount ?? 'Chưa có dữ liệu'}</dd></div>
         <div><dt>Doanh thu ghi nhận</dt><dd>{vendor.totalRevenue === undefined ? 'Chưa có dữ liệu' : `${vendor.totalRevenue.toLocaleString('vi-VN')} ₫`}</dd></div>
-        <div><dt>Người duyệt</dt><dd>{vendor.verifiedByName ? `${vendor.verifiedByName} (${vendor.verifiedBy})` : (vendor.verifiedBy || 'Chưa có dữ liệu')}</dd></div><div><dt>Thời điểm duyệt</dt><dd>{date(vendor.verifiedAt)}</dd></div>
+        <div><dt>Người duyệt</dt><dd>{vendor.verifiedByName || 'Chưa có dữ liệu'}</dd></div><div><dt>Thời điểm duyệt</dt><dd>{date(vendor.verifiedAt)}</dd></div>
         <div><dt>Tình trạng chứng nhận</dt><dd>{vendor.safetyCertificateStatus || 'Chưa có dữ liệu'}</dd></div></dl>
     </AdminDisclosure>
 
@@ -139,12 +139,7 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <AdminBadge tone={getBadgeTierTone(vendor.badgeTier)}>{getBadgeTierLabel(vendor.badgeTier)}</AdminBadge>
         </div>
-        <p className="admin-detail-note" style={{ marginTop: '6px' }}>
-          Huy hiệu được hệ thống tự động tính từ đánh giá hiển thị của khách hàng: Chưa xếp hạng (0 đánh giá hoặc &lt; 3.5 sao), Đã xác minh (≥ 1 đánh giá và ≥ 3.5 sao), Đối tác hàng đầu (≥ 5 đánh giá và điểm trung bình ≥ 4.5 sao).
-        </p>
       </div>
-      <div className="admin-vendors-supplement"><AdminButton disabled aria-describedby="vendor-supplement-note">Yêu cầu bổ sung</AdminButton>
-        <p id="vendor-supplement-note"><Info size={15} aria-hidden="true" />Chưa có chức năng gửi yêu cầu bổ sung. Bạn có thể ghi chú khi thử quyết định; không gửi đến đối tác.</p></div>
     </section>
   </div>;
 }

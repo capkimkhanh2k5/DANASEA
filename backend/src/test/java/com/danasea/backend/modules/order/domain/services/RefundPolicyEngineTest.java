@@ -302,6 +302,24 @@ class RefundPolicyEngineTest {
         @Test
         @DisplayName("getRefundPolicySummary contains required substring for REFUND")
         void testRefundPolicySummary_ContainsRequiredSubstring() {
+            assertTrue(engine.getRefundPolicySummary(com.danasea.backend.shared.i18n.SupportedLanguage.VI)
+                    .contains("hơn 24 giờ"));
+            assertTrue(engine.getRefundPolicySummary(com.danasea.backend.shared.i18n.SupportedLanguage.EN)
+                    .contains("100% more than 24 hours"));
+            assertTrue(engine.getRefundPolicySummary((com.danasea.backend.shared.i18n.SupportedLanguage) null)
+                    .contains("hơn 24 giờ"));
+            assertTrue(engine.getCancellationPolicySummary(com.danasea.backend.shared.i18n.SupportedLanguage.VI)
+                    .contains("hủy miễn phí"));
+            assertTrue(engine.getCancellationPolicySummary(com.danasea.backend.shared.i18n.SupportedLanguage.EN)
+                    .contains("Free cancellation"));
+            assertTrue(engine.getCancellationPolicySummary((com.danasea.backend.shared.i18n.SupportedLanguage) null)
+                    .contains("hủy miễn phí"));
+            assertTrue(engine.getLocalizedRefundPolicySummary("vi").contains("hơn 24 giờ"));
+            assertTrue(engine.getLocalizedRefundPolicySummary("en").contains("100% more than 24 hours"));
+            assertTrue(engine.getLocalizedRefundPolicySummary(null).contains("hơn 24 giờ"));
+            assertTrue(engine.getCancellationPolicySummary("vi").contains("hủy miễn phí"));
+            assertTrue(engine.getCancellationPolicySummary("en").contains("Free cancellation"));
+            assertTrue(engine.getCancellationPolicySummary((String) null).contains("hủy miễn phí"));
             String summary = engine.getRefundPolicySummary();
             assertTrue(summary.contains("Refund policy:"));
 

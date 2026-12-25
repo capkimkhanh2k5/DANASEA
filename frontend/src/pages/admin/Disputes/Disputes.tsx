@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -33,6 +34,7 @@ import {
   calculateDisputeMetrics,
   DISPUTE_CATEGORY_LABELS,
   type DisputeExtended,
+  disputedItem, disputeFields, refundPreview, draftFields,
   type DisputeStatusFilter,
 } from './disputesModel';
 import type { OrderResponse, SubOrderResponse } from '../../../types/order';
@@ -67,7 +69,8 @@ export function Disputes() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedDisputeId, setSelectedDisputeId] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<DisputeStatusFilter>('all');
+  const queue = useSearchParams()[0].get('queue');
+  const [statusFilter, setStatusFilter] = useState<DisputeStatusFilter>(queue === 'OPEN' ? 'OPEN' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Resolution Deliberation State
@@ -77,7 +80,10 @@ export function Disputes() {
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [isDismissModalOpen, setIsDismissModalOpen] = useState(false);
   const [refundPercentage, setRefundPercentage] = useState<number>(50);
-  const [dismissReason, setDismissReason] = useState('Đối tác đã cung cấp đầy đủ nhật trình vận hành và chứng minh dịch vụ được cung ứng đúng cam kết.');
+  const [dismissReason, setDismissReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const lock = useRef(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -85,16 +91,21 @@ export function Disputes() {
     let isMounted = true;
     (async () => {
       try {
+        const unavailable = new Set<string>();
+        function failed(label: string) {
+          unavailable.add(label);
+          return { content: [] };
+        }
         const [disputesPage, servicesPage, vendorsPage, usersPage] = await Promise.all([
           adminDisputeService.getDisputes({ page: 0, size: 50 }),
-          serviceCatalogService.getServices({ size: 100 }).catch(() => ({ content: [] })),
-          adminVendorService.getVendors({ size: 100 }).catch(() => ({ content: [] })),
-          adminUserService.getUsers({ size: 100 }).catch(() => ({ content: [] })),
+          serviceCatalogService.getServices({ size: 100 }).catch(() => failed('dịch vụ')),
+          adminVendorService.getVendors({ size: 100 }).catch(() => failed('đối tác')),
+          adminUserService.getUsers({ size: 100 }).catch(() => failed('người dùng')),
         ]);
 
         if (!isMounted) return;
 
-        const rawDisputes = disputesPage.content || [];
+        const rawDisputes = disputesPage.content;
 
         // Fetch order details for disputes to get subOrder amounts, serviceId, vendorId
         const orderMap = new Map<string, OrderResponse>();
@@ -105,13 +116,14 @@ export function Disputes() {
               const ord = await adminOrderService.getOrder(oid);
               orderMap.set(oid, ord);
             } catch {
-              // ignore
+              unavailable.add('chi tiết đơn hàng');
             }
           })
         );
 
         if (!isMounted) return;
 
+        if (unavailable.size) setNotice('Không tải được dữ liệu ' + [...unavailable].join(', ') + '.');
         const services: ServiceSummaryDto[] = servicesPage.content || [];
         const vendors: AdminVendorResponse[] = vendorsPage.content || [];
         const users: AdminUserSummaryDto[] = usersPage.content || [];
@@ -119,8 +131,8 @@ export function Disputes() {
         const mapped: DisputeExtended[] = rawDisputes.map(d => {
           const ord = orderMap.get(d.orderId);
           const ordWithItems = ord as (OrderResponse & { items?: SubOrderResponse[] }) | undefined;
-          const subOrdersList: SubOrderResponse[] = ordWithItems?.items || ord?.subOrders || [];
-          const subOrd = subOrdersList.find((s: SubOrderResponse) => s.id === d.subOrderId || s.subOrderId === d.subOrderId);
+          const subOrdersList = [...(ord?.subOrders ?? []), ...(ordWithItems?.items ?? [])];
+          const subOrd = disputedItem(subOrdersList, d.subOrderId);
 
           const matchedService = services.find(s => s.id === subOrd?.serviceId);
           const matchedVendor = vendors.find(v => v.id === subOrd?.vendorId);
@@ -132,11 +144,8 @@ export function Disputes() {
           const subOrdExt = subOrd as (SubOrderResponse & { vendorName?: string; serviceName?: string }) | undefined;
           const vendorName = matchedVendor?.businessName || (serviceVendorId ? vendors.find(v => v.id === serviceVendorId)?.businessName : undefined) || subOrdExt?.vendorName || 'Đơn vị đối tác';
           const serviceName = matchedService?.name || subOrdExt?.serviceName || 'Dịch vụ trải nghiệm biển';
-          const orderAmount = (subOrd?.finalAmount && subOrd.finalAmount > 0)
-            ? subOrd.finalAmount
-            : ((subOrd?.subtotalAmount && subOrd.subtotalAmount > 0)
-                ? subOrd.subtotalAmount
-                : ((subOrd?.unitPrice && subOrd?.quantity) ? subOrd.unitPrice * subOrd.quantity : (ord?.totalAmount || 0)));
+          const orderAmount = typeof subOrd?.finalAmount === 'number' && Number.isFinite(subOrd.finalAmount)
+            ? subOrd.finalAmount : undefined;
 
           return {
             id: d.id,
@@ -146,13 +155,8 @@ export function Disputes() {
             subOrderId: d.subOrderId || '',
             subOrderCode: (subOrd as { subOrderCode?: string | null } | undefined)?.subOrderCode ?? null,
             raisedBy: d.customerId,
-            category: 'SERVICE_QUALITY',
+            ...disputeFields(d),
             description: d.description || '',
-            status: (d.status === 'RESOLVED_REFUND' || d.status === 'RESOLVED_REJECTED' || d.status === 'RESOLVED_PARTIAL' ? 'RESOLVED' : d.status === 'UNDER_REVIEW' ? 'IN_PROGRESS' : 'OPEN') as unknown as DisputeExtended['status'],
-            resolutionNote: d.adminNote || '',
-            resolvedBy: d.resolvedBy || '',
-            resolvedByName: d.resolvedByName || '',
-            resolvedAt: d.resolvedAt || '',
             customerName,
             customerPhone,
             vendorName,
@@ -203,54 +207,48 @@ export function Disputes() {
   }, [filteredDisputes, activePage]);
 
   // Currently Selected Dispute
-  const selectedDispute = useMemo(() => {
-    return disputes.find(d => d.id === selectedDisputeId) || filteredDisputes[0] || disputes[0];
-  }, [disputes, selectedDisputeId, filteredDisputes]);
+  const selectedDispute = paginatedDisputes.find(d => d.id === selectedDisputeId) ?? paginatedDisputes[0];
+  const selectedId = selectedDispute?.id;
+  const existingNote = selectedDispute?.resolutionNote;
+  useEffect(() => {
+    setResolutionNote(existingNote ?? '');
+    setDismissReason('');
+    setRefundPercentage(50);
+    setIsRefundModalOpen(false);
+    setIsDismissModalOpen(false);
+    setSubmitError('');
+    setPreviewImage(null);
+  }, [selectedId, existingNote]);
 
-  // Handlers
   const handleSelectDispute = (disp: DisputeExtended) => {
-    setSelectedDisputeId(disp.id);
-    if (disp.resolutionNote) {
-      setResolutionNote(disp.resolutionNote);
-    } else {
-      setResolutionNote('Đã đối soát thông tin phản ánh hai chiều giữa du khách và đối tác vận hành biển.');
-    }
+    if (!lock.current) setSelectedDisputeId(disp.id);
   };
-
-  const handleExecuteRefund = async () => {
-    if (!selectedDispute) return;
-
+  const preview = refundPreview(selectedDispute?.orderAmount, refundPercentage);
+  const submit = async (reject: boolean) => {
+    if (lock.current || !selectedDispute || selectedDispute.status === 'RESOLVED') return;
+    const adminNote = (reject ? dismissReason : resolutionNote).trim();
+    if (reject && !adminNote) return;
+    if (!reject && preview == null) return;
+    lock.current = true;
+    setSubmitting(true);
+    setSubmitError('');
     try {
-      await adminDisputeService.resolveDispute(selectedDispute.id, {
-        resolution: refundPercentage === 100 ? 'RESOLVED_REFUND' : 'RESOLVED_PARTIAL',
-        refundPercentage,
-        adminNote: resolutionNote,
-      });
-      setDisputes(prev => prev.map(d => d.id === selectedDispute.id ? { ...d, status: 'RESOLVED' as unknown as DisputeExtended['status'] } : d));
+      const result = await adminDisputeService.resolveDispute(selectedDispute.id, reject
+        ? { resolution: 'RESOLVED_REJECTED', adminNote }
+        : { resolution: refundPercentage === 100 ? 'RESOLVED_REFUND' : 'RESOLVED_PARTIAL', refundPercentage, adminNote });
+      if (result?.id !== selectedDispute.id || !result.status?.startsWith('RESOLVED_')) {
+        setSubmitError('Chưa xác minh được kết quả. Hãy tải lại hồ sơ trước khi tiếp tục.');
+        return;
+      }
+      setDisputes(prev => prev.map(d => d.id === result.id ? { ...d, ...disputeFields(result) } : d));
       setIsRefundModalOpen(false);
-      setNotice(`Đã phán quyết hoàn tiền ${refundPercentage}% cho khiếu nại #${selectedDispute.id}.`);
-    } catch (err) {
-      const msg = getAdminDisputeError(err, 'Lỗi khi xử lý phán quyết khiếu nại.');
-      setNotice(msg);
-      setIsRefundModalOpen(false);
-    }
-  };
-
-  const handleDismissSubmit = async () => {
-    if (!selectedDispute) return;
-
-    try {
-      await adminDisputeService.resolveDispute(selectedDispute.id, {
-        resolution: 'RESOLVED_REJECTED',
-        adminNote: dismissReason,
-      });
-      setDisputes(prev => prev.map(d => d.id === selectedDispute.id ? { ...d, status: 'RESOLVED' as unknown as DisputeExtended['status'] } : d));
       setIsDismissModalOpen(false);
-      setNotice(`Đã bác bỏ khiếu nại #${selectedDispute.id}.`);
+      setNotice('Đã cập nhật kết quả xử lý khiếu nại.');
     } catch (err) {
-      const msg = getAdminDisputeError(err, 'Lỗi khi bác bỏ khiếu nại.');
-      setNotice(msg);
-      setIsDismissModalOpen(false);
+      setSubmitError(getAdminDisputeError(err, 'Không thể xử lý khiếu nại.'));
+    } finally {
+      lock.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -269,7 +267,8 @@ export function Disputes() {
             Đang xử lý: {metrics.pendingActionCount}
           </span>
           <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-            ({metrics.totalDisputedAmount.toLocaleString('vi-VN')} đ giá trị liên quan)
+            ({loading || errorMessage ? '—' : disputes.some(d => d.status !== 'RESOLVED' && d.orderAmount == null)
+              ? 'Thiếu giá trị đơn con' : metrics.totalDisputedAmount.toLocaleString('vi-VN') + ' đ giá trị liên quan'})
           </span>
         </div>
         <div className="admin-disputes__summary-divider" />
@@ -419,7 +418,7 @@ export function Disputes() {
                       <div className="admin-disputes__item-footer">
                         <span className="admin-disputes__item-customer">{d.customerName}</span>
                         <span className="admin-disputes__item-amount">
-                          {d.orderAmount ? `${d.orderAmount.toLocaleString('vi-VN')} đ` : 'N/A'}
+                          {d.orderAmount != null ? `${d.orderAmount.toLocaleString('vi-VN')} đ` : 'Thiếu giá trị đơn con'}
                         </span>
                       </div>
                     </div>
@@ -504,7 +503,7 @@ export function Disputes() {
                       </span>
                     )}
                     <span style={{ fontSize: 12, color: 'var(--admin-primary, #0B5D6F)', fontWeight: 600 }}>
-                      · {DISPUTE_CATEGORY_LABELS[selectedDispute.category] || selectedDispute.category}
+                      · {DISPUTE_CATEGORY_LABELS[selectedDispute.category] || selectedDispute.category || 'Chưa có lý do'}
                     </span>
                   </div>
                   <h2 id="dispute-detail-heading" className="admin-disputes__detail-service-title" style={{ textWrap: 'balance' }}>
@@ -521,7 +520,10 @@ export function Disputes() {
                         : 'amber'
                   }
                 >
-                  {selectedDispute.status === 'RESOLVED' ? 'ĐÃ XONG' : selectedDispute.status === 'IN_PROGRESS' ? 'ĐANG XỬ LÝ' : 'CHỜ DUYỆT'}
+                  {selectedDispute.status === 'RESOLVED' ? (
+                    selectedDispute.outcome === 'RESOLVED_REFUND' ? 'Hoàn toàn bộ' :
+                    selectedDispute.outcome === 'RESOLVED_PARTIAL' ? 'Hoàn một phần' : 'Bác bỏ'
+                  ) : selectedDispute.status === 'IN_PROGRESS' ? 'ĐANG XỬ LÝ' : 'CHỜ DUYỆT'}
                 </AdminBadge>
               </div>
 
@@ -542,7 +544,7 @@ export function Disputes() {
                     <span className="admin-disputes__party-role">Đối tác vận hành tour</span>
                     <span className="admin-disputes__party-name">{selectedDispute.vendorName}</span>
                     <span className="admin-disputes__party-sub" style={{ fontWeight: 600, color: 'var(--admin-primary, #0B5D6F)' }}>
-                      Giá trị đơn: {selectedDispute.orderAmount ? `${selectedDispute.orderAmount.toLocaleString('vi-VN')} VNĐ` : 'N/A'}
+                      Giá trị đơn: {selectedDispute.orderAmount != null ? `${selectedDispute.orderAmount.toLocaleString('vi-VN')} VNĐ` : 'Thiếu giá trị đơn con'}
                     </span>
                   </div>
                 </div>
@@ -668,16 +670,18 @@ export function Disputes() {
               {/* AI Dispute Arbitration Assistant */}
               <DisputeAiArbitrationCard
                 disputeId={selectedDispute.id}
-                onApplyDraftNote={(draftNote, suggestedRefundPercent) => {
-                  setResolutionNote(draftNote);
-                  if (
-                    typeof suggestedRefundPercent === 'number' &&
-                    suggestedRefundPercent >= 0 &&
-                    suggestedRefundPercent <= 100
-                  ) {
-                    setRefundPercentage(suggestedRefundPercent);
+                key={selectedDispute.id}
+                onApplyDraftNote={(note, percent, action) => {
+                  if (selectedDispute.status === 'RESOLVED' || lock.current) return;
+                  const draft = draftFields(note, action, percent);
+                  setResolutionNote(draft.resolutionNote);
+                  setDismissReason(draft.dismissReason);
+                  setSubmitError('');
+                  if (draft.dismissReason) setIsDismissModalOpen(true);
+                  else {
+                    if (draft.rate != null) setRefundPercentage(draft.rate);
+                    setNotice('Đã điền gợi ý. Vui lòng kiểm tra nội dung và tỷ lệ trước khi xác nhận.');
                   }
-                  setNotice('Đã áp dụng biên bản đề xuất từ AI vào kết luận thẩm định.');
                 }}
               />
 
@@ -688,6 +692,7 @@ export function Disputes() {
                 </label>
                 <textarea
                   className="admin-disputes__textarea"
+                  readOnly={selectedDispute.status === 'RESOLVED'}
                   value={resolutionNote}
                   onChange={(e) => setResolutionNote(e.target.value)}
                   placeholder="Nhập biên bản thẩm định hoặc ghi chú lý do hoàn tiền/bác bỏ..."
@@ -698,7 +703,7 @@ export function Disputes() {
                     <>
                       <AdminButton
                         variant="secondary"
-                        onClick={() => setIsDismissModalOpen(true)}
+                        onClick={() => { setSubmitError(''); setIsDismissModalOpen(true); }}
                       >
                         <Ban size={15} aria-hidden="true" />
                         Bác bỏ khiếu nại
@@ -706,7 +711,7 @@ export function Disputes() {
 
                       <AdminButton
                         variant="primary"
-                        onClick={() => setIsRefundModalOpen(true)}
+                        onClick={() => { setSubmitError(''); setIsRefundModalOpen(true); }}
                       >
                         <RotateCcw size={15} aria-hidden="true" />
                         Chấp thuận &amp; Hoàn tiền
@@ -716,13 +721,8 @@ export function Disputes() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#166534' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                         <CheckCircle2 size={16} />
-                        <span>Hồ sơ đã được giải quyết bởi <strong>{selectedDispute.resolvedByName || (selectedDispute.resolvedBy ? 'Không xác định' : 'Ban Quản trị DANASEA')}</strong>.</span>
+                        <span>{selectedDispute.refundPercentage != null && <>Tỷ lệ hoàn {selectedDispute.refundPercentage}% · </>}Hồ sơ đã được giải quyết bởi <strong>{selectedDispute.resolvedByName || 'Không xác định'}</strong>.</span>
                       </div>
-                      {selectedDispute.resolvedBy && (
-                        <div style={{ paddingLeft: 22, fontSize: 11, color: '#475569', fontFamily: 'monospace' }}>
-                          Mã người duyệt: {selectedDispute.resolvedBy}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
@@ -738,19 +738,20 @@ export function Disputes() {
       {/* Refund Modal */}
       <AdminDialog
         open={isRefundModalOpen}
-        onClose={() => setIsRefundModalOpen(false)}
+        onClose={() => { if (!lock.current) setIsRefundModalOpen(false); }}
         variant="modal"
         title="Lệnh Hoàn Tiền Bảo Vệ Du Khách"
         description="Ghi nhận lệnh hoàn tiền bảo chứng về tài khoản khách hàng theo phán quyết của Ban Quản trị."
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setIsRefundModalOpen(false)}>Hủy</AdminButton>
-            <AdminButton variant="primary" onClick={handleExecuteRefund}>
+            <AdminButton onClick={() => { if (!lock.current) setIsRefundModalOpen(false); }}>Hủy</AdminButton>
+            <AdminButton variant="primary" disabled={submitting || preview == null} onClick={() => submit(false)}>
               Xác nhận phát lệnh hoàn tiền
             </AdminButton>
           </div>
         }
       >
+        {submitError && <p role="alert">{submitError}</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13, color: 'var(--admin-body, #262626)' }}>
           <p>
             Phê duyệt lệnh hoàn trả cho du khách <strong>{selectedDispute?.customerName}</strong> đối với đơn{' '}
@@ -762,10 +763,11 @@ export function Disputes() {
               CHỌN TỶ LỆ HOÀN TRẢ CHI PHÍ:
             </label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-              {[20, 30, 50, 100].map(pct => (
+              {Array.from(new Set([20, 30, 50, 100, refundPercentage])).sort((a,b) => a-b).map(pct => (
                 <button
                   key={pct}
                   type="button"
+                  disabled={submitting}
                   onClick={() => setRefundPercentage(pct)}
                   style={{
                     padding: '8px 0',
@@ -789,7 +791,7 @@ export function Disputes() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--admin-tint, #e8f3f5)', borderRadius: 8, border: '1px solid #c2e0e5' }}>
             <span style={{ fontSize: 12, color: 'var(--admin-primary, #0B5D6F)', fontWeight: 600 }}>Số tiền hoàn trả dự kiến:</span>
             <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--admin-ink, #171717)', fontVariantNumeric: 'tabular-nums' }}>
-              {Math.round(((selectedDispute?.orderAmount || 1000000) * refundPercentage) / 100).toLocaleString('vi-VN')} VNĐ
+              {preview == null ? 'Thiếu giá trị cuối của đơn con. Không thể xác nhận hoàn tiền.' : preview.toLocaleString('vi-VN') + ' VNĐ'}
             </span>
           </div>
 
@@ -802,19 +804,20 @@ export function Disputes() {
       {/* Dismiss Dispute Modal */}
       <AdminDialog
         open={isDismissModalOpen}
-        onClose={() => setIsDismissModalOpen(false)}
+        onClose={() => { if (!lock.current) setIsDismissModalOpen(false); }}
         variant="modal"
         title="Bác bỏ khiếu nại tranh chấp"
         description="Ghi nhận lý do kết luận đối tác đã thực hiện đúng nghĩa vụ cung ứng dịch vụ."
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setIsDismissModalOpen(false)}>Hủy</AdminButton>
-            <AdminButton variant="danger" onClick={handleDismissSubmit}>
+            <AdminButton onClick={() => { if (!lock.current) setIsDismissModalOpen(false); }}>Hủy</AdminButton>
+            <AdminButton variant="danger" disabled={submitting || !dismissReason.trim()} onClick={() => submit(true)}>
               Xác nhận bác bỏ
             </AdminButton>
           </div>
         }
       >
+        {submitError && <p role="alert">{submitError}</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: 'var(--admin-body, #262626)' }}>
           <p>
             Bạn sắp bác bỏ khiếu nại <strong>#{selectedDispute?.id}</strong> từ du khách <strong>{selectedDispute?.customerName}</strong>.
@@ -827,6 +830,7 @@ export function Disputes() {
             <textarea
               rows={3}
               className="admin-disputes__textarea"
+              disabled={submitting}
               value={dismissReason}
               onChange={(e) => setDismissReason(e.target.value)}
             />

@@ -374,4 +374,35 @@ class FlashSaleCommissionUnificationIntegrationTest extends BaseFlashSaleIntegra
         assertThat(snapshot.vendorReceivable().add(snapshot.commissionAmount())).isEqualByComparingTo(snapshot.originalAmount());
         assertThat(snapshot.customerPayable().subtract(snapshot.vendorReceivable())).isEqualByComparingTo(snapshot.platformContribution());
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "1", "2", "5", "10", "12", "15", "100"})
+    void platformPercentageRoundTripsAndDeterminesSettlementCommission(String input) throws Exception {
+        String path = "/api/admin/settings/PLATFORM_COMMISSION_RATE";
+        var basis = new BigDecimal("1000000");
+        var put = call("PUT", path, adminToken, Map.of("value", input, "description", "B23 isolated"));
+        var get = call("GET", path, adminToken, null);
+        assertThat(put.statusCode()).isEqualTo(200);
+        assertThat(get.statusCode()).isEqualTo(200);
+        String saved = db.queryForObject("SELECT value FROM system_configs WHERE key='PLATFORM_COMMISSION_RATE'", String.class);
+        assertThat(saved).isEqualTo(input);
+        assertThat(json.readTree(put.body()).path("value").asText()).isEqualTo(input);
+        assertThat(json.readTree(get.body()).path("value").asText()).isEqualTo(input);
+
+        var rate = commissionPolicyAdapter.getCommissionRate(vendorId);
+        var item = new SettlementCalculationEngine.CalculationItem(
+                UUID.randomUUID(), vendorId, basis, rate, SubOrderStatus.COMPLETED, BigDecimal.ZERO, false);
+        var amount = settlementEngine.calculateLineItem(UUID.randomUUID(), item).getCommissionAmount();
+        var expected = new BigDecimal(input).movePointLeft(2);
+        assertThat(rate).isEqualByComparingTo(expected);
+        assertThat(amount).isEqualByComparingTo(basis.multiply(expected));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0.5", "10.5", "12.25"})
+    void platformPercentageRejectsFractionalPercentages(String input) throws Exception {
+        String path = "/api/admin/settings/PLATFORM_COMMISSION_RATE";
+        var put = call("PUT", path, adminToken, Map.of("value", input, "description", "B23 decimal rejected"));
+        assertThat(put.statusCode()).isEqualTo(400);
+    }
 }

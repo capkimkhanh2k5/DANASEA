@@ -1,26 +1,24 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
-  Building2,
-  CreditCard,
+  Landmark, FileText, CircleX, CreditCard,
   Download,
   CheckCircle2,
   Clock,
-  Ban,
   Search,
-  FileText,
-  Calendar,
   Check,
   Copy,
   Plus,
   RefreshCw,
 } from 'lucide-react';
 import { adminSettlementService, getAdminSettlementError } from '../../../services/adminSettlementService';
+import { adminUserService } from '../../../services/adminUserService';
 import { adminVendorService } from '../../../services/adminVendorService';
 import { adminPayoutService } from '../../../services/adminPayoutService';
-import type { PayoutRequestItem } from '../../../services/vendorPayoutService';
+import type { AdminPayoutDetail } from '../../../services/adminPayoutService';
 import type { SettlementDetailResponse, SettlementResponse } from '../../../types/adminSettlement';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
-import { getBadgeTierLabel, normalizeBadgeTier } from '../../../utils/badgeTier';
+import { getBadgeTierLabel } from '../../../utils/badgeTier';
 import {
   AdminBadge,
   AdminState,
@@ -29,11 +27,11 @@ import {
   AdminFilterTabs,
   AdminButton,
   AdminNotice,
-  AdminDisclosure,
   AdminPagination,
 } from '../../../components/admin/AdminWorkspace';
 import { AdminDialog } from '../../../components/admin/AdminDialog';
 import {
+  actionNames, allowedActions, validEvidence, commissionLabel, type FinanceAction,
   filterPayouts,
   calculatePayoutMetrics,
   formatDisplayCode,
@@ -43,170 +41,324 @@ import {
 } from './payoutsModel';
 import './AdminPayouts.css';
 
+
+const labels = {
+  DRAFT: 'Bản nháp', PENDING: 'Chờ chốt', FINALIZED: 'Đã chốt', PAID: 'Đã chi trả',
+  REQUESTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối',
+};
+const money = (amount?: number | null) => amount != null && Number.isFinite(amount)
+  ? amount.toLocaleString('vi-VN') + ' đ' : '—';
+const period = (s: { periodStart?: string | null; periodEnd?: string | null }) =>
+  s.periodStart && s.periodEnd ? [s.periodStart, s.periodEnd].map(v => v.split('-').reverse().join('/')).join(' – ') : '—';
+
+async function allPages<T>(fetchPage: (page: number) => Promise<{ content: T[]; totalPages: number }>) {
+  const first = await fetchPage(0);
+  if (!Array.isArray(first.content) || !Number.isInteger(first.totalPages)) throw new Error('Danh sách không hợp lệ.');
+  const rows = [...first.content];
+  for (let page = 1; page < first.totalPages; page++) rows.push(...(await fetchPage(page)).content);
+  return rows;
+}
+
+type Detail = { kind: 'payout'; data: AdminPayoutDetail } | { kind: 'settlement'; data: SettlementDetailResponse };
+
+
+const names = new Map<string, Promise<string | null>>();
+function processorName(id: string) {
+  const cached = names.get(id);
+  if (cached) return cached;
+  const request = adminUserService.getUserDetail(id).then(user => user.fullName?.trim() || null)
+    .catch(() => { names.delete(id); return null; });
+  names.set(id, request);
+  return request;
+}
+
+function CopyValue({ value }: { value: string }) {
+  const [state, setState] = useState('');
+  return <button type="button" className="admin-payouts__copy-btn" aria-label="Sao chép" title={state || 'Sao chép'}
+    onClick={async () => {
+      try { await navigator.clipboard.writeText(value); setState('Đã sao chép'); }
+      catch { setState('Không thể sao chép'); }
+    }} >{state === 'Đã sao chép' ? <Check size={14}/> : <Copy size={14}/>}</button>;
+}
+
+function Row({ title, children }: { title: string; children: React.ReactNode }) {
+  return <div className="admin-payouts__info-row">
+    <span className="admin-payouts__info-key">{title}</span>
+    <span className="admin-payouts__info-val">{children}</span>
+  </div>;
+}
+
+function FinanceDetail({ kind, id, vendor, refresh, openPeriod }: {
+  kind: Detail['kind']; id: string; vendor?: string;
+  refresh: (notice: string) => void; openPeriod: (id: string) => void;
+}) {
+  const [linked, setLinked] = useState<SettlementDetailResponse>();
+  const [linkFailed, setLinkFailed] = useState(false);
+  const [processor, setProcessor] = useState<string | null>();
+  const [detail, setDetail] = useState<Detail>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [action, setAction] = useState<FinanceAction>();
+  const [evidence, setEvidence] = useState('');
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const result: Detail = kind === 'payout'
+        ? { kind, data: await adminPayoutService.getPayoutDetail(id) }
+        : { kind, data: await adminSettlementService.getSettlementDetail(id) };
+      if (result.data.id !== id) throw new Error('Mã hồ sơ không khớp.');
+      if (!active) return;
+      setDetail(result);
+      if (result.kind === 'payout') {
+        const { processedBy, settlementId } = result.data;
+        if (processedBy) void processorName(processedBy).then(value => { if (active) setProcessor(value); });
+        if (settlementId) void adminSettlementService.getSettlementDetail(settlementId).then(value => {
+          if (!active) return;
+          if (value.id === settlementId && value.vendorId === result.data.vendorId) setLinked(value);
+          else setLinkFailed(true);
+        }).catch(() => { if (active) setLinkFailed(true); });
+      }
+    }
+    load().catch(err => { if (active) setError(getAdminSettlementError(err)); });
+    return () => { active = false; };
+  }, [kind, id, retry]);
+
+  if (error) return <AdminState kind="error" title="Không tải được chi tiết" description={error}
+    action={<AdminButton onClick={() => { setError(''); setRetry(n => n + 1); }}>Thử lại</AdminButton>} />;
+  if (!detail) return <AdminState kind="loading" title="Đang tải chi tiết…" />;
+  const record = detail.data;
+  const actions = allowedActions(detail.kind, record.status);
+  const amount = detail.kind === 'payout' ? detail.data.amount : detail.data.netPayableAmount;
+  const name = detail.kind === 'payout' ? detail.data.vendorName || vendor : vendor;
+  const code = detail.kind === 'payout' ? detail.data.payoutCode : detail.data.settlementCode;
+  const cycle = detail.kind === 'settlement' ? detail.data : linked;
+  const display = formatDisplayCode(code || id, kind === 'payout' ? 'PAYV' : 'STL');
+  const date = (v: string) => new Date(v).toLocaleString('vi-VN');
+  const confirm = async () => {
+    if (!action || lock.current || !actions.includes(action) || !validEvidence(action, evidence)) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      switch (action) {
+        case 'finalize': await adminSettlementService.finalizeSettlement(id); break;
+        case 'approve': await adminPayoutService.approvePayout(id); break;
+        case 'reject': await adminPayoutService.rejectPayout(id, evidence.trim()); break;
+        case 'paid': await adminPayoutService.markPaid(id, evidence.trim()); break;
+      }
+      setAction(undefined);
+      refresh(actionNames[action] + ' thành công.');
+    } catch (err) {
+      setFailure(getAdminSettlementError(err));
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  };
+
+  return <aside className="admin-payouts__detail">
+    <header className="admin-payouts__detail-header">
+      <div>
+        <span className="admin-payouts__detail-id-tag">{detail.kind === 'payout' ? 'Yêu cầu rút tiền' : 'Kỳ đối soát'} · {display}</span> <CopyValue value={code || id}/>
+        <h2 className="admin-payouts__detail-vendor-name">{name || record.vendorId}</h2>
+        <span>{period(record)}</span>
+      </div>
+      <AdminBadge tone={record.status === 'REJECTED' ? 'rose' : actions.length ? 'amber' : 'teal'}>{labels[record.status] || record.status}</AdminBadge>
+    </header>
+    <div className="finance-body">
+
+      <div className="admin-payouts__amount-card">
+        <div>
+          <span className="admin-payouts__amount-label">{kind === 'payout' ? 'Số tiền yêu cầu rút' : 'Thực nhận trong kỳ'}</span>
+          <div className="admin-payouts__amount-value">{money(amount)}</div>
+        </div>
+        {cycle?.lineItems && <strong className="finance-count">{cycle.lineItems.length} đơn trong kỳ</strong>}
+      </div>
+      {detail.kind === 'payout' ? <>
+        {detail.data.rejectionReason && <div className="finance-reason"><strong>Lý do từ chối</strong>{detail.data.rejectionReason}</div>}
+        <section className="admin-payouts__info-group">
+          <div className="admin-payouts__info-title"><Landmark size={16}/> Tài khoản ngân hàng thụ hưởng</div>
+          <div className="admin-payouts__info-card">
+            <Row title="Ngân hàng">{detail.data.bankName || '—'}</Row>
+            <Row title="Số tài khoản">{detail.data.bankAccountNumber || '—'}
+              {detail.data.bankAccountNumber && <CopyValue value={detail.data.bankAccountNumber}/>}</Row>
+            <Row title="Chủ tài khoản">{detail.data.bankAccountHolder || '—'}</Row>
+          </div>
+        </section>
+        <section className="admin-payouts__info-group">
+          <div className="admin-payouts__info-title"><FileText size={16}/> Thông tin hồ sơ quyết toán</div>
+          <div className="admin-payouts__info-card">
+            <Row title="Mã kỳ">{formatDisplayCode(linked?.settlementCode || detail.data.settlementId, 'STL')}
+              <CopyValue value={linked?.settlementCode || detail.data.settlementId}/></Row>
+            <Row title="Trạng thái kỳ">{detail.data.settlementStatus ? labels[detail.data.settlementStatus] : '—'}</Row>
+            <Row title="Thực nhận trong kỳ">{money(detail.data.settlementNetPayableAmount)}</Row>
+            <Row title="Thời gian tạo">{date(record.createdAt)}</Row>
+            {detail.data.processedAt && <Row title="Thời gian xử lý">{date(detail.data.processedAt)}</Row>}
+            {detail.data.processedBy && <Row title="Người xử lý">{processor === undefined ? 'Đang tải…' : processor || 'Không có thông tin tên'}</Row>}
+            {detail.data.bankReference && <Row title="Tham chiếu ngân hàng">{detail.data.bankReference}</Row>}
+            {(detail.data.vendorNote || detail.data.note)?.trim() && <Row title="Ghi chú đối tác">{detail.data.vendorNote || detail.data.note}</Row>}
+            {detail.data.adminNote?.trim() && <Row title="Ghi chú quản trị">{detail.data.adminNote}</Row>}
+          </div>
+        </section>
+        {linkFailed && <span role="alert">Không tải được danh sách đơn trong kỳ.</span>}
+        <AdminButton onClick={() => openPeriod(detail.data.settlementId)}>Xem kỳ đối soát và từng đơn</AdminButton>
+      </> : <section className="admin-payouts__info-group">
+        <div className="admin-payouts__info-title"><FileText size={16}/> Tài chính và các khoản khấu trừ</div>
+        <div className="admin-payouts__info-card">
+          <Row title="Doanh thu">{money(detail.data.grossAmount)}</Row>
+          <Row title="Hoa hồng">{money(detail.data.commissionAmount)}</Row>
+          <Row title="Khấu trừ bồi thường">{money(detail.data.vendorFaultCompensationDeductedAmount)}</Row>
+          <Row title="Hoàn phí an toàn">{money(detail.data.safetyRebateAmount)}</Row>
+          <Row title="Thời gian tạo">{date(record.createdAt)}</Row>
+          <Row title="Cập nhật">{date(record.updatedAt)}</Row>
+        </div>
+      </section>}
+      {cycle?.lineItems && <details className="finance-orders" open={kind === 'settlement'}>
+        <summary>Chi tiết đơn trong kỳ ({cycle.lineItems.length})</summary>
+        {cycle.lineItems.map(item => <section className="admin-payouts__info-card" key={item.id}>
+          <Row title="Mã đơn">#{formatDisplayCode(item.subOrderId, 'SUB')} <CopyValue value={item.subOrderId}/></Row>
+          <Row title="Doanh thu">{money(item.grossAmount)}</Row>
+          <Row title="Hoàn tiền">{money(item.refundAmount)}</Row>
+          <Row title={'Hoa hồng · ' + commissionLabel(item.commissionRate)}>{money(item.commissionAmount)}</Row>
+          <Row title="Giá trị ròng">{money(item.netAmount)}</Row>
+          {item.isExcluded && <Row title="Loại trừ">{item.excludedReason || '—'}</Row>}
+        </section>)}
+        {!cycle.lineItems.length && <p>Không có đơn trong kỳ.</p>}
+      </details>}
+      {!action && failure && <span role="alert">{failure}</span>}
+      <div className="finance-tools">
+        {actions.map(next => <AdminButton key={next} disabled={busy} variant={next === 'reject' ? 'danger' : 'primary'}
+          onClick={() => { setEvidence(''); setFailure(''); setAction(next); }}>{actionNames[next]}</AdminButton>)}
+      </div>
+    </div>
+    {action && <AdminDialog open title={actionNames[action]} onClose={() => { if (!lock.current) setAction(undefined); }}
+      footer={<div className="finance-tools">
+        <AdminButton disabled={busy} onClick={() => setAction(undefined)}>Quay lại</AdminButton>
+        <AdminButton variant={action === 'reject' ? 'danger' : 'primary'} disabled={busy || !validEvidence(action, evidence)} onClick={confirm}>
+          {busy ? 'Đang xử lý…' : actionNames[action]}
+        </AdminButton>
+      </div>}>
+      <p><strong>{name || record.vendorId}</strong> · {code || id} · {period(record)}</p>
+      <p>{money(amount)}</p>
+      {action === 'approve' && <p>Chỉ duyệt yêu cầu. Chưa ghi nhận chuyển khoản.</p>}
+      {action === 'finalize' && <p>Kỳ đã chốt không thể tính lại. Thao tác này không xác nhận chi trả.</p>}
+      {action === 'paid' && <p>Chỉ xác nhận khi đã chuyển tiền tới {detail.kind === 'payout' && [detail.data.bankName, detail.data.bankAccountNumber, detail.data.bankAccountHolder].filter(Boolean).join(' · ')}.</p>}
+      {(action === 'paid' || action === 'reject') && <label className="admin-field">
+        {action === 'paid' ? 'Mã giao dịch ngân hàng' : 'Lý do từ chối'}
+        <input required disabled={busy} maxLength={action === 'paid' ? 100 : 500} value={evidence} onChange={e => setEvidence(e.target.value)} />
+      </label>}
+      {failure && <p role="alert">{failure}</p>}
+    </AdminDialog>}
+  </aside>;
+}
+
 export function AdminPayouts() {
   // Data & Selection State
   const [payouts, setPayouts] = useState<PayoutExtended[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedPayoutId, setSelectedPayoutId] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<PayoutStatusFilter>('all');
+  const queue = useSearchParams()[0].get('queue');
+  const [statusFilter, setStatusFilter] = useState<PayoutStatusFilter>(queue === 'REQUESTED' ? 'REQUESTED' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Vendors & Settlement Detail State
   const [vendors, setVendors] = useState<AdminVendorResponse[]>([]);
-  const [selectedDetail, setSelectedDetail] = useState<SettlementDetailResponse | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Modals State
-  const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
-  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
-  const [bankRefCode, setBankRefCode] = useState('VCB-NAPAS-998231');
-  const [rejectReason, setRejectReason] = useState('Thông tin đối soát số tài khoản không trùng khớp');
+  const [tab, setTab] = useState<Detail['kind']>('payout');
+  const [periods, setPeriods] = useState<SettlementResponse[]>([]);
+  const [periodId, setPeriodId] = useState('');
+  const [periodFilter, setPeriodFilter] = useState('all');
+  const [periodQuery, setPeriodQuery] = useState('');
+  const [vendorError, setVendorError] = useState(false);
+  const [periodError, setPeriodError] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-
-  // Generate Settlement Modal State
+  const [revision, setRevision] = useState(0);
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [genVendorId, setGenVendorId] = useState('');
-  const [genPeriodStart, setGenPeriodStart] = useState('2026-11-01');
-  const [genPeriodEnd, setGenPeriodEnd] = useState('2026-11-05');
+  const [genPeriodStart, setGenPeriodStart] = useState('');
+  const [genPeriodEnd, setGenPeriodEnd] = useState('');
+  const [genError, setGenError] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const generating = useRef(false);
 
-  // Load Settlements and Vendors
-  const loadSettlementsData = useCallback(() => {
+  function loadSettlementsData() {
     setLoading(true);
-    setErrorMessage(null);
+    setRevision(n => n + 1);
+  }
 
-    Promise.all([
-      adminPayoutService.getPayoutRequests({ size: 100 }),
-      adminSettlementService.getSettlements({ page: 0, size: 50 }).catch(() => ({ content: [] })),
-      adminVendorService.getVendors({ size: 100 }).catch(() => ({ content: [] as AdminVendorResponse[] })),
-    ])
-      .then(([pRes, res, vRes]) => {
-        const vList = (vRes as { content?: AdminVendorResponse[] }).content || [];
-        setVendors(vList);
-        const vMap = new Map(vList.map(v => [v.id, v]));
-
-        const pList: (PayoutRequestItem & { payoutCode?: string | null })[] = pRes.content || [];
-        const sList: SettlementResponse[] = (res as { content?: SettlementResponse[] }).content || [];
-        const sMap = new Map(sList.map(s => [s.id, s]));
-
-        let mapped: PayoutExtended[] = [];
-
-        if (pList.length > 0) {
-          mapped = pList.map(p => {
-            const v = vMap.get(p.vendorId);
-            const s = sMap.get(p.settlementId);
-            const periodStr = s ? `${s.periodStart.slice(0, 10)} – ${s.periodEnd.slice(0, 10)}` : 'Kỳ đối soát hoàn tất';
-            return {
-              id: p.id,
-              payoutCode: p.payoutCode,
-              settlementCode: s?.settlementCode,
-              vendorId: p.vendorId,
-              settlementId: p.settlementId,
-              amount: Number(p.amount) || 0,
-              status: p.status as unknown as PayoutExtended['status'],
-              processedBy: p.processedBy ? 'Ban Quản trị DANASEA' : '',
-              processedAt: p.processedAt || p.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(v?.vendorCode || p.vendorId, 'VEN')}`,
-              bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
-              bankAccountNumber: v?.bankAccountNumber || '****',
-              bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chủ tài khoản đối tác',
-              periodText: `Kỳ: ${periodStr}`,
-              totalOrdersCount: 0,
-              createdAt: p.createdAt,
-              updatedAt: p.updatedAt,
-              bankReference: p.bankReference,
-              rejectionReason: p.rejectionReason,
-              adminNote: p.adminNote,
-              note: p.note || p.vendorNote,
-              vendorBadgeTier: normalizeBadgeTier(p.vendorBadgeTier ?? v?.badgeTier),
-            };
-          });
-        } else {
-          mapped = sList.map(s => {
-            const v = vMap.get(s.vendorId);
-            return {
-              id: s.id,
-              settlementCode: s.settlementCode,
-              vendorId: s.vendorId,
-              settlementId: s.id,
-              amount: s.netPayableAmount,
-              status: (s.status === 'PAID' || s.status === 'FINALIZED' ? 'PAID' : (s.status as string) === 'APPROVED' ? 'APPROVED' : 'REQUESTED') as unknown as PayoutExtended['status'],
-              processedBy: s.status === 'FINALIZED' ? 'Ban Quản trị DANASEA' : '',
-              processedAt: s.updatedAt,
-              vendorName: v?.businessName || `Đối tác #${formatDisplayCode(v?.vendorCode || s.vendorId, 'VEN')}`,
-              bankName: v?.bankName || 'Chưa cập nhật ngân hàng',
-              bankAccountNumber: v?.bankAccountNumber || 'Chưa cập nhật số TK',
-              bankAccountHolder: v?.bankAccountHolder || v?.businessName || 'Chưa cập nhật chủ TK',
-              periodText: `Kỳ đối soát ${s.periodStart.slice(0, 10)} - ${s.periodEnd.slice(0, 10)}`,
-              totalOrdersCount: 0,
-              createdAt: s.createdAt,
-              updatedAt: s.updatedAt,
-              vendorBadgeTier: normalizeBadgeTier(v?.badgeTier),
-            };
-          });
-        }
-
-        setPayouts(mapped);
-        if (mapped.length > 0) {
-          setSelectedPayoutId(prev => prev && mapped.some(p => p.id === prev) ? prev : mapped[0].id);
-        }
-        if (vList.length > 0) {
-          setGenVendorId(prev => prev || vList[0].id);
-        }
-        setLoading(false);
-      })
-      .catch(err => {
-        const msg = getAdminSettlementError(err, 'Không thể tải danh sách quyết toán.');
-        setErrorMessage(msg);
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
+  function refresh(message: string) {
+    setNotice(message);
     loadSettlementsData();
-  }, [loadSettlementsData]);
+  }
 
-  const selectedSettlementId = useMemo(() => {
-    if (!selectedPayoutId) return '';
-    const targetPayout = payouts.find(p => p.id === selectedPayoutId);
-    return targetPayout?.settlementId || selectedPayoutId;
-  }, [payouts, selectedPayoutId]);
-
-  // Load Line Items for Selected Settlement
   useEffect(() => {
-    if (!selectedPayoutId || !selectedSettlementId) {
-      setSelectedDetail(null);
+    let active = true;
+    Promise.allSettled([
+      allPages(page => adminPayoutService.getPayoutRequests({ page, size: 100 })),
+      allPages(page => adminSettlementService.getSettlements({ page, size: 50 })),
+      allPages(page => adminVendorService.getVendors({ page, size: 100 })),
+    ]).then(([requests, settlements, partners]) => {
+      if (!active) return;
+      const list = partners.status === 'fulfilled' ? partners.value : [];
+      const cycles = settlements.status === 'fulfilled' ? settlements.value : [];
+      setVendors(list);
+      setVendorError(partners.status === 'rejected');
+      setPeriods(cycles);
+      setPeriodError(settlements.status === 'rejected' ? getAdminSettlementError(settlements.reason) : '');
+      setErrorMessage(requests.status === 'rejected' ? getAdminSettlementError(requests.reason) : null);
+      const vendorMap = new Map(list.map(v => [v.id, v]));
+      const cycleMap = new Map(cycles.map(c => [c.id, c]));
+      setPayouts(requests.status === 'rejected' ? [] : requests.value.map(request => {
+        const vendor = vendorMap.get(request.vendorId);
+        const cycle = cycleMap.get(request.settlementId);
+        return {
+          ...request,
+          vendorName: vendor?.businessName || request.vendorId,
+          bankName: vendor?.bankName ?? undefined,
+          bankAccountNumber: vendor?.bankAccountNumber ?? undefined,
+          bankAccountHolder: vendor?.bankAccountHolder ?? undefined,
+          periodText: cycle ? period(cycle) : undefined,
+        };
+      }));
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [revision]);
+
+  async function handleGenerateSettlementSubmit(e: React.SyntheticEvent) {
+    e.preventDefault();
+    if (generating.current) return;
+    if (!genVendorId || !genPeriodStart || !genPeriodEnd || genPeriodStart > genPeriodEnd) {
+      setGenError('Chọn đối tác và khoảng ngày hợp lệ.');
       return;
     }
-    let isMounted = true;
-    setSelectedDetail(null);
-    setLoadingDetail(true);
-
-    adminSettlementService.getSettlementDetail(selectedSettlementId)
-      .then(detail => {
-        if (!isMounted) return;
-        setSelectedDetail(detail);
-        const nextCount = detail.lineItems?.length || 0;
-        setPayouts(prev => prev.map(p =>
-          p.id === selectedPayoutId && p.totalOrdersCount !== nextCount
-            ? { ...p, totalOrdersCount: nextCount }
-            : p
-        ));
-        setLoadingDetail(false);
-      })
-      .catch(err => {
-        if (!isMounted) return;
-        console.debug('Failed to load settlement detail:', err);
-        setSelectedDetail(null);
-        setLoadingDetail(false);
+    generating.current = true;
+    setIsGenerating(true);
+    try {
+      const result = await adminSettlementService.generateSettlement({
+        vendorId: genVendorId, periodStart: genPeriodStart, periodEnd: genPeriodEnd,
       });
+      setIsGenerateModalOpen(false);
+      openPeriod(result.id);
+      refresh('Đã tạo kỳ đối soát.');
+    } catch (err) {
+      setGenError(getAdminSettlementError(err));
+    } finally {
+      generating.current = false;
+      setIsGenerating(false);
+    }
+  }
 
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedPayoutId, selectedSettlementId]);
-
+  function openPeriod(id: string) {
+    setPeriodFilter('all');
+    setPeriodQuery('');
+    setPeriodId(id);
+    setTab('settlement');
+  }
   // Metrics
   const metrics = useMemo(() => calculatePayoutMetrics(payouts), [payouts]);
 
@@ -226,129 +378,70 @@ export function AdminPayouts() {
     return filteredPayouts.slice(start, start + PAGE_SIZE);
   }, [filteredPayouts, activePage]);
 
-  // Currently Selected Payout
-  const selectedPayout = useMemo(() => {
-    return payouts.find(p => p.id === selectedPayoutId) || filteredPayouts[0] || payouts[0];
-  }, [payouts, selectedPayoutId, filteredPayouts]);
 
-  const settlementCode = selectedDetail && selectedDetail.id === selectedPayout?.settlementId
-    ? selectedDetail.settlementCode || selectedPayout.settlementCode
-    : selectedPayout?.settlementCode;
-
-  // Handlers
-  const handleApproveDisbursement = async () => {
-    if (!selectedPayout) return;
-
-    try {
-      // 1. If status is REQUESTED, approve it
-      if (selectedPayout.status === 'REQUESTED') {
-        await adminPayoutService.approvePayout(selectedPayout.id, bankRefCode);
-        setPayouts(prev => prev.map(p => p.id === selectedPayout.id ? { 
-          ...p, 
-          status: 'APPROVED' as unknown as PayoutExtended['status'], 
-          processedBy: 'Ban Quản trị DANASEA', 
-          processedAt: new Date().toISOString() 
-        } : p));
-        setIsApproveModalOpen(false);
-        setNotice(`Đã phê duyệt lệnh chi trả #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}. Tiếp theo có thể bấm xác nhận giải ngân chuyển khoản.`);
-        return;
-      }
-
-      // 2. If status is APPROVED, mark as PAID with bankRefCode
-      if (selectedPayout.status === 'APPROVED') {
-        await adminPayoutService.markPaid(selectedPayout.id, bankRefCode);
-        setPayouts(prev => prev.map(p => p.id === selectedPayout.id ? { 
-          ...p, 
-          status: 'PAID' as unknown as PayoutExtended['status'], 
-          bankReference: bankRefCode,
-          processedBy: 'Ban Quản trị DANASEA', 
-          processedAt: new Date().toISOString() 
-        } : p));
-        setIsApproveModalOpen(false);
-        setNotice(`Đã xác nhận giải ngân thành công (Ref: ${bankRefCode}) cho đối tác ${selectedPayout.vendorName}.`);
-        return;
-      }
-
-      // 3. Fallback for settlements
-      await adminSettlementService.finalizeSettlement(selectedPayout.id);
-      setPayouts(prev => prev.map(p => p.id === selectedPayout.id ? { ...p, status: 'PAID' as unknown as PayoutExtended['status'], processedBy: 'Ban Quản trị DANASEA', processedAt: new Date().toISOString() } : p));
-      setIsApproveModalOpen(false);
-      setNotice(`Đã chốt sổ và chi trả kỳ đối soát #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}.`);
-    } catch (err) {
-      const msg = getAdminSettlementError(err, 'Lỗi khi xử lý lệnh chi trả.');
-      setNotice(msg);
-      setIsApproveModalOpen(false);
-    }
-  };
-
-  const handleRejectPayoutSubmit = async () => {
-    if (!selectedPayout) return;
-
-    try {
-      await adminPayoutService.rejectPayout(selectedPayout.id, rejectReason);
-      setPayouts(prev => prev.map(p => p.id === selectedPayout.id ? { 
-        ...p, 
-        status: 'REJECTED' as unknown as PayoutExtended['status'], 
-        rejectionReason: rejectReason,
-        processedBy: 'Ban Quản trị DANASEA', 
-        processedAt: new Date().toISOString() 
-      } : p));
-      setIsRejectModalOpen(false);
-      setNotice(`Đã từ chối lệnh chi trả #${formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}: ${rejectReason}`);
-    } catch (err) {
-      const msg = getAdminSettlementError(err, 'Lỗi khi từ chối lệnh chi trả.');
-      setNotice(msg);
-      setIsRejectModalOpen(false);
-    }
-  };
-
-  const handleGenerateSettlementSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!genVendorId) {
-      setNotice('Vui lòng chọn đối tác vận hành');
-      return;
-    }
-    try {
-      setIsGenerating(true);
-      const newSettlement = await adminSettlementService.generateSettlement({
-        vendorId: genVendorId,
-        periodStart: genPeriodStart,
-        periodEnd: genPeriodEnd,
-      });
-      setIsGenerating(false);
-      setIsGenerateModalOpen(false);
-      setNotice(`Khởi tạo kỳ đối soát #${formatDisplayCode(newSettlement.id, 'STL')} thành công!`);
-      loadSettlementsData();
-      setSelectedPayoutId(newSettlement.id);
-    } catch (err) {
-      setIsGenerating(false);
-      const msg = getAdminSettlementError(err, 'Lỗi khi khởi tạo kỳ đối soát.');
-      setNotice(msg);
-    }
-  };
-
+  const selectedPayout = paginatedPayouts.find(p => p.id === selectedPayoutId) ?? paginatedPayouts[0];
+  const vendorName = (id: string) => vendors.find(v => v.id === id)?.businessName || id;
+  const visiblePeriods = periods.filter(c =>
+    (periodFilter === 'all' || periodFilter === c.status)
+    && [c.id, c.settlementCode, vendorName(c.vendorId), period(c)].some(v => v?.toLowerCase().includes(periodQuery.toLowerCase().trim())));
+  const cycle = visiblePeriods.find(c => c.id === periodId) ?? visiblePeriods[0];
   const handleExportStatement = () => {
     const csvContent = exportPayoutsCsv(filteredPayouts);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF', csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.setAttribute('download', `DANASEA_Payout_Statement_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
+    link.remove();
+    URL.revokeObjectURL(url);
     setNotice(`Đã xuất ${filteredPayouts.length} lệnh chi trả ra file CSV báo cáo`);
   };
 
-  const handleCopyAccount = (accNo?: string) => {
-    if (!accNo) return;
-    navigator.clipboard?.writeText(accNo);
-    setNotice(`Đã sao chép số tài khoản: ${accNo}`);
-  };
 
   return (
     <div className="admin-payouts">
-      {/* Compact Summary Strip */}
+      <div className="finance-tools finance-toolbar">
+        <AdminFilterTabs label="Loại hồ sơ" value={tab} onChange={v => setTab(v === 'settlement' ? 'settlement' : 'payout')}
+          items={[{value:'payout',label:'Yêu cầu rút tiền'}, {value:'settlement',label:'Kỳ đối soát'}]} />
+        <AdminButton disabled={loading} onClick={loadSettlementsData}><RefreshCw size={14} /> Làm mới</AdminButton>
+        {tab === 'settlement' && <AdminButton variant="primary" disabled={loading || vendorError || !!periodError}
+          onClick={() => {
+            setGenVendorId(''); setGenPeriodStart(''); setGenPeriodEnd(''); setGenError(''); setIsGenerateModalOpen(true);
+          }}><Plus size={14} /> Đối soát mới</AdminButton>}
+      </div>
+      {!loading && vendorError && <p role="alert">Không tải được danh sách đối tác. Đang hiển thị mã đối tác.</p>}
+      {!loading && tab === 'payout' && periodError && <p role="alert">Không tải được kỳ đối soát liên quan.</p>}
+      {loading ? <AdminState kind="loading" title="Đang tải dữ liệu…" /> :
+        tab === 'settlement' ? periodError ? <AdminState kind="error" title="Không tải được các kỳ đối soát" description={periodError} /> : (
+        <div className="admin-payouts__workspace">
+          <div className="admin-payouts__master">
+            <div className="admin-payouts__master-header">
+              <strong>Kỳ đối soát · {visiblePeriods.length} / {periods.length}</strong>
+              <AdminFilterTabs label="Trạng thái kỳ" value={periodFilter} onChange={setPeriodFilter}
+                items={['all','DRAFT','PENDING','FINALIZED','PAID'].map(value => ({
+                  value, label: value === 'all' ? 'Tất cả' : labels[value as SettlementResponse['status']],
+                  count: periods.filter(c => value === 'all' || c.status === value).length,
+                }))} />
+              <div className="admin-payouts__search-box"><Search size={14} className="admin-payouts__search-icon"/>
+              <input type="search" className="admin-payouts__search-input" aria-label="Tìm kỳ đối soát"
+                placeholder="Tìm mã kỳ, đối tác hoặc ngày" value={periodQuery} onChange={e => setPeriodQuery(e.target.value)} /></div>
+            </div>
+            <div className="admin-payouts__list">
+              {!visiblePeriods.length && <AdminState kind="empty" title="Không có kỳ đối soát phù hợp" />}
+              {visiblePeriods.map(c => <button key={c.id} type="button" aria-pressed={cycle?.id === c.id}
+                className={'admin-payouts__item finance-period' + (cycle?.id === c.id ? ' admin-payouts__item--selected' : '')}
+                onClick={() => setPeriodId(c.id)}>
+                <span><strong>{formatDisplayCode(c.settlementCode || c.id, 'STL')}</strong><AdminBadge tone={c.status === 'PAID' ? 'teal' : c.status === 'FINALIZED' ? 'neutral' : 'amber'}>{labels[c.status] || c.status}</AdminBadge></span>
+                <b>{vendorName(c.vendorId)}</b>
+                <span>{period(c)}<strong>{money(c.netPayableAmount)}</strong></span>
+              </button>)}
+            </div>
+          </div>
+          {cycle && <FinanceDetail key={'settlement'+cycle.id} kind="settlement" id={cycle.id} vendor={vendorName(cycle.vendorId)} openPeriod={openPeriod} refresh={refresh} />}
+        </div>
+      ) : errorMessage ? <AdminState kind="error" title="Không tải được yêu cầu rút tiền" description={errorMessage} /> : <>
       <div className="admin-payouts__summary-strip" aria-label="Tóm tắt trạng thái chi trả">
         <div className="admin-payouts__summary-item">
           <span>Tổng số lệnh:</span>
@@ -384,6 +477,10 @@ export function AdminPayouts() {
             ({metrics.totalPaidAmount.toLocaleString('vi-VN')} đ)
           </span>
         </div>
+        <div className="admin-payouts__summary-divider" />
+        <div className="admin-payouts__summary-item">
+          <span className="admin-payouts__summary-badge finance-rejected"><CircleX size={14}/> Từ chối: {metrics.rejectedCount}</span>
+        </div>
       </div>
 
       {/* Master-Detail Console Workspace */}
@@ -400,22 +497,6 @@ export function AdminPayouts() {
                 <span style={{ fontSize: 12, color: 'var(--admin-muted, #595959)', fontWeight: 600 }}>
                   {filteredPayouts.length} / {payouts.length} lệnh
                 </span>
-                <AdminButton
-                  variant="primary"
-                  onClick={() => setIsGenerateModalOpen(true)}
-                  style={{ fontSize: 12, padding: '4px 8px' }}
-                  title="Khởi tạo kỳ đối soát mới"
-                >
-                  <Plus size={13} />
-                  Đối soát mới
-                </AdminButton>
-                <AdminButton
-                  onClick={loadSettlementsData}
-                  style={{ fontSize: 12, padding: '4px 8px' }}
-                  title="Làm mới dữ liệu"
-                >
-                  <RefreshCw size={13} />
-                </AdminButton>
               </div>
             </div>
 
@@ -468,51 +549,8 @@ export function AdminPayouts() {
           {/* List Body with Skeleton / Empty / Error */}
           <div className="admin-payouts__list-viewport">
             <div className="admin-payouts__list" role="list" aria-label="Danh sách các lệnh chi">
-            {loading ? (
-              <div style={{ padding: 16 }}>
-                <AdminState
-                  kind="loading"
-                  title="Đang tải dữ liệu lệnh chi..."
-                  description="Hệ thống đang đồng bộ dữ liệu quyết toán từ đối tác và ngân hàng."
-                />
-              </div>
-            ) : errorMessage ? (
-              <div style={{ padding: 16 }}>
-                <AdminState
-                  kind="error"
-                  title="Không thể tải dữ liệu"
-                  description={errorMessage}
-                  action={
-                    <AdminButton variant="primary" onClick={loadSettlementsData}>
-                      Thử lại
-                    </AdminButton>
-                  }
-                />
-              </div>
-            ) : paginatedPayouts.length === 0 ? (
-              <div style={{ padding: 16 }}>
-                <AdminState
-                  kind="empty"
-                  title="Không có lệnh chi nào phù hợp"
-                  description={
-                    searchQuery
-                      ? 'Thử thay đổi từ khóa tìm kiếm hoặc bỏ lọc trạng thái.'
-                      : 'Hiện chưa có lệnh chi trả nào trong hệ thống.'
-                  }
-                  action={
-                    searchQuery ? (
-                      <AdminButton
-                        onClick={() => {
-                          setSearchQuery('');
-                          setStatusFilter('all');
-                        }}
-                      >
-                        Xóa bộ lọc
-                      </AdminButton>
-                    ) : undefined
-                  }
-                />
-              </div>
+            {paginatedPayouts.length === 0 ? (
+              <AdminState kind="empty" title="Không có yêu cầu rút tiền phù hợp" description="Kiểm tra trạng thái và từ khóa đang chọn." />
             ) : (
               paginatedPayouts.map((p) => {
                 const isSelected = p.id === selectedPayout?.id;
@@ -588,343 +626,10 @@ export function AdminPayouts() {
           )}
         </div>
 
-        {/* Right Column: Detail Dossier */}
-        {selectedPayout && (
-          <aside className="admin-payouts__detail" aria-labelledby="payout-detail-heading">
-            <div key={selectedPayout.id} className="admin-master-detail-fade">
-            <div className="admin-payouts__detail-header">
-              <div>
-                <span className="admin-payouts__detail-id-tag" title={selectedPayout.id}>
-                  LỆNH CHI #{formatDisplayCode(selectedPayout.payoutCode || selectedPayout.id, 'PAYV')}
-                </span>
-                <h2 id="payout-detail-heading" className="admin-payouts__detail-vendor-name" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span>{selectedPayout.vendorName}</span>
-                  {selectedPayout.vendorBadgeTier === 'TOP_RATED' && (
-                    <AdminBadge tone="amber">Ưu tiên · {getBadgeTierLabel('TOP_RATED')}</AdminBadge>
-                  )}
-                </h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-                  <Calendar size={14} />
-                  <span>{selectedPayout.periodText}</span>
-                </div>
-              </div>
-
-              <AdminBadge
-                tone={
-                  selectedPayout.status === 'PAID'
-                    ? 'teal'
-                    : selectedPayout.status === 'APPROVED'
-                    ? 'neutral'
-                    : selectedPayout.status === 'REQUESTED'
-                    ? 'amber'
-                    : 'rose'
-                }
-              >
-                {selectedPayout.status === 'PAID'
-                  ? 'ĐÃ CHI TRẢ'
-                  : selectedPayout.status === 'APPROVED'
-                  ? 'ĐÃ DUYỆT'
-                  : selectedPayout.status === 'REQUESTED'
-                  ? 'CHỜ DUYỆT'
-                  : 'TỪ CHỐI'}
-              </AdminBadge>
-            </div>
-
-            {/* Prominent Amount Display */}
-            <div className="admin-payouts__amount-card">
-              <div>
-                <span className="admin-payouts__amount-label">Số tiền cần thanh toán</span>
-                <div className="admin-payouts__amount-value">
-                  {selectedPayout.amount.toLocaleString('vi-VN')} <span style={{ fontSize: 18 }}>VNĐ</span>
-                </div>
-              </div>
-              <div style={{ padding: '8px 12px', background: '#ffffff', borderRadius: 8, border: '1px solid #ccfbf1', fontSize: 12, color: 'var(--admin-primary, #0B5D6F)', fontWeight: 600 }}>
-                {selectedDetail?.lineItems?.length ?? selectedPayout.totalOrdersCount} đơn tour hoàn tất
-              </div>
-            </div>
-
-            {/* Bank Information Group */}
-            <div className="admin-payouts__info-group">
-              <span className="admin-payouts__info-title">
-                <Building2 size={14} />
-                Tài khoản ngân hàng thụ hưởng
-              </span>
-              <div className="admin-payouts__info-card">
-                <div className="admin-payouts__info-row">
-                  <span className="admin-payouts__info-key">Ngân hàng:</span>
-                  <span className="admin-payouts__info-val">{selectedPayout.bankName}</span>
-                </div>
-                <div className="admin-payouts__info-row">
-                  <span className="admin-payouts__info-key">Số tài khoản:</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className="admin-payouts__info-val admin-payouts__info-val--mono">
-                      {selectedPayout.bankAccountNumber}
-                    </span>
-                    <button
-                      type="button"
-                      className="admin-payouts__copy-btn"
-                      onClick={() => handleCopyAccount(selectedPayout.bankAccountNumber)}
-                      title="Sao chép số tài khoản"
-                      aria-label="Sao chép số tài khoản"
-                    >
-                      <Copy size={13} />
-                    </button>
-                  </div>
-                </div>
-                <div className="admin-payouts__info-row">
-                  <span className="admin-payouts__info-key">Chủ tài khoản:</span>
-                  <span className="admin-payouts__info-val">{selectedPayout.bankAccountHolder}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Reconciliation Details Group */}
-            <div className="admin-payouts__info-group">
-              <span className="admin-payouts__info-title">
-                <FileText size={14} />
-                Thông tin hồ sơ quyết toán
-              </span>
-              <div className="admin-payouts__info-card">
-                <div className="admin-payouts__info-row">
-                  <span className="admin-payouts__info-key">Mã bảng quyết toán:</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      className="admin-payouts__info-val admin-payouts__info-val--mono"
-                      title={selectedPayout.settlementId}
-                    >
-                      #{formatDisplayCode(settlementCode || selectedPayout.settlementId, 'STL')}
-                    </span>
-                    <button
-                      type="button"
-                      className="admin-payouts__copy-btn"
-                      onClick={() => {
-                        const stlCode = `#${formatDisplayCode(settlementCode || selectedPayout.settlementId, 'STL')}`;
-                        navigator.clipboard?.writeText(stlCode);
-                        setNotice(`Đã sao chép mã bảng quyết toán: ${stlCode}`);
-                      }}
-                      title="Sao chép mã bảng quyết toán"
-                      aria-label="Sao chép mã bảng quyết toán"
-                    >
-                      <Copy size={13} />
-                    </button>
-                  </div>
-                </div>
-                <div className="admin-payouts__info-row">
-                  <span className="admin-payouts__info-key">Thời gian tạo yêu cầu:</span>
-                  <span className="admin-payouts__info-val">
-                    {selectedPayout.createdAt?.slice(0, 10)} {selectedPayout.createdAt?.slice(11, 16)}
-                  </span>
-                </div>
-                {selectedPayout.processedAt && (
-                  <div className="admin-payouts__info-row">
-                    <span className="admin-payouts__info-key">Thời gian xử lý:</span>
-                    <span className="admin-payouts__info-val">
-                      {selectedPayout.processedAt.slice(0, 10)} {selectedPayout.processedAt.slice(11, 16)}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Constituent Orders Breakdown (Collapsible) */}
-            <AdminDisclosure
-              title={`Danh sách đơn tour cấu thành (${selectedDetail?.lineItems?.length ?? selectedPayout.totalOrdersCount ?? 0} đơn)`}
-              description="Các dịch vụ trải nghiệm biển đã hoàn thành và đối soát trong kỳ"
-            >
-              <div className="admin-payouts__orders-breakdown">
-                {loadingDetail ? (
-                  <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-                    Đang tải chi tiết các đơn hàng cấu thành...
-                  </div>
-                ) : selectedDetail && selectedDetail.lineItems && selectedDetail.lineItems.length > 0 ? (
-                  selectedDetail.lineItems.map(item => (
-                    <div key={item.id} className="admin-payouts__orders-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-                      <div>
-                        <div style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--admin-ink, #171717)', fontSize: 13 }}>
-                          #{formatDisplayCode((item as { subOrderCode?: string }).subOrderCode || item.subOrderId, 'SUB')}
-                        </div>
-                        <div style={{ fontSize: 11, color: 'var(--admin-muted, #64748b)' }}>
-                          Doanh thu: {item.grossAmount.toLocaleString('vi-VN')} đ • Phí sàn: -{item.commissionAmount.toLocaleString('vi-VN')} đ ({Math.round(item.commissionRate * 100)}%)
-                        </div>
-                      </div>
-                      <strong style={{ color: 'var(--admin-primary, #0B5D6F)', fontSize: 13 }}>
-                        {item.netAmount.toLocaleString('vi-VN')} đ
-                      </strong>
-                    </div>
-                  ))
-                ) : (
-                  <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-                    Chưa có đơn hàng con nào trong kỳ đối soát này.
-                  </div>
-                )}
-                <div className="admin-payouts__orders-footer">
-                  <span>Tổng số tiền thực nhận (Net):</span>
-                  <strong>{selectedPayout.amount.toLocaleString('vi-VN')} đ</strong>
-                </div>
-              </div>
-            </AdminDisclosure>
-
-            {/* Action Buttons Section */}
-            <div className="admin-payouts__actions-box">
-              {selectedPayout.status === 'REQUESTED' ? (
-                <>
-                  <AdminButton
-                    variant="primary"
-                    onClick={() => setIsApproveModalOpen(true)}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    <Check size={16} aria-hidden="true" />
-                    Phê duyệt yêu cầu rút tiền
-                  </AdminButton>
-
-                  <AdminButton
-                    variant="secondary"
-                    onClick={() => setIsRejectModalOpen(true)}
-                    style={{ width: '100%', justifyContent: 'center', color: '#b91c1c' }}
-                  >
-                    <Ban size={16} aria-hidden="true" />
-                    Từ chối lệnh chi trả
-                  </AdminButton>
-                </>
-              ) : selectedPayout.status === 'APPROVED' ? (
-                <>
-                  <AdminButton
-                    variant="primary"
-                    onClick={() => setIsApproveModalOpen(true)}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    <CheckCircle2 size={16} aria-hidden="true" />
-                    Xác nhận giải ngân chuyển khoản (Ghi nhận mã Ref)
-                  </AdminButton>
-                  <div style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', textAlign: 'center', marginTop: 4 }}>
-                    Lệnh đã được duyệt. Bấm nút trên sau khi kế toán thực hiện ủy nhiệm chi.
-                  </div>
-                </>
-              ) : selectedPayout.status === 'REJECTED' ? (
-                <div className="admin-payouts__processed-notice" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
-                  <Ban size={18} />
-                  <span>
-                    Lệnh chi đã bị từ chối: <strong>{selectedPayout.rejectionReason || 'Hồ sơ không hợp lệ'}</strong>.
-                  </span>
-                </div>
-              ) : (
-                <div className="admin-payouts__processed-notice">
-                  <CheckCircle2 size={18} />
-                  <div>
-                    <div>
-                      Lệnh chi đã được giải ngân thành công bởi{' '}
-                      <strong>{selectedPayout.processedBy || 'Ban Quản trị DANASEA'}</strong>
-                      {selectedPayout.processedAt ? ` vào ngày ${selectedPayout.processedAt.slice(0, 10)}` : ''}.
-                    </div>
-                    {selectedPayout.bankReference && (
-                      <div style={{ fontFamily: 'monospace', fontWeight: 600, color: '#047857', marginTop: 2 }}>
-                        Mã giao dịch / Ref: {selectedPayout.bankReference}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-            </div>
-          </aside>
-        )}
-      </div>
-
-      {/* Floating Notice */}
+          {selectedPayout && <FinanceDetail key={'payout'+selectedPayout.id} kind="payout" id={selectedPayout.id} vendor={selectedPayout.vendorName} openPeriod={openPeriod} refresh={refresh} />}
+        </div>
+      </>}
       <AdminNotice message={notice} onDismiss={() => setNotice(null)} />
-
-      {/* Approve Disbursement Modal */}
-      <AdminDialog
-        open={isApproveModalOpen}
-        onClose={() => setIsApproveModalOpen(false)}
-        variant="modal"
-        title="Xác nhận phê duyệt giải ngân Napas247"
-        description="Thao tác này ghi nhận lệnh chuyển tiền chi trả cho đối tác trên hệ thống."
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setIsApproveModalOpen(false)}>Hủy</AdminButton>
-            <AdminButton variant="primary" onClick={handleApproveDisbursement}>
-              Xác nhận giải ngân
-            </AdminButton>
-          </div>
-        }
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13, color: 'var(--admin-body, #262626)' }}>
-          <p>
-            Bạn đang chuẩn bị giải ngân số tiền{' '}
-            <strong style={{ color: 'var(--admin-ink, #171717)', fontSize: 15 }}>
-              {selectedPayout?.amount.toLocaleString('vi-VN')} VNĐ
-            </strong>{' '}
-            cho đối tác <strong>{selectedPayout?.vendorName}</strong>.
-          </p>
-
-          <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', marginBottom: 4 }}>Tài khoản nhận:</div>
-            <div style={{ fontWeight: 700, color: 'var(--admin-ink, #171717)' }}>
-              {selectedPayout?.bankName} — {selectedPayout?.bankAccountNumber}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--admin-secondary, #525252)' }}>
-              Chủ TK: {selectedPayout?.bankAccountHolder}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="payout-bank-ref" style={{ fontWeight: 600, fontSize: 12, color: 'var(--admin-secondary, #525252)' }}>
-              Mã giao dịch ngân hàng / Ref Code:
-            </label>
-            <input
-              id="payout-bank-ref"
-              type="text"
-              value={bankRefCode}
-              onChange={(e) => setBankRefCode(e.target.value)}
-              className="admin-payouts__search-input"
-              style={{ width: '100%', padding: '8px 12px' }}
-            />
-          </div>
-        </div>
-      </AdminDialog>
-
-      {/* Reject Payout Modal */}
-      <AdminDialog
-        open={isRejectModalOpen}
-        onClose={() => setIsRejectModalOpen(false)}
-        variant="modal"
-        title="Từ chối lệnh chi trả"
-        description="Gửi thông báo yêu cầu làm rõ hồ sơ đối soát lại cho đối tác."
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setIsRejectModalOpen(false)}>Hủy bỏ</AdminButton>
-            <AdminButton variant="primary" onClick={handleRejectPayoutSubmit} style={{ background: '#b91c1c' }}>
-              Xác nhận từ chối
-            </AdminButton>
-          </div>
-        }
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13, color: 'var(--admin-body, #262626)' }}>
-          <p>
-            Bạn có chắc chắn muốn từ chối lệnh chi{' '}
-            <strong style={{ fontFamily: 'monospace' }} title={selectedPayout?.id}>
-              #{formatDisplayCode(selectedPayout?.payoutCode || selectedPayout?.id || '', 'PAYV')}
-            </strong> không?
-          </p>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="reject-payout-reason" style={{ fontWeight: 600, fontSize: 12, color: 'var(--admin-secondary, #525252)' }}>
-              Lý do từ chối:
-            </label>
-            <textarea
-              id="reject-payout-reason"
-              rows={3}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              className="admin-payouts__search-input"
-              style={{ width: '100%', padding: '8px 12px', resize: 'vertical' }}
-            />
-          </div>
-        </div>
-      </AdminDialog>
-
-      {/* Generate Settlement Modal */}
       <AdminDialog
         open={isGenerateModalOpen}
         onClose={() => !isGenerating && setIsGenerateModalOpen(false)}
@@ -942,6 +647,7 @@ export function AdminPayouts() {
           </div>
         }
       >
+        {genError && <p role="alert">{genError}</p>}
         <form onSubmit={handleGenerateSettlementSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label style={{ fontWeight: 600, fontSize: 12, color: 'var(--admin-secondary, #525252)' }}>

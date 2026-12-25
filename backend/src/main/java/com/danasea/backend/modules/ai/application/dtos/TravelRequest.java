@@ -14,12 +14,20 @@ import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 
-public record TravelRequest(String query, UUID categoryId, BigDecimal totalBudget, Integer partySize,
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+
+public record TravelRequest(@Size(max = 1000) String query, UUID categoryId, BigDecimal totalBudget,
+                            @Min(1) @Max(100) Integer partySize,
                             LocalDate from, LocalDate to, LocalTime dayStart, LocalTime dayEnd,
-                            Double latitude, Double longitude, Double radiusKm, List<String> interests,
-                            Integer limit, Integer maxActivities, Boolean weatherSafeOnly, String budgetBasis,
-                            List<String> excludedInterests, Boolean useSavedPreferences, Integer offset,
-                            String optionType, Boolean promoInquiry, Boolean usdBudget) {
+                            Double latitude, Double longitude, Double radiusKm,
+                            @Size(max = 20) List<@Size(max = 100) String> interests,
+                            @Min(1) @Max(50) Integer limit, @Min(1) @Max(10) Integer maxActivities,
+                            Boolean weatherSafeOnly, @Size(max = 32) String budgetBasis,
+                            @Size(max = 10) List<@Size(max = 100) String> excludedInterests,
+                            Boolean useSavedPreferences, @Min(0) @Max(500) Integer offset,
+                            @Size(max = 64) String optionType, Boolean promoInquiry, Boolean usdBudget) {
     private static final Pattern PARTICIPATION_REQUIREMENTS_CUE = Pattern.compile(
             "tre em|tre nho|em be|con nho|\\d{1,2}\\s*(?:be|tuoi)\\b|children|child|kids?|"
                     + "biet boi|khong boi|boi loi|non-swimmer|non swimmer|swim|thiet bi|equipment|wheelchair");

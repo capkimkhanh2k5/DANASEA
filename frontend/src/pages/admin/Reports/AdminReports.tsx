@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  BadgePercent,
+  CircleDollarSign,
+  ClipboardList,
+  RotateCcw,
   ArrowDownUp,
   ArrowLeft,
   Building2,
@@ -15,7 +19,8 @@ import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AtlasDateRangePicker } from '../../../components/common/AtlasDateRangePicker';
 import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
 import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
-import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
+import { createPortal } from 'react-dom';
+import { AnimatedKpiCounter } from '../Dashboard/AnimatedKpiCounter';
 import { adminDashboardService, getAdminDashboardError } from '../../../services/adminDashboardService';
 import { useAuthStore } from '../../../store/useAuthStore';
 import type {
@@ -29,8 +34,8 @@ import { getPresetDateRange, type AnalyticsPresetRange, type IsoDateRange } from
 import { getBadgeTierLabel, getBadgeTierTone, isPublicBadgeVisible } from '../../../utils/badgeTier';
 import {
   aggregateCancellationReasons,
-  formatNumber,
-  formatVND,
+  formatNumber as numberLabel,
+  formatVND as currencyLabel,
   shortDate,
 } from '../Dashboard/dashboardModel';
 import '../../../components/admin/admin.css';
@@ -80,6 +85,88 @@ function formatAxisCompact(value: number): string {
   if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')} tr`;
   if (abs >= 1_000) return `${Math.round(value / 1_000)} k`;
   return String(value);
+}
+
+const formatNumber = (n: number) => Number.isFinite(n) ? numberLabel(n) : '—';
+const formatVND = (n: number) => Number.isFinite(n) ? currencyLabel(n) : '—';
+const percent = (n: number) => Number.isFinite(n) ? `${n}%` : '—';
+const point = (n: number) => Number.isFinite(n) ? n : '-';
+
+// Never present a partial period as a complete total.
+function vendorCsv(rows: VendorPerformanceItem[]) {
+  const cell = (value: string | number | null | undefined) => {
+    const text = value == null || (typeof value === 'number' && !Number.isFinite(value)) ? '' : String(value);
+    const prefix = typeof value === 'string' && /^\s*[=+\-@]/.test(text) ? "'" : '';
+    return '"' + prefix + text.replace(/"/g, '""') + '"';
+  };
+  const table = [
+    ['Đối tác', 'Huy hiệu', 'Doanh thu', 'Chi trả ròng', 'Tổng đơn', 'Hoàn thành', 'Đã hủy',
+      'Tỷ lệ hủy', 'Tỷ lệ lấp đầy', 'Đánh giá', 'Lượt đánh giá', 'Cảnh báo'],
+    ...rows.map(v => [
+      v.businessName, isPublicBadgeVisible(v.badgeTier) ? getBadgeTierLabel(v.badgeTier) : '',
+      v.revenue, v.netPayout, v.totalOrders, v.completedOrders, v.cancelledOrders,
+      percent(v.cancellationRate), percent(v.slotOccupancyRate),
+      v.ratingCount === 0 ? 'Chưa có đánh giá' : v.rating, v.ratingCount,
+      v.severity === 'CRITICAL' ? 'Nghiêm trọng' : v.severity === 'WARNING' ? 'Cảnh báo' : 'Ổn định',
+    ]),
+  ];
+  return new Blob(['\uFEFF', table.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+}
+
+function sum<T>(rows: T[], read: (row: T) => number) {
+  if (!rows.length) return NaN;
+  return rows.reduce((total, row) => {
+    const value = read(row);
+    return Number.isFinite(value) ? total + value : NaN;
+  }, 0);
+}
+
+function ReportHint({ label, children }: { label: string; children: string }) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const anchor = button.current;
+    const bubble = tip.current;
+    if (!open || !anchor || !bubble) return;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const { width, height } = bubble.getBoundingClientRect();
+      const left = Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2);
+      bubble.style.left = Math.max(12, left) + 'px';
+      bubble.style.top = (rect.top > height + 16 ? rect.top - height - 6 : rect.bottom + 6) + 'px';
+    };
+    const dismiss = () => setOpen(false);
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  return (
+    <button
+      type="button" ref={button} className="admin-report-hint"
+      aria-label={`Giải thích ${label}`} aria-describedby={open ? id : undefined}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true); }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') setOpen(false); }}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setOpen(true); }}
+      onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
+    >
+      <CircleHelp size={14} aria-hidden="true" />
+      {open && createPortal(
+        <span ref={tip} id={id} role="tooltip" className="admin-report-bubble">{children}</span>,
+        document.body,
+      )}
+    </button>
+  );
 }
 
 export function AdminReports() {
@@ -158,9 +245,14 @@ export function AdminReports() {
     ])
       .then(([revRes, bookRes, venRes]) => {
         if (!active) return;
-        setRevenueItems(revRes.items ?? []);
-        setBookingItems(bookRes.items ?? []);
-        setVendorItems(venRes.items ?? []);
+        if (![revRes.items, bookRes.items, venRes.items].every(Array.isArray)
+          || [...revRes.items, ...bookRes.items].some(row => !row?.periodKey)
+          || venRes.items.some(row => !row?.vendorId || typeof row.businessName !== 'string')) {
+          throw new Error('Dữ liệu báo cáo không hợp lệ.');
+        }
+        setRevenueItems(revRes.items);
+        setBookingItems(bookRes.items);
+        setVendorItems(venRes.items);
         setLoading(false);
       })
       .catch(err => {
@@ -179,38 +271,20 @@ export function AdminReports() {
     setRange(getPresetDateRange(nextPreset));
   };
 
-  const handleExport = async (type: AdminExportReportType) => {
-    setExportingType(type);
-    setExportMessage(null);
-    try {
-      const blob = await adminDashboardService.exportReportCsv({
-        type,
-        from: range.from,
-        to: range.to,
-        groupBy,
-        vendorId: vendorId || undefined,
-      });
-      downloadBlob(blob, `danasea-${type}-${range.from}-${range.to}.csv`);
-    } catch (err) {
-      setExportMessage(getAdminDashboardError(err, 'Xuất CSV thất bại.'));
-    } finally {
-      setExportingType(null);
-    }
-  };
 
   const summary = useMemo(() => {
-    const gmv = revenueItems.reduce((s, r) => s + Number(r.gmv || 0), 0);
-    const collected = revenueItems.reduce((s, r) => s + Number(r.collectedCash || 0), 0);
-    const commission = revenueItems.reduce((s, r) => s + Number(r.platformCommission || 0), 0);
-    const refunds = revenueItems.reduce((s, r) => s + Number(r.refunds || 0), 0);
-    const payout = collected - commission - refunds;
+    const gmv = sum(revenueItems, r => r.gmv);
+    const collected = sum(revenueItems, r => r.collectedCash);
+    const commission = sum(revenueItems, r => r.platformCommission);
+    const refunds = sum(revenueItems, r => r.refunds);
+    const payout = sum(revenueItems, r => r.netVendorPayout);
 
-    const totalOrders = bookingItems.reduce((s, b) => s + Number(b.totalOrders || 0), 0);
-    const completedOrders = bookingItems.reduce((s, b) => s + Number(b.completedOrders || 0), 0);
-    const cancelledOrders = bookingItems.reduce((s, b) => s + Number(b.cancelledOrders || 0), 0);
-    const cancelRate = totalOrders > 0 ? Math.round((cancelledOrders / totalOrders) * 1000) / 10 : 0;
-    const completionRate = totalOrders > 0 ? Math.round((completedOrders / totalOrders) * 1000) / 10 : 0;
-    const takeRate = collected > 0 ? Math.round((commission / collected) * 1000) / 10 : 0;
+    const totalOrders = sum(bookingItems, b => b.totalOrders);
+    const completedOrders = sum(bookingItems, b => b.completedOrders);
+    const cancelledOrders = sum(bookingItems, b => b.cancelledOrders);
+    const cancelRate = !Number.isFinite(totalOrders) || !Number.isFinite(cancelledOrders) ? NaN : totalOrders > 0 ? Math.round((cancelledOrders / totalOrders) * 1000) / 10 : 0;
+    const completionRate = !Number.isFinite(totalOrders) || !Number.isFinite(completedOrders) ? NaN : totalOrders > 0 ? Math.round((completedOrders / totalOrders) * 1000) / 10 : 0;
+    const takeRate = !Number.isFinite(collected) || !Number.isFinite(commission) ? NaN : collected > 0 ? Math.round((commission / collected) * 1000) / 10 : 0;
 
     return {
       gmv,
@@ -257,24 +331,28 @@ export function AdminReports() {
           ].join('');
         },
       },
-      legend: { top: 0, right: 0, textStyle: { color: '#475569', fontSize: 12 } },
+      media: [
+        { query: { maxWidth: 400 }, option: { grid: { top: 64 } } },
+        { query: { minWidth: 401 }, option: { grid: { top: 38 } } },
+      ],
+      legend: { top: 0, right: 0, itemWidth: 16, textStyle: { color: '#334155', fontSize: 13 } },
       grid: { top: 38, left: 56, right: 56, bottom: 28 },
       xAxis: {
         type: 'category',
         data: labels,
         axisLine: { lineStyle: { color: '#E2E8F0' } },
-        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+        axisLabel: { color: '#475569', fontSize: 12, interval: 'auto', hideOverlap: true, showMinLabel: true, showMaxLabel: true },
       },
       yAxis: [
         {
           type: 'value',
-          splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#64748B', fontSize: 11, formatter: (v: number) => formatAxisCompact(v) },
+          splitLine: { lineStyle: { color: '#DFE7EE' } },
+          axisLabel: { color: '#475569', fontSize: 12, formatter: (v: number) => formatAxisCompact(v) },
         },
         {
           type: 'value',
           splitLine: { show: false },
-          axisLabel: { color: '#059669', fontSize: 11, formatter: (v: number) => formatAxisCompact(v) },
+          axisLabel: { color: '#047857', fontSize: 12, formatter: (v: number) => formatAxisCompact(v) },
         },
       ],
       series: [
@@ -283,14 +361,14 @@ export function AdminReports() {
           type: 'bar',
           barMaxWidth: 26,
           itemStyle: { color: DANASEA_CHART_COLORS.primary, borderRadius: [5, 5, 0, 0] },
-          data: revenueItems.map(i => Number(i.collectedCash || 0)),
+          data: revenueItems.map(i => point(i.collectedCash)),
         },
         {
           name: 'Hoàn tiền',
           type: 'bar',
           barMaxWidth: 16,
           itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
-          data: revenueItems.map(i => Number(i.refunds || 0)),
+          data: revenueItems.map(i => point(i.refunds)),
         },
         {
           name: 'Hoa hồng sàn',
@@ -300,7 +378,7 @@ export function AdminReports() {
           symbolSize: 6,
           lineStyle: { width: 2.5, color: DANASEA_CHART_COLORS.emerald },
           itemStyle: { color: DANASEA_CHART_COLORS.emerald },
-          data: revenueItems.map(i => Number(i.platformCommission || 0)),
+          data: revenueItems.map(i => point(i.platformCommission)),
         },
       ],
     };
@@ -317,19 +395,23 @@ export function AdminReports() {
         borderColor: '#334155',
         textStyle: { color: '#F8FAFC', fontSize: 12 },
       },
-      legend: { top: 0, right: 0, textStyle: { color: '#475569', fontSize: 11.5 } },
+      media: [
+        { query: { maxWidth: 400 }, option: { grid: { top: 64 } } },
+        { query: { minWidth: 401 }, option: { grid: { top: 38 } } },
+      ],
+      legend: { top: 0, right: 0, itemWidth: 16, textStyle: { color: '#334155', fontSize: 13 } },
       grid: { top: 36, left: 42, right: 16, bottom: 28 },
       xAxis: {
         type: 'category',
         data: labels,
         axisLine: { lineStyle: { color: '#E2E8F0' } },
-        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+        axisLabel: { color: '#475569', fontSize: 12, interval: 'auto', hideOverlap: true, showMinLabel: true, showMaxLabel: true },
       },
       yAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: '#F1F5F9' } },
-        axisLabel: { color: '#64748B', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#DFE7EE' } },
+        axisLabel: { color: '#475569', fontSize: 12, hideOverlap: true },
       },
       series: [
         {
@@ -338,7 +420,7 @@ export function AdminReports() {
           stack: 'orders',
           barMaxWidth: 24,
           itemStyle: { color: DANASEA_CHART_COLORS.emerald },
-          data: bookingItems.map(i => Number(i.completedOrders || 0)),
+          data: bookingItems.map(i => point(i.completedOrders)),
         },
         {
           name: 'Đang xử lý',
@@ -347,7 +429,9 @@ export function AdminReports() {
           barMaxWidth: 24,
           itemStyle: { color: DANASEA_CHART_COLORS.primary },
           data: bookingItems.map(
-            i => i.inProgressOrders ?? Math.max(0, i.totalOrders - i.completedOrders - i.cancelledOrders),
+            i => i.inProgressOrders != null ? point(i.inProgressOrders)
+              : [i.totalOrders, i.completedOrders, i.cancelledOrders].every(Number.isFinite)
+                ? Math.max(0, i.totalOrders - i.completedOrders - i.cancelledOrders) : '-',
           ),
         },
         {
@@ -356,7 +440,7 @@ export function AdminReports() {
           stack: 'orders',
           barMaxWidth: 24,
           itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
-          data: bookingItems.map(i => Number(i.cancelledOrders || 0)),
+          data: bookingItems.map(i => point(i.cancelledOrders)),
         },
       ],
     };
@@ -373,12 +457,16 @@ export function AdminReports() {
         borderColor: '#334155',
         textStyle: { color: '#F8FAFC', fontSize: 12 },
       },
-      grid: { top: 8, right: 76, bottom: 12, left: 165 },
+      media: [
+        { query: { maxWidth: 480 }, option: { grid: { left: 105 }, yAxis: { axisLabel: { width: 92 } } } },
+        { query: { minWidth: 481 }, option: { grid: { left: 165 }, yAxis: { axisLabel: { width: 152 } } } },
+      ],
+      grid: { top: 8, right: 76, bottom: 26, left: 165 },
       xAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: '#F1F5F9' } },
-        axisLabel: { color: '#64748B', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#DFE7EE' } },
+        axisLabel: { color: '#475569', fontSize: 12, hideOverlap: true },
       },
       yAxis: {
         type: 'category',
@@ -398,7 +486,7 @@ export function AdminReports() {
             show: true,
             position: 'right',
             color: '#334155',
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: 600,
             formatter: (params: { dataIndex: number }) => {
               const row = asc[params.dataIndex];
@@ -423,11 +511,32 @@ export function AdminReports() {
         return true;
       })
       .sort((a, b) => {
-        const va = Number(a[sortKey] ?? 0);
-        const vb = Number(b[sortKey] ?? 0);
+        const va = a[sortKey];
+        const vb = b[sortKey];
+        if (!Number.isFinite(va) || !Number.isFinite(vb)) return Number(Number.isFinite(vb)) - Number(Number.isFinite(va));
         return sortAsc ? va - vb : vb - va;
       });
   }, [vendorItems, searchQuery, severityFilter, sortKey, sortAsc]);
+
+  const handleExport = async (type: AdminExportReportType) => {
+    setExportingType(type);
+    setExportMessage(null);
+    try {
+      const blob = type === 'vendors' ? vendorCsv(filteredVendors) : await adminDashboardService.exportReportCsv({
+        type,
+        from: range.from,
+        to: range.to,
+        groupBy,
+        vendorId: vendorId || undefined,
+      });
+      if (!blob.size || /json|html/i.test(blob.type)) throw new Error('Tệp CSV không hợp lệ.');
+      downloadBlob(blob, `danasea-${type}-${range.from}-${range.to}.csv`);
+    } catch (err) {
+      setExportMessage(getAdminDashboardError(err, 'Xuất CSV thất bại.'));
+    } finally {
+      setExportingType(null);
+    }
+  };
 
   const selectedVendor = vendorItems.find(v => v.vendorId === vendorId);
 
@@ -526,7 +635,7 @@ export function AdminReports() {
           <button
             type="button"
             className="admin-button admin-button--compact"
-            disabled={exportingType !== null}
+            disabled={exportingType !== null || loading || !!error || !filteredVendors.length}
             onClick={() => void handleExport('vendors')}
           >
             <Download size={13} aria-hidden="true" />
@@ -586,29 +695,31 @@ export function AdminReports() {
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
                 <span className="admin-digest-card-title">
-                  <span>Tổng GMV kỳ</span>
-                  <MetricInfoTooltip metricKey="GMV" align="left" />
+                  <CircleDollarSign size={15} color="#0B5D6F" aria-hidden="true" /><span>Tổng GMV kỳ</span>
+                  <ReportHint label="GMV">Tổng giá trị các đơn đã thanh toán trong kỳ, trước khi trừ ưu đãi.</ReportHint>
                 </span>
               </div>
-              <div className="admin-digest-card-value">{formatVND(summary.gmv)}</div>
-              <div className="admin-digest-card-sub">
-                Thực thu ghi nhận: {formatVND(summary.collected)}
-              </div>
+              <div className="admin-digest-card-value"><AnimatedKpiCounter value={summary.gmv} formatter={formatVND} /></div>
+              {Number.isFinite(summary.collected) && summary.collected !== summary.gmv && (
+                <div className="admin-digest-card-sub">
+                  Thực thu ghi nhận: {formatVND(summary.collected)}
+                </div>
+              )}
             </article>
 
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
                 <span className="admin-digest-card-title">
-                  <span>Hoa hồng sàn</span>
-                  <MetricInfoTooltip metricKey="COMMISSION" align="left" />
+                  <BadgePercent size={15} color="#0284C7" aria-hidden="true" /><span>Hoa hồng sàn</span>
+                  <ReportHint label="hoa hồng sàn">Hoa hồng sàn ghi nhận trong kỳ, đã tính các khoản điều chỉnh khi hoàn tiền.</ReportHint>
                 </span>
-                <span className="admin-digest-period-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                  <span>Take rate {summary.takeRate}%</span>
-                  <MetricInfoTooltip metricKey="TAKE_RATE" align="right" />
+                <span className="admin-digest-period-pill">
+                  <span>Tỷ lệ {percent(summary.takeRate)}</span>
+                  <ReportHint label="tỷ lệ hoa hồng">Hoa hồng sàn chia cho số tiền thực thu từ khách trong kỳ, tính theo phần trăm.</ReportHint>
                 </span>
               </div>
               <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
-                {formatVND(summary.commission)}
+                <AnimatedKpiCounter value={summary.commission} formatter={formatVND} />
               </div>
               <div className="admin-digest-card-sub">
                 Chi trả ròng đối tác: {formatVND(summary.payout)}
@@ -617,23 +728,20 @@ export function AdminReports() {
 
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
-                <span className="admin-digest-card-title">Hoàn tiền phát sinh</span>
+                <span className="admin-digest-card-title"><RotateCcw size={15} color="#DC2626" aria-hidden="true" /><span>Hoàn tiền phát sinh</span></span>
               </div>
               <div className="admin-digest-card-value" style={{ color: summary.refunds > 0 ? '#DC2626' : '#0f172a' }}>
-                {formatVND(summary.refunds)}
-              </div>
-              <div className="admin-digest-card-sub">
-                Kỳ {shortDate(range.from)} – {shortDate(range.to)}/{range.to.slice(0, 4)}
+                <AnimatedKpiCounter value={summary.refunds} formatter={formatVND} />
               </div>
             </article>
 
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
-                <span className="admin-digest-card-title">Đơn hàng & tỷ lệ hủy</span>
+                <span className="admin-digest-card-title"><ClipboardList size={15} color="#475569" aria-hidden="true" /><span>Đơn hàng & tỷ lệ hủy</span></span>
               </div>
-              <div className="admin-digest-card-value">{formatNumber(summary.totalOrders)} đơn</div>
+              <div className="admin-digest-card-value"><AnimatedKpiCounter value={summary.totalOrders} formatter={formatNumber} /> đơn</div>
               <div className="admin-digest-card-sub">
-                Hoàn tất: {summary.completionRate}% · Hủy: {summary.cancelRate}% ({formatNumber(summary.cancelledOrders)})
+                Hoàn tất: {percent(summary.completionRate)} · Hủy: {percent(summary.cancelRate)} ({formatNumber(summary.cancelledOrders)})
               </div>
             </article>
           </section>
@@ -643,15 +751,13 @@ export function AdminReports() {
             <div className="admin-chart-header">
               <div>
                 <h2 className="admin-dashboard-block-title">Chuỗi thời gian doanh thu, hoa hồng & hoàn tiền</h2>
-                <p className="admin-dashboard-block-sub">
-                  Nhóm {GROUP_BY_OPTIONS.find(g => g.value === groupBy)?.label.toLowerCase()} · Từ {range.from} đến {range.to}
-                </p>
               </div>
             </div>
             {revenueItems.length === 0 ? (
               <AdminState compact kind="empty" title="Chưa có dữ liệu doanh thu trong kỳ" />
             ) : (
               <EChartBox
+                renderer="svg"
                 option={revenueChartOption}
                 className="w-full h-[280px]"
                 ariaLabel="Biểu đồ doanh thu, hoa hồng và hoàn tiền theo chu kỳ"
@@ -664,14 +770,14 @@ export function AdminReports() {
             <section className="admin-card admin-dashboard-chart-block" aria-label="Phân bổ kết quả đơn hàng">
               <div className="admin-chart-header">
                 <div>
-                  <h2 className="admin-dashboard-block-title">Kết quả đơn đặt theo chu kỳ</h2>
-                  <p className="admin-dashboard-block-sub">Hoàn thành · Đang xử lý · Đã hủy</p>
-                </div>
+                  <h2 className="admin-dashboard-block-title">Kết quả đơn hàng</h2>
+                  </div>
               </div>
               {bookingItems.length === 0 ? (
                 <AdminState compact kind="empty" title="Chưa có dữ liệu đơn đặt" />
               ) : (
                 <EChartBox
+                  renderer="svg"
                   option={bookingChartOption}
                   className="w-full h-[240px]"
                   ariaLabel="Biểu đồ kết quả đơn hàng theo chu kỳ"
@@ -683,13 +789,13 @@ export function AdminReports() {
               <div className="admin-chart-header">
                 <div>
                   <h2 className="admin-dashboard-block-title">Cơ cấu lý do hủy đơn</h2>
-                  <p className="admin-dashboard-block-sub">Tổng hợp từ BookingReportItem</p>
                 </div>
               </div>
               {cancellationReasons.length === 0 ? (
-                <AdminState compact kind="empty" title="0 đơn hủy trong kỳ lọc" />
+                <AdminState compact kind="empty" title={summary.cancelledOrders === 0 ? '0 đơn hủy trong kỳ lọc' : 'Chưa có dữ liệu lý do hủy'} />
               ) : (
                 <EChartBox
+                  renderer="svg"
                   option={reasonChartOption}
                   className="w-full h-[240px]"
                   ariaLabel="Biểu đồ lý do hủy đơn"
@@ -759,8 +865,8 @@ export function AdminReports() {
                         </button>
                       </th>
                       <th>
-                        <button type="button" className="admin-sort-btn" onClick={() => toggleSort('totalOrders')}>
-                          Đơn (HT / Hủy) <ArrowDownUp size={12} aria-hidden="true" />
+                        <button type="button" className="admin-sort-btn" title="Tổng đơn hàng (số đơn hoàn thành / số đơn đã hủy)" onClick={() => toggleSort('totalOrders')}>
+                          Đơn hàng <ArrowDownUp size={12} aria-hidden="true" />
                         </button>
                       </th>
                       <th>
@@ -770,7 +876,7 @@ export function AdminReports() {
                       </th>
                       <th>
                         <button type="button" className="admin-sort-btn" onClick={() => toggleSort('slotOccupancyRate')}>
-                          Lấp đầy slot <ArrowDownUp size={12} aria-hidden="true" />
+                          Tỷ lệ lấp đầy <ArrowDownUp size={12} aria-hidden="true" />
                         </button>
                       </th>
                       <th>
@@ -810,19 +916,21 @@ export function AdminReports() {
                           </td>
                           <td>
                             <span className={v.cancellationRate > 20 ? 'admin-metric-chip--danger' : undefined}>
-                              {v.cancellationRate}%
+                              {percent(v.cancellationRate)}
                             </span>
                           </td>
                           <td>
                             <span className={v.slotOccupancyRate >= 95 ? 'admin-metric-chip--warn' : undefined}>
-                              {v.slotOccupancyRate}%
+                              {percent(v.slotOccupancyRate)}
                             </span>
                           </td>
                           <td>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <Star size={12} style={{ color: '#F59E0B' }} aria-hidden="true" />
-                              {Number(v.rating || 0).toFixed(2)} ({v.ratingCount})
-                            </span>
+                            {v.ratingCount === 0 ? 'Chưa có đánh giá' : !Number.isFinite(v.ratingCount) || !Number.isFinite(v.rating) ? '—' : (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Star size={12} style={{ color: '#F59E0B' }} aria-hidden="true" />
+                                {v.rating.toFixed(2)} ({v.ratingCount})
+                              </span>
+                            )}
                           </td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

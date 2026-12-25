@@ -18,8 +18,11 @@ import com.danasea.backend.modules.service.presentation.dtos.ServiceOptionRespon
 import com.danasea.backend.modules.service.presentation.dtos.StructuredSlotResponse;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.format.DateTimeFormatter;
@@ -29,10 +32,16 @@ import java.util.UUID;
 @Component
 public class GetPublicServiceDetailUseCase {
     private ServiceDiscoveryAvailability discoveryAvailability;
+    private LocalizedMessageService localizedMessageService;
 
     @Autowired
     public void setDiscoveryAvailability(ServiceDiscoveryAvailability discoveryAvailability) {
         this.discoveryAvailability = discoveryAvailability;
+    }
+
+    @Autowired(required = false)
+    public void setLocalizedMessageService(LocalizedMessageService localizedMessageService) {
+        this.localizedMessageService = localizedMessageService;
     }
 
     private final ServiceRepositoryPort serviceRepositoryPort;
@@ -177,20 +186,28 @@ public class GetPublicServiceDetailUseCase {
         Boolean waiverFallbackUsed = waiverSelection.fallbackUsed();
 
         // Refund, cancellation and safety policies
-        String refundPolicy = refundPolicyEngine != null ? refundPolicyEngine.getRefundPolicySummary()
-                : "Refund policy: 100% more than 24 hours before departure and 0% within 24 hours or for no-shows. Verified weather, vendor and system faults receive a full refund.";
-        String cancellationPolicy = refundPolicyEngine != null ? refundPolicyEngine.getCancellationPolicySummary()
-                : "Cancellation policy: Free cancellation more than 24 hours before departure.";
+        SupportedLanguage activeLanguage = LocaleContextHolder.getLocaleContext() == null
+                ? SupportedLanguage.DEFAULT
+                : SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                        .orElse(SupportedLanguage.DEFAULT);
+        LocalizedMessageService messageService = localizedMessageService != null
+                ? localizedMessageService
+                : LocalizedMessageService.standalone();
+        String refundPolicy = refundPolicyEngine != null
+                ? refundPolicyEngine.getRefundPolicySummary(activeLanguage)
+                : messageService.get("policy.summary.refund", activeLanguage);
+        String cancellationPolicy = refundPolicyEngine != null
+                ? refundPolicyEngine.getCancellationPolicySummary(activeLanguage)
+                : messageService.get("policy.summary.cancellation", activeLanguage);
 
         String safetyRules;
         if (Boolean.TRUE.equals(service.getWeatherSensitive())) {
-            safetyRules = "Weather-sensitive activity. Max wave: "
-                    + (service.getMaxWaveM() != null ? service.getMaxWaveM() + "m" : "N/A")
-                    + ", Max wind: "
-                    + (service.getMinWindKmh() != null ? service.getMinWindKmh() + "km/h" : "N/A")
-                    + ". Standard marine safety regulations and life jacket requirements apply.";
+            String notSpecified = messageService.get("policy.safety.not_specified", activeLanguage);
+            String waveText = service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : notSpecified;
+            String windText = service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : notSpecified;
+            safetyRules = messageService.get("policy.safety.weather_sensitive", activeLanguage, waveText, windText);
         } else {
-            safetyRules = "Standard marine safety rules apply. Life jackets must be worn at all times.";
+            safetyRules = messageService.get("policy.safety.standard", activeLanguage);
         }
 
         List<StructuredSlotResponse> structuredSlots = discoveryAvailability == null

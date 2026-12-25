@@ -1126,18 +1126,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
             )}
           </section>
 
-          {/* Lưu ý an toàn / điều kiện từ BE (chỉ hiển thị khi có dữ liệu thật) */}
+          {/* Lưu ý an toàn & chính sách từ BE */}
           {(service.safetyRules || service.cancellationPolicy || service.refundPolicy) && (
-            <div data-ui="safety-banner" className="animate-hero-3 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 overflow-hidden">
-              <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-              <p className="flex-1 min-w-0 text-[13px] sm:text-sm text-amber-950 leading-normal truncate">
-                <strong className="font-bold text-amber-950">
-                  {language === 'en' ? 'Safety & policy:' : 'An toàn & chính sách:'}
-                </strong>{' '}
-                <span className="text-amber-900">
-                  {service.safetyRules || service.cancellationPolicy || service.refundPolicy}
-                </span>
-              </p>
+            <div data-ui="safety-banner" className="animate-hero-3 flex items-start gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+              <ShieldCheck className="mt-0.5 w-4 h-4 text-amber-700 shrink-0" />
+              <div className="space-y-1 text-[13px] sm:text-sm">
+                {service.safetyRules && <p><strong>{language === 'en' ? 'Safety rules' : 'Quy tắc an toàn'}:</strong> {service.safetyRules}</p>}
+                {service.cancellationPolicy && <p><strong>{language === 'en' ? 'Cancellation policy' : 'Chính sách hủy'}:</strong> {service.cancellationPolicy}</p>}
+                {service.refundPolicy && <p><strong>{language === 'en' ? 'Refund policy' : 'Chính sách hoàn tiền'}:</strong> {service.refundPolicy}</p>}
+              </div>
             </div>
           )}
 

@@ -101,6 +101,8 @@ management:
 app:
   booking:
     hold-duration: ${APP_BOOKING_HOLD_DURATION:5m}
+  privacy:
+    contact-email: ${APP_PRIVACY_CONTACT_EMAIL:support@danasea.vn}
   jwt:
     secret: ${APP_JWT_SECRET}
     access-token-minutes: ${APP_JWT_ACCESS_TOKEN_MINUTES:60}

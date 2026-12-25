@@ -122,7 +122,7 @@ export function Users() {
           avatarUrl: u.avatarUrl || '',
           isEmailVerified: u.isEmailVerified,
           isLocked: u.isLocked,
-          locale: 'vi',
+          locale: '',
           passwordHash: '',
           createdAt: u.createdAt,
           updatedAt: u.updatedAt,
@@ -187,7 +187,21 @@ export function Users() {
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, activePage]);
 
+  const [locale, setLocale] = useState<string | null>(null);
+  const detailId = isDrawerOpen ? selectedUser?.id : undefined;
+  useEffect(() => {
+    if (!detailId) return;
+    const controller = new AbortController();
+    adminUserService.getUserDetail(detailId, controller.signal).then(detail => {
+      if (!controller.signal.aborted) setLocale(detail.locale?.trim() || '—');
+    }).catch(() => {
+      if (!controller.signal.aborted) setLocale('Không tải được');
+    });
+    return () => controller.abort();
+  }, [detailId]);
+
   const openDrawer = (user: User) => {
+    setLocale(null);
     setSelectedUser(user);
     setIsDrawerOpen(true);
   };
@@ -636,7 +650,7 @@ export function Users() {
                 </div>
                 <div>
                   <dt>Ngôn ngữ hiển thị</dt>
-                  <dd className="uppercase">{selectedUser.locale || 'vi'}</dd>
+                  <dd className="uppercase">{locale ?? '…'}</dd>
                 </div>
                 <div>
                   <dt>Ngày đăng ký tài khoản</dt>
@@ -663,10 +677,7 @@ export function Users() {
 
             {/* Role Switcher Section */}
             <section className="admin-detail-section">
-              <h4>Thay đổi phân quyền vai trò (Role)</h4>
-              <p className="admin-detail-note">
-                Hệ thống không hỗ trợ đổi vai trò trực tiếp. Chuyển sang VENDOR phải thông qua quy trình "Duyệt vai trò".
-              </p>
+              <h4>Vai trò tài khoản</h4>
               <div className="admin-users-role-selector">
                 {[
                   {
@@ -677,7 +688,7 @@ export function Users() {
                   {
                     role: 'VENDOR' as const,
                     title: 'VENDOR',
-                    desc: 'Nhà cung cấp tour biển (yêu cầu nộp đơn và thẩm định tại "Duyệt vai trò").',
+                    desc: 'Nhà cung cấp dịch vụ du lịch biển.',
                   },
                   {
                     role: 'ADMIN' as const,

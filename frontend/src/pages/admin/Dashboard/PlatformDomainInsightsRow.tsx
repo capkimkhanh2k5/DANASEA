@@ -4,7 +4,6 @@ import { CreditCard, Flame, ShieldAlert } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
 import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
-import { groupTopNWithOther } from '../../../utils/analyticsDateRange';
 import {
   formatVND,
   type AdminFlashSaleSummary,
@@ -14,17 +13,15 @@ import {
 interface PlatformDomainInsightsRowProps {
   paymentTelemetry?: AdminPaymentTelemetry | null;
   flashSaleSummary?: AdminFlashSaleSummary | null;
+  paymentOnly?: boolean;
   loading: boolean;
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
   VNPAY: 'VNPay',
   PAYPAL: 'PayPal',
-  MOMO: 'MoMo',
-  SEPAY: 'SePay',
   PAYOS: 'PayOS',
   ZALOPAY: 'ZaloPay',
-  UNKNOWN: 'Cổng khác',
 };
 
 const GATEWAY_PALETTE = [
@@ -35,28 +32,22 @@ const GATEWAY_PALETTE = [
 ] as const;
 
 export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps> = ({
+  paymentOnly,
   paymentTelemetry,
   flashSaleSummary,
   loading,
 }) => {
 
   const gatewaySlices = useMemo(() => {
-    const items = (paymentTelemetry?.providerBreakdown ?? []).filter((p) => p.amount > 0);
-    if (items.length === 0) return [];
-    const grouped = groupTopNWithOther(
-      items,
-      (p) => PROVIDER_LABELS[p.provider] || p.provider,
-      (p) => p.amount,
-      3,
-      'Cổng khác',
-    );
-    return grouped.map((slice, idx) => ({
-      name: slice.label,
-      value: Math.round(slice.value),
-      count: items
-        .filter((p) => (PROVIDER_LABELS[p.provider] || p.provider) === slice.label)
-        .reduce((s, p) => s + p.count, 0),
-      color: slice.isOther ? '#64748B' : GATEWAY_PALETTE[idx % GATEWAY_PALETTE.length],
+    const items = (paymentTelemetry?.providerBreakdown ?? [])
+      .filter(item => item.amount > 0 && Object.hasOwn(PROVIDER_LABELS, item.provider));
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
+    return items.map((item, index) => ({
+      name: PROVIDER_LABELS[item.provider],
+      value: item.amount,
+      count: item.count,
+      share: Math.round(item.amount / total * 1000) / 10,
+      color: GATEWAY_PALETTE[index],
     }));
   }, [paymentTelemetry]);
 
@@ -71,15 +62,15 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
         borderWidth: 0,
         textStyle: { color: '#F8FAFC', fontSize: 12 },
         formatter: (params: unknown) => {
-          const item = params as { name?: string; value?: number; percent?: number };
-          return `<div><strong>${item.name || ''}</strong></div><div>${formatVND(item.value ?? 0)} (${item.percent ?? 0}%)</div>`;
+          const item = gatewaySlices[(params as { dataIndex: number }).dataIndex];
+          return item ? `<strong>${item.name}</strong><br/>${formatVND(item.value)} · ${item.share}%` : '';
         },
       },
       series: [
         {
           name: 'Cổng thanh toán',
           type: 'pie',
-          radius: ['52%', '78%'],
+          radius: ['61%', '96%'],
           center: ['50%', '50%'],
           avoidLabelOverlap: true,
           itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
@@ -97,9 +88,9 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
           left: 'center',
           top: 'center',
           style: {
-            text: totalAmount >= 1_000_000 ? `${(totalAmount / 1_000_000).toFixed(1)}tr` : `${gatewaySlices.length} cổng`,
+            text: totalAmount >= 1_000_000 ? `${Number((totalAmount / 1_000_000).toFixed(2)).toLocaleString("vi-VN")} tr` : formatVND(totalAmount),
             fill: '#0F2430',
-            font: '700 13px sans-serif',
+            font: '600 14px sans-serif',
             textAlign: 'center',
           },
         },
@@ -113,9 +104,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
   const expiredHoldCount = paymentTelemetry?.expiredHoldCount ?? 0;
   const pendingRiskCasesCount = paymentTelemetry?.pendingRiskCasesCount ?? 0;
 
-  return (
-    <div className="admin-dashboard-row-2">
-      {/* Card 1: Payment Gateway Breakdown + Checkout Drop-off */}
+  if (paymentOnly) return (
       <section className="admin-card admin-dashboard-ranking-block" aria-label="Cổng thanh toán và chuyển đổi checkout">
         <div className="admin-dashboard-block-header">
           <div>
@@ -123,9 +112,6 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
               <CreditCard size={17} strokeWidth={2.2} style={{ color: '#0B5D6F', flexShrink: 0 }} aria-hidden="true" />
               <span>Cổng thanh toán & giữ chỗ</span>
             </h2>
-            <p className="admin-dashboard-block-sub">
-              Phân bổ dòng tiền qua cổng & tỷ lệ gián đoạn thanh toán
-            </p>
           </div>
           <Link to="/admin/orders" className="admin-button admin-button--text">
             Đơn hàng
@@ -163,7 +149,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
                   className="admin-domain-stat-value"
                   style={{ color: expiredHoldCount > 0 ? '#D97706' : '#0F2430' }}
                 >
-                  {expiredHoldCount} booking
+                  {expiredHoldCount} lượt
                 </strong>
               </div>
             </div>
@@ -171,24 +157,24 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
             {gatewayChartOption ? (
               <div className="admin-domain-gateway-grid">
                 <EChartBox
+                  renderer="svg"
                   option={gatewayChartOption}
                   className="admin-domain-donut-box"
                   ariaLabel="Biểu đồ tỷ trọng doanh thu theo cổng thanh toán"
                 />
                 <div className="admin-domain-gateway-list">
-                  {(paymentTelemetry.providerBreakdown ?? []).slice(0, 4).map((item, idx) => (
-                    <div key={item.provider} className="admin-domain-gateway-row">
+                  {gatewaySlices.map((item) => (
+                    <div key={item.name} className="admin-domain-gateway-row">
                       <span className="admin-domain-gateway-name">
                         <span
                           className="admin-domain-dot"
-                          style={{ backgroundColor: GATEWAY_PALETTE[idx % GATEWAY_PALETTE.length] }}
+                          style={{ backgroundColor: item.color }}
                         />
-                        <span>{PROVIDER_LABELS[item.provider] || item.provider}</span>
+                        <span>{item.name}</span>
                       </span>
-                      <span className="admin-domain-gateway-meta">
-                        <strong>{formatVND(item.amount)}</strong>
-                        <span>{item.count} đơn · {item.sharePercent}%</span>
-                      </span>
+                      <strong>{formatVND(item.value)}</strong>
+                      <span>{item.count} lượt</span>
+                      <span>{item.share}%</span>
                     </div>
                   ))}
                 </div>
@@ -201,18 +187,17 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
           </div>
         )}
       </section>
+  );
 
-      {/* Card 2: Flash Sale Sell-through + AI Risk Queue */}
-      <section className="admin-card admin-dashboard-ranking-block" aria-label="Flash Sale biển và hàng đợi rủi ro AI">
+  return (
+    <div className="admin-dashboard-row-2 admin-dashboard-even admin-dashboard-final">
+      <section className="admin-card admin-dashboard-ranking-block" aria-label="Flash Sale">
         <div className="admin-dashboard-block-header">
           <div>
             <h2 className="admin-dashboard-block-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Flame size={17} strokeWidth={2.2} style={{ color: '#D97706', flexShrink: 0 }} aria-hidden="true" />
-              <span>Flash Sale & Kiểm duyệt rủi ro AI</span>
+              <span>Flash Sale</span>
             </h2>
-            <p className="admin-dashboard-block-sub">
-              Tỷ lệ bán hết suất ưu đãi biển & hồ sơ cần Admin rà soát
-            </p>
           </div>
           <Link to="/admin/flash-sales" className="admin-button admin-button--text">
             Flash Sale
@@ -220,7 +205,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
         </div>
 
         {loading ? (
-          <AdminState compact kind="loading" title="Đang tải hiệu suất Flash Sale & AI…" />
+          <AdminState compact kind="loading" title="Đang tải hiệu suất Flash Sale…" />
         ) : (
           <div className="admin-domain-stack">
             {flashSaleSummary ? (
@@ -239,7 +224,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
 
                 <div className="admin-domain-progress-row">
                   <div className="admin-domain-progress-label">
-                    <span>Tỷ lệ tiêu thụ suất (Sell-through)</span>
+                    <span>Tỷ lệ suất đã bán</span>
                     <strong>
                       {flashSaleSummary.consumedQuantity}/{flashSaleSummary.activeQuota} suất ({flashSaleSummary.sellThroughRate}%)
                     </strong>
@@ -278,27 +263,23 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
               </div>
             )}
 
-            <div className="admin-domain-risk-box">
-              <div className="admin-domain-risk-head">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13, color: '#0F2430' }}>
-                  <ShieldAlert size={16} style={{ color: pendingRiskCasesCount > 0 ? '#D97706' : '#059669' }} aria-hidden="true" />
-                  <span>Hàng đợi AI phát hiện rủi ro (NEEDS_REVIEW)</span>
-                </span>
-                <AdminBadge tone={pendingRiskCasesCount > 0 ? 'amber' : 'teal'}>
-                  {pendingRiskCasesCount} hồ sơ
-                </AdminBadge>
-              </div>
-              <p className="admin-domain-hint" style={{ margin: 0 }}>
-                {pendingRiskCasesCount > 0
-                  ? 'Có hồ sơ đánh dấu NEEDS_REVIEW cần Admin kiểm tra bằng chứng trước khi quyết định xử lý.'
-                  : 'Hiện không có hồ sơ rủi ro nào đang tồn đọng chờ rà soát.'}
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Link to="/admin/disputes" className="admin-digest-card-link">
-                  Mở trung tâm xử lý &rarr;
-                </Link>
-              </div>
-            </div>
+          </div>
+        )}
+      </section>
+      <section className="admin-card admin-dashboard-ranking-block" aria-label="Cảnh báo rủi ro từ AI">
+        <h2 className="admin-dashboard-block-title admin-risk-heading">
+          <ShieldAlert size={17} color="#0B5D6F" aria-hidden="true" />
+          Cảnh báo rủi ro từ AI
+        </h2>
+        {loading ? <AdminState compact kind="loading" title="Đang tải…" /> : !paymentTelemetry ? (
+          <AdminState compact kind="error" title="Không tải được dữ liệu rủi ro" />
+        ) : (
+          <div className="admin-risk-summary">
+            <AdminBadge tone={pendingRiskCasesCount > 0 ? 'amber' : 'teal'}>
+              {pendingRiskCasesCount} hồ sơ
+            </AdminBadge>
+            <span>{pendingRiskCasesCount > 0 ? 'Chờ kiểm tra bằng chứng' : 'Không có hồ sơ chờ xử lý'}</span>
+            <Link to="/admin/disputes" className="admin-digest-card-link">Mở trung tâm xử lý &rarr;</Link>
           </div>
         )}
       </section>

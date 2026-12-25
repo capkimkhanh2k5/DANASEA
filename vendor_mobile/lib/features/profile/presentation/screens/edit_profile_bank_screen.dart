@@ -20,7 +20,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
 
   late TextEditingController _bankAccountController;
   late TextEditingController _bankHolderController;
-  String _selectedBank = 'Vietcombank';
+  String _selectedBank = '';
 
   bool _isSaving = false;
   bool _showSuccessAlert = false;
@@ -41,8 +41,10 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
     final vendor = _db.currentVendor;
     _bankAccountController = TextEditingController(text: vendor.bankAccountNumber ?? '');
     _bankHolderController = TextEditingController(text: vendor.bankAccountHolder ?? '');
-    if (vendor.bankName != null && _bankOptions.contains(vendor.bankName)) {
-      _selectedBank = vendor.bankName!;
+    final savedBank = vendor.bankName?.trim() ?? '';
+    if (savedBank.isNotEmpty) {
+      _selectedBank = savedBank;
+      if (!_bankOptions.contains(savedBank)) _bankOptions.add(savedBank);
     }
   }
 
@@ -174,6 +176,10 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
     final bankAccount = _bankAccountController.text.trim();
     final bankHolder = _bankHolderController.text.trim();
 
+    if (_selectedBank.isEmpty) {
+      ToastNotification.showError(context, 'Vui lòng chọn ngân hàng.');
+      return;
+    }
     if (bankAccount.isEmpty || bankHolder.isEmpty) {
       ToastNotification.show(context, message: 'Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng.', type: ToastType.error);
       return;
@@ -391,7 +397,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                _selectedBank,
+                                _selectedBank.isEmpty ? 'Chọn ngân hàng' : _selectedBank,
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Colors.white,
@@ -500,7 +506,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: LocalizedText(
-                              _selectedBank,
+                              _selectedBank.isEmpty ? 'Chọn ngân hàng' : _selectedBank,
                               style: AppTypography.bodyMd.copyWith(
                                 color: AppColors.onSurface,
                                 fontWeight: FontWeight.w600,

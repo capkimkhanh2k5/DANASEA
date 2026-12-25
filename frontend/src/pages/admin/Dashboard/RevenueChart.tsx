@@ -12,7 +12,7 @@ interface RevenueChartProps {
   onRetry: () => void;
 }
 
-type BarMetricMode = 'revenue' | 'gmv';
+type MetricMode = 'revenue' | 'gmv';
 
 function formatCompactAxis(value: number): string {
   if (!Number.isFinite(value) || value === 0) return '0';
@@ -24,25 +24,35 @@ function formatCompactAxis(value: number): string {
 }
 
 export function RevenueChart({ points, loading, error, onRetry }: RevenueChartProps) {
-  const [barMode, setBarMode] = useState<BarMetricMode>('revenue');
+  const [metricMode, setMetricMode] = useState<MetricMode>('revenue');
   const [showRefunds, setShowRefunds] = useState<boolean>(true);
 
   const totalRevenue = points.reduce((sum, p) => sum + p.revenue, 0);
   const totalGmv = points.reduce((sum, p) => sum + p.gmv, 0);
-  const totalCommission = points.reduce((sum, p) => sum + p.commission, 0);
   const empty = points.every(p => p.revenue === 0 && p.gmv === 0 && p.commission === 0 && p.refunds === 0);
 
   const option = useMemo<EChartsOption>(() => {
     const categories = points.map(p => shortDate(p.date));
-    const barLabel = barMode === 'gmv' ? 'GMV toàn sàn' : 'Thực thu';
-    const barColor = barMode === 'gmv' ? DANASEA_CHART_COLORS.teal : DANASEA_CHART_COLORS.primary;
-    const barValues = points.map(p => (barMode === 'gmv' ? p.gmv : p.revenue));
-    const commissionValues = points.map(p => p.commission);
-    const refundValues = points.map(p => p.refunds);
-
+    const metricLabel = metricMode === 'gmv' ? 'GMV toàn sàn' : 'Thực thu';
+    const line = {
+      type: 'line',
+      smooth: 0.25,
+      smoothMonotone: 'x',
+      showSymbol: false,
+      symbol: 'circle',
+      symbolSize: 9,
+      emphasis: { itemStyle: { borderColor: '#fff', borderWidth: 2 } },
+    } as const;
+    const barColor = metricMode === 'gmv' ? DANASEA_CHART_COLORS.teal : DANASEA_CHART_COLORS.primary;
+    const teal = '#059669';
+    const axisMin = points.every(p => p[metricMode] >= 0 && p.commission >= 0 && (!showRefunds || p.refunds >= 0))
+      ? 0 : undefined;
+    const dateAxis = (limit: number) => ({
+      axisLabel: { interval: Math.max(0, Math.ceil((points.length - 1) / (limit - 1)) - 1) },
+    });
     const series: EChartsOption['series'] = [
       {
-        name: barLabel,
+        name: metricLabel,
         type: 'bar',
         yAxisIndex: 0,
         barMaxWidth: 26,
@@ -50,43 +60,21 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
           color: barColor,
           borderRadius: [5, 5, 0, 0],
         },
-        data: barValues,
+        data: points.map(p => metricMode === 'gmv' ? p.gmv : p.revenue),
       },
       {
-        name: 'Hoa hồng sàn',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: points.length <= 14 ? 7 : 4,
-        lineStyle: {
-          width: 2.5,
-          color: DANASEA_CHART_COLORS.emerald,
-        },
-        itemStyle: {
-          color: DANASEA_CHART_COLORS.emerald,
-        },
-        data: commissionValues,
+        ...line, name: 'Hoa hồng sàn', yAxisIndex: 1,
+        itemStyle: { color: teal },
+        lineStyle: { width: 2.5 },
+        data: points.map(p => p.commission),
       },
     ];
-
     if (showRefunds) {
       series.push({
-        name: 'Hoàn tiền',
-        type: 'line',
-        yAxisIndex: 0,
-        smooth: true,
-        symbol: 'diamond',
-        symbolSize: 6,
-        lineStyle: {
-          width: 2,
-          type: 'dashed',
-          color: DANASEA_CHART_COLORS.rose,
-        },
-        itemStyle: {
-          color: DANASEA_CHART_COLORS.rose,
-        },
-        data: refundValues,
+        ...line, name: 'Hoàn tiền', yAxisIndex: 0,
+        itemStyle: { color: DANASEA_CHART_COLORS.rose },
+        lineStyle: { width: 2, type: 'dashed' },
+        data: points.map(p => p.refunds),
       });
     }
 
@@ -94,64 +82,76 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
       tooltip: {
         trigger: 'axis',
         confine: true,
-        axisPointer: { type: 'cross' },
-        backgroundColor: 'rgba(15, 23, 42, 0.95)',
-        borderColor: '#334155',
-        textStyle: { color: '#F8FAFC', fontSize: 12 },
-        formatter: (params: unknown) => {
-          const list = Array.isArray(params) ? params : [];
-          const first = list[0] as { dataIndex?: number } | undefined;
-          const idx = first?.dataIndex ?? -1;
-          const point = idx >= 0 ? points[idx] : undefined;
-          if (!point) return '';
-          return [
-            `<div style="font-weight:700;margin-bottom:4px;">Ngày ${shortDate(point.date)}/${point.date.slice(0, 4)}</div>`,
-            `<div>GMV: <strong>${formatVND(point.gmv)}</strong></div>`,
-            `<div>Thực thu: <strong>${formatVND(point.revenue)}</strong></div>`,
-            `<div>Hoa hồng sàn: <strong style="color:#34D399;">${formatVND(point.commission)}</strong></div>`,
-            `<div>Hoàn tiền: <strong style="color:#FDA4AF;">${formatVND(point.refunds)}</strong></div>`,
-          ].join('');
+        axisPointer: {
+          type: 'line', axis: 'x', label: { show: false },
+          lineStyle: { color: '#A5B4FC', type: 'solid', width: 1.5 },
+        },
+        backgroundColor: '#fff',
+        borderColor: '#E2E8F0',
+        padding: [10, 12],
+        extraCssText: 'border-radius:10px;box-shadow:0 4px 14px rgba(15,23,42,.12);',
+        textStyle: { color: '#0F2430', fontSize: 13 },
+        formatter: params => {
+          if (!Array.isArray(params) || !params.length) return '';
+          const date = points[params[0].dataIndex]?.date;
+          if (!date) return '';
+          const rows = params.map(item => `
+            <div style="display:flex;align-items:center;gap:6px;line-height:23px">
+              <span style="width:8px;height:8px;border-radius:50%;background:${item.color}"></span>
+              <span>${item.seriesName}</span>
+              <strong style="margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums">${formatVND(Number(item.value))}</strong>
+            </div>`);
+          return `<div style="color:#475569;font-weight:600;margin-bottom:4px">${shortDate(date)}/${date.slice(0, 4)}</div>${rows.join('')}`;
         },
       },
       legend: {
         top: 0,
         left: 'center',
-        itemGap: 18,
-        textStyle: { color: '#475569', fontSize: 12 },
+        itemGap: 14,
+        itemWidth: 18,
+        textStyle: { color: '#334155', fontSize: 13 },
       },
+      media: [
+        { query: { maxWidth: 450 }, option: { grid: { top: 84 }, xAxis: dateAxis(4) } },
+        { query: { minWidth: 451, maxWidth: 840 }, option: { grid: { top: 58 }, xAxis: dateAxis(7) } },
+        { query: { minWidth: 841 }, option: { grid: { top: 58 }, xAxis: dateAxis(12) } },
+      ],
       grid: {
-        top: 54,
+        top: 58,
         left: 56,
         right: 56,
         bottom: 28,
       },
       xAxis: {
         type: 'category',
+        boundaryGap: true,
         data: categories,
         axisLine: { lineStyle: { color: '#E2E8F0' } },
-        axisLabel: { color: '#64748B', fontSize: 11, hideOverlap: true },
+        axisLabel: { color: '#475569', fontSize: 12, interval: 'auto', hideOverlap: true, showMinLabel: true, showMaxLabel: true },
       },
       yAxis: [
         {
           type: 'value',
-          name: barLabel,
+          min: axisMin,
+          name: metricLabel,
           nameGap: 14,
-          nameTextStyle: { color: '#64748B', fontSize: 11, align: 'left' },
-          splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#64748B', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },
+          nameTextStyle: { color: '#475569', fontSize: 12, align: 'left' },
+          splitLine: { lineStyle: { color: '#EEF2F7' } },
+          axisLabel: { color: '#475569', fontSize: 12, formatter: (v: number) => formatCompactAxis(v) },
         },
         {
           type: 'value',
+          min: axisMin,
           name: 'Hoa hồng',
           nameGap: 14,
-          nameTextStyle: { color: '#059669', fontSize: 11, align: 'right' },
+          nameTextStyle: { color: '#047857', fontSize: 12, align: 'right' },
           splitLine: { show: false },
-          axisLabel: { color: '#059669', fontSize: 11, formatter: (v: number) => formatCompactAxis(v) },
+          axisLabel: { color: '#047857', fontSize: 12, formatter: (v: number) => formatCompactAxis(v) },
         },
       ],
       series,
     };
-  }, [points, barMode, showRefunds]);
+  }, [points, metricMode, showRefunds]);
 
   return (
     <section className="admin-card admin-dashboard-chart-block" aria-label="Biểu đồ xu hướng doanh thu và hoa hồng">
@@ -161,17 +161,14 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
             <TrendingUp size={17} strokeWidth={2.2} style={{ color: '#0B5D6F' }} aria-hidden="true" />
             Xu hướng doanh thu, hoa hồng & hoàn tiền
           </h2>
-          <p className="admin-dashboard-block-sub">
-            Đối chiếu theo ngày · Hoa hồng kỳ: {loading || error ? '—' : formatVND(totalCommission)}
-          </p>
         </div>
 
         <div className="admin-chart-header-controls">
           <div className="admin-time-segmented" role="group" aria-label="Chỉ số cột chính">
-            <button type="button" aria-pressed={barMode === 'revenue'} onClick={() => setBarMode('revenue')}>
+            <button type="button" aria-pressed={metricMode === 'revenue'} onClick={() => setMetricMode('revenue')}>
               Thực thu
             </button>
-            <button type="button" aria-pressed={barMode === 'gmv'} onClick={() => setBarMode('gmv')}>
+            <button type="button" aria-pressed={metricMode === 'gmv'} onClick={() => setMetricMode('gmv')}>
               GMV
             </button>
           </div>
@@ -185,10 +182,10 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
           </button>
           <div className="admin-chart-total-highlight">
             <span className="admin-chart-total-label">
-              {barMode === 'gmv' ? 'Tổng GMV kỳ' : 'Tổng thực thu kỳ'}
+              {metricMode === 'gmv' ? 'Tổng GMV kỳ' : 'Tổng thực thu kỳ'}
             </span>
             <strong className="admin-chart-total-value">
-              {loading || error ? '—' : formatVND(barMode === 'gmv' ? totalGmv : totalRevenue)}
+              {loading || error ? '—' : formatVND(metricMode === 'gmv' ? totalGmv : totalRevenue)}
             </strong>
           </div>
         </div>
@@ -214,8 +211,9 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
       ) : (
         <div className="admin-echart-container admin-echart-container--tall">
           <EChartBox
+            renderer="svg"
             option={option}
-            className="w-full h-[270px]"
+            className="w-full h-[300px]"
             ariaLabel={`Biểu đồ kết hợp doanh thu và hoa hồng ${points.length} ngày`}
           />
         </div>

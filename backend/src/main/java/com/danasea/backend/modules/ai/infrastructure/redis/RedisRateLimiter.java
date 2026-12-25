@@ -2,18 +2,25 @@ package com.danasea.backend.modules.ai.infrastructure.redis;
 
 import com.danasea.backend.modules.ai.application.ports.RateLimiterPort;
 import com.danasea.backend.modules.ai.domain.TrustTier;
+import com.danasea.backend.modules.ai.domain.exceptions.AiServiceUnavailableException;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 @Component
 public class RedisRateLimiter implements RateLimiterPort {
 
+    private static final Logger log = LoggerFactory.getLogger(RedisRateLimiter.class);
+
     private static final String IP_RATE_LIMIT_PREFIX = "ai:ratelimit:ip:";
     private static final String USER_RATE_LIMIT_PREFIX = "ai:ratelimit:user:";
+    private static final String USER_DEGRADED_RATE_LIMIT_PREFIX = "ai:ratelimit:user:degraded:";
     private static final String ANON_RATE_LIMIT_PREFIX = "ai:ratelimit:anon:";
 
     private static final int IP_CAPACITY_PER_MINUTE = 100;
@@ -34,9 +41,10 @@ public class RedisRateLimiter implements RateLimiterPort {
         }
 
         TrustTier effectiveTier = tier;
+        boolean ipDegraded = false;
         // Layer 1: IP Anomaly Detection (soft throttle)
         if (ipAddress != null && !ipAddress.isBlank()) {
-            byte[] ipKey = (IP_RATE_LIMIT_PREFIX + ipAddress).getBytes();
+            byte[] ipKey = (IP_RATE_LIMIT_PREFIX + ipAddress).getBytes(StandardCharsets.UTF_8);
             BucketConfiguration ipConfig = BucketConfiguration.builder()
                     .addLimit(Bandwidth.builder()
                             .capacity(IP_CAPACITY_PER_MINUTE)
@@ -44,10 +52,11 @@ public class RedisRateLimiter implements RateLimiterPort {
                             .build())
                     .build();
 
-            boolean ipAllowed = proxyManager.builder().build(ipKey, ipConfig).tryConsume(1);
+            boolean ipAllowed = tryConsume(ipKey, ipConfig);
             if (!ipAllowed && effectiveTier != TrustTier.RESTRICTED) {
                 // Soft throttle: Degrade tier for this request if IP is spamming
                 effectiveTier = TrustTier.UNVERIFIED;
+                ipDegraded = true;
             }
         }
 
@@ -68,7 +77,8 @@ public class RedisRateLimiter implements RateLimiterPort {
                 return false;
             }
 
-            byte[] userKey = (USER_RATE_LIMIT_PREFIX + userId).getBytes();
+            String userPrefix = ipDegraded ? USER_DEGRADED_RATE_LIMIT_PREFIX : USER_RATE_LIMIT_PREFIX;
+            byte[] userKey = (userPrefix + userId).getBytes(StandardCharsets.UTF_8);
             BucketConfiguration userConfig = BucketConfiguration.builder()
                     .addLimit(Bandwidth.builder()
                             .capacity(tierCapacity)
@@ -76,7 +86,7 @@ public class RedisRateLimiter implements RateLimiterPort {
                             .build())
                     .build();
 
-            return proxyManager.builder().build(userKey, userConfig).tryConsume(1);
+            return tryConsume(userKey, userConfig);
         } else if (ipAddress != null && !ipAddress.isBlank()) {
             // Anonymous / Guest session: Apply key ai:ratelimit:anon:{ip} with TrustTier.UNVERIFIED
             if (effectiveTier == TrustTier.RESTRICTED) {
@@ -84,7 +94,7 @@ public class RedisRateLimiter implements RateLimiterPort {
             }
 
             int anonCapacity = UNVERIFIED_CAPACITY_PER_MINUTE;
-            byte[] anonKey = (ANON_RATE_LIMIT_PREFIX + ipAddress).getBytes();
+            byte[] anonKey = (ANON_RATE_LIMIT_PREFIX + ipAddress).getBytes(StandardCharsets.UTF_8);
             BucketConfiguration anonConfig = BucketConfiguration.builder()
                     .addLimit(Bandwidth.builder()
                             .capacity(anonCapacity)
@@ -92,10 +102,19 @@ public class RedisRateLimiter implements RateLimiterPort {
                             .build())
                     .build();
 
-            return proxyManager.builder().build(anonKey, anonConfig).tryConsume(1);
+            return tryConsume(anonKey, anonConfig);
         }
 
         // If both userId and ipAddress are null or blank, reject to prevent rate-limit bypass
         return false;
+    }
+
+    private boolean tryConsume(byte[] key, BucketConfiguration config) {
+        try {
+            return proxyManager.builder().build(key, config).tryConsume(1);
+        } catch (RuntimeException exception) {
+            log.error("Redis rate limiter unavailable: {}", exception.getMessage());
+            throw new AiServiceUnavailableException("Rate limiter service is temporarily unavailable", exception);
+        }
     }
 }

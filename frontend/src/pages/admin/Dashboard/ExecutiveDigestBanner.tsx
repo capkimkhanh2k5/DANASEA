@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -10,13 +9,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatPeriodDelta } from '../../../utils/analyticsDateRange';
-import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
 import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import type { AdminOverviewTotals, DateRange, PeriodRevenueTotals } from './dashboardModel';
 import './Dashboard.css';
 
 function formatVnd(amount: number | null | undefined): string {
-  if (amount === null || amount === undefined || Number.isNaN(amount)) return '0 đ';
+  if (amount === null || amount === undefined || Number.isNaN(amount)) return '—';
   return `${Math.round(amount).toLocaleString('vi-VN')} đ`;
 }
 
@@ -30,6 +28,7 @@ interface ExecutiveDigestBannerProps {
     completed: number;
     bookings: number;
   };
+  payout: number;
   previousSummary?: PeriodRevenueTotals | null;
   adminTotals?: AdminOverviewTotals | null;
   loading?: boolean;
@@ -47,7 +46,7 @@ function DeltaPill({
 }) {
   const delta = formatPeriodDelta(current, previous);
   if (!delta.label || delta.percentChange === null) {
-    return <span className="admin-kpi-delta admin-kpi-delta--neutral">Chưa đủ dữ liệu kỳ trước</span>;
+    return null;
   }
   const isPositiveOutcome = inverse ? delta.percentChange <= 0 : delta.percentChange >= 0;
   const toneClass =
@@ -69,20 +68,19 @@ function DeltaPill({
 export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
   range,
   metrics,
+  payout,
   previousSummary = null,
   adminTotals = null,
   loading = false,
   unavailable = false,
 }) => {
   const gmv = metrics.gmv;
-  const collected = metrics.revenue;
   const commission = metrics.commission;
-  const refunds = metrics.refunds || 0;
-  const payout = collected - commission - refunds;
-  const takeRate = collected > 0 ? ((commission / collected) * 100).toFixed(1) : '0.0';
+  const refunds = metrics.refunds;
   const completionRate = metrics.bookings > 0 ? ((metrics.completed / metrics.bookings) * 100).toFixed(1) : '0.0';
 
   const isFinancialUnavailable = loading || unavailable;
+  const payoutUnavailable = isFinancialUnavailable || !Number.isFinite(payout);
   const hasEcosystemTotals = adminTotals !== null && !loading;
 
   return (
@@ -91,12 +89,11 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
       className="admin-digest-cards-grid admin-digest-cards-grid--five"
     >
       {/* Box 1: GMV */}
-      <div className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
+      <div className="admin-digest-card">
+        <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <CircleDollarSign size={15} style={{ color: '#0B5D6F' }} aria-hidden="true" />
             <span>GMV toàn sàn</span>
-            <MetricInfoTooltip metricKey="GMV" align="left" />
           </div>
         </div>
         <div className="admin-digest-card-value">
@@ -112,35 +109,19 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={gmv} previous={previousSummary?.gmv} />
           )}
-          <Link to="/admin/orders" className="admin-digest-card-link admin-digest-card-stretched-link">
-            Đơn hàng
-          </Link>
         </div>
       </div>
 
       {/* Box 2: Commission + Take Rate */}
-      <div className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
+      <div className="admin-digest-card">
+        <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <BadgePercent size={15} style={{ color: '#0284C7' }} aria-hidden="true" />
             <span>Hoa hồng sàn</span>
-            <MetricInfoTooltip metricKey="COMMISSION" align="left" />
           </div>
         </div>
-        <div className="admin-digest-card-value-row">
-          <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
-            <AnimatedKpiCounter
-              value={commission}
-              formatter={formatVnd}
-              unavailable={isFinancialUnavailable}
-            />
-          </div>
-          {!isFinancialUnavailable && (
-            <span className="admin-digest-period-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-              <span>Take rate {takeRate}%</span>
-              <MetricInfoTooltip metricKey="TAKE_RATE" align="right" />
-            </span>
-          )}
+        <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
+          <AnimatedKpiCounter value={commission} formatter={formatVnd} unavailable={isFinancialUnavailable} />
         </div>
         <div className="admin-digest-card-foot">
           {isFinancialUnavailable ? (
@@ -148,48 +129,41 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={commission} previous={previousSummary?.commission} />
           )}
-          <Link to="/admin/reports" className="admin-digest-card-link admin-digest-card-stretched-link">
-            Phân tích
-          </Link>
         </div>
       </div>
 
       {/* Box 3: Net Vendor Payout */}
-      <div className="admin-digest-card admin-digest-card--interactive">
-        <div className="admin-digest-card-head" style={{ position: 'relative', zIndex: 2 }}>
+      <div className="admin-digest-card">
+        <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <Wallet size={15} style={{ color: '#059669' }} aria-hidden="true" />
             <span>Chi trả đối tác</span>
-            <MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />
           </div>
         </div>
         <div className="admin-digest-card-value" style={{ color: payout < 0 ? '#DC2626' : '#0f172a' }}>
           <AnimatedKpiCounter
             value={payout}
             formatter={formatVnd}
-            unavailable={isFinancialUnavailable}
+            unavailable={payoutUnavailable}
           />
         </div>
         <div className="admin-digest-card-foot">
-          {isFinancialUnavailable ? (
-            <span className="admin-digest-card-sub">Thực thu − Hoa hồng − Hoàn tiền</span>
+          {payoutUnavailable ? (
+            <span className="admin-digest-card-sub">Chưa có dữ liệu chi trả</span>
           ) : (
-            <DeltaPill current={payout} previous={previousSummary?.payout} />
+            <DeltaPill current={payout} previous={Number.isFinite(previousSummary?.payout) ? previousSummary?.payout : undefined} />
           )}
-          <Link to="/admin/payouts" className="admin-digest-card-link admin-digest-card-stretched-link">
-            Đối soát
-          </Link>
         </div>
       </div>
 
       {/* Box 4: Refunds */}
-      <div className="admin-digest-card admin-digest-card--interactive">
+      <div className="admin-digest-card">
         <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <RotateCcw size={15} style={{ color: '#DC2626' }} aria-hidden="true" />
             <span>Tổng hoàn tiền</span>
           </div>
-          {hasEcosystemTotals && adminTotals.pendingRefunds > 0 && (
+          {hasEcosystemTotals && adminTotals.pendingRefunds != null && adminTotals.pendingRefunds > 0 && (
             <span className="admin-digest-warn-pill">
               {adminTotals.pendingRefunds} chờ xử lý
             </span>
@@ -208,14 +182,11 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           ) : (
             <DeltaPill current={refunds} previous={previousSummary?.refunds} inverse />
           )}
-          <Link to="/admin/orders" className="admin-digest-card-link admin-digest-card-stretched-link">
-            Chi tiết
-          </Link>
         </div>
       </div>
 
       {/* Box 5: Ecosystem Activity */}
-      <div className="admin-digest-card admin-digest-card--interactive">
+      <div className="admin-digest-card">
         <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
             <Store size={15} style={{ color: '#475569' }} aria-hidden="true" />
@@ -228,14 +199,14 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
               <AnimatedKpiCounter
                 value={adminTotals.activeVendors}
                 formatter={(n) => `${n}`}
-                unavailable={false}
+                unavailable={adminTotals.activeVendors == null}
               />{' '}
               <span className="admin-digest-unit">đối tác</span>
               <span className="admin-digest-separator">·</span>
               <AnimatedKpiCounter
                 value={adminTotals.activeServices}
                 formatter={(n) => `${n}`}
-                unavailable={false}
+                unavailable={adminTotals.activeServices == null}
               />{' '}
               <span className="admin-digest-unit">dịch vụ</span>
             </>
@@ -246,12 +217,9 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
         <div className="admin-digest-card-foot">
           <span className="admin-digest-card-sub">
             {hasEcosystemTotals
-              ? `Hoàn tất ${completionRate}% · ${adminTotals.inProgressOrders} đơn đang xử lý`
+              ? `Hoàn tất ${completionRate}% · ${adminTotals.inProgressOrders ?? '—'} đơn đang xử lý`
               : `${metrics.completed}/${metrics.bookings} đơn hoàn tất`}
           </span>
-          <Link to="/admin/vendor-approval" className="admin-digest-card-link admin-digest-card-stretched-link">
-            Đối tác
-          </Link>
         </div>
       </div>
     </section>

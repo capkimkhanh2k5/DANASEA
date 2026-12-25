@@ -131,7 +131,7 @@ export function createAdminAccount(
     avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(input.fullName.trim())}&background=00646F&color=fff`,
     isEmailVerified: true,
     isLocked: false,
-    locale: 'vi',
+    locale: '',
     createdAt: now,
     updatedAt: now,
   };

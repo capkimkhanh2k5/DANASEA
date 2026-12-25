@@ -1,9 +1,9 @@
-import type { BadgeTier, PayoutRequest } from '../../../types';
+import type { PayoutRequestItem } from '../../../services/vendorPayoutService';
 import { formatDisplayCode } from '../../../utils/displayCode';
 
 export { formatDisplayCode };
 
-export type PayoutExtended = PayoutRequest & {
+export type PayoutExtended = PayoutRequestItem & {
   vendorName?: string;
   bankName?: string;
   bankAccountNumber?: string;
@@ -16,7 +16,7 @@ export type PayoutExtended = PayoutRequest & {
   rejectionReason?: string | null;
   adminNote?: string | null;
   note?: string | null;
-  vendorBadgeTier?: BadgeTier;
+
 };
 export type PayoutStatusFilter = 'all' | 'REQUESTED' | 'APPROVED' | 'PAID' | 'REJECTED';
 
@@ -95,4 +95,32 @@ export function exportPayoutsCsv(payouts: PayoutExtended[]): string {
   ].join(','));
 
   return [headers, ...rows].join('\n');
+}
+
+export const actionNames = {
+  approve: 'Duyệt yêu cầu',
+  reject: 'Từ chối yêu cầu',
+  paid: 'Xác nhận đã chuyển khoản',
+  finalize: 'Chốt kỳ đối soát',
+};
+export type FinanceAction = keyof typeof actionNames;
+
+export function allowedActions(kind: 'payout' | 'settlement', status: string): FinanceAction[] {
+  if (kind === 'settlement') return status === 'DRAFT' || status === 'PENDING' ? ['finalize'] : [];
+  if (status === 'REQUESTED') return ['approve', 'reject'];
+  if (status === 'APPROVED') return ['paid', 'reject'];
+  return [];
+}
+
+export function validEvidence(action: FinanceAction, value: string) {
+  const text = value.trim();
+  if (action === 'reject') return text.length > 0 && text.length <= 500;
+  if (action === 'paid') return text.length > 0 && text.length <= 100;
+  return true;
+}
+
+export function commissionLabel(rate: number) {
+  return Number.isFinite(rate)
+    ? rate.toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 10 })
+    : '—';
 }

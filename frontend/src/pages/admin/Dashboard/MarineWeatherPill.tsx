@@ -91,7 +91,7 @@ export function MarineWeatherPill() {
     <div
       className={`admin-weather-pill ${toneClass}`}
       role="status"
-      title={`Khu vực biển Đà Nẵng · Nhiệt độ ${Math.round(temp ?? 0)}°C`}
+      title={temp != null && Number.isFinite(temp) ? `Khu vực biển Đà Nẵng · Nhiệt độ ${Math.round(temp)}°C` : 'Khu vực biển Đà Nẵng'}
     >
       <StatusIcon size={14} aria-hidden="true" />
       <strong>{state.safety.statusLabel}</strong>
@@ -113,7 +113,7 @@ export function MarineWeatherPill() {
           </span>
         </>
       )}
-      {temp != null && (
+      {temp != null && Number.isFinite(temp) && (
         <>
           <span className="admin-weather-sep" aria-hidden="true">·</span>
           <span>{Math.round(temp)}°C</span>

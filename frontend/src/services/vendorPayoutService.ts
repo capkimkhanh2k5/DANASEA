@@ -17,7 +17,7 @@ export interface EligibleSettlementPayout {
 
 export interface PayoutRequestItem {
   id: string;
-  payoutCode?: string;
+  payoutCode?: string | null;
   vendorId: string;
   settlementId: string;
   amount: number;

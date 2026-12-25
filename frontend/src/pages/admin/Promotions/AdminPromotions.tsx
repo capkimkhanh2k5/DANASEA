@@ -1,5 +1,5 @@
 import '../../OfferList.css';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -18,10 +18,10 @@ import {
 import { adminDiscountCodeService, getAdminDiscountError } from '../../../services/adminDiscountCodeService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import { adminVendorService } from '../../../services/adminVendorService';
-import type { DiscountCodeResponse } from '../../../types/adminDiscountCode';
+import { formatDisplayCode } from '../../../utils/displayCode';
 import type { AdminCategoryDto } from '../../../types/adminCategory';
 import type { AdminVendorResponse } from '../../../types/adminVendor';
-import type { DiscountCode, DiscountType } from '../../../types';
+import type { DiscountType } from '../../../types';
 import {
   AdminBadge,
   AdminState,
@@ -52,34 +52,12 @@ import {
   type PromotionStatusFilter,
   type PromotionTypeFilter,
   type PromotionTargetScope,
-  type PromotionFormData,
+  mapDtoToDiscountCode, sponsorLabel, usagePercent,
+  type DiscountCode, type PromotionFormData,
 } from './promotionsModel';
 import './AdminPromotions.css';
 
-function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
-  return {
-    id: d.id,
-    code: d.code,
-    scope: d.scope === 'VENDOR' ? 'VENDOR' : 'GLOBAL',
-    vendorId: d.vendorId || '',
-    categoryId: d.categoryId ?? null,
-    discountType: d.discountType,
-    discountValue: d.discountValue,
-    minOrderAmount: d.minOrderAmount ?? null,
-    maxDiscountAmount: d.maxDiscountAmount ?? null,
-    maxUses: d.maxUses || 0,
-    usedCount: d.usedCount || 0,
-    maxUsesPerUser: d.maxUsesPerUser ?? null,
-    validFrom: d.validFrom || '',
-    validTo: d.validTo || '',
-    isActive: d.isActive,
-    createdAt: d.createdAt,
-    updatedAt: d.updatedAt,
-    recipientCustomerId: d.recipientCustomerId ?? null,
-    replacementSubOrderId: d.replacementSubOrderId ?? null,
-    compensationDisruptionId: d.compensationDisruptionId ?? null,
-  };
-}
+
 
 function AmountInput({ money = true, ...props }: React.ComponentProps<'input'> & { money?: boolean }) {
   const amount = props.value;
@@ -140,6 +118,10 @@ export function AdminPromotions() {
       isActive: true,
     };
   });
+  const mutationLock = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [toggleError, setToggleError] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -149,12 +131,13 @@ export function AdminPromotions() {
 
     Promise.all([
       adminDiscountCodeService.getDiscountCodes({ page: 0, size: 100 }, controller.signal),
-      adminCategoryService.getCategories(controller.signal).catch(() => [] as AdminCategoryDto[]),
-      adminVendorService.getVendors({ page: 0, size: 100 }).then(p => p.content || []).catch(() => [] as AdminVendorResponse[]),
+      adminCategoryService.getCategories(controller.signal),
+      adminVendorService.getVendors({ page: 0, size: 100 }).then(p => p.content),
     ])
       .then(([res, catList, vendorList]) => {
         if (!isMounted) return;
-        setPromotions((res.content || []).map(mapDtoToDiscountCode));
+        if (!Array.isArray(res.content)) throw new Error('Danh sách mã ưu đãi không hợp lệ.');
+        setPromotions(res.content.map(mapDtoToDiscountCode));
         setCategories(catList);
         setVendors(vendorList);
         setLoading(false);
@@ -293,6 +276,11 @@ export function AdminPromotions() {
 
   const handleSavePromotion = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (mutationLock.current || outcomeUnknown) return;
+    if (editingPromo?.maxUses != null && formData.maxUses === null) {
+      setFormError('Không thể bỏ hạn mức đã đặt. Vui lòng nhập số lượt tối đa.');
+      return;
+    }
     const validation = validatePromotionForm(formData);
     if (!validation.valid) {
       setFormError(validation.error || 'Dữ liệu không hợp lệ');
@@ -304,6 +292,9 @@ export function AdminPromotions() {
       formData.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(formData.maxDiscountAmount) : null;
     const parsedMaxUsesPerUser = parseOptionalPositiveInt(formData.maxUsesPerUser);
 
+    mutationLock.current = true;
+    setSaving(true);
+    setFormError(null);
     try {
       if (editingPromo) {
         const nextValidFrom =
@@ -369,29 +360,41 @@ export function AdminPromotions() {
     } catch (err) {
       const info = getAdminDiscountError(err, true);
       setFormError(info.message);
+      setOutcomeUnknown(info.outcomeUnknown);
+    } finally {
+      mutationLock.current = false;
+      setSaving(false);
     }
   };
 
   // Toggle Status
   const handleRequestToggle = (promo: DiscountCode) => {
+    if (outcomeUnknown) return;
+    setToggleError('');
     setPendingTogglePromo(promo);
   };
 
   const handleConfirmToggle = async () => {
-    if (!pendingTogglePromo) return;
+    if (!pendingTogglePromo || mutationLock.current || outcomeUnknown) return;
+    mutationLock.current = true;
+    setSaving(true);
+    setToggleError('');
 
     try {
       const nextActive = !pendingTogglePromo.isActive;
-      await adminDiscountCodeService.updateDiscountCode(pendingTogglePromo.id, {
+      const result = await adminDiscountCodeService.updateDiscountCode(pendingTogglePromo.id, {
         isActive: nextActive,
       });
-      setPromotions(prev => prev.map(p => p.id === pendingTogglePromo.id ? { ...p, isActive: nextActive } : p));
+      setPromotions(prev => prev.map(p => p.id === pendingTogglePromo.id ? mapDtoToDiscountCode(result) : p));
       setPendingTogglePromo(null);
       showNotice(`Đã ${nextActive ? 'kích hoạt' : 'tạm dừng'} mã ưu đãi ${pendingTogglePromo.code}`);
     } catch (err) {
       const info = getAdminDiscountError(err, true);
-      showNotice(`Lỗi: ${info.message}`);
-      setPendingTogglePromo(null);
+      setToggleError(info.message);
+      setOutcomeUnknown(info.outcomeUnknown);
+    } finally {
+      mutationLock.current = false;
+      setSaving(false);
     }
   };
 
@@ -526,10 +529,7 @@ export function AdminPromotions() {
                 {paginatedPromotions.map((promo) => {
                   const status = promotionStatus(promo);
                   const isDepleted = isPromotionDepleted(promo);
-                  const progressPct = Math.min(
-                    100,
-                    Math.round((promo.usedCount / (promo.maxUses || 1)) * 100)
-                  );
+                  const progressPct = usagePercent(promo);
 
                   return (
                     <tr key={promo.id} className="admin-promotions__row">
@@ -545,10 +545,16 @@ export function AdminPromotions() {
                               <ShieldAlert size={12} aria-hidden="true" />
                               {promo.compensationDisruptionId ? 'Voucher bồi thường' : 'Voucher cá nhân'}
                             </span>
-                          ) : promo.categoryId ? (
+                          ) : null}
+                          {promo.categoryId ? (
                             <span className="admin-promotions__scope-badge admin-promotions__scope-badge--category">
                               <Layers size={12} aria-hidden="true" />
                               Danh mục: {categoryNameById.get(promo.categoryId) || 'Danh mục đã chọn'}
+                            </span>
+                          ) : promo.serviceId ? (
+                            <span className="admin-promotions__scope-badge admin-promotions__scope-badge--category" title={promo.serviceId}>
+                              <Layers size={12} aria-hidden />
+                              Dịch vụ: {formatDisplayCode(promo.serviceId, 'SRV')}
                             </span>
                           ) : promo.scope === 'VENDOR' ? (
                             <span className="admin-promotions__scope-badge admin-promotions__scope-badge--vendor">
@@ -557,7 +563,7 @@ export function AdminPromotions() {
                                 ? `Đối tác: ${vendorNameById.get(promo.vendorId)}`
                                 : 'Theo đối tác'}
                             </span>
-                          ) : (
+                          ) : !isCompensationOrPersonalVoucher(promo) && (
                             <span className="admin-promotions__scope-badge admin-promotions__scope-badge--global">
                               <Globe size={12} aria-hidden="true" />
                               Toàn bộ dịch vụ
@@ -602,18 +608,18 @@ export function AdminPromotions() {
                         <div className="admin-promotions__usage">
                           <div className="admin-promotions__usage-text">
                             <span>
-                              {promo.usedCount} / {promo.maxUses} lượt
+                              {promo.usedCount ?? '—'} / {promo.maxUses === null ? 'Không giới hạn' : `${promo.maxUses} lượt`}
                             </span>
-                            <span>{progressPct}%</span>
+                            {progressPct !== null && <span>{progressPct}%</span>}
                           </div>
-                          <div className="admin-promotions__progress-bar">
+                          {progressPct !== null && <div className="admin-promotions__progress-bar">
                             <div
                               className={`admin-promotions__progress-fill ${
                                 isDepleted ? 'admin-promotions__progress-fill--depleted' : ''
                               }`}
                               style={{ width: `${progressPct}%` }}
                             />
-                          </div>
+                          </div>}
                         </div>
                       </td>
 
@@ -686,25 +692,29 @@ export function AdminPromotions() {
       </div>
 
       {/* Floating Notice */}
+      {outcomeUnknown && !isDrawerOpen && !pendingTogglePromo && (
+        <p role="alert">Chưa xác định kết quả lưu. Hãy tải lại trang trước khi thao tác tiếp.</p>
+      )}
       {!isDrawerOpen && <AdminNotice message={notice} onDismiss={() => setNotice(null)} />}
 
       {/* Create / Edit Drawer */}
       <AdminDialog
         open={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
+        onClose={() => { if (!mutationLock.current) setIsDrawerOpen(false); }}
         variant="drawer"
         title={editingPromo ? `Chỉnh sửa mã ưu đãi: ${editingPromo.code}` : 'Tạo mã khuyến mãi'}
         description="Cấu hình phạm vi áp dụng, mức chiết khấu, hạn mức và thời gian triển khai cho khách hàng."
         footer={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setIsDrawerOpen(false)}>Hủy</AdminButton>
-            <AdminButton variant="primary" onClick={() => handleSavePromotion()}>
+            <AdminButton disabled={saving} onClick={() => setIsDrawerOpen(false)}>Hủy</AdminButton>
+            <AdminButton variant="primary" loading={saving} disabled={saving || outcomeUnknown} onClick={() => handleSavePromotion()}>
               {editingPromo ? 'Lưu cấu hình mã' : 'Kích hoạt mã ưu đãi'}
             </AdminButton>
           </div>
         }
       >
         <form onSubmit={handleSavePromotion} className="admin-promotions__form">
+          {outcomeUnknown && !formError && <p role="alert">Hãy tải lại trang để kiểm tra kết quả lưu trước đó.</p>}
           {formError && (
             <div style={{ padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, color: '#991b1b', fontSize: 13, fontWeight: 500 }}>
               {formError}
@@ -733,7 +743,7 @@ export function AdminPromotions() {
             <label className="admin-promotions__form-label">
               Phạm vi áp dụng *
               <span className="admin-promotions__form-hint">
-                {editingPromo ? 'Cố định sau khi tạo' : 'Chọn toàn sàn hoặc giới hạn 1 danh mục'}
+                {editingPromo ? sponsorLabel(editingPromo) + ' · Cố định sau khi tạo' : 'Sàn tài trợ · Toàn sàn hoặc một danh mục'}
               </span>
             </label>
             <div className="admin-promotions__type-buttons">
@@ -746,7 +756,7 @@ export function AdminPromotions() {
                 disabled={Boolean(editingPromo)}
               >
                 <Globe size={16} />
-                Toàn sàn
+                {editingPromo?.serviceId ? 'Dịch vụ: ' + formatDisplayCode(editingPromo.serviceId, 'SRV') : 'Toàn sàn'}
               </button>
               <button
                 type="button"
@@ -912,16 +922,20 @@ export function AdminPromotions() {
           <div className="admin-promotions__date-grid">
             <div className="admin-promotions__form-group">
               <label className="admin-promotions__form-label">
-                Giới hạn lượt dùng *
-                <span className="admin-promotions__form-hint">Tối thiểu 1</span>
+                Giới hạn lượt dùng
+                <span className="admin-promotions__form-hint">{editingPromo?.maxUses != null ? 'Tối thiểu 1' : 'Để trống nếu không giới hạn'}</span>
               </label>
               <input
                 type="number"
                 className="admin-promotions__input"
-                value={formData.maxUses}
-                onChange={(e) => setFormData(prev => ({ ...prev, maxUses: Number(e.target.value) }))}
+                value={formData.maxUses ?? ''}
+                placeholder={editingPromo?.maxUses != null ? 'Tối thiểu 1' : 'Không giới hạn'}
+                onChange={(e) => {
+                  const maxUses = e.target.value === '' ? null : e.target.valueAsNumber;
+                  setFormData(prev => ({ ...prev, maxUses }));
+                }}
                 min={1}
-                required
+                required={editingPromo?.maxUses != null}
               />
             </div>
 
@@ -997,14 +1011,15 @@ export function AdminPromotions() {
       {/* Toggle Status Confirmation Modal */}
       <AdminDialog
         open={Boolean(pendingTogglePromo)}
-        onClose={() => setPendingTogglePromo(null)}
+        onClose={() => { if (!mutationLock.current) setPendingTogglePromo(null); }}
         variant="modal"
         title={pendingTogglePromo?.isActive ? 'Tạm dừng mã khuyến mãi?' : 'Kích hoạt lại mã khuyến mãi?'}
         footer={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, width: '100%' }}>
-            <AdminButton onClick={() => setPendingTogglePromo(null)}>Hủy bỏ</AdminButton>
+            <AdminButton disabled={saving} onClick={() => setPendingTogglePromo(null)}>Hủy bỏ</AdminButton>
             <AdminButton
               variant={pendingTogglePromo?.isActive ? 'danger' : 'primary'}
+              loading={saving} disabled={saving || outcomeUnknown}
               onClick={handleConfirmToggle}
             >
               {pendingTogglePromo?.isActive ? 'Xác nhận tạm dừng' : 'Kích hoạt lại'}
@@ -1013,6 +1028,7 @@ export function AdminPromotions() {
         }
       >
         <div style={{ fontSize: 14, color: 'var(--admin-body, #262626)', lineHeight: 1.6, padding: '8px 0' }}>
+          {toggleError && <p role="alert" className="text-rose-700">{toggleError}</p>}
           {pendingTogglePromo?.isActive ? (
             <>
               Bạn có chắc chắn muốn tạm dừng mã ưu đãi <strong>{pendingTogglePromo?.code}</strong>? Sau khi tạm dừng, khách hàng sẽ không thể áp dụng mã này khi đặt dịch vụ.

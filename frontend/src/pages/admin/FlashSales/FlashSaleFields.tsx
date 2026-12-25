@@ -109,13 +109,13 @@ export function MoneyField({ onValue, value, percent, ...props }: FieldProps & {
   );
 }
 
-export function LocalTimeField({ id, value, onValue }: FieldProps) {
+export function LocalTimeField({ id, value, onValue, disabled }: FieldProps & { disabled?: boolean }) {
   const picker = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const display = value.replace(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}).*$/, '$3/$2/$1 $4');
   return (
     <div className="fs-date">
-      <input id={id} className="admin-flash-sales__input" required placeholder="dd/MM/yyyy HH:mm"
+      <input disabled={disabled} id={id} className="admin-flash-sales__input" required placeholder="dd/MM/yyyy HH:mm"
         value={draft ?? display} aria-invalid={draft !== null} maxLength={16} aria-describedby={id + '-hint'}
         onChange={e => {
           const text = e.target.value;
@@ -127,9 +127,9 @@ export function LocalTimeField({ id, value, onValue }: FieldProps) {
           onValue(valid ? local : '');
         }}
       />
-      <input type="datetime-local" tabIndex={-1} aria-hidden="true" ref={picker} value={value}
+      <input disabled={disabled} type="datetime-local" tabIndex={-1} aria-hidden="true" ref={picker} value={value}
         onChange={e => { setDraft(null); onValue(e.target.value); }} />
-      <button type="button" aria-label={id.endsWith('start') ? 'Chọn ngày giờ bắt đầu' : 'Chọn ngày giờ kết thúc'}
+      <button disabled={disabled} type="button" aria-label={id.endsWith('start') ? 'Chọn ngày giờ bắt đầu' : 'Chọn ngày giờ kết thúc'}
         onClick={() => picker.current?.showPicker?.()}>
         <CalendarDays size={17} aria-hidden />
       </button>

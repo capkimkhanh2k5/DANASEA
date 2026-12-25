@@ -13,7 +13,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.OffsetDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,9 +33,48 @@ import tools.jackson.databind.json.JsonMapper;
 public class ChatHistoryService {
 
     private static final ObjectMapper PAYLOAD_MAPPER = JsonMapper.builder().build();
+    private static final SecureRandom GUEST_TOKEN_RANDOM = new SecureRandom();
+    private static final int GUEST_TOKEN_BYTE_LENGTH = 32;
+
+    public record GuestConversationResult(
+            AiConversationJpaEntity conversation,
+            String issuedGuestToken,
+            boolean userClaimed) {}
 
     private final JpaAiConversationRepository conversationRepository;
     private final JpaAiMessageRepository messageRepository;
+
+    public static String generateGuestToken() {
+        byte[] bytes = new byte[GUEST_TOKEN_BYTE_LENGTH];
+        GUEST_TOKEN_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    public static String hashGuestToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return null;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(rawToken.trim().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public static boolean matchesGuestToken(String storedHash, String rawToken) {
+        if (storedHash == null || storedHash.isBlank() || rawToken == null || rawToken.isBlank()) {
+            return false;
+        }
+        String candidateHash = hashGuestToken(rawToken);
+        if (candidateHash == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                storedHash.getBytes(StandardCharsets.UTF_8),
+                candidateHash.getBytes(StandardCharsets.UTF_8));
+    }
 
     @Transactional
     public AiConversationJpaEntity getOrCreateConversation(UUID conversationId, UUID userId) {
@@ -39,30 +84,53 @@ public class ChatHistoryService {
     @Transactional
     public AiConversationJpaEntity getOrCreateConversation(
             UUID conversationId, UUID userId, SupportedLanguage language) {
+        return getOrCreateConversationWithGuestAuth(conversationId, userId, language, null).conversation();
+    }
+
+    @Transactional
+    public GuestConversationResult getOrCreateConversationWithGuestAuth(
+            UUID conversationId, UUID userId, SupportedLanguage language, String guestToken) {
         if (conversationId != null) {
             var existing = conversationRepository.findForUpdate(conversationId)
                     .filter(conversation -> !conversation.isDeleted());
             if (existing.isPresent()) {
                 AiConversationJpaEntity conv = existing.get();
-                if (userId != null && conv.getUserId() == null) {
-                    // Authenticated user continuing a guest conversation claims ownership and preserves history.
-                    conv.setUserId(userId);
-                    return conversationRepository.save(conv);
+                if (conv.getUserId() == null) {
+                    if (!matchesGuestToken(conv.getGuestTokenHash(), guestToken)) {
+                        throw new AccessDeniedException("Guest conversation requires a valid session token");
+                    }
+                    if (userId != null) {
+                        // Authenticated user continuing their own guest conversation claims ownership and retires the token.
+                        conv.setUserId(userId);
+                        conv.setGuestTokenHash(null);
+                        return new GuestConversationResult(conversationRepository.save(conv), null, true);
+                    }
+                    return new GuestConversationResult(conv, null, false);
                 }
-                return requireOwnership(conv, userId);
+                return new GuestConversationResult(requireOwnership(conv, userId), null, false);
             }
         }
-        return createNewConversation(userId, language);
+        return createNewConversationWithGuestAuth(userId, language);
     }
 
     @Transactional
     public Optional<AiConversationJpaEntity> claimGuestConversation(UUID conversationId, UUID userId) {
+        return claimGuestConversation(conversationId, userId, null);
+    }
+
+    @Transactional
+    public Optional<AiConversationJpaEntity> claimGuestConversation(
+            UUID conversationId, UUID userId, String guestToken) {
         if (conversationId == null || userId == null) return Optional.empty();
         return conversationRepository.findForUpdate(conversationId)
                 .filter(conversation -> !conversation.isDeleted())
                 .map(conv -> {
                     if (conv.getUserId() == null) {
+                        if (!matchesGuestToken(conv.getGuestTokenHash(), guestToken)) {
+                            throw new AccessDeniedException("Guest conversation token is missing or invalid");
+                        }
                         conv.setUserId(userId);
+                        conv.setGuestTokenHash(null);
                         return conversationRepository.save(conv);
                     }
                     if (userId.equals(conv.getUserId())) {
@@ -85,12 +153,18 @@ public class ChatHistoryService {
                 .map(conversation -> requireOwnership(conversation, userId));
     }
 
-    private AiConversationJpaEntity createNewConversation(UUID userId, SupportedLanguage language) {
+    private GuestConversationResult createNewConversationWithGuestAuth(UUID userId, SupportedLanguage language) {
         AiConversationJpaEntity conversation = new AiConversationJpaEntity();
         conversation.setUserId(userId);
         conversation.setLocale((language == null ? SupportedLanguage.VI : language).code());
         conversation.setStartedAt(OffsetDateTime.now());
-        return conversationRepository.save(conversation);
+        String issuedToken = null;
+        if (userId == null) {
+            issuedToken = generateGuestToken();
+            conversation.setGuestTokenHash(hashGuestToken(issuedToken));
+        }
+        AiConversationJpaEntity saved = conversationRepository.save(conversation);
+        return new GuestConversationResult(saved, issuedToken, false);
     }
 
     @Transactional
@@ -234,7 +308,8 @@ public class ChatHistoryService {
                 .map(c -> requireOwnership(c, userId))
                 .orElseThrow(() -> new IllegalArgumentException("Conversation not found"));
         if (title != null && !title.isBlank()) {
-            conv.setTitle(title.trim().length() > 200 ? title.trim().substring(0, 200) : title.trim());
+            String safeTitle = SensitiveIdentitySanitizer.sanitizeTitle(title.trim());
+            conv.setTitle(safeTitle.length() > 200 ? safeTitle.substring(0, 200) : safeTitle);
         }
         if (pinned != null) {
             conv.setPinned(pinned);
@@ -272,9 +347,6 @@ public class ChatHistoryService {
 
     private AiConversationJpaEntity requireOwnership(AiConversationJpaEntity conversation, UUID userId) {
         if (conversation.getUserId() == null) {
-            if (userId == null) {
-                return conversation;
-            }
             throw new AccessDeniedException("Guest conversation cannot be accessed directly by this endpoint");
         }
         if (userId == null || !userId.equals(conversation.getUserId())) {

@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -214,7 +215,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
         ? fullName
         : (email.isNotEmpty ? email : '#$_targetId');
     final qrData = _activeQr;
-    final expiresAt = qrData?.expiresAt.toLocal();
+    final expiresAt = qrData?.expiresAt?.toLocal();
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -287,16 +288,16 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.network(
-                          displayOrder.serviceImageUrl.isNotEmpty
-                              ? displayOrder.serviceImageUrl
-                              : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80',
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: AppColors.surfaceContainerHigh,
-                          ),
-                        ),
-                        Container(
+                        if (displayOrder.serviceImageUrl.trim().isEmpty)
+                          const MissingServiceImage()
+                        else
+                          Image.network(
+                            displayOrder.serviceImageUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: AppColors.surfaceContainerHigh,
+                            ),
+                          ),                        Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,

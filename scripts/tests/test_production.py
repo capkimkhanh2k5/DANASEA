@@ -156,6 +156,28 @@ class ProductionPreparationTest(unittest.TestCase):
         self.assertIn('flyway_schema_history', sql)
         self.assertIn('REVOKE INSERT, UPDATE, DELETE', sql)
 
+    def test_validate_compose_resource_limits_rejects_missing_or_under_sized_limits(self):
+        base_services = {
+            name: {'mem_limit': '268435456', 'memswap_limit': '536870912', 'cpus': 0.5}
+            for name in self.module.REQUIRED_RESOURCE_LIMITED_SERVICES
+        }
+        self.module.validate_compose_resource_limits({'services': base_services})
+
+        missing_mem = json.loads(json.dumps(base_services))
+        del missing_mem['quyet']['mem_limit']
+        with self.assertRaisesRegex(ValueError, 'quyet.*mem_limit'):
+            self.module.validate_compose_resource_limits({'services': missing_mem})
+
+        missing_cpus = json.loads(json.dumps(base_services))
+        del missing_cpus['backend']['cpus']
+        with self.assertRaisesRegex(ValueError, 'backend.*cpus'):
+            self.module.validate_compose_resource_limits({'services': missing_cpus})
+
+        bad_swap = json.loads(json.dumps(base_services))
+        bad_swap['redis']['memswap_limit'] = '134217728'
+        with self.assertRaisesRegex(ValueError, 'redis.*memswap_limit'):
+            self.module.validate_compose_resource_limits({'services': bad_swap})
+
 
 class DeploymentGuardTest(unittest.TestCase):
     def simulate_failed_deploy(self, infrastructure_changed, previous_worker=True):
@@ -238,9 +260,16 @@ class DeploymentGuardTest(unittest.TestCase):
         nginx = (ROOT / 'frontend/nginx.prod.conf').read_text()
         self.assertIn('set_real_ip_from ' + network['gateway'] + ';', nginx)
         self.assertIn("internal-proxies: '" + frontend.replace('.', '\\.') + "'", (ROOT / 'backend/src/main/resources/application-prod.yml').read_text())
-        for service in config['services'].values():
-            for setting in ['mem_limit', 'memswap_limit', 'cpus', 'pids_limit']:
-                self.assertNotIn(setting, service)
+        prod_mod = importlib.util.module_from_spec(SPEC)
+        SPEC.loader.exec_module(prod_mod)
+        prod_mod.validate_compose_resource_limits(config)
+        for name, service in config['services'].items():
+            self.assertGreater(int(service['mem_limit']), 0, name)
+            self.assertGreaterEqual(int(service['memswap_limit']), int(service['mem_limit']), name)
+            self.assertGreater(float(service['cpus']), 0.0, name)
+        self.assertIn('-Xmx512m', backend['environment']['JAVA_TOOL_OPTIONS'])
+        self.assertEqual(backend['environment']['AI_BUDGET_MAX_CONCURRENT_REQUESTS'], '8')
+        self.assertEqual(worker['environment']['QUYET_CPU_THREADS'], '2')
         self.assertNotIn('X-Forwarded-Proto https', (ROOT / 'frontend/nginx.conf').read_text())
         self.assertIn('PRODUCTION_DEPLOY_ENABLED', (ROOT / '.github/workflows/cd.yml').read_text())
 
