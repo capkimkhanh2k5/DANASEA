@@ -4,6 +4,7 @@ import { useLanguageStore } from "../../../store/useLanguageStore";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
 import { useState, useEffect, useCallback } from "react";
 import { authService } from "../../../services/authService";
+import { refreshAccessToken } from "../../../services/apiClient";
 import { logoutSession } from "../../../services/sessionService";
 import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
@@ -25,9 +26,13 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  SlidersHorizontal,
+  Calendar,
+  LifeBuoy,
 } from "lucide-react";
+import { AiPreferencesPanel } from "../../../components/customer/AiPreferencesPanel";
 
-type SettingsTab = "personal" | "security" | "orders" | "wishlist" | "partner";
+type SettingsTab = "personal" | "security" | "preferences" | "orders" | "wishlist" | "partner";
 
 export function Profile() {
   const navigate = useNavigate();
@@ -38,26 +43,15 @@ export function Profile() {
   const hydrated = useAuthHydrated();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("personal");
-  const [editingField, setEditingField] = useState<"name" | "phone" | null>(null);
+  const [editingField, setEditingField] = useState<"name" | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
   // Personal Info Form states
-  const [fullName, setFullName] = useState(() => {
-    if (user?.fullName && user.fullName !== "customer_1" && user.fullName !== "customer_2") return user.fullName;
-    if (user?.email === "customer_1@danasea.test") return "Nguyễn Hoàng Long";
-    if (user?.email === "customer_2@danasea.test") return "Trần Thị Mai Anh";
-    return user?.fullName || "Nguyễn Hoàng Long";
-  });
-  const [phone, setPhone] = useState(() => {
-    if (user?.phone && user.phone !== "0905 000 003" && user.phone !== "0905000003") return user.phone;
-    if (user?.email === "customer_1@danasea.test") return "0912 345 678";
-    if (user?.email === "customer_2@danasea.test") return "0988 765 432";
-    return "0912 345 678";
-  });
+  const [fullName, setFullName] = useState(() => user?.fullName || "");
+  const [phone, setPhone] = useState(() => user?.phone || "");
   const [tempFullName, setTempFullName] = useState(fullName);
-  const [tempPhone, setTempPhone] = useState(phone);
-  const email = user?.email || "customer@danasea.vn";
+  const email = user?.email || "";
 
   // Sync profile data from Backend /api/users/me
   useEffect(() => {
@@ -66,21 +60,30 @@ export function Profile() {
     authService.getMyProfile()
       .then((profile) => {
         if (!active || !profile) return;
-        if (profile.fullName) {
-          setFullName(profile.fullName);
-          setTempFullName(profile.fullName);
-        }
+        const resolvedName = profile.fullName || "";
+        const resolvedPhone = profile.phone || "";
+        setFullName(resolvedName);
+        setTempFullName(resolvedName);
+        setPhone(resolvedPhone);
         const currentUser = useAuthStore.getState().user;
-        if (currentUser && profile.fullName && currentUser.fullName !== profile.fullName) {
+        if (currentUser && (currentUser.fullName !== resolvedName || currentUser.phone !== resolvedPhone)) {
           useAuthStore.getState().updateUser({
-            fullName: profile.fullName,
+            fullName: resolvedName || currentUser.fullName,
+            phone: resolvedPhone || currentUser.phone,
             avatarUrl: profile.avatarUrl || currentUser.avatarUrl,
           });
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('[Profile] Không thể đồng bộ hồ sơ cá nhân:', err);
+        if (active) {
+          setToastMessage(isEn ? "Could not sync profile data." : "Không thể đồng bộ thông tin tài khoản.");
+          setShowToast(true);
+          setTimeout(() => setShowToast(false), 3000);
+        }
+      });
     return () => { active = false; };
-  }, [hydrated, user?.id]);
+  }, [hydrated, user?.id, isEn]);
 
   // Security Form states
   const [currentPassword, setCurrentPassword] = useState("");
@@ -115,10 +118,16 @@ export function Profile() {
         setPartnerBankAccountNumber(app.bankAccountNumber || "");
         setPartnerBankAccountHolder(app.bankAccountHolder || "");
       }
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+        || (isEn ? "Could not load partner application. Please try again." : "Không thể tải hồ sơ đối tác. Vui lòng thử lại.");
+      setToastMessage(msg);
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
     } finally {
       setLoadingPartnerApp(false);
     }
-  }, []);
+  }, [isEn]);
 
   useEffect(() => {
     if (activeTab === "partner") {
@@ -192,19 +201,23 @@ export function Profile() {
     }
   };
 
-
-  const handleSavePhone = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPhone(tempPhone);
-    setEditingField(null);
-    setToastMessage(isEn ? "Contact phone number updated!" : "Đã cập nhật số điện thoại liên hệ!");
-    setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
-  };
-
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isChangingPassword) return;
+    const isStrong =
+      newPassword.length >= 8 &&
+      /[a-z]/.test(newPassword) &&
+      /[A-Z]/.test(newPassword) &&
+      /[0-9]/.test(newPassword) &&
+      /[^A-Za-z0-9]/.test(newPassword);
+    if (!isStrong) {
+      toast.error(
+        isEn
+          ? "New password must be at least 8 characters and include uppercase, lowercase, number, and special character."
+          : "Mật khẩu mới cần tối thiểu 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt."
+      );
+      return;
+    }
     if (newPassword !== confirmPassword) {
       toast.error(isEn ? "New passwords do not match!" : "Mật khẩu xác nhận không khớp!");
       return;
@@ -241,12 +254,23 @@ export function Profile() {
             
             {/* Header / Identity Snippet */}
             <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <div className="relative w-12 h-12 rounded-full overflow-hidden bg-slate-100 border-2 border-white shadow-xs shrink-0">
-                <img
-                  alt={fullName}
-                  className="w-full h-full object-cover"
-                  src={user.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80"}
-                />
+              <div className="relative w-12 h-12 rounded-full overflow-hidden bg-sky-100 text-sky-800 border-2 border-white shadow-xs shrink-0 flex items-center justify-center font-bold text-sm select-none">
+                {user.avatarUrl ? (
+                  <img
+                    alt={fullName}
+                    className="w-full h-full object-cover"
+                    src={user.avatarUrl}
+                  />
+                ) : (
+                  <span>
+                    {(fullName || email || "U")
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase())
+                      .join("")}
+                  </span>
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-bold text-slate-900 truncate">
@@ -348,6 +372,46 @@ export function Profile() {
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
 
+              <button
+                type="button"
+                onClick={() => { setActiveTab("preferences"); setEditingField(null); }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  activeTab === "preferences"
+                    ? "bg-[#0284c7] text-white shadow-xs"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <SlidersHorizontal className={`w-4 h-4 ${activeTab === "preferences" ? "text-white" : "text-slate-500"}`} />
+                  <span>{isEn ? "AI Preferences" : "Sở thích gợi ý AI"}</span>
+                </div>
+                <ChevronRight className={`w-4 h-4 ${activeTab === "preferences" ? "text-white/80" : "text-slate-400"}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/profile/itineraries")}
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Calendar className="w-4 h-4 text-slate-500" />
+                  <span>{isEn ? "AI Itineraries" : "Lịch trình biển AI"}</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/profile/support")}
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <LifeBuoy className="w-4 h-4 text-slate-500" />
+                  <span>{isEn ? "Support Requests" : "Yêu cầu hỗ trợ"}</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
+
               <div className="pt-2 border-t border-slate-100 mt-2">
                 <button
                   type="button"
@@ -412,7 +476,7 @@ export function Profile() {
                           </form>
                         ) : (
                           <p className="text-sm sm:text-base font-semibold text-slate-900">
-                            {fullName}
+                            {fullName || (isEn ? "Not updated" : "Chưa cập nhật")}
                           </p>
                         )}
                       </div>
@@ -453,77 +517,12 @@ export function Profile() {
                         <span className="text-xs font-semibold text-slate-600">
                           {isEn ? "Contact Phone Number" : "Số điện thoại liên lạc"}
                         </span>
-                        {editingField === "phone" ? (
-                          <form onSubmit={handleSavePhone} className="pt-2 space-y-3">
-                            <input
-                              type="tel"
-                              value={tempPhone}
-                              onChange={(e) => setTempPhone(e.target.value)}
-                              className="w-full max-w-md h-10 px-3.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 outline-none focus:border-[#0284c7]"
-                              required
-                            />
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="submit"
-                                className="px-4 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold cursor-pointer shadow-xs"
-                              >
-                                {isEn ? "Save" : "Lưu thay đổi"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingField(null)}
-                                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-                              >
-                                {isEn ? "Cancel" : "Hủy"}
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          <p className="text-sm sm:text-base font-semibold text-slate-900">
-                            {phone}
-                          </p>
-                        )}
-                      </div>
-
-                      {editingField !== "phone" && (
-                        <button
-                          type="button"
-                          onClick={() => { setTempPhone(phone); setEditingField("phone"); }}
-                          className="text-xs font-bold text-[#0284c7] hover:underline cursor-pointer shrink-0"
-                        >
-                          {isEn ? "Edit" : "Chỉnh sửa"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Row 4: CCCD & Bảo hiểm biển */}
-                  <div className="py-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-slate-600">
-                          {isEn ? "Identity & Marine Travel Insurance" : "Xác minh danh tính & Bảo hiểm du lịch biển"}
-                        </span>
-                        <p className="text-sm sm:text-base font-semibold text-slate-900 pt-0.5">
-                          {isEn ? "Fully Verified • 100M VND Marine Coverage" : "Đã xác minh • Bảo hiểm 100 triệu"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Row 5: Hạng thành viên */}
-                  <div className="py-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-slate-600">
-                          {isEn ? "Membership Tier" : "Hạng thành viên"}
-                        </span>
                         <p className="text-sm sm:text-base font-semibold text-slate-900">
-                          {isEn ? "Silver Tier" : "Hạng Bạc"}
+                          {phone || (isEn ? "Not updated" : "Chưa cập nhật")}
                         </p>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shrink-0">
-                        {isEn ? "Active" : "Đang hoạt động"}
+                      <span className="text-xs font-semibold text-slate-400 shrink-0">
+                        {isEn ? "Read-only" : "Chỉ xem"}
                       </span>
                     </div>
                   </div>
@@ -618,18 +617,6 @@ export function Profile() {
                     </button>
                   </div>
                 </form>
-
-                {/* Device History Card */}
-                <div className="pt-6 border-t border-slate-100 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">{isEn ? "Active Login Sessions" : "Thiết bị đang đăng nhập"}</h3>
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-semibold text-slate-900">{isEn ? "Current Web Browser (Windows · Chrome)" : "Trình duyệt Web hiện tại (Windows · Chrome)"}</p>
-                      <p className="text-slate-500 mt-0.5">{isEn ? "Da Nang, Vietnam · Active now" : "Đà Nẵng, Việt Nam · Hoạt động ngay bây giờ"}</p>
-                    </div>
-                    <span className="text-[11px] font-bold text-emerald-600">{isEn ? "This session" : "Phiên này"}</span>
-                  </div>
-                </div>
               </div>
             )}
 
@@ -687,7 +674,34 @@ export function Profile() {
 
                     <button
                       type="button"
-                      onClick={() => navigate("/vendor")}
+                      onClick={async () => {
+                        try {
+                          await refreshAccessToken();
+                          const latestProfile = await authService.getMyProfile();
+                          if (latestProfile) {
+                            useAuthStore.getState().updateUser({
+                              role: latestProfile.role,
+                              fullName: latestProfile.fullName || user.fullName,
+                              phone: latestProfile.phone || user.phone,
+                            });
+                          }
+                          if (latestProfile?.role === "VENDOR" || useAuthStore.getState().user?.role === "VENDOR") {
+                            navigate("/vendor");
+                            return;
+                          }
+                          toast.info(
+                            isEn
+                              ? "Please sign out and sign in again to activate your Vendor role."
+                              : "Vui lòng đăng xuất và đăng nhập lại để kích hoạt quyền Đối tác."
+                          );
+                        } catch {
+                          toast.error(
+                            isEn
+                              ? "Could not refresh session. Please sign in again."
+                              : "Không thể làm mới phiên đăng nhập. Vui lòng đăng nhập lại."
+                          );
+                        }
+                      }}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer shadow-xs"
                     >
                       <Building2 className="w-4 h-4" />
@@ -867,6 +881,10 @@ export function Profile() {
                   </form>
                 )}
               </div>
+            )}
+
+            {activeTab === "preferences" && (
+              <AiPreferencesPanel language={language} />
             )}
 
           </div>

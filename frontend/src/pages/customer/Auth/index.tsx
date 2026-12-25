@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useSearchParams, Navigate, Link } from "react
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { toast } from "../../../store/useToastStore";
 import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
 import { clearAuthTransitionState, resolveSafeReturnTo } from "../../../services/sessionEvents";
@@ -28,9 +29,9 @@ import {
 } from "lucide-react";
 
 const DEFAULT_AVATARS: Record<Role, string> = {
-  ADMIN: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-  VENDOR: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-  CUSTOMER: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+  ADMIN: '',
+  VENDOR: '',
+  CUSTOMER: '',
 };
 
 function getLoginDestination(
@@ -176,12 +177,19 @@ export function Auth() {
     return () => clearInterval(interval);
   }, [regStep, otpSessionExpiresAt, isEn]);
 
-  // Password criteria checking for forgot password
+  // Password criteria checking for forgot password (matches BE regex)
   const forgotHasMinLength = forgotNewPass.length >= 8;
+  const forgotHasLowercase = /[a-z]/.test(forgotNewPass);
   const forgotHasUppercase = /[A-Z]/.test(forgotNewPass);
   const forgotHasNumber = /[0-9]/.test(forgotNewPass);
   const forgotHasSpecial = /[@$!%*?&]/.test(forgotNewPass);
-  const forgotCriteriaCount = [forgotHasMinLength, forgotHasUppercase, forgotHasNumber, forgotHasSpecial].filter(Boolean).length;
+  const forgotCriteriaCount = [
+    forgotHasMinLength,
+    forgotHasLowercase,
+    forgotHasUppercase,
+    forgotHasNumber,
+    forgotHasSpecial,
+  ].filter(Boolean).length;
 
   // -------------------------------------------------------------
   // LOGIN FLOW
@@ -194,32 +202,6 @@ export function Auth() {
         isEn
           ? 'Please enter both your email and password.'
           : 'Vui lòng nhập đầy đủ email và mật khẩu.'
-      );
-      return;
-    }
-
-    // Check if this account is registered as locked in system
-    let isLocallyLocked = false;
-    let lockReasonText = '';
-    try {
-      const lockedMap = JSON.parse(localStorage.getItem('danasea_locked_users') || '{}');
-      const lower = trimmedEmail.toLowerCase();
-      if (lockedMap[lower]) {
-        isLocallyLocked = true;
-        lockReasonText =
-          lockedMap[lower].reason ||
-          (isEn
-            ? 'Your account has been suspended by DANASEA Administration'
-            : 'Tài khoản đang bị tạm ngưng bởi Ban Quản trị DANASEA');
-      }
-    } catch (err) { console.debug("[Auth] Local storage check ignored:", err instanceof Error ? err.name : "Error"); }
-
-    if (isLocallyLocked) {
-      setBanner('locked');
-      setErrorMessage(
-        isEn
-          ? `Account (${trimmedEmail}) is currently LOCKED by DANASEA Administration. Reason: ${lockReasonText}. Please contact support (hotline: 0905 112 233) for assistance.`
-          : `Tài khoản (${trimmedEmail}) hiện đang bị KHÓA bởi Ban Quản trị DANASEA. Lý do: ${lockReasonText}. Vui lòng liên hệ bộ phận hỗ trợ (hotline: 0905 112 233) để được giải quyết.`
       );
       return;
     }
@@ -276,22 +258,13 @@ export function Auth() {
       const serverMessage = err.response?.data?.message;
 
       if (status === 401) {
-        if (isLocallyLocked) {
-          setBanner('locked');
-          setErrorMessage(
-            isEn
-              ? `Account (${trimmedEmail}) has been locked by an Administrator. Sign-in is blocked until unlocked.`
-              : `Tài khoản (${trimmedEmail}) đã bị khóa bởi Quản trị viên. Hệ thống từ chối đăng nhập cho đến khi tài khoản được mở khóa.`
-          );
-        } else {
-          setBanner('wrong_creds');
-          setErrorMessage(
-            serverMessage ||
-              (isEn
-                ? 'Incorrect email or password. Please check your credentials.'
-                : 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại thông tin.')
-          );
-        }
+        setBanner('wrong_creds');
+        setErrorMessage(
+          serverMessage ||
+            (isEn
+              ? 'Incorrect email or password. Please check your credentials.'
+              : 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại thông tin.')
+        );
       } else if (status === 403) {
         const errCode = (err.response?.data as { code?: string })?.code;
         if (errCode === 'EMAIL_NOT_VERIFIED') {
@@ -299,31 +272,38 @@ export function Auth() {
           const resData = err.response?.data as { accessToken?: string; email?: string; userId?: string };
           if (resData?.accessToken) {
             setPendingToken(resData.accessToken);
+            const userModel: User = {
+              id: resData?.userId || '',
+              email: resData?.email || trimmedEmail,
+              role: 'CUSTOMER',
+              fullName: (resData?.email || trimmedEmail).split('@')[0],
+              avatarUrl: DEFAULT_AVATARS.CUSTOMER,
+              isEmailVerified: false,
+              isLocked: false,
+              phone: '',
+              passwordHash: '',
+              locale: language,
+            };
+            setPendingUser(userModel);
+            setRegEmail(resData?.email || trimmedEmail);
+            setActiveTab('register');
+            setRegStep('otp');
+            setOtpCooldown(60);
+            setOtpSessionExpiresAt(Date.now() + 15 * 60 * 1000);
+            authService.sendVerificationOtp().catch((otpErr) => {
+              console.warn('[Auth Flow] Tự động gửi lại OTP thất bại:', otpErr instanceof Error ? otpErr.name : "Error");
+            });
+          } else {
+            setBanner('custom_error');
+            setErrorMessage(
+              isEn
+                ? 'Your email is not verified yet. Please register again or contact support to receive a verification code.'
+                : 'Email chưa được xác thực. Vui lòng đăng ký lại để nhận mã OTP mới hoặc liên hệ hỗ trợ.'
+            );
           }
-          const userModel: User = {
-            id: resData?.userId || '',
-            email: resData?.email || trimmedEmail,
-            role: 'CUSTOMER',
-            fullName: (resData?.email || trimmedEmail).split('@')[0],
-            avatarUrl: DEFAULT_AVATARS.CUSTOMER,
-            isEmailVerified: false,
-            isLocked: false,
-            phone: '',
-            passwordHash: '',
-            locale: language,
-          };
-          setPendingUser(userModel);
-          setRegEmail(resData?.email || trimmedEmail);
-          setActiveTab('register');
-          setRegStep('otp');
-          setOtpCooldown(60);
-          setOtpSessionExpiresAt(Date.now() + 15 * 60 * 1000);
-          authService.sendVerificationOtp().catch((otpErr) => {
-            console.warn('[Auth Flow] Tự động gửi lại OTP thất bại:', otpErr instanceof Error ? otpErr.name : "Error");
-          });
           return;
         }
-        const isLocked = isLocallyLocked ||
+        const isLocked =
           errCode === 'USER_LOCKED' ||
           serverMessage?.toLowerCase().includes('khóa') ||
           serverMessage?.toLowerCase().includes('locked') ||
@@ -348,8 +328,8 @@ export function Auth() {
         setBanner('network_error');
         setErrorMessage(
           isEn
-            ? 'Unable to connect to the Backend server. Please verify that the server is running.'
-            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.'
+            ? 'Unable to connect to the server. Please check your connection and try again.'
+            : 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.'
         );
       } else {
         setBanner('custom_error');
@@ -451,8 +431,8 @@ export function Auth() {
         setBanner('network_error');
         setErrorMessage(
           isEn
-            ? 'Unable to connect to the Backend server. Please verify that the server is running.'
-            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy đảm bảo Backend đã khởi động.'
+            ? 'Unable to connect to the server. Please check your connection and try again.'
+            : 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.'
         );
       } else {
         setBanner('custom_error');
@@ -563,8 +543,8 @@ export function Auth() {
         setBanner('network_error');
         setErrorMessage(
           isEn
-            ? 'Unable to connect to the Backend server.'
-            : 'Không thể kết nối đến máy chủ Backend (http://localhost:8080).'
+            ? 'Unable to connect to the server. Please try again.'
+            : 'Không thể kết nối đến máy chủ. Vui lòng thử lại.'
         );
       } else {
         setBanner('custom_error');
@@ -645,6 +625,17 @@ export function Auth() {
       if (pendingUser) {
         setIsAuthFlowActive(true);
         setAuth({ ...pendingUser, isEmailVerified: true }, useAuthStore.getState().accessToken || '');
+        if (pendingUser.fullName && pendingUser.fullName.trim()) {
+          try {
+            await authService.updateProfile({ fullName: pendingUser.fullName.trim() });
+          } catch {
+            toast.warning(
+              isEn
+                ? 'Email verified, but your display name could not be saved. You can update it in Profile.'
+                : 'Chưa lưu được họ tên sau khi kích hoạt tài khoản. Bạn có thể cập nhật lại trong trang Hồ sơ.'
+            );
+          }
+        }
         await syncProfile();
       }
 
@@ -794,12 +785,12 @@ export function Auth() {
       return;
     }
 
-    if (forgotCriteriaCount < 4) {
+    if (forgotCriteriaCount < 5) {
       setBanner('custom_error');
       setErrorMessage(
         isEn
-          ? 'New password does not meet all 4 required security criteria.'
-          : 'Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.'
+          ? 'New password does not meet all 5 required security criteria.'
+          : 'Mật khẩu mới chưa đáp ứng đầy đủ 5 tiêu chí an toàn bắt buộc.'
       );
       return;
     }
@@ -907,15 +898,17 @@ export function Auth() {
           className="relative z-10 inline-flex items-center gap-2 self-start text-sm font-semibold text-white/90 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Về trang chủ</span>
+          <span>{isEn ? 'Back to home' : 'Về trang chủ'}</span>
         </Link>
 
         <div className="relative z-10 max-w-md space-y-3">
           <h2 className="text-3xl font-bold leading-tight tracking-tight text-white">
-            Khám phá vịnh Đà Nẵng
+            {isEn ? 'Explore Da Nang Bay' : 'Khám phá vịnh Đà Nẵng'}
           </h2>
           <p className="text-sm text-white/95 leading-relaxed">
-            Đặt lịch tour biển trực tuyến với lịch khởi hành thực, vé QR điện tử và thông tin an toàn hàng hải.
+            {isEn
+              ? 'Book ocean tours online with live departure slots, digital QR tickets, and maritime safety updates.'
+              : 'Đặt lịch tour biển trực tuyến với lịch khởi hành thực, vé QR điện tử và thông tin an toàn hàng hải.'}
           </p>
         </div>
       </section>
@@ -947,7 +940,7 @@ export function Auth() {
             className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Trang chủ</span>
+            <span>{isEn ? 'Home' : 'Trang chủ'}</span>
           </Link>
         </div>
 
@@ -960,23 +953,27 @@ export function Auth() {
           >
             <h1 className="text-[26px] font-bold text-slate-900 tracking-tight leading-tight">
               {activeTab === "login"
-                ? "Đăng nhập tài khoản"
+                ? (isEn ? "Sign in" : "Đăng nhập tài khoản")
                 : activeTab === "register"
-                ? "Tạo tài khoản DANASEA"
+                ? (isEn ? "Create DANASEA account" : "Tạo tài khoản DANASEA")
                 : forgotStep === "email"
-                ? "Đặt lại mật khẩu"
+                ? (isEn ? "Reset password" : "Đặt lại mật khẩu")
                 : forgotStep === "otp"
-                ? "Đặt lại mật khẩu"
-                : "Hoàn tất đặt lại mật khẩu"}
+                ? (isEn ? "Reset password" : "Đặt lại mật khẩu")
+                : (isEn ? "Password reset complete" : "Hoàn tất đặt lại mật khẩu")}
             </h1>
             {activeTab === "forgot_password" && forgotStep === "email" && (
               <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
-                Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.
+                {isEn
+                  ? 'Enter your account email to receive a 6-digit OTP verification code.'
+                  : 'Nhập địa chỉ email tài khoản để nhận mã OTP xác thực 6 chữ số.'}
               </p>
             )}
             {activeTab === "forgot_password" && forgotStep === "otp" && (
               <p className="text-xs text-slate-500 leading-relaxed mt-1.5">
-                Nhập mã 6 chữ số gửi đến {forgotEmail} và mật khẩu mới.
+                {isEn
+                  ? `Enter the 6-digit code sent to ${forgotEmail} and your new password.`
+                  : `Nhập mã 6 chữ số gửi đến ${forgotEmail} và mật khẩu mới.`}
               </p>
             )}
           </div>
@@ -994,8 +991,8 @@ export function Auth() {
                     <p className="text-xs text-rose-700 mt-0.5 leading-relaxed">
                       {errorMessage ||
                         (isEn
-                          ? 'Your account has been suspended. Please contact DANASEA Administration (hotline: 0905 112 233) to unlock.'
-                          : 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 0905 112 233) để được hỗ trợ mở khóa.')}
+                          ? 'Your account has been suspended. Please contact DANASEA Administration (hotline: 1900 8468) to unlock.'
+                          : 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Ban Quản trị DANASEA (hotline: 1900 8468) để được hỗ trợ mở khóa.')}
                     </p>
                   </div>
                 </div>
@@ -1061,7 +1058,7 @@ export function Auth() {
               <form className="space-y-3.5" onSubmit={handleLoginSubmit}>
                 <div className="space-y-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">
-                    Địa chỉ Email
+                    {isEn ? 'Email address' : 'Địa chỉ Email'}
                   </label>
                   <div className="relative flex items-center">
                     <Mail className="w-4 h-4 absolute left-3.5 text-slate-500 pointer-events-none" />
@@ -1079,7 +1076,7 @@ export function Auth() {
                 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[13px] font-semibold text-slate-700">Mật khẩu</label>
+                    <label className="text-[13px] font-semibold text-slate-700">{isEn ? 'Password' : 'Mật khẩu'}</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -1091,7 +1088,7 @@ export function Auth() {
                       }}
                       className="text-[13px] text-slate-600 hover:text-slate-900 hover:underline cursor-pointer bg-transparent border-0 p-0 font-medium"
                     >
-                      Quên mật khẩu?
+                      {isEn ? 'Forgot password?' : 'Quên mật khẩu?'}
                     </button>
                   </div>
                   <div className="relative flex items-center">
@@ -1101,7 +1098,7 @@ export function Auth() {
                       onChange={e => setPassword(e.target.value)} 
                       disabled={isLoading}
                       className="w-full h-11 pl-10 pr-11 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                      placeholder="Nhập mật khẩu" 
+                      placeholder={isEn ? "Enter password" : "Nhập mật khẩu"} 
                       required 
                       type={showPassword ? "text" : "password"} 
                     />
@@ -1110,7 +1107,7 @@ export function Auth() {
                       onClick={() => setShowPassword(prev => !prev)}
                       className="absolute right-3 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                       tabIndex={-1}
-                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                      aria-label={showPassword ? (isEn ? "Hide password" : "Ẩn mật khẩu") : (isEn ? "Show password" : "Hiện mật khẩu")}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -1125,10 +1122,10 @@ export function Auth() {
                   {isLoading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang đăng nhập...</span>
+                      <span>{isEn ? 'Signing in...' : 'Đang đăng nhập...'}</span>
                     </>
                   ) : (
-                    <span>Đăng nhập</span>
+                    <span>{isEn ? 'Sign in' : 'Đăng nhập'}</span>
                   )}
                 </button>
               </form>
@@ -1137,7 +1134,7 @@ export function Auth() {
               <div className="relative my-3 flex items-center">
                 <div className="flex-1 border-t border-slate-200" />
                 <span className="shrink-0 px-3 text-xs text-slate-500 font-medium">
-                  hoặc tiếp tục với
+                  {isEn ? 'or continue with' : 'hoặc tiếp tục với'}
                 </span>
                 <div className="flex-1 border-t border-slate-200" />
               </div>
@@ -1156,7 +1153,7 @@ export function Auth() {
 
               <div className="pt-2 text-center">
                 <p className="text-xs text-slate-600">
-                  Chưa có tài khoản tham gia trải nghiệm?
+                  {isEn ? "Don't have an account?" : 'Chưa có tài khoản tham gia trải nghiệm?'}
                   <button
                     type="button"
                     className="text-sky-700 hover:text-sky-800 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
@@ -1167,7 +1164,7 @@ export function Auth() {
                       setErrorMessage(null);
                     }}
                   >
-                    Đăng ký ngay
+                    {isEn ? 'Sign up now' : 'Đăng ký ngay'}
                   </button>
                 </p>
               </div>
@@ -1183,7 +1180,7 @@ export function Auth() {
                   <form className="space-y-2.5" onSubmit={handleRegisterSubmit}>
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-slate-700">
-                        Họ và tên
+                        {isEn ? 'Full name' : 'Họ và tên'}
                       </label>
                       <input 
                         value={regFullName}
@@ -1198,7 +1195,7 @@ export function Auth() {
 
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-slate-700">
-                        Địa chỉ Email
+                        {isEn ? 'Email address' : 'Địa chỉ Email'}
                       </label>
                       <input 
                         value={regEmail}
@@ -1214,7 +1211,7 @@ export function Auth() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-700">
-                          Mật khẩu
+                          {isEn ? 'Password' : 'Mật khẩu'}
                         </label>
                         <div className="relative flex items-center">
                           <input 
@@ -1222,7 +1219,7 @@ export function Auth() {
                             onChange={e => setRegPassword(e.target.value)}
                             disabled={isLoading}
                             className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                            placeholder="Tối thiểu 8 ký tự" 
+                            placeholder={isEn ? "Min 8 characters" : "Tối thiểu 8 ký tự"} 
                             required 
                             type={showRegPassword ? "text" : "password"} 
                           />
@@ -1231,7 +1228,7 @@ export function Auth() {
                             onClick={() => setShowRegPassword(prev => !prev)}
                             className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                             tabIndex={-1}
-                            aria-label={showRegPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                            aria-label={showRegPassword ? (isEn ? "Hide password" : "Ẩn mật khẩu") : (isEn ? "Show password" : "Hiện mật khẩu")}
                           >
                             {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -1240,7 +1237,7 @@ export function Auth() {
 
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-700">
-                          Nhập lại mật khẩu
+                          {isEn ? 'Confirm password' : 'Nhập lại mật khẩu'}
                         </label>
                         <div className="relative flex items-center">
                           <input 
@@ -1248,7 +1245,7 @@ export function Auth() {
                             onChange={e => setRegConfirmPassword(e.target.value)}
                             disabled={isLoading}
                             className="w-full h-11 pl-3 pr-8 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60" 
-                            placeholder="Xác nhận lại" 
+                            placeholder={isEn ? "Re-enter password" : "Xác nhận lại"} 
                             required 
                             type={showRegConfirmPassword ? "text" : "password"} 
                           />
@@ -1257,7 +1254,7 @@ export function Auth() {
                             onClick={() => setShowRegConfirmPassword(prev => !prev)}
                             className="absolute right-2 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                             tabIndex={-1}
-                            aria-label={showRegConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                            aria-label={showRegConfirmPassword ? (isEn ? "Hide password" : "Ẩn mật khẩu") : (isEn ? "Show password" : "Hiện mật khẩu")}
                           >
                             {showRegConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -1268,7 +1265,7 @@ export function Auth() {
                     {/* Password Requirements Guidance */}
                     <p className="text-[11px] text-slate-500 flex items-center gap-1 leading-tight">
                       <Info className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>Mật khẩu 8+ ký tự (gồm chữ hoa, thường, số và ký tự đặc biệt).</span>
+                      <span>{isEn ? 'Password 8+ chars (uppercase, lowercase, number, special char).' : 'Mật khẩu 8+ ký tự (gồm chữ hoa, thường, số và ký tự đặc biệt).'}</span>
                     </p>
 
                     <button 
@@ -1279,10 +1276,10 @@ export function Auth() {
                       {isLoading ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Đang xử lý đăng ký...</span>
+                          <span>{isEn ? 'Creating account...' : 'Đang xử lý đăng ký...'}</span>
                         </>
                       ) : (
-                        <span>Đăng ký</span>
+                        <span>{isEn ? 'Sign up' : 'Đăng ký'}</span>
                       )}
                     </button>
                   </form>
@@ -1291,7 +1288,7 @@ export function Auth() {
                   <div className="relative my-2 flex items-center">
                     <div className="flex-1 border-t border-slate-200" />
                     <span className="shrink-0 px-2.5 text-[11px] text-slate-500 font-medium">
-                      hoặc đăng ký bằng
+                      {isEn ? 'or sign up with' : 'hoặc đăng ký bằng'}
                     </span>
                     <div className="flex-1 border-t border-slate-200" />
                   </div>
@@ -1310,7 +1307,7 @@ export function Auth() {
 
                   <div className="pt-2 text-center">
                     <p className="text-xs text-slate-600">
-                      Đã có tài khoản DANASEA?
+                      {isEn ? 'Already have a DANASEA account?' : 'Đã có tài khoản DANASEA?'}
                       <button
                         type="button"
                         className="text-sky-700 hover:text-sky-800 font-bold hover:underline bg-transparent border-0 cursor-pointer ml-1"
@@ -1320,7 +1317,7 @@ export function Auth() {
                           setErrorMessage(null);
                         }}
                       >
-                        Đăng nhập ngay
+                        {isEn ? 'Sign in now' : 'Đăng nhập ngay'}
                       </button>
                     </p>
                   </div>
@@ -1334,9 +1331,9 @@ export function Auth() {
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center border border-emerald-200">
                       <MailCheck className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-bold text-slate-900">Kích hoạt tài khoản</h3>
+                    <h3 className="text-sm font-bold text-slate-900">{isEn ? 'Activate account' : 'Kích hoạt tài khoản'}</h3>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Mã xác thực OTP (6 chữ số) đã được gửi tới địa chỉ: <br />
+                      {isEn ? 'A 6-digit OTP verification code was sent to:' : 'Mã xác thực OTP (6 chữ số) đã được gửi tới địa chỉ:'} <br />
                       <span className="font-semibold text-slate-900">{regEmail}</span>
                     </p>
                   </div>
@@ -1344,7 +1341,7 @@ export function Auth() {
                   <form className="space-y-3" onSubmit={handleVerifyOtpSubmit}>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-slate-700 text-center block">
-                        Nhập mã xác thực 6 chữ số
+                        {isEn ? 'Enter 6-digit verification code' : 'Nhập mã xác thực 6 chữ số'}
                       </label>
                       <input 
                         value={otpCode}
@@ -1361,11 +1358,11 @@ export function Auth() {
 
                     {/* Resend OTP Action */}
                     <div className="flex items-center justify-between text-xs pt-0.5">
-                      <span className="text-slate-600">Chưa nhận được mã?</span>
+                      <span className="text-slate-600">{isEn ? "Didn't receive the code?" : 'Chưa nhận được mã?'}</span>
                       {otpCooldown > 0 ? (
                         <span className="font-medium text-slate-500 flex items-center gap-1 font-mono">
                           <Timer className="w-3.5 h-3.5" />
-                          Gửi lại sau ({otpCooldown}s)
+                          {isEn ? `Resend in (${otpCooldown}s)` : `Gửi lại sau (${otpCooldown}s)`}
                         </span>
                       ) : (
                         <button
@@ -1374,7 +1371,7 @@ export function Auth() {
                           onClick={handleResendOtp}
                           className="text-slate-900 font-bold hover:underline bg-transparent border-0 cursor-pointer disabled:opacity-50"
                         >
-                          Gửi lại mã OTP
+                          {isEn ? 'Resend OTP' : 'Gửi lại mã OTP'}
                         </button>
                       )}
                     </div>
@@ -1387,10 +1384,10 @@ export function Auth() {
                       {isLoading ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Đang xác nhận...</span>
+                          <span>{isEn ? 'Verifying...' : 'Đang xác nhận...'}</span>
                         </>
                       ) : (
-                        <span>Xác nhận</span>
+                        <span>{isEn ? 'Confirm' : 'Xác nhận'}</span>
                       )}
                     </button>
 
@@ -1409,7 +1406,7 @@ export function Auth() {
                         className="text-xs text-slate-500 hover:text-slate-900 transition-colors bg-transparent border-0 cursor-pointer flex items-center justify-center gap-1 mx-auto"
                       >
                         <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Đổi địa chỉ email khác</span>
+                        <span>{isEn ? 'Use another email address' : 'Đổi địa chỉ email khác'}</span>
                       </button>
                     </div>
                   </form>
@@ -1426,7 +1423,7 @@ export function Auth() {
                 <form className="space-y-3" onSubmit={handleForgotRequestSubmit}>
                   <div className="space-y-1.5">
                     <label className="text-[13px] font-semibold text-slate-700">
-                      Địa chỉ Email tài khoản
+                      {isEn ? 'Account email address' : 'Địa chỉ Email tài khoản'}
                     </label>
                     <div className="relative flex items-center">
                       <Mail className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
@@ -1452,10 +1449,10 @@ export function Auth() {
                       {isLoading ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Đang gửi mã...</span>
+                          <span>{isEn ? 'Sending code...' : 'Đang gửi mã...'}</span>
                         </>
                       ) : (
-                        <span>Gửi mã xác nhận</span>
+                        <span>{isEn ? 'Send verification code' : 'Gửi mã xác nhận'}</span>
                       )}
                     </button>
 
@@ -1471,7 +1468,7 @@ export function Auth() {
                         className="text-xs text-slate-500 hover:text-slate-900 transition-colors bg-transparent border-0 cursor-pointer inline-flex items-center gap-1.5 font-medium"
                       >
                         <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Quay lại đăng nhập</span>
+                        <span>{isEn ? 'Back to sign in' : 'Quay lại đăng nhập'}</span>
                       </button>
                     </div>
                   </div>
@@ -1483,7 +1480,7 @@ export function Auth() {
                 <form className="space-y-3" onSubmit={handleResetPasswordSubmit}>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-[11px] text-slate-500 font-medium">Mã xác thực gửi tới:</p>
+                      <p className="text-[11px] text-slate-500 font-medium">{isEn ? 'Verification code sent to:' : 'Mã xác thực gửi tới:'}</p>
                       <p className="text-xs font-semibold text-slate-900 truncate">{forgotEmail}</p>
                     </div>
                     <button
@@ -1496,13 +1493,13 @@ export function Auth() {
                       }}
                       className="text-[11px] font-semibold text-sky-700 hover:text-sky-800 hover:underline shrink-0 cursor-pointer bg-transparent border-0"
                     >
-                      Đổi email
+                      {isEn ? 'Change email' : 'Đổi email'}
                     </button>
                   </div>
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700 block">
-                      Mã OTP xác thực 6 chữ số
+                      {isEn ? '6-digit OTP code' : 'Mã OTP xác thực 6 chữ số'}
                     </label>
                     <input
                       value={forgotOtp}
@@ -1519,7 +1516,7 @@ export function Auth() {
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700 block">
-                      Mật khẩu mới
+                      {isEn ? 'New password' : 'Mật khẩu mới'}
                     </label>
                     <div className="relative flex items-center">
                       <Lock className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
@@ -1528,7 +1525,7 @@ export function Auth() {
                         onChange={e => setForgotNewPass(e.target.value)}
                         disabled={isLoading}
                         className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
-                        placeholder="Tối thiểu 8 ký tự"
+                        placeholder={isEn ? "Min 8 characters" : "Tối thiểu 8 ký tự"}
                         required
                         type={showForgotNewPass ? "text" : "password"}
                       />
@@ -1537,7 +1534,7 @@ export function Auth() {
                         onClick={() => setShowForgotNewPass(prev => !prev)}
                         className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                         tabIndex={-1}
-                        aria-label={showForgotNewPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showForgotNewPass ? (isEn ? "Hide password" : "Ẩn mật khẩu") : (isEn ? "Show password" : "Hiện mật khẩu")}
                       >
                         {showForgotNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -1546,7 +1543,7 @@ export function Auth() {
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700 block">
-                      Xác nhận mật khẩu mới
+                      {isEn ? 'Confirm new password' : 'Xác nhận mật khẩu mới'}
                     </label>
                     <div className="relative flex items-center">
                       <Lock className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
@@ -1555,7 +1552,7 @@ export function Auth() {
                         onChange={e => setForgotConfirmPass(e.target.value)}
                         disabled={isLoading}
                         className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 text-slate-900 text-sm outline-none border border-slate-200 focus:border-slate-400 focus:bg-white transition-colors placeholder:text-slate-500 disabled:opacity-60"
-                        placeholder="Nhập lại mật khẩu mới"
+                        placeholder={isEn ? "Re-enter new password" : "Nhập lại mật khẩu mới"}
                         required
                         type={showForgotConfirmPass ? "text" : "password"}
                       />
@@ -1564,7 +1561,7 @@ export function Auth() {
                         onClick={() => setShowForgotConfirmPass(prev => !prev)}
                         className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer focus:outline-none"
                         tabIndex={-1}
-                        aria-label={showForgotConfirmPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        aria-label={showForgotConfirmPass ? (isEn ? "Hide password" : "Ẩn mật khẩu") : (isEn ? "Show password" : "Hiện mật khẩu")}
                       >
                         {showForgotConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -1573,27 +1570,28 @@ export function Auth() {
 
                   <ul className="grid grid-cols-2 gap-1.5 py-1">
                     {[
-                      { label: '8+ ký tự', met: forgotHasMinLength },
-                      { label: '1 chữ hoa', met: forgotHasUppercase },
-                      { label: '1 chữ số', met: forgotHasNumber },
-                      { label: 'Ký tự đặc biệt', met: forgotHasSpecial },
+                      { label: isEn ? '8+ characters' : '8+ ký tự', met: forgotHasMinLength },
+                      { label: isEn ? '1 lowercase' : '1 chữ thường', met: forgotHasLowercase },
+                      { label: isEn ? '1 uppercase' : '1 chữ hoa', met: forgotHasUppercase },
+                      { label: isEn ? '1 number' : '1 chữ số', met: forgotHasNumber },
+                      { label: isEn ? 'Special char' : 'Ký tự đặc biệt', met: forgotHasSpecial },
                     ].map(({ label, met }) => (
                       <li key={label} className={`flex items-center gap-1.5 text-[11px] font-medium ${met ? 'text-emerald-700' : 'text-slate-700'}`}>
                         <span aria-hidden="true" className={`flex size-3.5 shrink-0 items-center justify-center rounded-full ${met ? 'bg-emerald-100' : 'bg-slate-100'}`}>
                           {met ? <Check className="size-2.5" /> : <Minus className="size-2.5" />}
                         </span>
-                        <span>{label}<span className="sr-only"> {met ? 'Đã đạt' : 'Chưa đạt'}</span></span>
+                        <span>{label}<span className="sr-only"> {met ? (isEn ? 'Met' : 'Đã đạt') : (isEn ? 'Not met' : 'Chưa đạt')}</span></span>
                       </li>
                     ))}
                   </ul>
 
                   {/* Resend OTP */}
                   <div className="flex items-center justify-between text-xs pt-0.5">
-                    <span className="text-slate-600">Chưa nhận được mã?</span>
+                    <span className="text-slate-600">{isEn ? "Didn't receive the code?" : 'Chưa nhận được mã?'}</span>
                     {forgotCooldown > 0 ? (
                       <span className="font-medium text-slate-500 flex items-center gap-1 font-mono">
                         <Timer className="w-3.5 h-3.5" />
-                        Gửi lại sau ({forgotCooldown}s)
+                        {isEn ? `Resend in (${forgotCooldown}s)` : `Gửi lại sau (${forgotCooldown}s)`}
                       </span>
                     ) : (
                       <button
@@ -1602,23 +1600,23 @@ export function Auth() {
                         onClick={handleForgotResendOtp}
                         className="text-slate-900 font-bold hover:underline bg-transparent border-0 cursor-pointer disabled:opacity-50"
                       >
-                        Gửi lại mã OTP
+                        {isEn ? 'Resend OTP' : 'Gửi lại mã OTP'}
                       </button>
                     )}
                   </div>
 
                   <button
                     type="submit"
-                    disabled={isLoading || forgotOtp.length !== 6 || forgotCriteriaCount < 4}
+                    disabled={isLoading || forgotOtp.length !== 6 || forgotCriteriaCount < 5}
                     className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200/60 disabled:shadow-none disabled:cursor-not-allowed mt-1"
                   >
                     {isLoading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang xác nhận...</span>
+                        <span>{isEn ? 'Confirming...' : 'Đang xác nhận...'}</span>
                       </>
                     ) : (
-                      <span>Đặt lại mật khẩu</span>
+                      <span>{isEn ? 'Reset password' : 'Đặt lại mật khẩu'}</span>
                     )}
                   </button>
 
@@ -1635,7 +1633,7 @@ export function Auth() {
                       className="text-xs text-slate-500 hover:text-slate-900 transition-colors bg-transparent border-0 cursor-pointer inline-flex items-center gap-1.5 font-medium"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Hủy và quay lại đăng nhập</span>
+                      <span>{isEn ? 'Cancel and return to sign in' : 'Hủy và quay lại đăng nhập'}</span>
                     </button>
                   </div>
                 </form>
@@ -1648,9 +1646,9 @@ export function Auth() {
                     <CheckCircle2 className="w-7 h-7" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-slate-900">Mật khẩu đã được cập nhật thành công</h3>
+                    <h3 className="text-sm font-bold text-slate-900">{isEn ? 'Password updated successfully' : 'Mật khẩu đã được cập nhật thành công'}</h3>
                     <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">
-                      Tài khoản của bạn đã được thiết lập mật khẩu mới. Bạn có thể đăng nhập ngay với mật khẩu vừa tạo.
+                      {isEn ? 'Your new password has been saved. You can sign in now.' : 'Tài khoản của bạn đã được thiết lập mật khẩu mới. Bạn có thể đăng nhập ngay với mật khẩu vừa tạo.'}
                     </p>
                   </div>
                   <button
@@ -1666,7 +1664,7 @@ export function Auth() {
                     className="w-full h-11 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
                     <LogIn className="w-4 h-4" />
-                    <span>Đăng nhập ngay</span>
+                    <span>{isEn ? 'Sign in now' : 'Đăng nhập ngay'}</span>
                   </button>
                 </div>
               )}
@@ -1679,10 +1677,10 @@ export function Auth() {
           <span>© 2026 DANASEA</span>
           <div className="flex items-center gap-4">
             <Link to="/terms" className="hover:text-slate-800 transition-colors">
-              Điều khoản
+              {isEn ? 'Terms' : 'Điều khoản'}
             </Link>
             <Link to="/privacy" className="hover:text-slate-800 transition-colors">
-              Bảo mật
+              {isEn ? 'Privacy' : 'Bảo mật'}
             </Link>
           </div>
         </footer>

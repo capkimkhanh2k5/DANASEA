@@ -2,6 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
 import { useCartStore, isCartItemExpired } from "../../../store/useCartStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import {
   ShoppingCart,
   Trash2,
@@ -21,11 +22,12 @@ export function Cart() {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
-  const { items, removeItem, removeExpiredItems, updateQuantity, getTotalPrice } = useCartStore();
+  const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
 
   const expiredItems = items.filter(isCartItemExpired);
   const hasExpiredItems = expiredItems.length > 0;
   const validItems = items.filter((item) => !isCartItemExpired(item));
+  const validTotalPrice = validItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
 
   const handleCheckout = () => {
     if (items.length > 0 && !hasExpiredItems) {
@@ -113,11 +115,11 @@ export function Cart() {
                 items.map((item) => {
                   const isExpired = isCartItemExpired(item);
                   const title = (isEn && item.serviceNameEn) ? item.serviceNameEn : (item.serviceName || (isEn ? 'Da Nang Ocean Experience' : 'Trải nghiệm biển Đà Nẵng'));
-                  const image = item.thumbnailUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800';
-                  const location = item.locationName || 'Đà Nẵng';
-                  const vendor = item.vendorName || 'DANASEA Official Partner';
-                  const dateStr = item.selectedDate || item.date || (isEn ? 'Today' : 'Hôm nay');
-                  const timeStr = item.timeSlot || (isEn ? 'Flexible slot' : 'Khung giờ linh hoạt');
+                  const image = item.thumbnailUrl || FALLBACK_CARD_IMAGE;
+                  const location = item.locationName || '';
+                  const vendor = item.vendorName || (isEn ? 'Partner' : 'Đối tác');
+                  const dateStr = item.selectedDate || item.date || '';
+                  const timeStr = item.timeSlot || (isEn ? 'Not specified' : 'Chưa cập nhật');
 
                   return (
                     <article 
@@ -205,7 +207,12 @@ export function Cart() {
                               <button
                                 type="button"
                                 onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                                disabled={isExpired}
+                                disabled={
+                                  isExpired ||
+                                  (typeof item.maxCapacity === 'number' &&
+                                    item.maxCapacity > 0 &&
+                                    item.quantity >= item.maxCapacity)
+                                }
                                 className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -253,10 +260,10 @@ export function Cart() {
                 <div className="flex flex-col gap-2.5 text-sm text-slate-600">
                   <div className="flex items-center justify-between">
                     <span>
-                      {isEn ? `Subtotal (${items.length} items)` : `Tạm tính (${items.length} trải nghiệm)`}
+                      {isEn ? `Subtotal (${validItems.length} valid items)` : `Tạm tính (${validItems.length} trải nghiệm hợp lệ)`}
                     </span>
                     <span className="font-semibold text-slate-900 tabular-nums">
-                      {getTotalPrice().toLocaleString('vi-VN')}₫
+                      {validTotalPrice.toLocaleString('vi-VN')}₫
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-emerald-700 font-medium">
@@ -276,7 +283,7 @@ export function Cart() {
                   </div>
                   <div className="text-right">
                     <p className="text-2xl text-slate-900 font-extrabold tabular-nums leading-none">
-                      {getTotalPrice().toLocaleString('vi-VN')}₫
+                      {validTotalPrice.toLocaleString('vi-VN')}₫
                     </p>
                   </div>
                 </div>

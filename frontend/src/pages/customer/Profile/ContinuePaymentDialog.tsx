@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { paymentProviderNames, paymentService } from "../../../services/paymentService";
+import { orderService } from "../../../services/orderService";
+import { useCartStore } from "../../../store/useCartStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import type { HttpRequestError } from "../../../types/http";
 import type { OrderPaymentStatusResponse, PaymentProviderType } from "../../../types/order";
@@ -57,9 +59,53 @@ export function ContinuePaymentDialog({ orderId, onClose }: { orderId: string; o
       if (!url || !/^https?:\/\//.test(url)) {
         throw new Error(isEn ? "Could not receive payment link." : "Không nhận được liên kết thanh toán.");
       }
+      useCartStore.getState().clearCart();
       window.location.assign(url);
     } catch (caught) {
-      const failure = caught as HttpRequestError;
+      const failure = caught as HttpRequestError & {
+        response?: {
+          status?: number;
+          data?: {
+            code?: string;
+            errorCode?: string;
+            message?: string;
+            missingWaivers?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
+          };
+        };
+      };
+      const code = failure.response?.data?.code || failure.response?.data?.errorCode;
+      const missingWaivers = failure.response?.data?.missingWaivers;
+      if (failure.response?.status === 409 && code === "WAIVER_ACCEPTANCE_REQUIRED") {
+        if (Array.isArray(missingWaivers) && missingWaivers.length > 0) {
+          try {
+            await Promise.all(
+              missingWaivers.map((mw) =>
+                orderService.acceptSubOrderWaiver(mw.subOrderId, {
+                  accepted: true,
+                  version: mw.waiverVersion ?? 1,
+                  language: mw.contentLanguage || (isEn ? "en" : "vi"),
+                })
+              )
+            );
+            setError(
+              isEn
+                ? "Safety waivers confirmed. Click Pay again to proceed."
+                : "Đã xác nhận cam kết an toàn. Bấm Thanh toán lại để tiếp tục."
+            );
+            setSubmitting(false);
+            return;
+          } catch {
+            // Fall through to helpful prompt
+          }
+        }
+        setError(
+          isEn
+            ? "Please accept the safety waiver in your order details before paying."
+            : "Vui lòng xác nhận cam kết an toàn trong chi tiết đơn hàng trước khi thanh toán."
+        );
+        setSubmitting(false);
+        return;
+      }
       setError(
         failure.response?.data?.message ||
           failure.message ||

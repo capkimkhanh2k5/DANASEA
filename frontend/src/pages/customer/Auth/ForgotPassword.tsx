@@ -78,14 +78,18 @@ export function ForgotPassword() {
     setErrorMsg("");
 
     try {
-      console.log("[ForgotPassword] Gửi yêu cầu đặt lại mật khẩu cho:", cleanEmail);
+      if (import.meta.env.DEV) {
+        console.log("[ForgotPassword] Submitting forgot-password request");
+      }
       await authService.forgotPassword(cleanEmail);
       // Theo Anti-Enumeration Defense của Backend, dù email tồn tại hay không đều trả về 200 OK
       setStep(2);
       setTimer(60); // 60s cooldown
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error("[ForgotPassword] Gửi yêu cầu thất bại:", err);
+      if (import.meta.env.DEV) {
+        console.error("[ForgotPassword] Request failed:", err);
+      }
       const status = err.response?.status;
       if (status === 429) {
         setErrorMsg(isEn ? "Too many requests. Please wait 1 minute before trying again." : "Bạn đã gửi yêu cầu quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.");
@@ -105,12 +109,16 @@ export function ForgotPassword() {
     setOtp(""); // Reset ô nhập OTP
 
     try {
-      console.log("[ForgotPassword] Yêu cầu gửi lại mã OTP cho:", email);
+      if (import.meta.env.DEV) {
+        console.log("[ForgotPassword] Resending OTP request");
+      }
       await authService.forgotPassword(email.trim());
       setTimer(60);
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error("[ForgotPassword] Gửi lại mã thất bại:", err);
+      if (import.meta.env.DEV) {
+        console.error("[ForgotPassword] Resend failed:", err);
+      }
       const status = err.response?.status;
       if (status === 429) {
         setErrorMsg(isEn ? "Please wait until the countdown ends before requesting a new code." : "Vui lòng đợi kết thúc thời gian chờ trước khi gửi lại mã.");
@@ -125,17 +133,18 @@ export function ForgotPassword() {
   // Password criteria checking according to backend regex:
   // ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
   const hasMinLength = newPass.length >= 8;
+  const hasLowercase = /[a-z]/.test(newPass);
   const hasUppercase = /[A-Z]/.test(newPass);
   const hasNumber = /[0-9]/.test(newPass);
   const hasSpecial = /[@$!%*?&]/.test(newPass);
 
-  const passedCriteria = [hasMinLength, hasUppercase, hasNumber, hasSpecial].filter(Boolean).length;
+  const passedCriteria = [hasMinLength, hasLowercase, hasUppercase, hasNumber, hasSpecial].filter(Boolean).length;
 
   const getStrengthLabel = () => {
     if (newPass.length === 0) return isEn ? "Not entered" : "Chưa nhập";
-    if (passedCriteria <= 1) return isEn ? "Very weak" : "Rất yếu";
-    if (passedCriteria === 2) return isEn ? "Medium" : "Trung bình";
-    if (passedCriteria === 3) return isEn ? "Fairly safe" : "Khá an toàn";
+    if (passedCriteria <= 2) return isEn ? "Very weak" : "Rất yếu";
+    if (passedCriteria === 3) return isEn ? "Medium" : "Trung bình";
+    if (passedCriteria === 4) return isEn ? "Fairly safe" : "Khá an toàn";
     return isEn ? "Very strong" : "Rất mạnh";
   };
 
@@ -150,8 +159,8 @@ export function ForgotPassword() {
       return;
     }
 
-    if (passedCriteria < 4) {
-      setErrorMsg(isEn ? "New password does not satisfy all 4 required security criteria." : "Mật khẩu mới chưa đáp ứng đầy đủ 4 tiêu chí an toàn bắt buộc.");
+    if (passedCriteria < 5) {
+      setErrorMsg(isEn ? "New password does not satisfy all 5 required security criteria." : "Mật khẩu mới chưa đáp ứng đầy đủ 5 tiêu chí an toàn bắt buộc.");
       return;
     }
 
@@ -163,18 +172,24 @@ export function ForgotPassword() {
     setIsSubmitting(true);
 
     try {
-      console.log("[ForgotPassword] Đang xác thực OTP & đặt lại mật khẩu cho:", email);
+      if (import.meta.env.DEV) {
+        console.log("[ForgotPassword] Verifying OTP & resetting password");
+      }
       await authService.resetPassword({
         email: email.trim(),
         otp: cleanOtp,
         newPassword: newPass,
       });
 
-      console.log("[ForgotPassword] Đặt lại mật khẩu thành công!");
+      if (import.meta.env.DEV) {
+        console.log("[ForgotPassword] Password reset succeeded");
+      }
       setStep(3); // Chuyển sang màn Thành công
     } catch (caught: unknown) {
       const err = caught as HttpRequestError;
-      console.error("[ForgotPassword] Đặt lại mật khẩu thất bại:", err);
+      if (import.meta.env.DEV) {
+        console.error("[ForgotPassword] Reset failed:", err);
+      }
       const status = err.response?.status;
       const code = err.response?.data?.code;
 
@@ -469,21 +484,26 @@ export function ForgotPassword() {
                       <span className="text-slate-500 font-medium">
                         {isEn ? "Password strength:" : "Độ mạnh mật khẩu:"}
                       </span>
-                      <span className={`font-bold ${passedCriteria === 4 ? "text-emerald-600" : passedCriteria >= 2 ? "text-amber-600" : "text-slate-600"}`}>
+                      <span className={`font-bold ${passedCriteria === 5 ? "text-emerald-600" : passedCriteria >= 3 ? "text-amber-600" : "text-slate-600"}`}>
                         {getStrengthLabel()}
                       </span>
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5 h-1.5 w-full">
+                    <div className="grid grid-cols-5 gap-1.5 h-1.5 w-full">
                       <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 1 ? "bg-amber-500" : "bg-slate-200"}`}></div>
                       <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 2 ? "bg-amber-500" : "bg-slate-200"}`}></div>
-                      <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 3 ? "bg-sky-500" : "bg-slate-200"}`}></div>
-                      <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 4 ? "bg-emerald-500" : "bg-slate-200"}`}></div>
+                      <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 3 ? "bg-amber-500" : "bg-slate-200"}`}></div>
+                      <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 4 ? "bg-sky-500" : "bg-slate-200"}`}></div>
+                      <div className={`h-full rounded-sm transition-all duration-300 ${passedCriteria >= 5 ? "bg-emerald-500" : "bg-slate-200"}`}></div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs pt-0.5">
                       <div className={`flex items-center gap-1.5 ${hasMinLength ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasMinLength ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
                         <span>{isEn ? "At least 8 characters" : "Tối thiểu 8 ký tự"}</span>
+                      </div>
+                      <div className={`flex items-center gap-1.5 ${hasLowercase ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
+                        {hasLowercase ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
+                        <span>{isEn ? "At least 1 lowercase (a-z)" : "Ít nhất 1 chữ thường (a-z)"}</span>
                       </div>
                       <div className={`flex items-center gap-1.5 ${hasUppercase ? "text-emerald-700 font-semibold" : "text-slate-500"}`}>
                         {hasUppercase ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}

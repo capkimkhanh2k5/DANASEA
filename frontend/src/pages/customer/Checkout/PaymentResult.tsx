@@ -245,8 +245,8 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
           } catch {
             // Keep confirmed payment details visible if order detail lookup transiently fails.
           }
-        } else if (detail.status === "PENDING" && attempt < 4) {
-          timer = setTimeout(() => void verify(attempt + 1), 2_000);
+        } else if (detail.status === "PENDING" && attempt < 10) {
+          timer = setTimeout(() => void verify(attempt + 1), 2_500);
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -358,12 +358,10 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
   const summaryItems = receipt?.items?.length
     ? receipt.items.map((item) => ({
         id: item.subOrderId,
-        name: (isEn && item.serviceNameEn ? item.serviceNameEn : item.serviceName) || (isEn ? "Marine experience" : "Dịch vụ trải nghiệm biển"),
+        name: item.serviceName || verified?.serviceNames?.[item.serviceId || ""] || (isEn ? "Marine experience" : "Dịch vụ trải nghiệm biển"),
         quantity: item.quantity,
-        amount: Number(item.finalAmount ?? item.subtotalAmount ?? 0),
-        meta: [item.departureTime ? formatDateTime(item.departureTime, isEn) : null, item.locationName]
-          .filter(Boolean)
-          .join(" · "),
+        amount: Number(item.finalAmount ?? item.subtotal ?? 0),
+        meta: "",
       }))
     : orderSubItems.map((item) => ({
         id: item.id || item.subOrderId || item.serviceId,

@@ -38,6 +38,20 @@ export function ChangePassword() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const isStrong =
+      newPassword.length >= 8 &&
+      /[a-z]/.test(newPassword) &&
+      /[A-Z]/.test(newPassword) &&
+      /[0-9]/.test(newPassword) &&
+      /[^A-Za-z0-9]/.test(newPassword);
+    if (!isStrong) {
+      toast.error(
+        isEn
+          ? "New password must be at least 8 characters and include uppercase, lowercase, number, and special character."
+          : "Mật khẩu mới cần tối thiểu 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt."
+      );
+      return;
+    }
     if (newPassword !== confirmPassword) {
       toast.error(isEn ? "New passwords do not match!" : "Mật khẩu xác nhận không khớp!");
       return;

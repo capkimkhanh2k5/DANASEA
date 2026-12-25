@@ -60,22 +60,7 @@ export function CategoryExperienceCarousel({
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
   const [hoveredCardId, setHoveredCardId] = useState<string | number | null>(null);
-  const [isRevealed, setIsRevealed] = useState(true);
   const sectionRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsRevealed(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.1 }
-    );
-    if (sectionRef.current) observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
 
   const onSelect = useCallback(() => {
     if (!emblaApi) return;
@@ -189,7 +174,7 @@ export function CategoryExperienceCarousel({
                     onMouseEnter={() => setHoveredCardId(item.id)}
                     onMouseLeave={() => setHoveredCardId(null)}
                     style={{
-                      transitionDelay: isRevealed ? `${idx * 60}ms` : '0ms',
+                      transitionDelay: `${idx * 60}ms`,
                     }}
                     className={`group flex-1 flex flex-col bg-white rounded-2xl p-3 border transition-all duration-300 ease-out cursor-pointer ${
                       isThisHovered
@@ -255,11 +240,21 @@ export function CategoryExperienceCarousel({
                       <div>
                         {/* Category & Duration */}
                         <div className="flex items-center gap-1.5 text-[13px] text-slate-500 mb-1.5 min-w-0">
-                          <span className="font-semibold text-cyan-700 whitespace-nowrap shrink-0">{category}</span>
-                          <span className="shrink-0 text-slate-300">•</span>
-                          <span className="whitespace-nowrap shrink-0 font-medium text-slate-600">{duration}</span>
-                          <span className="shrink-0 text-slate-300">•</span>
-                          <span className="truncate min-w-0 flex-1">{item.location}</span>
+                          {category && (
+                            <span className="font-semibold text-cyan-700 whitespace-nowrap shrink-0">{category}</span>
+                          )}
+                          {category && duration && (
+                            <span className="shrink-0 text-slate-300">•</span>
+                          )}
+                          {duration && (
+                            <span className="whitespace-nowrap shrink-0 font-medium text-slate-600">{duration}</span>
+                          )}
+                          {(category || duration) && item.location && (
+                            <span className="shrink-0 text-slate-300">•</span>
+                          )}
+                          {item.location && (
+                            <span className="truncate min-w-0 flex-1">{item.location}</span>
+                          )}
                         </div>
 
                         {/* Title */}
