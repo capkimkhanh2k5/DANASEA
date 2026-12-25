@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../auth/presentation/account_access.dart';
@@ -1435,20 +1436,20 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    srv.imageUrls.isNotEmpty
-                        ? srv.imageUrls.first
-                        : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      color: AppColors.surfaceContainerHigh,
-                      child: const Icon(
-                        Icons.waves,
-                        color: AppColors.secondary,
+                  if (srv.imageUrls.isEmpty || srv.imageUrls.first.trim().isEmpty)
+                    const MissingServiceImage()
+                  else
+                    Image.network(
+                      srv.imageUrls.first,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: AppColors.surfaceContainerHigh,
+                        child: const Icon(
+                          Icons.waves,
+                          color: AppColors.secondary,
+                        ),
                       ),
-                    ),
-                  ),
-                  // Vendor Badge: hide when none, emerald for verified, amber for topRated
+                    ),                  // Vendor Badge: hide when none, emerald for verified, amber for topRated
                   if (srv.vendorBadge != VendorBadgeTier.none)
                     Positioned(
                       top: 10,

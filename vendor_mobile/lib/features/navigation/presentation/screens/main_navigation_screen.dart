@@ -79,9 +79,28 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       body: Stack(
         children: [
           // Screen content occupies full viewport
-          IndexedStack(
-            index: _currentIndex,
-            children: _buildScreens(),
+          Column(
+            children: [
+              if (_db.staleSources.isNotEmpty)
+                SafeArea(
+                  bottom: false,
+                  child: ListTile(
+                    dense: true,
+                    title: const Text('Dữ liệu chưa cập nhật'),
+                    subtitle: Text(_db.staleSources.join(', ')),
+                    trailing: TextButton(
+                      onPressed: _db.isSyncing ? null : _db.syncWithApi,
+                      child: const Text('Thử lại'),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: IndexedStack(
+                  index: _currentIndex,
+                  children: _buildScreens(),
+                ),
+              ),
+            ],
           ),
 
           // Floating Frosted Glass Capsule Bar

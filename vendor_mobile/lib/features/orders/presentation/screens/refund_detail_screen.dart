@@ -42,10 +42,10 @@ class RefundDetailScreen extends StatelessWidget {
 
     final subOrder = this.subOrder ?? db.subOrders.where((o) => o.id == refund.subOrderId).firstOrNull;
     final processedAt = refund.processedAt?.toLocal();
-    final double originalTotal = subOrder?.totalPrice ?? refund.originalSubtotal;
+    final originalTotal = subOrder?.totalPrice ?? refund.originalSubtotal;
     final double refundAmount = refund.amount;
-    final double vendorRetained = (originalTotal - refundAmount).clamp(0.0, double.infinity);
-    final String refundPercent = (refund.percentage * 100).toStringAsFixed(0);
+    final rate = refund.refundPercentage;
+    final rateText = rate == null ? '' : ' (${rate.toStringAsFixed(rate % 1 == 0 ? 0 : 2)}%)';
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -176,7 +176,8 @@ class RefundDetailScreen extends StatelessWidget {
                         const SizedBox(height: 12),
                         LocalizedText(subOrder.serviceName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
                         const SizedBox(height: 2),
-                        LocalizedText('Nhà cung cấp: nhà cung cấp', style: const TextStyle(fontSize: 11, color: AppColors.tertiary)),
+                        if (db.currentVendor.businessName.isNotEmpty)
+                          LocalizedText('Nhà cung cấp: ${db.currentVendor.businessName}', style: const TextStyle(fontSize: 11, color: AppColors.tertiary)),
                         const SizedBox(height: 12),
                         Row(
                           children: [
@@ -262,7 +263,7 @@ class RefundDetailScreen extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(12)),
                           child: LocalizedText(
-                            'Hoàn ${(refund.percentage * 100).toStringAsFixed(0)}%',
+                            'Hoàn tiền$rateText',
                             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
                           ),
                         ),
@@ -429,7 +430,7 @@ class RefundDetailScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    _buildReconciliationRow(
+                    if (originalTotal != null) _buildReconciliationRow(
                       label: 'Tổng giá trị đơn ban đầu',
                       value: '+ ${_formatVnd(originalTotal)}',
                       valueColor: AppColors.onSurface,
@@ -437,20 +438,10 @@ class RefundDetailScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     _buildReconciliationRow(
-                      label: 'Số tiền hoàn trả khách ($refundPercent%)',
+                      label: 'Số tiền hoàn trả khách$rateText',
                       value: '- ${_formatVnd(refundAmount)}',
                       valueColor: const Color(0xFFDC2626),
                       isBold: false,
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
-                    ),
-                    _buildReconciliationRow(
-                      label: 'Phần doanh thu đối tác giữ lại',
-                      value: '= ${_formatVnd(vendorRetained)}',
-                      valueColor: const Color(0xFF059669),
-                      isBold: true,
                     ),
                   ],
                 ),

@@ -147,7 +147,6 @@ abstract class IVendorVoucherRepository {
   Future<DiscountCodeModel> createVoucher(DiscountCodeModel voucher);
   Future<DiscountCodeModel> updateVoucher(DiscountCodeModel voucher);
   Future<DiscountCodeModel> toggleVoucherActive(String voucherId, bool isActive);
-  Future<List<DiscountRedemptionModel>> getRedemptionsForVoucher(String voucherId);
 }
 
 abstract class IVendorSettlementRepository {

@@ -56,19 +56,9 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
           subOrderServiceNames: names,
         );
       } else {
-        final page = await _repository.list(page: 0, size: 20);
-        final allLists = await Future.wait(
-          page.content.map((order) {
-            final names = <String, String>{
-              for (final sub in order.subOrders) sub.id: sub.serviceName,
-            };
-            return _repository.refunds(
-              order.id,
-              subOrderServiceNames: names,
-            );
-          }),
+        loaded = await _repository.refundHistory(
+          cancelled: () => !mounted || generation != _generation,
         );
-        loaded = allLists.expand((e) => e).toList();
       }
       if (!mounted || generation != _generation) return;
       setState(() => _refunds = loaded);
@@ -188,7 +178,7 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                           ),
                           const SizedBox(height: 4),
                           LocalizedText(
-                            '${refunds.length} dịch vụ',
+                            _loading || _error != null ? '—' : '${refunds.length} dịch vụ',
                             style: AppTypography.headlineSm(
                               color: AppColors.onSurface,
                             ),
@@ -218,7 +208,7 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                           ),
                           const SizedBox(height: 4),
                           LocalizedText(
-                            _formatPrice(totalAmount),
+                            _loading || _error != null ? '—' : _formatPrice(totalAmount),
                             style: AppTypography.headlineSm(
                               color: AppColors.primary,
                             ),
@@ -436,7 +426,9 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: LocalizedText(
-                    'Tỷ lệ: ${ref.refundPercentage.toInt()}%',
+                    ref.refundPercentage == null
+                        ? 'Tỷ lệ: —'
+                        : 'Tỷ lệ: ${ref.refundPercentage!.toInt()}%',
                     style: AppTypography.labelSm(
                       color: AppColors.secondary,
                       fontWeight: FontWeight.w700,

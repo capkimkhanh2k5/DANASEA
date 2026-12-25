@@ -9,14 +9,16 @@ import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 
 class VoucherManagementScreen extends StatefulWidget {
-  const VoucherManagementScreen({super.key});
+  const VoucherManagementScreen({super.key, this.repository});
+
+  final VendorVoucherRepository? repository;
 
   @override
   State<VoucherManagementScreen> createState() => _VoucherManagementScreenState();
 }
 
 class _VoucherManagementScreenState extends State<VoucherManagementScreen> with SingleTickerProviderStateMixin {
-  final VendorVoucherRepository _voucherRepo = VendorVoucherRepository();
+  late final _voucherRepo = widget.repository ?? VendorVoucherRepository();
   final VendorStore _db = VendorStore.instance;
 
   late TabController _tabController;
@@ -29,12 +31,27 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
   DateTime _validFrom = DateTime.now();
   DateTime _validTo = DateTime.now().add(const Duration(days: 30));
   bool _isCreating = false;
+  bool _loading = true;
+  bool _failed = false;
+
+  Future<void> _refresh() async {
+    setState(() => _loading = true);
+    try {
+      await _voucherRepo.getVouchers();
+      if (mounted) setState(() => _failed = false);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _db.addListener(_onDbChanged);
+    _refresh();
   }
 
   @override
@@ -253,7 +270,6 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
   @override
   Widget build(BuildContext context) {
     final vouchers = _db.vouchers;
-    final redemptions = _db.redemptions;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -380,7 +396,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                       const SizedBox(width: 4),
                       Flexible(
                         child: LocalizedText(
-                          'Danh sách (${vouchers.length})',
+                          _loading || _failed ? 'Danh sách' : 'Danh sách (${vouchers.length})',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -412,8 +428,20 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
             child: TabBarView(
               controller: _tabController,
               children: [
-                // Tab 1: Voucher List + Redemptions
-                _buildVoucherListTab(vouchers, redemptions),
+                // Tab 1: Voucher List
+                if (_loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (_failed || _db.staleSources.contains('Mã giảm giá'))
+                  Center(child: TextButton.icon(
+                    onPressed: _refresh,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Không tải được mã giảm giá. Thử lại'),
+                  ))
+                else
+                  RefreshIndicator(
+                    onRefresh: _refresh,
+                    child: _buildVoucherListTab(vouchers),
+                  ),
 
                 // Tab 2: Create Voucher Form
                 _buildCreateVoucherTab(),
@@ -425,8 +453,9 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
     );
   }
 
-  Widget _buildVoucherListTab(List<DiscountCodeModel> vouchers, List<DiscountRedemptionModel> redemptions) {
+  Widget _buildVoucherListTab(List<DiscountCodeModel> vouchers) {
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -647,75 +676,6 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
               );
             },
           ),
-          const SizedBox(height: 24),
-
-          // Redemptions Table Section
-          LocalizedText(
-            'Lịch sử áp dụng theo mã đơn tổng',
-            style: AppTypography.headlineSm.copyWith(color: AppColors.onSurface),
-          ),
-          const SizedBox(height: 4),
-          LocalizedText(
-            'Theo dõi khách đã dùng mã trong các đơn booking',
-            style: AppTypography.bodySm.copyWith(color: AppColors.tertiary),
-          ),
-          const SizedBox(height: 12),
-
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(AppShapes.rLg),
-              boxShadow: const [
-                BoxShadow(color: Color(0x08000000), blurRadius: 6, offset: Offset(0, 2)),
-              ],
-            ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: redemptions.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.surfaceContainerHigh),
-              itemBuilder: (context, idx) {
-                final r = redemptions[idx];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              LocalizedText(
-                                'Đơn #${r.masterOrderId}',
-                                style: AppTypography.labelLg.copyWith(
-                                  color: AppColors.onSurface,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              LocalizedText(
-                                'Mã: ${r.discountCodeText}',
-                                style: AppTypography.labelSm.copyWith(color: AppColors.secondary),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        LocalizedText(
-                          '-${r.amountDeducted.toInt()} đ',
-                          style: AppTypography.headlineSm.copyWith(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 40),
         ],
       ),
     );

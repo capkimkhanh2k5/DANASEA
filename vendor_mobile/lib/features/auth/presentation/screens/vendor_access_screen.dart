@@ -7,7 +7,8 @@ import '../../../profile/presentation/screens/vendor_documents_screen.dart';
 import 'login_register_screen.dart';
 
 class VendorAccessScreen extends StatefulWidget {
-  const VendorAccessScreen({super.key});
+  const VendorAccessScreen({super.key, this.session});
+  final AuthSession? session;
   @override
   State<VendorAccessScreen> createState() => _VendorAccessScreenState();
 }
@@ -26,7 +27,10 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
   };
   Map<String, dynamic>? profile;
   bool busy = true;
-  bool missing = false;
+  AuthSession get session => widget.session ?? AuthSession.instance;
+  bool showForm = false;
+  String? applicationStatus;
+  String? rejectionReason;
   String? error;
   @override
   void initState() {
@@ -48,18 +52,57 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
       error = null;
     });
     try {
-      profile = await AuthSession.instance.request('/api/vendor/profile');
-      missing = false;
-      if (profile?['verificationStatus'] == 'APPROVED' && mounted) {
+      profile = null;
+      showForm = false;
+      applicationStatus = null;
+      rejectionReason = null;
+      final user = await session.request('/api/users/me');
+      if (!mounted) return;
+      if (user['role'] == 'CUSTOMER') {
+        Map<String, dynamic>? application;
+        try {
+          application = await session.request('/api/partner-applications/my');
+        } on AuthFailure catch (e) {
+          if (e.status != 404) rethrow;
+        }
+        if (!mounted) return;
+        applicationStatus = application?['status'] as String?;
+        if (application != null &&
+            !const [
+              'PENDING',
+              'REJECTED',
+              'APPROVED',
+            ].contains(applicationStatus)) {
+          throw AuthFailure('Không xác định được trạng thái đơn đăng ký.');
+        }
+        showForm = application == null || applicationStatus == 'REJECTED';
+        rejectionReason = application?['rejectionReason'] as String?;
+        if (applicationStatus == 'REJECTED') {
+          for (final field in controllers.entries) {
+            field.value.text = application?[field.key]?.toString() ?? '';
+          }
+        }
+        return;
+      }
+      if (user['role'] != 'VENDOR') {
+        throw AuthFailure(
+          'Tài khoản không có quyền truy cập ứng dụng đối tác.',
+        );
+      }
+      final vendor = await session.request('/api/vendor/profile');
+      if (!mounted) return;
+      if (!const [
+        'APPROVED',
+        'PENDING',
+        'REJECTED',
+      ].contains(vendor['verificationStatus'])) {
+        throw AuthFailure('Không xác định được trạng thái hồ sơ đối tác.');
+      }
+      profile = vendor;
+      if (vendor['verificationStatus'] == 'APPROVED') {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
         );
-      }
-    } on AuthFailure catch (e) {
-      if (e.status == 404) {
-        missing = true;
-      } else {
-        error = e.message;
       }
     } catch (e) {
       error = e.toString();
@@ -69,7 +112,10 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
   }
 
   Future<void> submit() async {
-    if (controllers.values.any((c) => c.text.trim().isEmpty)) {
+    if (busy) return;
+    final vendorRetry = profile?['verificationStatus'] == 'REJECTED';
+    if (!vendorRetry && !showForm) return;
+    if (!vendorRetry && controllers.values.any((c) => c.text.trim().isEmpty)) {
       setState(() => error = 'Vui lòng nhập đầy đủ thông tin.');
       return;
     }
@@ -78,11 +124,25 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
       error = null;
     });
     try {
-      await AuthSession.instance.request(
-        '/api/vendor/profile',
-        method: 'POST',
-        data: {for (final e in controllers.entries) e.key: e.value.text.trim()},
-      );
+      final saved = vendorRetry
+          ? await session.request(
+              '/api/vendor/profile/resubmit',
+              method: 'POST',
+            )
+          : await session.request(
+              applicationStatus == 'REJECTED'
+                  ? '/api/partner-applications/resubmit'
+                  : '/api/partner-applications',
+              method: 'POST',
+              data: {
+                for (final e in controllers.entries) e.key: e.value.text.trim(),
+              },
+              retry: false,
+            );
+      if (!mounted) return;
+      if (saved[vendorRetry ? 'verificationStatus' : 'status'] != 'PENDING') {
+        throw AuthFailure('Máy chủ chưa xác nhận đã nhận hồ sơ.');
+      }
       await load();
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -99,7 +159,18 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
       children: [
         if (busy) const LinearProgressIndicator(),
         if (error != null) LocalizedText(error!),
-        if (missing) ...[
+        if (applicationStatus == 'PENDING')
+          const LocalizedText('Đơn đăng ký đối tác đang chờ duyệt.'),
+        if (applicationStatus == 'APPROVED')
+          const LocalizedText(
+            'Đã duyệt đơn. Vui lòng đăng nhập lại để cập nhật quyền.',
+          ),
+        if (showForm) ...[
+          if (applicationStatus == 'REJECTED')
+            Text(
+              rejectionReason ??
+                  'Đơn bị từ chối. Vui lòng kiểm tra và gửi lại.',
+            ),
           const LocalizedText('Hoàn thiện hồ sơ doanh nghiệp'),
           for (final e in fields.entries)
             Padding(
@@ -145,7 +216,11 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2)),
+                  BoxShadow(
+                    color: Color(0x08000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
                 ],
               ),
               child: Column(
@@ -162,7 +237,11 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                               color: const Color(0xFFFFFBEB),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.hourglass_top_rounded, color: Color(0xFFD97706), size: 20),
+                            child: const Icon(
+                              Icons.hourglass_top_rounded,
+                              color: Color(0xFFD97706),
+                              size: 20,
+                            ),
                           ),
                           const SizedBox(width: 10),
                           const Column(
@@ -170,25 +249,39 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                             children: [
                               Text(
                                 'Hồ sơ đang chờ duyệt',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.navyAnchor),
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.navyAnchor,
+                                ),
                               ),
                               Text(
                                 'Dự kiến phản hồi: 24h - 48h làm việc',
-                                style: TextStyle(fontSize: 11, color: AppColors.tertiary),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.tertiary,
+                                ),
                               ),
                             ],
                           ),
                         ],
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFEF3C7),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Text(
                           'PENDING',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFFD97706),
+                          ),
                         ),
                       ),
                     ],
@@ -199,7 +292,11 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                   ),
                   const Text(
                     'Tiến trình thẩm định của Ban Quản Trị',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.navyAnchor),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.navyAnchor,
+                    ),
                   ),
                   const SizedBox(height: 14),
 
@@ -215,7 +312,8 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                   _buildTimelineItem(
                     step: '2',
                     title: 'Ban Quản Trị thẩm định pháp lý',
-                    desc: 'Đang rà soát GPKD, an toàn hàng hải & tài khoản ngân hàng',
+                    desc:
+                        'Đang rà soát GPKD, an toàn hàng hải & tài khoản ngân hàng',
                     isDone: false,
                     isCurrent: true,
                     isLast: false,
@@ -223,7 +321,8 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                   _buildTimelineItem(
                     step: '3',
                     title: 'Kích hoạt tài khoản chính thức',
-                    desc: 'Mở bán tour, thiết lập lịch chạy và kích hoạt cổng thanh toán',
+                    desc:
+                        'Mở bán tour, thiết lập lịch chạy và kích hoạt cổng thanh toán',
                     isDone: false,
                     isCurrent: false,
                     isLast: true,
@@ -232,32 +331,40 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
               ),
             ),
             const SizedBox(height: 14),
-
-            // Button to Supplement Legal Documents
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const VendorDocumentsScreen()),
-                  );
-                },
-                icon: const Icon(Icons.file_copy_outlined, size: 18),
-                label: const Text(
-                  'Bổ sung Giấy phép pháp lý & An toàn biển',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.secondary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ],
+          if (profile!['verificationStatus'] == 'REJECTED')
+            FilledButton(
+              onPressed: busy ? null : submit,
+              child: const LocalizedText('Nộp lại hồ sơ'),
+            ),
+          // Button to Supplement Legal Documents
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const VendorDocumentsScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.file_copy_outlined, size: 18),
+              label: const Text(
+                'Bổ sung Giấy phép pháp lý & An toàn biển',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.secondary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-          ],
+          ),
+          const SizedBox(height: 8),
         ],
         TextButton(
           onPressed: busy ? null : load,
@@ -268,7 +375,7 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
               ? null
               : () async {
                   try {
-                    await AuthSession.instance.logout();
+                    await session.logout();
                   } catch (_) {}
                   if (context.mounted)
                     Navigator.of(context).pushAndRemoveUntil(
@@ -295,7 +402,9 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
     final Color circleBg = isDone
         ? const Color(0xFF10B981)
         : (isCurrent ? const Color(0xFFD97706) : const Color(0xFFE2E8F0));
-    final Color iconColor = (isDone || isCurrent) ? Colors.white : const Color(0xFF94A3B8);
+    final Color iconColor = (isDone || isCurrent)
+        ? Colors.white
+        : const Color(0xFF94A3B8);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -314,14 +423,20 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                   ? const Icon(Icons.check, size: 14, color: Colors.white)
                   : Text(
                       step,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: iconColor),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: iconColor,
+                      ),
                     ),
             ),
             if (!isLast)
               Container(
                 width: 2,
                 height: 38,
-                color: isDone ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
+                color: isDone
+                    ? const Color(0xFF10B981)
+                    : const Color(0xFFE2E8F0),
               ),
           ],
         ),
@@ -334,8 +449,12 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                 title,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: (isDone || isCurrent) ? FontWeight.bold : FontWeight.w500,
-                  color: isCurrent ? const Color(0xFFD97706) : AppColors.onSurface,
+                  fontWeight: (isDone || isCurrent)
+                      ? FontWeight.bold
+                      : FontWeight.w500,
+                  color: isCurrent
+                      ? const Color(0xFFD97706)
+                      : AppColors.onSurface,
                 ),
               ),
               const SizedBox(height: 2),
