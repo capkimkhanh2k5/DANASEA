@@ -55,10 +55,6 @@ export const refreshClient = axios.create({
   timeout: 15000,
 });
 
-function isMockToken(token: string | null | undefined) {
-  return Boolean(token?.startsWith('mock_jwt_token_'));
-}
-
 /** Token persisted by another tab (shared localStorage), if any. */
 function readPersistedToken(): string | null {
   try {
@@ -163,7 +159,6 @@ apiClient.interceptors.request.use(
     if (
       authState.isAuthenticated &&
       authState.accessToken &&
-      !isMockToken(authState.accessToken) &&
       !config.url?.includes('/auth/') &&
       getTokenExpiryMs(authState.accessToken) !== null &&
       !isTokenFresh(authState.accessToken, TOKEN_REFRESH_SKEW_MS)
@@ -177,7 +172,7 @@ apiClient.interceptors.request.use(
 
     const token = useAuthStore.getState().accessToken;
 
-    if (token && !isMockToken(token) && config.headers) {
+    if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
       config._sentToken = token;
     }
@@ -341,8 +336,7 @@ apiClient.interceptors.response.use(
       !url.includes('/auth/') &&
       !isPasswordMismatch401(url, error.response?.data) &&
       Boolean(currentToken) &&
-      authState.isAuthenticated &&
-      !isMockToken(currentToken);
+      authState.isAuthenticated;
 
     // Handle token expiration: silently refresh once, replay the request, only then give up.
     if (canHandle401 && !config._retry) {

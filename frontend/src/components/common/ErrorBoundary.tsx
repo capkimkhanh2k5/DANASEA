@@ -1,5 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { RotateCcw, AlertTriangle } from 'lucide-react';
+import { useLanguageStore } from '../../store/useLanguageStore';
 
 interface Props {
   children: ReactNode;
@@ -8,6 +9,15 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+}
+
+function isChunkLoadError(error: Error | null): boolean {
+  if (!error) return false;
+  return (
+    error.message?.includes('Failed to fetch dynamically imported module') ||
+    error.message?.includes('Importing a module script failed') ||
+    error.name === 'ChunkLoadError'
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -21,15 +31,11 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[DANASEA ErrorBoundary] Caught render error:', error, errorInfo);
+    if (import.meta.env.DEV) {
+      console.error('[DANASEA ErrorBoundary] Caught render error:', error, errorInfo);
+    }
 
-    // Auto-reload on Vite dynamic import chunk load failures caused by builds/restarts
-    const isChunkError =
-      error.message?.includes('Failed to fetch dynamically imported module') ||
-      error.message?.includes('Importing a module script failed') ||
-      error.name === 'ChunkLoadError';
-
-    if (isChunkError && !sessionStorage.getItem('danasea_chunk_reload_retry')) {
+    if (isChunkLoadError(error) && !sessionStorage.getItem('danasea_chunk_reload_retry')) {
       sessionStorage.setItem('danasea_chunk_reload_retry', '1');
       window.location.reload();
     }
@@ -42,6 +48,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
+      const isEn = useLanguageStore.getState().language === 'en';
+      const chunkError = isChunkLoadError(this.state.error);
       return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6 select-none">
           <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200/90 p-6 shadow-md text-center">
@@ -49,10 +57,22 @@ export class ErrorBoundary extends Component<Props, State> {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h2 className="text-base font-semibold text-slate-900 mb-1.5">
-              Đã làm mới dữ liệu hệ thống
+              {chunkError
+                ? isEn
+                  ? 'A new version is available'
+                  : 'Có phiên bản mới của hệ thống'
+                : isEn
+                  ? 'Something went wrong'
+                  : 'Đã xảy ra lỗi hiển thị'}
             </h2>
             <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-              Phiên bản giao diện hoặc tài nguyên vừa được cập nhật. Vui lòng tải lại trang để tải phiên bản mới nhất.
+              {chunkError
+                ? isEn
+                  ? 'Please reload the page to load the latest application assets.'
+                  : 'Vui lòng tải lại trang để cập nhật tài nguyên mới nhất.'
+                : isEn
+                  ? 'An unexpected error interrupted this screen. Reload the page to try again.'
+                  : 'Một lỗi không mong muốn đã xảy ra trên màn hình này. Vui lòng tải lại trang.'}
             </p>
             <button
               type="button"
@@ -60,7 +80,7 @@ export class ErrorBoundary extends Component<Props, State> {
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors duration-150 cursor-pointer shadow-sm w-full"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Tải lại trang</span>
+              <span>{isEn ? 'Reload page' : 'Tải lại trang'}</span>
             </button>
           </div>
         </div>

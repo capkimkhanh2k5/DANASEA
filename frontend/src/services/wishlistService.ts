@@ -7,13 +7,8 @@ export const wishlistService = {
    * GET /api/wishlists
    */
   async getWishlists(): Promise<WishlistItemDto[]> {
-    try {
-      const response = await apiClient.get<WishlistItemDto[]>('/wishlists');
-      return response.data || [];
-    } catch (err) {
-      console.warn('[wishlistService] Không thể tải wishlist từ server:', err);
-      return [];
-    }
+    const response = await apiClient.get<WishlistItemDto[]>('/wishlists');
+    return response.data || [];
   },
 
   /**

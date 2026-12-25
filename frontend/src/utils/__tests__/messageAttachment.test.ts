@@ -32,7 +32,7 @@ describe('messageAttachment parser & URL resolver', () => {
     assert.equal(attachment.id, SAMPLE_ORDER_UUID);
     assert.equal(attachment.code, '#ORD-00010042');
     assert.equal(text, 'Kiểm tra trạng thái giúp mình');
-    assert.equal(resolveAttachmentDetailUrl(attachment), '/profile/orders');
+    assert.equal(resolveAttachmentDetailUrl(attachment), `/profile/orders?orderId=${SAMPLE_ORDER_UUID}`);
   });
 
   it('never emits a broken /tour/SRV-... link for legacy non-UUID display codes', () => {

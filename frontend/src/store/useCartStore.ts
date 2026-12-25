@@ -14,6 +14,7 @@ export interface CartItem {
   participantsCount?: number;
   pricingUnit?: string;
   maxPaxPerPackage?: number;
+  maxCapacity?: number;
   unitPrice: number;
   // Denormalized data for UI display
   serviceName: string;
@@ -63,8 +64,12 @@ export function isCartItemExpired(item: { date?: string; selectedDate?: string; 
     }
   }
 
-  const slotStart = new Date(year, month, day, hour, minute, 0, 0);
-  return slotStart.getTime() <= Date.now();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const slotStartMs = Date.parse(
+    `${year}-${pad(month + 1)}-${pad(day)}T${pad(hour)}:${pad(minute)}:00+07:00`
+  );
+  if (Number.isNaN(slotStartMs)) return false;
+  return slotStartMs <= Date.now();
 }
 
 interface CartState {
@@ -122,16 +127,28 @@ export const useCartStore = create<CartState>()(
         );
         
         if (existingItem) {
+          const cap =
+            typeof (itemData.maxCapacity ?? existingItem.maxCapacity) === 'number' &&
+            (itemData.maxCapacity ?? existingItem.maxCapacity)! > 0
+              ? (itemData.maxCapacity ?? existingItem.maxCapacity)!
+              : Infinity;
+          const nextQty = Math.min(cap, existingItem.quantity + itemData.quantity);
           return {
             items: state.items.map((item) =>
               item.id === existingItem.id
                 ? {
                     ...item,
-                    quantity: item.quantity + itemData.quantity,
-                    participantsCount:
-                      itemData.participantsCount !== undefined || item.participantsCount !== undefined
-                        ? (item.participantsCount ?? item.quantity) + (itemData.participantsCount ?? itemData.quantity)
-                        : undefined,
+                    quantity: nextQty,
+                    ...(item.pricingUnit === 'PER_PACKAGE'
+                      ? {
+                          participantsCount: Math.min(
+                            item.maxPaxPerPackage || Infinity,
+                            Math.max(1, itemData.participantsCount ?? item.participantsCount ?? 1)
+                          ),
+                        }
+                      : itemData.participantsCount !== undefined || item.participantsCount !== undefined
+                      ? { participantsCount: nextQty }
+                      : {}),
                   }
                 : item
             ),
@@ -164,10 +181,14 @@ export const useCartStore = create<CartState>()(
       updateQuantity: (id, quantity) => set((state) => ({
         items: state.items.map((item) => {
           if (item.id !== id) return item;
-          const nextQty = Math.max(1, quantity);
+          const cap =
+            typeof item.maxCapacity === 'number' && item.maxCapacity > 0
+              ? item.maxCapacity
+              : Infinity;
+          const nextQty = Math.min(cap, Math.max(1, quantity));
           const nextParticipants =
             item.pricingUnit === 'PER_PACKAGE' && item.maxPaxPerPackage
-              ? Math.min(nextQty * item.maxPaxPerPackage, Math.max(1, item.participantsCount ?? nextQty))
+              ? Math.min(item.maxPaxPerPackage, Math.max(1, item.participantsCount ?? 1))
               : nextQty;
           return {
             ...item,
@@ -180,11 +201,15 @@ export const useCartStore = create<CartState>()(
       clearCart: () => set({ items: [] }),
       
       getTotalItems: () => {
-        return get().items.reduce((total, item) => total + item.quantity, 0);
+        return get().items
+          .filter((item) => !isCartItemExpired(item))
+          .reduce((total, item) => total + item.quantity, 0);
       },
       
       getTotalPrice: () => {
-        return get().items.reduce((total, item) => total + (item.unitPrice * item.quantity), 0);
+        return get().items
+          .filter((item) => !isCartItemExpired(item))
+          .reduce((total, item) => total + (item.unitPrice * item.quantity), 0);
       }
     }),
     {

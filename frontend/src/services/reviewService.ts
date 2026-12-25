@@ -7,13 +7,14 @@ export interface CreateReviewRequest {
 }
 
 export interface UpdateReviewRequest {
-  rating?: number;
-  comment?: string;
+  rating: number;
+  comment: string;
   images?: string[];
 }
 
 export interface ReviewResponse {
   id: string;
+  reviewCode?: string;
   subOrderId: string;
   customerId: string;
   customerName?: string;
@@ -32,6 +33,11 @@ export interface ReviewResponse {
   moderationNote?: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface FlagReviewResponse {
+  id: string;
+  isFlagged: boolean;
 }
 
 export interface PageResponse<T> {
@@ -116,5 +122,17 @@ export const reviewService = {
     } catch {
       return null;
     }
+  },
+
+  /**
+   * Flag an inappropriate review for moderation
+   * POST /api/reviews/{id}/flag
+   */
+  async flagReview(reviewId: string, reason: string): Promise<FlagReviewResponse> {
+    const response = await apiClient.post<FlagReviewResponse>(
+      `/reviews/${encodeURIComponent(reviewId)}/flag`,
+      { reason }
+    );
+    return response.data;
   },
 };

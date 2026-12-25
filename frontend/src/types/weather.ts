@@ -50,3 +50,41 @@ export interface MarineSafetySummary {
   statusLabel: string;
   statusLabelEn: string;
 }
+
+export interface AdvanceBookingSafetyResponse {
+  fetchedAt?: string;
+  source?: string;
+  stale?: boolean;
+  safe?: boolean;
+  isSafe?: boolean;
+  alertLevel: 'GREEN' | 'YELLOW' | 'RED' | string;
+  safetyStatus?: string;
+  provisional?: boolean;
+  isProvisional?: boolean;
+  marineCutoffExceeded?: boolean;
+  slotId?: string | null;
+  serviceId?: string | null;
+  categorySlug?: string | null;
+  categoryName?: string | null;
+  bookingDate?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  daysInAdvance?: number;
+  daysAhead?: number;
+  peakWaveHeightM?: number | null;
+  peakWindSpeedKmh?: number | null;
+  peakWindGustKmh?: number | null;
+  peakOceanCurrentMs?: number | null;
+  minVisibilityM?: number | null;
+  severeWeatherCode?: number | null;
+  totalPrecipitationMm?: number | null;
+  warningMessage?: string | null;
+  summaryMessage?: string | null;
+  advisoryDetails?: string[] | null;
+  details?: string[] | null;
+  advisoryNotes?: string[] | null;
+  dataCoverage?: string | null;
+  dataCoverageNote?: string | null;
+  estimatedMarine?: boolean;
+  confidenceLevel?: string | null;
+}

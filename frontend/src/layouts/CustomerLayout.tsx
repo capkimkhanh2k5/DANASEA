@@ -7,14 +7,27 @@ import { useEffect, useState } from "react";
 import { useWishlistStore } from "../store/useWishlistStore";
 import { useCartStore } from "../store/useCartStore";
 import { useAuthStore } from "../store/useAuthStore";
+import { communicationService } from "../services/communicationService";
 
 // Định nghĩa thứ tự các trang chính để xác định hướng trượt
 const PAGE_ORDER: Record<string, number> = {
   "/": 0,
-  "/search": 1,
-  "/cart": 2,
-  "/profile": 3,
+  "/explore": 1,
+  "/search": 2,
+  "/tour": 3,
+  "/vendors": 3,
+  "/cart": 4,
+  "/profile": 5,
+  "/policy": 6,
 };
+
+function getPageOrder(pathname: string): number {
+  if (pathname in PAGE_ORDER) return PAGE_ORDER[pathname];
+  const prefix = Object.keys(PAGE_ORDER)
+    .filter((key) => key !== "/")
+    .find((key) => pathname.startsWith(`${key}/`));
+  return prefix ? PAGE_ORDER[prefix] : 0;
+}
 
 export function CustomerLayout() {
   const location = useLocation();
@@ -24,7 +37,6 @@ export function CustomerLayout() {
     toastMessage: wishlistToast,
     toastTimestamp: wishlistTs,
     clearToast: clearWishlistToast,
-    fetchWishlistFromServer,
   } = useWishlistStore();
   const {
     toastMessage: cartToast,
@@ -32,6 +44,36 @@ export function CustomerLayout() {
     clearToast: clearCartToast,
   } = useCartStore();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+    let active = true;
+    const refreshUnread = () => {
+      communicationService
+        .getConversations(0, 50)
+        .then((res) => {
+          if (!active) return;
+          const total = (res.content ?? []).reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
+          setUnreadMessagesCount(total);
+        })
+        .catch(() => {
+          if (active) setUnreadMessagesCount(0);
+        });
+    };
+    refreshUnread();
+    const handleMessagesRead = () => {
+      refreshUnread();
+    };
+    window.addEventListener("danasea:messages-read", handleMessagesRead);
+    return () => {
+      active = false;
+      window.removeEventListener("danasea:messages-read", handleMessagesRead);
+    };
+  }, [isAuthenticated, location.pathname]);
 
   const isCartLatest = cartTs > wishlistTs && Boolean(cartToast);
   const activeToastMessage = isCartLatest ? cartToast : wishlistToast;
@@ -55,12 +97,6 @@ export function CustomerLayout() {
         : null
     );
   }
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchWishlistFromServer();
-    }
-  }, [isAuthenticated, fetchWishlistFromServer]);
 
   useEffect(() => {
     if (activeToastMessage && activeToastTimestamp) {
@@ -93,8 +129,8 @@ export function CustomerLayout() {
   };
 
   if (location.pathname !== prevPath) {
-    const prevOrder = PAGE_ORDER[prevPath] ?? 0;
-    const currentOrder = PAGE_ORDER[location.pathname] ?? 0;
+    const prevOrder = getPageOrder(prevPath);
+    const currentOrder = getPageOrder(location.pathname);
     setPrevPath(location.pathname);
     if (currentOrder > prevOrder) {
       setAnimationClass("animate-slide-in-right");
@@ -134,7 +170,7 @@ export function CustomerLayout() {
         <Outlet />
       </div>
       {!isAuthPage && <Footer />}
-      {!isAuthPage && <FloatingCustomerDeck />}
+      {!isAuthPage && <FloatingCustomerDeck unreadMessagesCount={unreadMessagesCount} />}
 
       {/* Global Floating Wishlist / Cart Toast Notification (Carousel slide: right-to-left in, left-to-right out) */}
       {currentToast && (

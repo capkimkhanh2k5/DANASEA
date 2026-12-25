@@ -34,89 +34,45 @@ export function Footer() {
             {/* Micro Tagline */}
             <p className="text-white text-xs sm:text-sm leading-relaxed max-w-md font-normal">
               {isEn
-                ? 'High-quality ocean experiences booking platform in Da Nang. Absolute maritime safety commitment with 1:1 certified instructors and SOLAS life-saving equipment.'
-                : 'Hệ thống đặt trước trải nghiệm biển chất lượng cao tại Đà Nẵng. Cam kết an toàn hàng hải tuyệt đối với hướng dẫn viên 1:1 và trang thiết bị cứu sinh chuẩn SOLAS.'}
+                ? 'Marine experiences booking platform in Da Nang connecting travelers with verified local operators and transparent safety standards.'
+                : 'Nền tảng đặt trước trải nghiệm biển tại Đà Nẵng, kết nối du khách với các đơn vị vận hành đã xác minh và tiêu chuẩn an toàn minh bạch.'}
             </p>
 
-            {/* Đối tác thanh toán (Payment Partners Grid như Traveloka) */}
+            {/* Đối tác thanh toán (khớp cổng thanh toán thực tế trên LegalPolicyPage) */}
             <div className="mt-1">
               <p className="text-xs font-normal text-white mb-2.5">
-                {isEn ? 'Secure payment partners' : 'Đối tác thanh toán an toàn'}
+                {isEn ? 'Supported payment gateways' : 'Cổng thanh toán hỗ trợ'}
               </p>
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 max-w-sm">
-                
-                {/* VNPAY */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="VNPAY">
+              <div className="flex flex-wrap gap-2 max-w-sm">
+                {/* VNPay */}
+                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="VNPay">
                   <span className="font-black text-xs tracking-tighter">
                     <span className="text-[#005baa]">VN</span>
                     <span className="text-[#e11b22]">PAY</span>
                   </span>
                 </div>
 
-                {/* MOMO */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="Ví MoMo">
-                  <span className="font-extrabold text-xs text-[#a50064] tracking-tight">
-                    mo<span className="bg-[#a50064] text-white px-0.5 rounded-xs">mo</span>
+                {/* PayOS */}
+                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="PayOS">
+                  <span className="font-extrabold text-xs text-slate-900 tracking-tight">
+                    pay<span className="text-sky-700">OS</span>
                   </span>
                 </div>
 
-                {/* ZALOPAY */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="ZaloPay">
+                {/* ZaloPay */}
+                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="ZaloPay">
                   <span className="font-black text-xs text-[#0062b8] tracking-tight">
                     Zalo<span className="text-[#008236]">Pay</span>
                   </span>
                 </div>
 
-                {/* VISA */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="VISA">
-                  <span className="font-black text-xs italic text-[#1a1f71] tracking-wider">
-                    VISA
+                {/* PayPal */}
+                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="PayPal">
+                  <span className="font-black text-xs italic tracking-tight">
+                    <span className="text-[#003087]">Pay</span>
+                    <span className="text-[#0079c1]">Pal</span>
                   </span>
                 </div>
-
-                {/* MASTERCARD */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center gap-0.5 shadow-xs border border-white/10" aria-label="Mastercard">
-                  <span className="w-3.5 h-3.5 rounded-full bg-[#eb001b] inline-block -mr-1.5"></span>
-                  <span className="w-3.5 h-3.5 rounded-full bg-[#f79e1b] inline-block opacity-90"></span>
-                </div>
-
-                {/* JCB */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="JCB">
-                  <div className="flex text-xs font-black leading-none">
-                    <span className="text-[#0e489c]">J</span>
-                    <span className="text-[#e21838]">C</span>
-                    <span className="text-[#008f39]">B</span>
-                  </div>
-                </div>
-
-                {/* VIETCOMBANK */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="Vietcombank">
-                  <span className="font-bold text-xs text-[#006039] tracking-tighter">
-                    VCB
-                  </span>
-                </div>
-
-                {/* MB BANK */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="MB Bank">
-                  <span className="font-black text-xs text-[#133374] tracking-tight">
-                    MB
-                  </span>
-                </div>
-
-                {/* NAPAS */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="NAPAS">
-                  <span className="font-extrabold text-xs text-[#00688f] tracking-tighter">
-                    napas
-                  </span>
-                </div>
-
-                {/* APPLE PAY */}
-                <div className="h-8 bg-white rounded-md px-1.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="Apple Pay">
-                  <span className="font-semibold text-xs text-slate-900 tracking-tight">
-                    Pay
-                  </span>
-                </div>
-
               </div>
             </div>
 
@@ -155,43 +111,14 @@ export function Footer() {
               </li>
             </ul>
 
-            {/* Huy hiệu Đăng ký & Thông báo Bộ Công Thương */}
-            <div className="mt-2 pt-3 border-t border-white/10 flex flex-col gap-2.5">
-              <span className="text-xs font-semibold text-white/90 tracking-wide">
-                {isEn ? 'Ministry of Industry & Trade Certification' : 'Chứng nhận Bộ Công Thương'}
-              </span>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <a
-                  href="http://online.gov.vn"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Website thương mại điện tử đã thông báo với Bộ Công Thương"
-                  className="group block transition-opacity duration-200 hover:opacity-85"
-                >
-                  <img
-                    src="/images/legal/bo-cong-thuong-da-thong-bao.png"
-                    alt="Đã thông báo Bộ Công Thương"
-                    className="h-9 w-auto object-contain"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </a>
-                <a
-                  href="http://online.gov.vn"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Sàn giao dịch thương mại điện tử đã đăng ký với Bộ Công Thương"
-                  className="group block transition-opacity duration-200 hover:opacity-85"
-                >
-                  <img
-                    src="/images/legal/bo-cong-thuong-da-dang-ky.png"
-                    alt="Đã đăng ký Bộ Công Thương"
-                    className="h-9 w-auto object-contain"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </a>
-              </div>
+            {/* Thông tin vận hành & pháp lý nội bộ */}
+            <div className="mt-2 pt-3 border-t border-white/10">
+              <Link
+                to="/policy/about"
+                className="text-xs font-semibold text-sky-300 hover:text-sky-200 transition-colors inline-flex items-center min-h-[32px]"
+              >
+                {isEn ? 'Platform governance & legal info' : 'Thông tin vận hành & pháp lý nền tảng'}
+              </Link>
             </div>
 
           </div>
@@ -205,7 +132,7 @@ export function Footer() {
               <div className="flex flex-col gap-1 text-xs text-white font-normal">
                 {/* Facebook Authentic SVG Logo */}
                 <a
-                  href="https://facebook.com"
+                  href="https://facebook.com/danasea.vn"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 hover:text-sky-200 transition-colors group min-h-[32px] py-1"
@@ -218,7 +145,7 @@ export function Footer() {
 
                 {/* Instagram Authentic SVG Logo */}
                 <a
-                  href="https://instagram.com"
+                  href="https://instagram.com/danasea.vn"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 hover:text-sky-200 transition-colors group min-h-[32px] py-1"
@@ -231,7 +158,7 @@ export function Footer() {
 
                 {/* TikTok Authentic SVG Logo */}
                 <a
-                  href="https://tiktok.com"
+                  href="https://tiktok.com/@danasea.vn"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 hover:text-sky-200 transition-colors group min-h-[32px] py-1"
@@ -276,9 +203,6 @@ export function Footer() {
             <Link to="/privacy" className="inline-flex items-center min-h-[32px] py-1 hover:text-white transition-colors">
               {isEn ? 'Privacy Policy' : 'Bảo mật'}
             </Link>
-            <span className="inline-flex items-center min-h-[32px] py-1 text-white/70">
-              {isEn ? 'Tour Operator License No. 48-0024/2026' : 'Giấy phép lữ hành số 48-0024/2026'}
-            </span>
           </div>
         </div>
 

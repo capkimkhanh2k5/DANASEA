@@ -2,11 +2,10 @@ import { apiClient } from './apiClient';
 
 export interface BackendEquipment {
   id: string;
-  vendorId?: string;
+  equipmentCode?: string;
   name: string;
   compatibilityGroup: string;
   capacity: number;
-  createdAt?: string;
 }
 
 export interface CreateBackendEquipmentRequest {
@@ -15,15 +14,18 @@ export interface CreateBackendEquipmentRequest {
   capacity: number;
 }
 
-export interface EquipmentMaintenanceDto {
+export interface EquipmentMaintenanceRecord {
   id: string;
   equipmentId: string;
-  startsAt: string;
-  endsAt: string;
+  start: string;
+  end: string;
   urgent: boolean;
   reason: string;
-  affectedSlots: number;
-  movedAllocations: number;
+}
+
+export interface EquipmentMaintenanceDto {
+  maintenance: EquipmentMaintenanceRecord;
+  affectedBookings: Array<Record<string, unknown>>;
 }
 
 export const vendorEquipmentService = {
@@ -31,13 +33,8 @@ export const vendorEquipmentService = {
    * Fetch real equipment from Backend API GET /api/vendor/equipment
    */
   async getEquipment(): Promise<BackendEquipment[]> {
-    try {
-      const res = await apiClient.get<BackendEquipment[]>('/vendor/equipment');
-      return res.data || [];
-    } catch (err) {
-      console.warn('[vendorEquipmentService] Failed to fetch equipment from API, falling back:', err);
-      return [];
-    }
+    const res = await apiClient.get<BackendEquipment[]>('/vendor/equipment');
+    return res.data || [];
   },
 
   /**

@@ -4,6 +4,7 @@ import { useAuthHydrated } from "../hooks/useAuthHydrated";
 import { createPortal } from "react-dom";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { notificationService } from "../services/notificationService";
+import { vendorProfileService } from "../services/vendorProfileService";
 import { logoutSession } from "../services/sessionService";
 import { buildUnauthenticatedAuthState } from "../services/sessionEvents";
 import type { NotificationResponse } from "../types/notification";
@@ -81,27 +82,7 @@ const VENDOR_PAGE_ORDER: Record<string, number> = {
   "/vendor/profile": 11,
 };
 
-const VENDOR_BRAND_MAP: Record<string, string> = {
-  "vender_1@danasea.test": "Danabeach Club",
-  "vender_2@danasea.test": "Công ty TNHH Kajin Vina",
-  "vender_3@danasea.test": "Da Nang Outdoor Adventures",
-  "vender_4@danasea.test": "Loca Travel Đà Nẵng",
-  "vender_5@danasea.test": "Công ty Cổ phần D BLUE",
-  "vender_6@danasea.test": "Khuê Nguyễn – Dịch Vụ Câu Mực",
-  "vender_7@danasea.test": "DaNaFi – Tour Câu Cá",
-  "vender_8@danasea.test": "Go N Chill SUP Club",
-  "vender_9@danasea.test": "Surf Shack Da Nang",
-  "vender_10@danasea.test": "Mỹ Khê Jet Sports",
-  "vender_1": "Danabeach Club",
-  "vender_2": "Công ty TNHH Kajin Vina",
-  "vender_3": "Da Nang Outdoor Adventures",
-  "vender_4": "Loca Travel Đà Nẵng",
-  "vender_5": "Công ty Cổ phần D BLUE",
-  "vender_6": "Khuê Nguyễn – Dịch Vụ Câu Mực",
-  "vender_7": "DaNaFi – Tour Câu Cá",
-  "vender_8": "Go N Chill SUP Club",
-  "vender_9": "Surf Shack Da Nang",
-};
+const VENDOR_LAYOUT_DEFAULT_NAME = "Đối tác DANASEA";
 
 export function VendorLayout() {
   const navigate = useNavigate();
@@ -112,11 +93,7 @@ export function VendorLayout() {
     hydrated && accessToken && isAuthenticated && user && user.role === "VENDOR"
   );
 
-  const vendorDisplayName = 
-    (user?.email && VENDOR_BRAND_MAP[user.email]) ||
-    (user?.fullName && VENDOR_BRAND_MAP[user.fullName]) ||
-    user?.fullName ||
-    "Công ty TNHH Kajin Vina";
+  const vendorDisplayName = user?.fullName || user?.email || VENDOR_LAYOUT_DEFAULT_NAME;
 
   useEffect(() => {
     if (!hydrated) return;
@@ -142,6 +119,24 @@ export function VendorLayout() {
   const [selectedNoti, setSelectedNoti] = useState<NotificationResponse | null>(null);
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | null>(null);
+
+  useEffect(() => {
+    if (!isAuthorizedVendor) return;
+    let active = true;
+    vendorProfileService
+      .getProfile()
+      .then((profile) => {
+        if (!active) return;
+        setVerificationStatus(profile?.verificationStatus ?? null);
+      })
+      .catch(() => {
+        if (active) setVerificationStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthorizedVendor]);
 
   // Click-to-toggle collapsible sidebar state
   const [isExpanded, setIsExpanded] = useState(() => {
@@ -164,8 +159,8 @@ export function VendorLayout() {
       if (res.status === 'fulfilled' && res.value?.content) {
         setNotifications(res.value.content);
       }
-      if (unread.status === 'fulfilled' && unread.value) {
-        setUnreadCount(typeof unread.value === "number" ? unread.value : 0);
+      if (unread.status === 'fulfilled' && typeof unread.value === 'number') {
+        setUnreadCount(unread.value);
       }
     } catch {
       // Keep empty list
@@ -512,6 +507,29 @@ export function VendorLayout() {
 
       {/* Main dynamic outlet */}
       <div className="flex-1 flex flex-col min-w-0 h-full print:block print:w-full print:m-0 print:p-0">
+        {(verificationStatus === "PENDING" || verificationStatus === "REJECTED") && (
+          <div
+            role="status"
+            className={`px-5 py-2.5 text-xs flex items-center justify-between gap-3 border-b shrink-0 print:hidden ${
+              verificationStatus === "REJECTED"
+                ? "bg-rose-50 border-rose-200 text-rose-900"
+                : "bg-amber-50 border-amber-200 text-amber-900"
+            }`}
+          >
+            <span>
+              {verificationStatus === "REJECTED"
+                ? "Hồ sơ đối tác bị từ chối. Vui lòng cập nhật giấy tờ pháp lý và gửi duyệt lại."
+                : "Hồ sơ đối tác đang chờ xét duyệt. Một số tính năng mở bán có thể bị giới hạn."}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate("/vendor/profile")}
+              className="font-semibold underline shrink-0 cursor-pointer"
+            >
+              Mở hồ sơ
+            </button>
+          </div>
+        )}
         <main
           className={`flex-1 print:overflow-visible print:h-auto print:w-full print:m-0 print:p-0 ${
             location.pathname === "/vendor/copilot" || location.pathname === "/vendor/messages"
@@ -570,12 +588,25 @@ export function VendorLayout() {
                   <span>Thực thể liên quan: <strong>{selectedNoti.relatedEntityType || 'Đối tượng'} #{formatDisplayCode(selectedNoti.relatedEntityId, selectedNoti.relatedEntityType === 'ORDER' ? 'ORD' : 'SUB')}</strong></span>
                   <button 
                     onClick={() => {
+                      const entType = (selectedNoti.relatedEntityType || '').toUpperCase();
+                      const notiType = (selectedNoti.type || '').toUpperCase();
+                      const entId = selectedNoti.relatedEntityId;
                       setSelectedNoti(null);
                       setIsNotiOpen(false);
-                      if (selectedNoti.relatedEntityType === 'ORDER' || selectedNoti.relatedEntityType === 'SUB_ORDER') {
+                      if (entType === 'DISPUTE' || notiType.includes('DISPUTE')) {
+                        navigate(entId ? `/vendor/disputes/${encodeURIComponent(entId)}` : '/vendor/disputes');
+                      } else if (entType === 'SERVICE' || notiType.includes('SERVICE')) {
+                        navigate('/vendor/services');
+                      } else if (entType === 'PAYOUT' || notiType.includes('PAYOUT') || notiType.includes('SETTLEMENT')) {
+                        navigate('/vendor/payouts');
+                      } else if (entType === 'REVIEW' || notiType.includes('REVIEW')) {
+                        navigate('/vendor/reviews');
+                      } else if (entType === 'MESSAGE' || entType === 'CONVERSATION' || notiType.includes('MESSAGE')) {
+                        navigate('/vendor/messages');
+                      } else if (entType === 'ORDER' || entType === 'SUB_ORDER' || notiType.includes('ORDER')) {
                         navigate('/vendor/orders');
                       } else {
-                        navigate('/vendor/schedule');
+                        navigate('/vendor');
                       }
                     }}
                     className="font-bold underline ml-2 text-sky-700 hover:text-sky-900 cursor-pointer"

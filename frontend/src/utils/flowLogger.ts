@@ -23,7 +23,7 @@ const STEP_COLORS: Record<string, { bg: string; text: string }> = {
   '01_CATALOG': { bg: '#0284c7', text: '#ffffff' }, // Sky
   '02_DETAIL':  { bg: '#0369a1', text: '#ffffff' }, // Ocean
   '03_HOLD':    { bg: '#d97706', text: '#ffffff' }, // Amber
-  '04_ORDER':   { bg: '#7c3aed', text: '#ffffff' }, // Purple
+  '04_ORDER':   { bg: '#0f766e', text: '#ffffff' }, // Teal
   '05_PAYMENT': { bg: '#059669', text: '#ffffff' }, // Emerald
   '06_CHECKIN': { bg: '#475569', text: '#ffffff' }, // Slate
 };
@@ -61,9 +61,10 @@ export const flowLogger = {
    * Log khi bắt đầu một thao tác trong luồng
    */
   start(ctx: FlowDiagnosticContext) {
+    if (!import.meta.env?.DEV) return;
     const { bg, text } = STEP_COLORS[ctx.step] || { bg: '#334155', text: '#ffffff' };
     console.groupCollapsed(
-      `%c[DANASEA ${ctx.step}] ▶ ${ctx.stepName} — ${ctx.operation}`,
+      `%c[DANASEA ${ctx.step}] ${ctx.stepName} - ${ctx.operation}`,
       `background: ${bg}; color: ${text}; font-weight: bold; padding: 2px 6px; border-radius: 4px;`
     );
     console.log('%cThời gian:', 'font-weight: bold;', new Date().toLocaleTimeString('vi-VN'));
@@ -77,9 +78,10 @@ export const flowLogger = {
    * Log khi thao tác thành công
    */
   success(ctx: FlowDiagnosticContext, result?: unknown) {
+    if (!import.meta.env?.DEV) return;
     const { bg, text } = STEP_COLORS[ctx.step] || { bg: '#334155', text: '#ffffff' };
     console.groupCollapsed(
-      `%c[DANASEA ${ctx.step}] ✅ ${ctx.stepName} THÀNH CÔNG`,
+      `%c[DANASEA ${ctx.step}] ${ctx.stepName} THANH CONG`,
       `background: ${bg}; color: ${text}; font-weight: bold; padding: 2px 6px; border-radius: 4px;`
     );
     console.log('%cThao tác:', 'font-weight: bold;', ctx.operation);
@@ -98,27 +100,31 @@ export const flowLogger = {
     const responseData = err?.response?.data;
     const errorCode = responseData?.errorCode;
     const errorMsg = responseData?.message || err?.message || 'Lỗi không xác định';
+    if (!import.meta.env?.DEV) {
+      console.error(`[DANASEA ${ctx.step}] ${ctx.operation} failed (${status ?? 'NETWORK'}${errorCode ? `:${errorCode}` : ''})`);
+      return;
+    }
     const hint = ctx.hint || getActionableHint(status, errorCode);
 
     console.group(
-      `%c[DANASEA ${ctx.step} LỖI] ❌ ${ctx.stepName} — ${ctx.operation}`,
+      `%c[DANASEA ${ctx.step} LOI] ${ctx.stepName} - ${ctx.operation}`,
       'background: #dc2626; color: #ffffff; font-weight: bold; padding: 3px 8px; border-radius: 4px;'
     );
-    console.error(`🚨 Mã lỗi HTTP: ${status || 'MẠNG KHÔNG PHẢN HỒI'}`);
+    console.error(`HTTP: ${status || 'NETWORK ERROR'}`);
     if (errorCode) {
-      console.error(`🏷️ Mã nghiệp vụ Backend: ${errorCode}`);
+      console.error(`Backend code: ${errorCode}`);
     }
-    console.error(`💬 Thông điệp lỗi: ${errorMsg}`);
+    console.error(`Message: ${errorMsg}`);
     
     if (ctx.payload !== undefined) {
-      console.log('%c📦 Payload đã gửi:', 'color: #0284c7; font-weight: bold;', ctx.payload);
+      console.log('%cPayload:', 'color: #0284c7; font-weight: bold;', ctx.payload);
     }
     if (responseData) {
-      console.log('%c📄 Chi tiết phản hồi từ BE:', 'color: #e11d48; font-weight: bold;', responseData);
+      console.log('%cResponse:', 'color: #e11d48; font-weight: bold;', responseData);
     }
 
     console.warn(
-      `%c💡 HƯỚNG DẪN XỬ LÝ NHANH:%c ${hint}`,
+      `%cHint:%c ${hint}`,
       'background: #fef3c7; color: #92400e; font-weight: bold; padding: 2px 6px; border-radius: 3px;',
       'color: #92400e; font-weight: normal; margin-left: 4px;'
     );

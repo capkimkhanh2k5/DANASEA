@@ -41,6 +41,7 @@ export interface BookingReportItemDto {
   periodKey: string;
   totalOrders: number;
   completedOrders: number;
+  inProgressOrders?: number;
   cancelledOrders: number;
   cancellationReasonBreakdown: Record<string, number>;
   unknownCancellationCount?: number;

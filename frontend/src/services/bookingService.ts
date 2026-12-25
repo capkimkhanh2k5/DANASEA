@@ -7,6 +7,18 @@ import type {
 } from '../types/booking';
 import { flowLogger } from '../utils/flowLogger';
 
+export interface BookingCancelResponse {
+  bookingId: string;
+  status: string;
+  cancelledAt?: string | null;
+  earliestServiceTime?: string | null;
+  refundEligible: boolean;
+  refundPercentage: number;
+  refundAmount: number;
+  cancellationReason?: string | null;
+  message?: string | null;
+}
+
 export const bookingService = {
   /**
    * Hold slots for checkout (5-minute reservation window, see app.booking.hold-duration)
@@ -97,6 +109,18 @@ export const bookingService = {
     sortDir?: string;
   }): Promise<{ content: BookingSummaryResponse[]; totalElements: number; totalPages: number }> {
     const response = await apiClient.get('/bookings', { params });
+    return response.data;
+  },
+
+  /**
+   * Cancel a booking
+   * PATCH /api/bookings/{id}/cancel
+   */
+  async cancelBooking(bookingId: string, reason?: string): Promise<BookingCancelResponse> {
+    const response = await apiClient.patch<BookingCancelResponse>(
+      `/bookings/${encodeURIComponent(bookingId)}/cancel`,
+      reason ? { reason } : {}
+    );
     return response.data;
   },
 };

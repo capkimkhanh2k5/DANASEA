@@ -1,5 +1,6 @@
 import { apiClient } from './apiClient';
 import type { BadgeTier } from '../types';
+import type { SettlementStatus } from './vendorSettlementService';
 
 export interface EligibleSettlementPayout {
   settlementId: string;
@@ -11,11 +12,12 @@ export interface EligibleSettlementPayout {
   alreadyRequestedAmount: number;
   alreadyPaidAmount: number;
   remainingEligibleBalance: number;
-  status: 'PENDING' | 'DISPUTED' | 'FINALIZED' | 'CLOSED';
+  status: SettlementStatus;
 }
 
 export interface PayoutRequestItem {
   id: string;
+  payoutCode?: string;
   vendorId: string;
   settlementId: string;
   amount: number;
@@ -30,6 +32,17 @@ export interface PayoutRequestItem {
   vendorBadgeTier?: BadgeTier | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PayoutRequestDetailResponse extends Omit<PayoutRequestItem, 'vendorBadgeTier'> {
+  vendorName?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  settlementNetPayableAmount?: number;
+  settlementStatus?: SettlementStatus;
 }
 
 export interface SpringPage<T> {
@@ -51,28 +64,24 @@ export const vendorPayoutService = {
    * Get settlements with remaining eligible balance for withdrawal
    */
   async getEligibleSettlements(): Promise<EligibleSettlementPayout[]> {
-    try {
-      const res = await apiClient.get<EligibleSettlementPayout[]>('/vendor/payout-requests/eligible-settlements');
-      return res.data || [];
-    } catch (err) {
-      console.warn('[vendorPayoutService] Failed to load eligible settlements:', err);
-      return [];
-    }
+    const res = await apiClient.get<EligibleSettlementPayout[]>('/vendor/payout-requests/eligible-settlements');
+    return res.data || [];
   },
 
   /**
    * Get vendor payout requests with pagination
    */
-  async getPayoutRequests(status?: string, page = 0, size = 20): Promise<SpringPage<PayoutRequestItem>> {
-    try {
-      const params: Record<string, string | number> = { page, size };
-      if (status && status !== 'ALL') params.status = status;
-      const res = await apiClient.get<SpringPage<PayoutRequestItem>>('/vendor/payout-requests', { params });
-      return res.data;
-    } catch (err) {
-      console.warn('[vendorPayoutService] Failed to load payout requests:', err);
-      return { content: [], totalElements: 0, totalPages: 0, size, number: page };
-    }
+  async getPayoutRequests(
+    status?: string,
+    page = 0,
+    size = 20,
+    settlementId?: string
+  ): Promise<SpringPage<PayoutRequestItem>> {
+    const params: Record<string, string | number> = { page, size };
+    if (status && status !== 'ALL') params.status = status;
+    if (settlementId) params.settlementId = settlementId;
+    const res = await apiClient.get<SpringPage<PayoutRequestItem>>('/vendor/payout-requests', { params });
+    return res.data;
   },
 
   /**
@@ -86,8 +95,8 @@ export const vendorPayoutService = {
   /**
    * Get payout request detail
    */
-  async getPayoutRequestDetail(id: string): Promise<PayoutRequestItem> {
-    const res = await apiClient.get<PayoutRequestItem>(`/vendor/payout-requests/${encodeURIComponent(id)}`);
+  async getPayoutRequestDetail(id: string): Promise<PayoutRequestDetailResponse> {
+    const res = await apiClient.get<PayoutRequestDetailResponse>(`/vendor/payout-requests/${encodeURIComponent(id)}`);
     return res.data;
   },
 };

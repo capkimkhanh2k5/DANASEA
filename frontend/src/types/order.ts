@@ -14,7 +14,8 @@ export type SubOrderStatus =
   | 'REFUNDED'
   | 'PARTIALLY_REFUNDED'
   | 'CHECKED_IN'
-  | 'IN_PROGRESS';
+  | 'IN_PROGRESS'
+  | 'NO_SHOW';
 
 interface OrderContact {
   contactName?: string | null;
@@ -31,6 +32,7 @@ export interface CreateOrderRequest extends OrderContact {
 export interface SubOrderResponse {
   id: string;
   subOrderId?: string;
+  subOrderCode?: string;
   vendorId?: string;
   serviceId: string;
   slotId?: string;
@@ -62,6 +64,7 @@ export interface SubOrderResponse {
 
 export interface OrderResponse extends OrderContact {
   id: string;
+  orderCode?: string;
   customerId?: string;
   bookingId?: string;
   status: MasterOrderStatus | string;
@@ -106,11 +109,15 @@ export interface DiscountPreviewRequest {
 }
 
 export interface ItemDiscountPreviewResponse {
-  subOrderId?: string;
+  bookingItemId?: string;
+  vendorId?: string;
   serviceId?: string;
-  originalAmount: number;
+  originalSubtotal: number;
+  eligible?: boolean;
+  vendorDiscountAmount?: number;
+  platformDiscountAmount?: number;
   discountAmount: number;
-  finalAmount: number;
+  finalSubtotal: number;
 }
 
 export interface DiscountPreviewResponse {
@@ -147,6 +154,7 @@ export interface PublicDiscountCodeResponse {
   validTo?: string | null;
   serviceId?: string | null;
   categoryId?: string | null;
+  sponsorType?: string | null;
 }
 
 export interface PublicDiscountCodePageResponse {
@@ -175,23 +183,57 @@ export interface PaymentIntentResponse {
   expiresAt?: string;
 }
 
+export interface PaymentWindowResponse {
+  paymentId: string;
+  orderId: string;
+  provider: string;
+  amount: number;
+  status: string;
+  attemptState?: string;
+  attemptNumber?: number;
+  paymentUrl?: string;
+  paymentReference?: string;
+  qrCodeUrl?: string;
+  danaseaDeadlineAt?: string | null;
+  remainingSeconds?: number;
+  providerExpiresAt?: string | null;
+}
+
 export interface PaymentResponse {
   id: string;
+  paymentCode?: string;
   masterOrderId: string;
   provider: PaymentProviderType;
   providerOrderId?: string;
+  providerTransactionId?: string;
   amount: number;
   status: string;
-  createdAt: string;
+  idempotencyKey?: string;
+  webhookEventId?: string;
+  paymentUrl?: string | null;
+  qrCodeUrl?: string | null;
+  expiresAt?: string | null;
+  lastError?: string | null;
+  reconciliationAttempts?: number;
   reconciliationNextAttemptAt?: string | null;
+  lastReconciledAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface OrderPaymentStatusResponse {
+  orderId?: string;
   orderStatus: MasterOrderStatus;
   paymentStatus: 'UNPAID' | 'PAID' | 'REFUNDED' | 'NO_REFUND';
   danaseaDeadlineAt?: string | null;
+  remainingSeconds?: number;
   isExpired: boolean;
+  activePaymentId?: string | null;
   activeProvider?: PaymentProviderType | null;
+  activeAttemptState?: string | null;
+  activeAttemptNumber?: number | null;
+  paymentUrl?: string | null;
+  qrCodeUrl?: string | null;
 }
 
 export interface SubOrderCancellationPreview {
@@ -231,6 +273,7 @@ export interface RefundRequest {
 export interface RefundResponse {
   id?: string;
   refundId?: string;
+  refundCode?: string;
   subOrderId: string;
   amount: number;
   percentage?: number;
@@ -240,6 +283,13 @@ export interface RefundResponse {
   provider?: string;
   providerRefundId?: string;
   providerTransactionId?: string;
+  retryCount?: number;
+  verificationAttempts?: number;
+  nextAttemptAt?: string | null;
+  gatewayRequestedAt?: string | null;
+  paymentId?: string | null;
+  providerAmount?: number | null;
+  providerCurrency?: string | null;
   processedAt?: string;
   createdAt?: string;
   lastError?: string;
@@ -247,16 +297,13 @@ export interface RefundResponse {
 
 export interface OrderReceiptItemResponse {
   subOrderId: string;
+  serviceId?: string;
   serviceName: string;
-  serviceNameEn?: string;
   quantity: number;
   unitPrice: number;
-  subtotalAmount: number;
+  subtotal: number;
   discountAmount: number;
   finalAmount: number;
-  departureTime?: string;
-  vendorName?: string;
-  locationName?: string;
 }
 
 export interface OrderReceiptResponse {
@@ -319,14 +366,14 @@ export interface ConfirmRescheduleRequest {
 
 export interface SubOrderRescheduleResponse {
   subOrderId: string;
-  historyId: string;
+  bookingItemId?: string;
   fromSlotId: string;
   toSlotId: string;
-  fromBookingDate: string;
-  fromBookingTime: string;
-  toBookingDate: string;
-  toBookingTime: string;
-  rescheduledAt: string;
-  status: string;
+  newBookingDate: string;
+  newBookingTime: string;
   rescheduleVersion: number;
+  additionalAmountCharged?: number;
+  status: string;
+  rescheduledAt: string;
+  message?: string;
 }
