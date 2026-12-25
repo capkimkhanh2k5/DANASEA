@@ -234,7 +234,7 @@ class VendorCopilotServiceIntentTest {
         llmAnswer.setResponseStatus("ANSWERED");
         llmAnswer.setContent("Đã kiểm tra dữ liệu thực tế.");
         when(llmClient.generateText(any(), any(), anyString())).thenReturn(llmAnswer);
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
 
         UUID orderId = UUID.randomUUID();
         UUID disputeId = UUID.randomUUID();
@@ -316,7 +316,7 @@ class VendorCopilotServiceIntentTest {
         llmAnswer.setResponseStatus("ANSWERED");
         llmAnswer.setContent("Không tìm thấy đơn hàng thuộc gian hàng của bạn.");
         when(llmClient.generateText(any(), any(), anyString())).thenReturn(llmAnswer);
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
 
         UUID otherVendorOrderId = UUID.randomUUID();
         when(vendorAiData.getOrderDetail(vendorId, otherVendorOrderId)).thenReturn(Optional.empty());
@@ -338,7 +338,7 @@ class VendorCopilotServiceIntentTest {
         llmAnswer.setResponseStatus("ANSWERED");
         llmAnswer.setContent("Dữ liệu sàn đã xác minh.");
         when(llmClient.generateText(any(), any(), anyString())).thenReturn(llmAnswer);
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
 
         UUID adminId = UUID.randomUUID();
         UUID adminConvId = UUID.randomUUID();

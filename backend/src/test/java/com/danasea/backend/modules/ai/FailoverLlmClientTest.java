@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -104,5 +105,29 @@ public class FailoverLlmClientTest {
         FailoverLlmClient client = new FailoverLlmClient(cliProxyLlmClient, disabledProperties);
         assertThrows(CliProxyException.class, () -> client.generateResponse(List.of()));
         verifyNoInteractions(cliProxyLlmClient);
+    }
+
+    @Test
+    @DisplayName("generateWithTools forwards tool definitions to CLI Proxy instead of stripping via generateText")
+    void generateWithToolsForwardsToolDefinitionsToCliProxy() {
+        FailoverLlmClient client = new FailoverLlmClient(cliProxyLlmClient, enabledProperties);
+        LlmResponse cliResponse = new LlmResponse();
+        cliResponse.setContent("Tool result");
+        List<Map<String, Object>> toolDefs = List.of(Map.of("name", "admin_platform_dashboard"));
+
+        when(cliProxyLlmClient.generateWithTools(any(), eq(SupportedLanguage.VI), eq("system-prompt"), eq(toolDefs)))
+                .thenReturn(cliResponse);
+
+        AiMessage msg = new AiMessage();
+        msg.setRole(AiMessageRole.USER);
+        msg.setContent("Tổng quan hệ thống");
+
+        LlmResponse result = client.generateWithTools(List.of(msg), SupportedLanguage.VI, "system-prompt", toolDefs);
+
+        assertNotNull(result);
+        assertEquals("Tool result", result.getContent());
+        verify(cliProxyLlmClient, times(1))
+                .generateWithTools(any(), eq(SupportedLanguage.VI), eq("system-prompt"), eq(toolDefs));
+        verify(cliProxyLlmClient, never()).generateText(any(), any(), any());
     }
 }

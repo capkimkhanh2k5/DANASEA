@@ -274,7 +274,7 @@ class Section5DefectRegressionTest {
                 .thenReturn(new CopilotConversation(vConvId, vendorUserId, "VENDOR", vendorId, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now()));
         when(insightStore.createCopilotConversation(eq(adminUserId), eq("ADMIN"), eq(null), any(), any(), any(), any()))
                 .thenReturn(new CopilotConversation(aConvId, adminUserId, "ADMIN", null, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now()));
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
 
         var reviewCoaching = new VendorReviewCoachingUseCase(vendorAiData, insightStore, decisionModel, llmClient, assessText, mapper);
         var listingOptimizer = new VendorListingOptimizerUseCase(vendorAiData, insightStore, decisionModel, assessText, mapper);
@@ -354,7 +354,7 @@ class Section5DefectRegressionTest {
         UUID multiConvId = UUID.randomUUID();
         when(insightStore.getCopilotConversation(multiConvId)).thenReturn(Optional.of(
                 new CopilotConversation(multiConvId, vendorUserId, "VENDOR", vendorId, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now())));
-        when(insightStore.listCopilotMessages(multiConvId)).thenReturn(List.of(
+        when(insightStore.listRecentCopilotMessages(eq(multiConvId), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), multiConvId, "USER", "Xem dịch vụ " + serviceId, null, null, true, OffsetDateTime.now()),
                 new CopilotMessage(UUID.randomUUID(), multiConvId, "ASSISTANT", "Dịch vụ SUP",
                         "[{\"tool\":\"vendor_service_detail\",\"args\":{\"serviceId\":\"" + serviceId + "\"}}]",
@@ -466,7 +466,7 @@ class Section5DefectRegressionTest {
                 .thenReturn(new CopilotConversation(vConvId, vendorUserId, "VENDOR", vendorId, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now()));
         when(insightStore.createCopilotConversation(eq(adminUserId), eq("ADMIN"), eq(null), any(), any(), any(), any()))
                 .thenReturn(new CopilotConversation(aConvId, adminUserId, "ADMIN", null, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now()));
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
         // Force deterministic compound chain & fallback formatting
         when(llmClient.generateWithTools(anyList(), any(), anyString(), anyList())).thenReturn(null);
         when(llmClient.generateText(anyList(), any(), anyString())).thenReturn(null);
@@ -529,7 +529,7 @@ class Section5DefectRegressionTest {
         UUID revConv = UUID.randomUUID();
         when(insightStore.getCopilotConversation(revConv)).thenReturn(Optional.of(
                 new CopilotConversation(revConv, vendorUserId, "VENDOR", vendorId, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now())));
-        when(insightStore.listCopilotMessages(revConv)).thenReturn(List.of(
+        when(insightStore.listRecentCopilotMessages(eq(revConv), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), revConv, "USER", "Soạn trả lời review " + reviewId, null, null, true, OffsetDateTime.now()),
                 new CopilotMessage(UUID.randomUUID(), revConv, "ASSISTANT", "Cảm ơn bạn đã đánh giá 5 sao về cano sạch và đón đúng giờ!",
                         "[{\"tool\":\"vendor_review_reply_draft\",\"args\":{\"reviewId\":\"" + reviewId + "\"}}]",
@@ -547,7 +547,7 @@ class Section5DefectRegressionTest {
         UUID diagConv = UUID.randomUUID();
         when(insightStore.getCopilotConversation(diagConv)).thenReturn(Optional.of(
                 new CopilotConversation(diagConv, adminUserId, "ADMIN", null, "vi", null, false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now())));
-        when(insightStore.listCopilotMessages(diagConv)).thenReturn(List.of(
+        when(insightStore.listRecentCopilotMessages(eq(diagConv), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), diagConv, "USER", "Chẩn đoán vendor " + targetVendorId, null, null, true, OffsetDateTime.now()),
                 new CopilotMessage(UUID.randomUUID(), diagConv, "ASSISTANT", "Có 1/1 đối tác cần lưu ý.",
                         "[{\"tool\":\"admin_vendor_diagnostics\",\"args\":{\"vendorId\":\"" + targetVendorId + "\"},\"period\":{\"from\":\"2026-10-30\",\"to\":\"2026-11-28\"}}]",

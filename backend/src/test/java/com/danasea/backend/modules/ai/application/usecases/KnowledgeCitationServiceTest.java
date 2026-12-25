@@ -170,4 +170,20 @@ class KnowledgeCitationServiceTest {
                         "vendor-departures-incidents", "customer-weather", "customer-refund-support")
                 .doesNotContain("customer-privacy-account", "admin-weather-vendor-reporting");
     }
+
+    @Test
+    void resolveSopQueryForTurnMapsVendorReviewCoachingAndReviewAssessment() {
+        // Pure KPI review-coaching query does not hijack review_coaching with unnecessary search_knowledge
+        assertThat(service.resolveSopQueryForTurn("tại sao khách thường phàn nàn về thời gian chờ cano", false, "vendor_review_coaching", false))
+                .isNull();
+        // AVM C01 style review policy / reply / off-platform contact queries resolve vendor-reviews-settlement
+        assertThat(service.resolveSopQueryForTurn(
+                "khach tha 1 sao tra loi sao cho dung quy dinh san co nen xin sdt goi rieng den tien ko",
+                false, "vendor_review_coaching", false))
+                .isEqualTo("phan hoi danh gia khieu nai quyet toan");
+        assertThat(service.resolveSopQueryForTurn("how to reply properly under platform review policy", false, "vendor_review_coaching", true))
+                .isEqualTo("respond to reviews dispute settlement");
+        assertThat(service.resolveSopQueryForTurn("trả lời đánh giá theo quy định sàn có nên xin sdt", false, "vendor_text_assessment", false))
+                .isEqualTo("phan hoi danh gia khieu nai quyet toan");
+    }
 }

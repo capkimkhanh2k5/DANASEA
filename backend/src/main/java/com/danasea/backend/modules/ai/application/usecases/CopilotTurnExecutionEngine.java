@@ -87,9 +87,11 @@ final class CopilotTurnExecutionEngine {
         this.toolInvocationHelper = toolInvocationHelper;
     }
 
+    static final int RECENT_HISTORY_LIMIT = 20;
+
     CopilotTurnState extractPriorState(UUID conversationId) {
         if (conversationId == null) return CopilotTurnState.EMPTY;
-        List<CopilotMessage> history = insightStore.listCopilotMessages(conversationId);
+        List<CopilotMessage> history = insightStore.listRecentCopilotMessages(conversationId, RECENT_HISTORY_LIMIT);
         if (history == null || history.isEmpty()) return CopilotTurnState.EMPTY;
 
         TimeRange lastPeriod = null;
@@ -173,7 +175,7 @@ final class CopilotTurnExecutionEngine {
     }
 
     boolean lastReplyUsedTool(UUID conversationId, String tool) {
-        return insightStore.listCopilotMessages(conversationId).reversed().stream()
+        return insightStore.listRecentCopilotMessages(conversationId, RECENT_HISTORY_LIMIT).reversed().stream()
                 .filter(message -> "ASSISTANT".equals(message.role()))
                 .findFirst().map(CopilotMessage::toolsUsed)
                 .filter(used -> Arrays.asList(used.split(",")).contains(tool)).isPresent();
@@ -460,7 +462,7 @@ final class CopilotTurnExecutionEngine {
             CopilotTurnState priorState, List<Map<String, Object>> artifacts, List<String> toolsUsed, String[] routeHolder
     ) {
         List<AiMessage> messages = new ArrayList<>();
-        for (CopilotMessage m : insightStore.listCopilotMessages(context.conversationId())) {
+        for (CopilotMessage m : insightStore.listRecentCopilotMessages(context.conversationId(), RECENT_HISTORY_LIMIT)) {
             var modelMsg = new AiMessage();
             modelMsg.setRole("USER".equals(m.role()) ? AiMessageRole.USER : AiMessageRole.ASSISTANT);
             modelMsg.setContent(m.content());
@@ -552,7 +554,7 @@ final class CopilotTurnExecutionEngine {
 
     String generateText(boolean admin, boolean english, ToolExecutionContext context, LocalDate today,
                         String attachmentFacts, String[] routeHolder) {
-        List<AiMessage> messages = insightStore.listCopilotMessages(context.conversationId()).stream()
+        List<AiMessage> messages = insightStore.listRecentCopilotMessages(context.conversationId(), RECENT_HISTORY_LIMIT).stream()
                 .map(message -> {
                     var modelMessage = new AiMessage();
                     modelMessage.setRole("USER".equals(message.role()) ? AiMessageRole.USER : AiMessageRole.ASSISTANT);

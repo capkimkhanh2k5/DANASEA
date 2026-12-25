@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +38,10 @@ import com.danasea.backend.security.infrastructure.SecurityUtils;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -47,11 +52,16 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class VendorAiController {
 
-    public record ReviewCoachingRequestDto(UUID serviceId, Integer periodDays) {}
-    public record ReplyDraftRequestDto(String tone, String customPoints) {}
-    public record SlotAdvisorRequestDto(UUID serviceId, Integer horizonDays) {}
-    public record CopilotChatRequestDto(UUID conversationId, String message, String contextType, UUID contextId, String contextLabel) {}
-    public record UpdateConversationMetaDto(String title, Boolean pinned, Boolean archived) {}
+    public record ReviewCoachingRequestDto(UUID serviceId, @Min(1) @Max(365) Integer periodDays) {}
+    public record ReplyDraftRequestDto(@Size(max = 40) String tone, @Size(max = 1000) String customPoints) {}
+    public record SlotAdvisorRequestDto(UUID serviceId, @Min(1) @Max(30) Integer horizonDays) {}
+    public record CopilotChatRequestDto(
+            UUID conversationId,
+            @NotBlank @Size(max = 2000) String message,
+            @Size(max = 64) String contextType,
+            UUID contextId,
+            @Size(max = 255) String contextLabel) {}
+    public record UpdateConversationMetaDto(@Size(max = 200) String title, Boolean pinned, Boolean archived) {}
 
     private final VendorAiDataPort vendorDataPort;
     private final VendorReviewCoachingUseCase reviewCoachingUseCase;
@@ -61,7 +71,7 @@ public class VendorAiController {
     private final AiExtendedInsightStorePort insightStore;
 
     @PostMapping("/review-coaching")
-    public CoachingResult reviewCoaching(@RequestBody(required = false) ReviewCoachingRequestDto req) {
+    public CoachingResult reviewCoaching(@Valid @RequestBody(required = false) ReviewCoachingRequestDto req) {
         UUID userId = resolveUserId();
         UUID serviceId = req != null ? req.serviceId() : null;
         int period = req != null && req.periodDays() != null ? req.periodDays() : 90;
@@ -73,13 +83,14 @@ public class VendorAiController {
     @GetMapping("/review-coaching/history")
     public List<VendorInsight> reviewCoachingHistory(@RequestParam(defaultValue = "10") int limit) {
         UUID vendorId = resolveVendorId();
-        return insightStore.listVendorInsights(vendorId, "REVIEW_COACHING", limit);
+        int clamped = Math.max(1, Math.min(limit, 50));
+        return insightStore.listVendorInsights(vendorId, "REVIEW_COACHING", clamped);
     }
 
     @PostMapping("/reviews/{reviewId}/reply-draft")
     public ReplyDraftResult draftReply(
             @PathVariable UUID reviewId,
-            @RequestBody(required = false) ReplyDraftRequestDto request
+            @Valid @RequestBody(required = false) ReplyDraftRequestDto request
     ) {
         UUID userId = resolveUserId();
         String tone = request != null ? request.tone() : "PROFESSIONAL";
@@ -94,7 +105,7 @@ public class VendorAiController {
     }
 
     @PostMapping("/slots/advisor")
-    public SlotAdvisorResult slotAdvisor(@RequestBody(required = false) SlotAdvisorRequestDto request) {
+    public SlotAdvisorResult slotAdvisor(@Valid @RequestBody(required = false) SlotAdvisorRequestDto request) {
         UUID userId = resolveUserId();
         UUID serviceId = request != null ? request.serviceId() : null;
         int horizon = request != null && request.horizonDays() != null ? request.horizonDays() : 7;
@@ -104,7 +115,10 @@ public class VendorAiController {
     // ==================== COPILOT CONVERSATION / THREAD LIFECYCLE ====================
 
     @PostMapping("/copilot/chat")
-    public CopilotChatResponse chatWithCopilot(@RequestBody CopilotChatRequestDto request) {
+    public CopilotChatResponse chatWithCopilot(
+            @Valid @RequestBody CopilotChatRequestDto request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
+    ) {
         UUID userId = resolveUserId();
         UUID vendorId = resolveVendorId();
         SupportedLanguage lang = currentLanguage();
@@ -113,7 +127,9 @@ public class VendorAiController {
         String ctxType = request != null ? request.contextType() : null;
         UUID ctxId = request != null ? request.contextId() : null;
 
-        return roleCopilotUseCase.processMessage(userId, "VENDOR", vendorId, convId, msg, ctxType, ctxId, request != null ? request.contextLabel() : null, lang);
+        return roleCopilotUseCase.processMessage(
+                userId, "VENDOR", vendorId, convId, msg, ctxType, ctxId,
+                request != null ? request.contextLabel() : null, lang, idempotencyKey);
     }
 
     @GetMapping("/copilot/conversations")
@@ -122,7 +138,8 @@ public class VendorAiController {
             @RequestParam(defaultValue = "20") int limit
     ) {
         UUID userId = resolveUserId();
-        return roleCopilotUseCase.listConversations(userId, "VENDOR", resolveVendorId(), archived, limit);
+        int clamped = Math.max(1, Math.min(limit, 100));
+        return roleCopilotUseCase.listConversations(userId, "VENDOR", resolveVendorId(), archived, clamped);
     }
 
     @GetMapping("/copilot/conversations/{id}/history")
@@ -134,7 +151,7 @@ public class VendorAiController {
     @PatchMapping("/copilot/conversations/{id}")
     public CopilotConversation updateConversationMeta(
             @PathVariable UUID id,
-            @RequestBody UpdateConversationMetaDto dto
+            @Valid @RequestBody UpdateConversationMetaDto dto
     ) {
         UUID userId = resolveUserId();
         String title = dto != null ? dto.title() : null;
@@ -154,7 +171,8 @@ public class VendorAiController {
     public List<VendorAiDataPort.VendorRefundDetail> listVendorRefunds(
             @RequestParam(defaultValue = "50") int limit
     ) {
-        return vendorDataPort.listRefunds(resolveVendorId(), limit);
+        int clamped = Math.max(1, Math.min(limit, 100));
+        return vendorDataPort.listRefunds(resolveVendorId(), clamped);
     }
 
     // ==================== HELPERS ====================

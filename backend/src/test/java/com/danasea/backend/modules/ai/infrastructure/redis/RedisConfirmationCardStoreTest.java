@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.danasea.backend.modules.ai.domain.exceptions.AiServiceUnavailableException;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
 import com.danasea.backend.modules.ai.support.MutableClock;
 import tools.jackson.core.JacksonException;
@@ -208,7 +209,7 @@ class RedisConfirmationCardStoreTest {
         doThrow(outage).when(values).set(eq(key(card.getId())), anyString(), any(Duration.class));
         RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
 
-        assertThatThrownBy(() -> store.save(card)).isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> store.save(card)).isInstanceOf(AiServiceUnavailableException.class)
                 .hasMessage("Unable to persist confirmation card").hasCause(outage);
 
         verify(values).set(eq(key(card.getId())), anyString(), eq(ConfirmationCard.PENDING_TTL));
@@ -228,15 +229,31 @@ class RedisConfirmationCardStoreTest {
     }
 
     @Test
-    void redisReadFailureReturnsNoCardInsteadOfAnUnverifiedConfirmation() {
+    void redisReadFailureThrowsServiceUnavailableInsteadOfEmpty() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         ValueOperations<String, String> values = valueOperations(redis);
         String id = UUID.randomUUID().toString();
-        when(values.get(key(id))).thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
+        var outage = new DataAccessResourceFailureException("Redis unavailable");
+        when(values.get(key(id))).thenThrow(outage);
+        RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
+
+        assertThatThrownBy(() -> store.findById(id))
+                .isInstanceOf(AiServiceUnavailableException.class)
+                .hasMessage("Unable to read confirmation card")
+                .hasCause(outage);
+
+        verify(values).get(key(id));
+    }
+
+    @Test
+    void corruptRedisJsonReturnsEmptyInsteadOfServiceUnavailable() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> values = valueOperations(redis);
+        String id = UUID.randomUUID().toString();
+        when(values.get(key(id))).thenReturn("{not-valid-json");
         RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
 
         assertThat(store.findById(id)).isEmpty();
-
         verify(values).get(key(id));
     }
 
@@ -251,7 +268,7 @@ class RedisConfirmationCardStoreTest {
         RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
 
         assertThatThrownBy(() -> store.tryAcquireProcessingLock(id, Duration.ofSeconds(30)))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(AiServiceUnavailableException.class)
                 .hasMessage("Unable to acquire confirmation processing lock").hasCause(outage);
 
         verify(values).setIfAbsent(eq(key(id) + ":processing"), anyString(), eq(Duration.ofSeconds(30)));
@@ -295,7 +312,10 @@ class RedisConfirmationCardStoreTest {
         when(redis.delete(key(id))).thenThrow(outage);
         RedisConfirmationCardStore store = new RedisConfirmationCardStore(redis, mapper);
 
-        assertThatThrownBy(() -> store.delete(id)).isSameAs(outage);
+        assertThatThrownBy(() -> store.delete(id))
+                .isInstanceOf(AiServiceUnavailableException.class)
+                .hasMessage("Unable to delete confirmation card")
+                .hasCause(outage);
 
         verify(redis).delete(key(id));
     }

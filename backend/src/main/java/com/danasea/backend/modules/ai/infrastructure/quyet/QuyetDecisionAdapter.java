@@ -1,25 +1,31 @@
 package com.danasea.backend.modules.ai.infrastructure.quyet;
 
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.concurrent.atomic.AtomicLong;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-
-import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
-import com.danasea.backend.modules.ai.domain.models.DecisionResult.Answer;
+import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
+import com.danasea.backend.modules.ai.domain.models.DecisionResult.Answer;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
+import com.danasea.backend.modules.ai.infrastructure.observability.AiTelemetryTracker;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -27,23 +33,41 @@ import tools.jackson.databind.ObjectMapper;
 public class QuyetDecisionAdapter implements DecisionModelPort {
     private static final String MODEL = "chinhnc/Quyet-1.0-Small";
     private static final String RUBRIC_VERSION = "danasea-2026-11-27-v3";
+    private static final int COOLDOWN_FAILURE_THRESHOLD = 3;
     private static final Map<DecisionTask, Set<String>> CHOICES = Map.of(
             DecisionTask.INTENT, Set.of("SEARCH", "BOOKING", "WEATHER", "COMPARE", "ITINERARY", "SUPPORT", "REVIEW", "NEARBY", "OTHER"),
             DecisionTask.SERVICE_CATEGORY, Set.of("SUP", "KAYAK", "DIVING", "BOAT", "BEACH", "OTHER"),
             DecisionTask.REVIEW, Set.of("GUIDE", "SAFETY", "PUNCTUALITY", "VALUE", "OTHER"),
             DecisionTask.COMPLAINT, Set.of("PAYMENT", "REFUND", "SCHEDULE", "SAFETY", "QUALITY", "OTHER"));
+
     private final QuyetProperties properties;
     private final ObjectMapper mapper;
     private final RestClient client;
     private final AtomicLong retryAfterNanos = new AtomicLong();
+    private final AtomicInteger consecutiveFailures = new AtomicInteger();
+    private AiTelemetryTracker telemetryTracker;
 
     public QuyetDecisionAdapter(RestClient.Builder builder, QuyetProperties properties, ObjectMapper mapper) {
         this.properties = properties;
         this.mapper = mapper;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(properties.connectTimeout());
+        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .connectTimeout(properties.connectTimeout())
+                .build());
         factory.setReadTimeout(properties.readTimeout());
         this.client = builder.requestFactory(factory).baseUrl(properties.baseUrl()).build();
+    }
+
+    @Autowired(required = false)
+    public void setTelemetryTracker(AiTelemetryTracker telemetryTracker) {
+        this.telemetryTracker = telemetryTracker;
+    }
+
+    public boolean isInCooldown() {
+        return System.nanoTime() < retryAfterNanos.get();
+    }
+
+    public int getConsecutiveFailures() {
+        return consecutiveFailures.get();
     }
 
     @Override
@@ -52,39 +76,96 @@ public class QuyetDecisionAdapter implements DecisionModelPort {
         if (properties.apiKey() == null || properties.apiKey().length() < 24) {
             return DecisionResult.unavailable(task, "QUYET_NOT_CONFIGURED");
         }
-        if (System.nanoTime() < retryAfterNanos.get()) return DecisionResult.unavailable(task, "QUYET_COOLDOWN");
-        if (!AiExecutionBudget.permitDecision(properties.connectTimeout().plus(properties.readTimeout()))) return DecisionResult.unavailable(task, "REQUEST_DECISION_BUDGET_EXHAUSTED");
+        if (isInCooldown()) {
+            recordTelemetry(task, "QUYET_COOLDOWN", 0L, "QUYET_COOLDOWN");
+            return DecisionResult.unavailable(task, "QUYET_COOLDOWN");
+        }
+        if (!AiExecutionBudget.permitDecision(properties.connectTimeout().plus(properties.readTimeout()))) {
+            return DecisionResult.unavailable(task, "REQUEST_DECISION_BUDGET_EXHAUSTED");
+        }
+        final String request;
         try {
-            String request = mapper.writeValueAsString(Map.of("task", task.wireName(), "state", state));
+            request = mapper.writeValueAsString(Map.of("task", task.wireName(), "state", state));
             if (request.getBytes(StandardCharsets.UTF_8).length > 32768) {
                 return DecisionResult.unavailable(task, "INPUT_TOO_LARGE");
             }
-            String raw = client.post().uri("/v1/decisions").contentType(MediaType.APPLICATION_JSON)
-                    .headers(headers -> headers.setBearerAuth(properties.apiKey()))
-                    .body(request).retrieve().body(String.class);
-            JsonNode root = mapper.readTree(raw);
-            if (root == null || !MODEL.equals(root.path("model").asText())
-                    || !properties.revision().equals(root.path("revision").asText())
-                    || !RUBRIC_VERSION.equals(root.path("rubricVersion").asText())
-                    || !task.wireName().equals(root.path("task").asText())) {
-                return DecisionResult.unavailable(task, "INVALID_MODEL_RESPONSE");
-            }
-            JsonNode nodes = root.path("answers");
-            Map<String, Answer> answers = new LinkedHashMap<>();
-            for (var field : nodes.properties()) {
-                answers.put(field.getKey(), parse(task, field.getKey(), field.getValue()));
-            }
-            if (!answers.keySet().equals(task.answerKeys()) || root.path("warnings").size() > 0) {
-                return DecisionResult.unavailable(task, "INCOMPLETE_MODEL_RESPONSE");
-            }
-            double latency = root.path("latencyMs").asDouble(Double.NaN);
-            if (!Double.isFinite(latency) || latency < 0) return DecisionResult.unavailable(task, "INVALID_MODEL_RESPONSE");
-            return new DecisionResult(true, task.wireName(), MODEL, properties.revision(), RUBRIC_VERSION,
-                    latency, Map.copyOf(answers), null, true);
         } catch (Exception exception) {
-            if (exception instanceof RestClientException) retryAfterNanos.set(System.nanoTime() + Duration.ofSeconds(5).toNanos());
             return DecisionResult.unavailable(task, "QUYET_UNAVAILABLE");
         }
+
+        int attempts = 0;
+        while (true) {
+            long startedNs = System.nanoTime();
+            try {
+                String raw = client.post().uri("/v1/decisions").contentType(MediaType.APPLICATION_JSON)
+                        .headers(headers -> headers.setBearerAuth(properties.apiKey()))
+                        .body(request).retrieve().body(String.class);
+                JsonNode root = mapper.readTree(raw);
+                if (root == null || !MODEL.equals(root.path("model").asText())
+                        || !properties.revision().equals(root.path("revision").asText())
+                        || !RUBRIC_VERSION.equals(root.path("rubricVersion").asText())
+                        || !task.wireName().equals(root.path("task").asText())) {
+                    recordTelemetry(task, "ERROR", elapsedMs(startedNs), "INVALID_MODEL_RESPONSE");
+                    return DecisionResult.unavailable(task, "INVALID_MODEL_RESPONSE");
+                }
+                JsonNode nodes = root.path("answers");
+                Map<String, Answer> answers = new LinkedHashMap<>();
+                for (var field : nodes.properties()) {
+                    answers.put(field.getKey(), parse(task, field.getKey(), field.getValue()));
+                }
+                if (!answers.keySet().equals(task.answerKeys()) || root.path("warnings").size() > 0) {
+                    recordTelemetry(task, "ERROR", elapsedMs(startedNs), "INCOMPLETE_MODEL_RESPONSE");
+                    return DecisionResult.unavailable(task, "INCOMPLETE_MODEL_RESPONSE");
+                }
+                double latency = root.path("latencyMs").asDouble(Double.NaN);
+                if (!Double.isFinite(latency) || latency < 0) {
+                    recordTelemetry(task, "ERROR", elapsedMs(startedNs), "INVALID_MODEL_RESPONSE");
+                    return DecisionResult.unavailable(task, "INVALID_MODEL_RESPONSE");
+                }
+                consecutiveFailures.set(0);
+                retryAfterNanos.set(0L);
+                recordTelemetry(task, "SUCCESS", elapsedMs(startedNs), null);
+                return new DecisionResult(true, task.wireName(), MODEL, properties.revision(), RUBRIC_VERSION,
+                        latency, Map.copyOf(answers), null, true);
+            } catch (HttpClientErrorException.TooManyRequests tooMany) {
+                long latencyMs = elapsedMs(startedNs);
+                if (attempts == 0 && AiExecutionBudget.hasTimeFor(properties.readTimeout().plusMillis(100))) {
+                    attempts++;
+                    try {
+                        Thread.sleep(60L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        recordTelemetry(task, "QUYET_BUSY", latencyMs, "QUYET_BUSY");
+                        return DecisionResult.unavailable(task, "QUYET_BUSY");
+                    }
+                    continue;
+                }
+                recordTelemetry(task, "QUYET_BUSY", latencyMs, "QUYET_BUSY");
+                return DecisionResult.unavailable(task, "QUYET_BUSY");
+            } catch (HttpClientErrorException clientError) {
+                long latencyMs = elapsedMs(startedNs);
+                recordTelemetry(task, "ERROR", latencyMs, "HTTP_" + clientError.getStatusCode().value());
+                return DecisionResult.unavailable(task, "QUYET_UNAVAILABLE");
+            } catch (Exception exception) {
+                long latencyMs = elapsedMs(startedNs);
+                if (exception instanceof RestClientException
+                        && consecutiveFailures.incrementAndGet() >= COOLDOWN_FAILURE_THRESHOLD) {
+                    retryAfterNanos.set(System.nanoTime() + Duration.ofSeconds(5).toNanos());
+                }
+                recordTelemetry(task, "ERROR", latencyMs, exception.getClass().getSimpleName());
+                return DecisionResult.unavailable(task, "QUYET_UNAVAILABLE");
+            }
+        }
+    }
+
+    private void recordTelemetry(DecisionTask task, String status, long latencyMs, String errorCode) {
+        if (telemetryTracker != null) {
+            telemetryTracker.record(task.wireName(), "quyet", MODEL, status, latencyMs, 0, 0, 0, errorCode);
+        }
+    }
+
+    private static long elapsedMs(long startedNs) {
+        return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs));
     }
 
     private Answer parse(DecisionTask task, String key, JsonNode node) {

@@ -64,12 +64,38 @@ public class AiExecutionBudgetFilter extends OncePerRequestFilter {
         this.concurrentRequests = new Semaphore(this.properties.maxConcurrentRequests());
     }
 
+    public int activeConcurrentRequests() {
+        return Math.max(0, properties.maxConcurrentRequests() - concurrentRequests.availablePermits());
+    }
+
+    public int maxConcurrentRequests() {
+        return properties.maxConcurrentRequests();
+    }
+
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !(path.startsWith("/api/ai/") 
-                || path.startsWith("/api/assistant/") 
-                || path.startsWith("/api/vendor/ai/") 
-                || path.startsWith("/api/admin/ai/"));
+        boolean aiRoute = path.startsWith("/api/ai/")
+                || path.startsWith("/api/assistant/")
+                || path.startsWith("/api/vendor/ai/")
+                || path.startsWith("/api/admin/ai/");
+        if (!aiRoute) {
+            return true;
+        }
+        if (path.startsWith("/api/admin/ai/monitor")) {
+            return true;
+        }
+        if ("GET".equalsIgnoreCase(request.getMethod())) {
+            return path.startsWith("/api/assistant/conversations")
+                    || path.startsWith("/api/vendor/ai/copilot/conversations")
+                    || path.startsWith("/api/admin/ai/copilot/conversations")
+                    || path.startsWith("/api/ai/itineraries")
+                    || "/api/ai/preferences".equals(path)
+                    || "/api/admin/ai/assessment-cases".equals(path)
+                    || "/api/vendor/ai/review-coaching/history".equals(path)
+                    || "/api/vendor/ai/copilot/refunds".equals(path)
+                    || (path.startsWith("/api/admin/ai/disputes/") && path.endsWith("/summary"));
+        }
+        return false;
     }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         if (!concurrentRequests.tryAcquire()) {

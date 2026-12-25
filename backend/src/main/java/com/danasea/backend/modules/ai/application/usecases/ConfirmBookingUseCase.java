@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
 import com.danasea.backend.modules.ai.application.ports.ConfirmationOutcomePort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
+import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
 import com.danasea.backend.modules.ai.domain.models.ConfirmationCard;
 import com.danasea.backend.modules.ai.domain.models.ParticipantGrouping;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemDto;
@@ -128,7 +129,7 @@ public class ConfirmBookingUseCase {
         String processingLockToken = null;
         if (createBookingHoldUseCase != null) {
             processingLockToken = cardStorePort.tryAcquireProcessingLock(cardId, PROCESSING_LOCK_TTL)
-                    .orElseThrow(() -> new IllegalStateException("Confirmation card is already being processed"));
+                    .orElseThrow(() -> new AiStateConflictException("Confirmation card is already being processed"));
         }
         try {
             return executeLocked(cardId, userId, sessionId, expectedConversationId);
@@ -163,7 +164,7 @@ public class ConfirmBookingUseCase {
         }
 
         if (!ConfirmationCard.STATUS_PENDING.equals(card.getStatus())) {
-            throw new IllegalStateException("Card is not in PENDING state");
+            throw new AiStateConflictException("Card is not in PENDING state");
         }
         SupportedLanguage language = SupportedLanguage.fromTag(card.getLocale()).orElse(null);
 
@@ -325,6 +326,15 @@ public class ConfirmBookingUseCase {
                 } catch (RuntimeException exception) {
                     log.warn("Weather check failed during booking confirmation card={} slot={}: {}",
                             cardId, card.getSlotId(), exception.getMessage());
+                    Map<String, Object> weatherUnavailableResponse = new HashMap<>();
+                    weatherUnavailableResponse.put("status", "weather_unverified");
+                    weatherUnavailableResponse.put("reason", "WEATHER_UNVERIFIED");
+                    weatherUnavailableResponse.put("cardId", cardId);
+                    weatherUnavailableResponse.put("message", localizedOrLegacy(
+                            "ai.booking.weather_unverified",
+                            "Marine weather conditions could not be verified right now. Please try confirming again shortly.",
+                            language));
+                    return weatherUnavailableResponse;
                 }
             }
         }

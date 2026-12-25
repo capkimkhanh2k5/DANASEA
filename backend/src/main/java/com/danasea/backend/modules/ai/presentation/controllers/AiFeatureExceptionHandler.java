@@ -1,5 +1,7 @@
 package com.danasea.backend.modules.ai.presentation.controllers;
 
+import com.danasea.backend.modules.ai.domain.exceptions.AiServiceUnavailableException;
+
 import org.springframework.core.Ordered;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.core.annotation.Order;
@@ -24,7 +26,7 @@ import com.danasea.backend.shared.presentation.LocalizedExceptionHandlerSupport;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(basePackageClasses = CustomerAiController.class)
 public class AiFeatureExceptionHandler extends LocalizedExceptionHandlerSupport {
-    @ExceptionHandler({CliProxyException.class, AiModerationUnavailableException.class})
+    @ExceptionHandler({CliProxyException.class, AiModerationUnavailableException.class, AiServiceUnavailableException.class})
     public ResponseEntity<ErrorResponse> unavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(new ErrorResponse("AI_SERVICE_UNAVAILABLE", message("ai.unavailable")));

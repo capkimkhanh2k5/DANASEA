@@ -11,6 +11,7 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConv
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiConversationRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiMessageRepository;
+import com.danasea.backend.modules.ai.presentation.dtos.MessageResponse;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -141,15 +142,15 @@ class AssistantHistoryConfirmationEnrichmentTest {
                         "totalAmount", 280000
                 )));
 
-        ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
+        ResponseEntity<List<MessageResponse>> response = controller.getConversationHistory(conversationId, 20);
 
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
-        List<AiMessageJpaEntity> body = response.getBody();
+        List<MessageResponse> body = response.getBody();
         assertThat(body).hasSize(1);
-        assertThat(body.get(0)).isNotSameAs(original);
+        assertThat(body.get(0).responsePayload()).isNotEqualTo(original.getResponsePayload());
         assertThat(original.getResponsePayload()).doesNotContain("confirmationOutcome");
 
-        JsonNode parsed = objectMapper.readTree(body.get(0).getResponsePayload());
+        JsonNode parsed = objectMapper.readTree(body.get(0).responsePayload());
         JsonNode outcomeNode = parsed.path("cards").get(0).path("confirmationOutcome");
         assertThat(outcomeNode.path("status").asText()).isEqualTo("success");
         assertThat(outcomeNode.path("bookingId").asText()).isEqualTo(bookingId);
@@ -191,8 +192,8 @@ class AssistantHistoryConfirmationEnrichmentTest {
                         )
                 ));
 
-        ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
-        JsonNode parsed = objectMapper.readTree(response.getBody().get(0).getResponsePayload());
+        ResponseEntity<List<MessageResponse>> response = controller.getConversationHistory(conversationId, 20);
+        JsonNode parsed = objectMapper.readTree(response.getBody().get(0).responsePayload());
         JsonNode outcomeNode = parsed.path("cards").get(0).path("confirmationOutcome");
 
         assertThat(outcomeNode.path("status").asText()).isEqualTo("success");
@@ -214,9 +215,9 @@ class AssistantHistoryConfirmationEnrichmentTest {
         when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
                 .thenReturn(List.of(original));
 
-        ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
+        ResponseEntity<List<MessageResponse>> response = controller.getConversationHistory(conversationId, 20);
 
-        assertThat(response.getBody()).containsExactly(original);
+        assertThat(response.getBody()).containsExactly(MessageResponse.from(original));
         verify(confirmationOutcomePort, never()).completedByConversation(any(), any());
     }
 
@@ -280,10 +281,14 @@ class AssistantHistoryConfirmationEnrichmentTest {
         when(messageRepository.findVisibleByConversationIdOrderByCreatedAtDesc(eq(conversationId), any(PageRequest.class)))
                 .thenReturn(List.of(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, blankPayloadAssistant, toolMsg, blankAssistantMsg, intermediateToolCallMsg, userMsg));
 
-        ResponseEntity<List<AiMessageJpaEntity>> response = controller.getConversationHistory(conversationId, 20);
+        ResponseEntity<List<MessageResponse>> response = controller.getConversationHistory(conversationId, 20);
 
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
-        assertThat(response.getBody()).containsExactly(realAssistant, cardOnlyAssistant, emptyArrayToolCallsMsg, userMsg);
+        assertThat(response.getBody()).containsExactly(
+                MessageResponse.from(realAssistant),
+                MessageResponse.from(cardOnlyAssistant),
+                MessageResponse.from(emptyArrayToolCallsMsg),
+                MessageResponse.from(userMsg));
     }
 
     private AiMessageJpaEntity assistantMessage(String payload) {
