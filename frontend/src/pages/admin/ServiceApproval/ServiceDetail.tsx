@@ -1,3 +1,4 @@
+import { serviceCoordinates, serviceRating } from './serviceApprovalModel';
 import { useEffect, useState } from 'react';
 import { Anchor, Compass, FileCheck, FileText, ShieldCheck, Waves, Wind } from 'lucide-react';
 import type { ServiceStatus } from '../../../types';
@@ -30,7 +31,7 @@ export function ServiceStatusBadge({ status }: { status: ServiceStatus | string 
 
   const label =
     status === 'ACTIVE' || status === 'PUBLISHED'
-      ? 'Đang mở bán'
+      ? 'Đã xuất bản'
       : status === 'APPROVED'
       ? 'Đã duyệt'
       : status === 'PENDING_APPROVAL' || status === 'PENDING_REVIEW'
@@ -50,12 +51,8 @@ export function ServiceStatusBadge({ status }: { status: ServiceStatus | string 
 
 export function ServiceDetail({
   service,
-  adminNote,
-  onAdminNoteChange,
 }: {
   service: ServiceRecord;
-  adminNote: string;
-  onAdminNoteChange: (note: string) => void;
 }) {
   const price = service.price ?? service.basePrice ?? 0;
   const [safetyDocs, setSafetyDocs] = useState<SafetyDocumentResponse[]>([]);
@@ -211,13 +208,9 @@ export function ServiceDetail({
             <ShieldCheck size={18} aria-hidden="true" />
             Rà soát điều kiện vận hành biển (khai báo)
           </h4>
-          <span className="admin-services-safety-status">
-            <span className="admin-services-status-dot" aria-hidden="true" />
-            Đạt điều kiện mở bán
-          </span>
         </div>
         <p className="admin-detail-note">
-          Thông số sóng, gió và điều kiện biển do đơn vị vận hành khai báo; chứng từ an toàn được kiểm tra thực tế theo quy chuẩn Cảng vụ.
+          Thông số sóng, gió và điều kiện biển do đơn vị vận hành khai báo.
         </p>
 
         <div className="admin-services-safety-grid">
@@ -419,7 +412,7 @@ export function ServiceDetail({
           <div>
             <dt>Tọa độ GPS hải trình</dt>
             <dd className="admin-services-mono">
-              {service.latitude}° N, {service.longitude}° E
+              {serviceCoordinates(service.latitude, service.longitude)}
             </dd>
           </div>
           <div>
@@ -429,7 +422,7 @@ export function ServiceDetail({
           <div>
             <dt>Đánh giá & Quan tâm</dt>
             <dd>
-              {service.avgRating ? `${service.avgRating} / 5 (${service.ratingCount} đánh giá)` : 'Chưa có đánh giá'} ·{' '}
+              {serviceRating(service.avgRating, service.ratingCount)} ·{' '}
               {service.viewCount || 0} lượt xem
             </dd>
           </div>
@@ -463,6 +456,9 @@ export function ServiceDetail({
       >
         <div className="admin-services-description-box">
           <h5>Tiếng Việt</h5>
+          {service.videoUrl && /^(https?:\/\/|\/(?!\/))/i.test(service.videoUrl) && (
+            <a href={service.videoUrl} target="_blank" rel="noopener noreferrer">Xem video dịch vụ</a>
+          )}
           <p>{service.description || 'Chưa có mô tả chi tiết.'}</p>
           {service.descriptionEn && (
             <>
@@ -480,23 +476,6 @@ export function ServiceDetail({
           <p>{service.rejectionReason}</p>
         </section>
       )}
-
-      {/* 7. Reviewer Administrative Note */}
-      <section className="admin-detail-section" aria-labelledby="service-note-heading">
-        <h4 id="service-note-heading">Ghi chú rà soát của Quản trị viên</h4>
-        <label className="admin-field">
-          <span>Nội dung ghi chú rà soát</span>
-          <textarea
-            value={adminNote}
-            onChange={e => onAdminNoteChange(e.target.value)}
-            rows={3}
-            placeholder="Ghi chú điều kiện vận hành, phương án bảo hộ hoặc lưu ý duyệt..."
-          />
-        </label>
-        <p className="admin-detail-note">
-          Ghi chú rà soát nội bộ phục vụ biên bản thẩm định.
-        </p>
-      </section>
 
       <AdminDocumentPreviewModal
         open={Boolean(previewDoc)}
