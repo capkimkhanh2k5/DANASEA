@@ -1,5 +1,5 @@
 {
-  "reviewedMigrations": "V1-V77",
+  "reviewedMigrations": "V1-V78",
   "classification": {
     "ai_assessment_cases": "replace",
     "ai_chat_requests": "replace",
@@ -400,6 +400,12 @@
           [
             "deleted_at",
             "timestamp with time zone",
+            false,
+            ""
+          ],
+          [
+            "guest_token_hash",
+            "character varying(128)",
             false,
             ""
           ]
