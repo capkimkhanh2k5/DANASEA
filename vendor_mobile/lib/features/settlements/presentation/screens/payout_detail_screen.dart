@@ -961,11 +961,11 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               LocalizedText(
-                                _formatVnd(o.vendorPayoutAmount),
+                                o.vendorPayoutAmount == null ? '—' : _formatVnd(o.vendorPayoutAmount!),
                                 style: AppTypography.labelLg.copyWith(color: AppColors.secondary, fontWeight: FontWeight.bold),
                               ),
                               LocalizedText(
-                                'Phí -${_formatVnd(o.commissionAmount)}',
+                                o.commissionAmount == null ? 'Phí —' : 'Phí -${_formatVnd(o.commissionAmount!)}',
                                 style: AppTypography.bodySm.copyWith(color: AppColors.primary, fontSize: 11),
                               ),
                             ],

@@ -17,7 +17,6 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/display_code.dart';
 import '../../../../core/widgets/knowledge_sources.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
-import '../../../experience_detail/presentation/screens/experience_detail_screen.dart';
 
 class AiAssistantScreen extends StatefulWidget {
   final String? initialPrompt;
@@ -2202,7 +2201,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final cards = msg.cards.whereType<AssistantCardModel>().toList();
     if (cards.isEmpty) {
       if (msg.recommendedService != null) {
-        return [_buildRecommendedCard(msg.recommendedService!)];
+        final service = msg.recommendedService!;
+        return [_buildRecommendedCard(
+          id: service.id,
+          name: service.name,
+          vendor: service.vendorName,
+          price: service.price,
+          imageUrl: service.imageUrls.firstOrNull,
+        )];
       }
       return const [];
     }
@@ -2232,6 +2238,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        if (rows.isEmpty && raw['partialData'] != true && card.subtitle.isEmpty) continue;
         widgets.add(
           _buildGenericAiCard(
             icon: Icons.compare_arrows_rounded,
@@ -2253,6 +2260,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           raw['slots'] is List) {
         final stale = raw['isStale'] == true || raw['stale'] == true;
         final noForecast = raw['forecastAvailable'] == false;
+        if (!stale && !noForecast && raw['waveHeight'] == null &&
+            raw['windSpeed'] == null && (raw['slots'] is! List || (raw['slots'] as List).isEmpty) &&
+            card.subtitle.isEmpty) continue;
         widgets.add(
           _buildGenericAiCard(
             icon: Icons.waves_rounded,
@@ -2272,6 +2282,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           ),
         );
       } else if (type.contains('ITINERARY') || raw['itineraryId'] != null) {
+        final items = (raw['items'] as List?)?.whereType<Map>() ?? const <Map>[];
+        if (items.isEmpty && (raw['itineraryId']?.toString().isEmpty ?? true)) continue;
         final itinId = raw['itineraryId']?.toString() ?? card.id;
         final itinCode = resolveEntityDisplayCodeWithHash(
           raw['itineraryCode']?.toString(),
@@ -2287,12 +2299,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
                 : null,
             lines: [
-              for (final item in (raw['items'] as List? ?? []).whereType<Map>().take(5))
+              for (final item in items.take(5))
                 '• ${item['serviceName'] ?? item['name'] ?? 'Hoạt động'}',
             ],
           ),
         );
       } else if (type.contains('REVIEW')) {
+        if (raw['averageRating'] == null && raw['reviewCount'] == null &&
+            card.subtitle.isEmpty && card.title.isEmpty) continue;
         widgets.add(
           _buildGenericAiCard(
             icon: Icons.reviews_rounded,
@@ -2330,38 +2344,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           ),
         );
       } else if (card.serviceId != null && card.serviceId!.isNotEmpty) {
-        final srvCode = resolveEntityDisplayCodeWithHash(
-          raw['serviceCode']?.toString(),
-          card.serviceId!,
-          prefix: DisplayCodePrefix.service,
-        );
-        widgets.add(
-          _buildRecommendedCard(
-            ServiceModel(
-              id: card.serviceId!,
-              serviceCode: srvCode,
-              vendorId: raw['vendorId']?.toString() ?? '',
-              vendorName: raw['vendorName']?.toString() ?? '',
-              categoryId: '',
-              categoryName: '',
-              name: card.title.isNotEmpty ? card.title : 'Dịch vụ biển',
-              slug: '',
-              description: card.subtitle,
-              price: card.price ?? 0,
-              durationMinutes: 0,
-              capacityPerSlot: 0,
-              locationName: raw['locationName']?.toString() ?? 'Đà Nẵng',
-              address: raw['address']?.toString() ?? 'Đà Nẵng',
-              latitude: 0,
-              longitude: 0,
-              waiverContent: '',
-              avgRating: (raw['rating'] as num?)?.toDouble() ?? 5.0,
-              imageUrls: card.imageUrl != null && card.imageUrl!.isNotEmpty
-                  ? [card.imageUrl!]
-                  : const [],
-            ),
-          ),
-        );
+        if (card.title.isEmpty) continue;
+        widgets.add(_buildRecommendedCard(
+          id: card.serviceId!,
+          name: card.title,
+          vendor: raw['vendorName']?.toString() ?? card.subtitle,
+          price: card.price,
+          imageUrl: card.imageUrl,
+        ));
       }
     }
     if (knowledgeResults.isNotEmpty) {
@@ -2424,7 +2414,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     );
   }
 
-  Widget _buildRecommendedCard(ServiceModel service) {
+  Widget _buildRecommendedCard({
+    required String id,
+    required String name,
+    required String vendor,
+    int? price,
+    String? imageUrl,
+  }) {
     return Container(
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       width: double.infinity,
@@ -2438,16 +2434,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            height: 120,
-            width: double.infinity,
-            child: Image.network(
-              service.imageUrls.isNotEmpty
-                  ? service.imageUrls.first
-                  : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=500&auto=format&fit=crop&q=80',
-              fit: BoxFit.cover,
+          if (imageUrl != null && imageUrl.isNotEmpty)
+            SizedBox(
+              height: 120,
+              width: double.infinity,
+              child: Image.network(imageUrl, fit: BoxFit.cover),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.all(AppShapes.spaceSm),
             child: Column(
@@ -2458,7 +2450,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                   children: [
                     Expanded(
                       child: LocalizedText(
-                        service.vendorName,
+                        vendor,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.labelSm(
@@ -2488,7 +2480,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ),
                 const SizedBox(height: 4),
                 LocalizedText(
-                  service.name,
+                  name,
                   style: AppTypography.headlineSm(color: AppColors.onSurface),
                 ),
                 const SizedBox(height: 8),
@@ -2497,7 +2489,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                   children: [
                     Expanded(
                       child: LocalizedText(
-                        '${service.price ~/ 1000}.000 đ / khách',
+                        price == null ? 'Chưa có giá' : '${price.toString().replaceAllMapped(RegExp(r"(\d)(?=(\d{3})+$)"), (m) => "${m[1]}.")} đ',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.headlineSm(
@@ -2517,27 +2509,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                           vertical: 6,
                         ),
                       ),
-                      onPressed: () {
-                        if (service.id.isNotEmpty) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder:
-                                  (_) => CatalogDetailScreen(
-                                    serviceId: service.id,
-                                  ),
-                            ),
-                          );
-                        } else {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder:
-                                  (_) =>
-                                      ExperienceDetailScreen(service: service),
-                            ),
-                          );
-                        }
+                      onPressed: id.isEmpty ? null : () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => CatalogDetailScreen(serviceId: id),
+                          ),
+                        );
                       },
                       child: LocalizedText(
                         'Xem & Đặt',

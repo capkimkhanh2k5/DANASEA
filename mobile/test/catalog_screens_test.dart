@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:mobile/features/auth/presentation/screens/login_register_screen.dart';
 import 'package:mobile/features/cart/data/cart_manager.dart';
+import 'package:mobile/features/cart/presentation/screens/cart_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/data/catalog_repository.dart';
@@ -126,6 +127,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('real-service'), findsOneWidget);
     expect(find.text('Exception: Unavailable'), findsNothing);
+  });
+
+  testWidgets('D12 removing the last item updates cart listeners', (tester) async {
+    final cart = CartManager.instance;
+    addTearDown(cart.clear);
+    final slot = CatalogSlot(
+      id: 'morning',
+      date: DateTime.now().toIso8601String().split('T').first,
+      startTime: '08:00',
+      endTime: '09:00',
+      availableCapacity: 2,
+      bookable: true,
+    );
+    const image = NetworkImage('https://example.invalid/sup.png');
+    final thumbnail = (await tester.runAsync(() => createTestImage()))!;
+    imageCache.putIfAbsent(image, () => OneFrameImageStreamCompleter(
+      Future.value(ImageInfo(image: thumbnail)),
+    ));
+    addTearDown(() => imageCache.evict(image));
+    final item = CatalogRepository.serviceFromJson({
+      'id': 'sup', 'name': 'SUP', 'price': 300000, 'imageUrls': [image.url],
+    });
+    expect(cart.addItem(service: item, slot: slot, quantity: 1), isTrue);
+    int? count;
+    void listener() => count = cart.count;
+    cart.addListener(listener);
+    addTearDown(() => cart.removeListener(listener));
+    await tester.pumpWidget(const MaterialApp(home: CartScreen()));
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pump();
+    expect(count, 0);
+  });
+
+  testWidgets('D14 empty results can scroll above the keyboard', (tester) async {
+    final repo = FakeCatalog();
+    await tester.binding.setSurfaceSize(const Size(390, 355));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: SearchScreen(repository: repo)));
+    repo.pending.single.complete(const CatalogPage([], 0, 0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(Icons.search_off), findsOneWidget);
+    expect(find.ancestor(of: find.byIcon(Icons.search_off),
+        matching: find.byType(SingleChildScrollView)), findsOneWidget);
+  });
+
+  testWidgets('D04 D28 preserve requested day and party in the detail screen', (tester) async {
+    final day = DateTime.now().add(const Duration(days: 3));
+    final repo = FakeCatalog()
+      ..slotsForDetail = [
+        for (final d in [day.subtract(const Duration(days: 1)), day])
+          CatalogSlot(
+            id: d.toIso8601String(),
+            date: d.toIso8601String().split('T').first,
+            startTime: '08:00',
+            endTime: '09:00',
+            availableCapacity: 5,
+            bookable: true,
+          ),
+      ];
+    await tester.pumpWidget(MaterialApp(home: CatalogDetailScreen(
+      serviceId: 'sup',
+      initialDate: day,
+      initialGuests: 3,
+      repository: repo,
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
   });
 
   testWidgets('Sold out slots disable both booking and cart', (tester) async {

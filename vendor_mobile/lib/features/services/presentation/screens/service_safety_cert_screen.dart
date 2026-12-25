@@ -1348,7 +1348,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                               const SizedBox(width: 6),
 
-                              LocalizedText('${widget.service.durationMinutes} phút', style: const TextStyle(fontSize: 11, color: AppColors.tertiary)),
+                              if (widget.service.durationMinutes > 0) LocalizedText('${widget.service.durationMinutes} phút', style: const TextStyle(fontSize: 11, color: AppColors.tertiary)),
 
                             ],
 

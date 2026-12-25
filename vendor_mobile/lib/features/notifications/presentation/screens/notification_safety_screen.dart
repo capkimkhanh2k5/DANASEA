@@ -22,6 +22,23 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
   String _selectedFilter = 'all'; // all, sea_safety, order, system
   AdvanceSafetyCheckModel? _advanceSafety;
   bool _loadingWeather = false;
+  bool _markingRead = false;
+
+  Future<void> _markRead([String? id]) async {
+    if (_markingRead) return;
+    setState(() => _markingRead = true);
+    try {
+      await _notifRepo.markRead(notificationId: id);
+      if (mounted && id == null) {
+        ToastNotification.showSuccess(context, 'Đã đánh dấu tất cả đã đọc');
+      }
+    } catch (_) {
+      if (mounted) ToastNotification.showError(context, 'Không thể cập nhật thông báo.');
+    } finally {
+      if (mounted) setState(() => _markingRead = false);
+    }
+  }
+  bool _weatherLoaded = false;
 
   @override
   void initState() {
@@ -57,11 +74,18 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
       if (mounted) {
         setState(() {
           _advanceSafety = results[1] as AdvanceSafetyCheckModel;
+          _weatherLoaded = true;
           _loadingWeather = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loadingWeather = false);
+      if (mounted) {
+        setState(() {
+          _loadingWeather = false;
+          _weatherLoaded = false;
+          _advanceSafety = null;
+        });
+      }
     }
   }
 
@@ -93,11 +117,12 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
       return true;
     }).toList();
 
-    final bool isSeaWeatherRisky = weather.windSpeedKmh > 25 ||
-        weather.waveHeightM > 1.2 ||
-        !(_advanceSafety?.canBook ?? true);
-
-    final targetSlot = _db.slots.isNotEmpty ? _db.slots.last : null;
+    final hasWeather = _weatherLoaded && weather.id.isNotEmpty && weather.expiresAt.isAfter(DateTime.now());
+    final canRun = hasWeather && !_loadingWeather &&
+        _advanceSafety?.canBook == true &&
+        weather.windSpeedKmh <= 25 && weather.waveHeightM <= 1.2;
+    final isSeaWeatherRisky = !canRun && !_loadingWeather;
+    final targetSlot = _db.slots.isNotEmpty ? _db.slots.first : null;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -132,12 +157,7 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
           IconButton(
             icon: const Icon(Icons.done_all_rounded, color: AppColors.secondary),
             tooltip: tr(context, 'Đánh dấu tất cả đã đọc'),
-            onPressed: () {
-              for (var n in _db.notifications) {
-                _db.markNotificationRead(n.notificationId);
-              }
-              ToastNotification.showSuccess(context, 'Đã đánh dấu tất cả đã đọc');
-            },
+            onPressed: _markingRead ? null : () => _markRead(),
           ),
         ],
       ),
@@ -167,7 +187,7 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Trạm quan trắc ${weather.locationKey.isNotEmpty ? weather.locationKey : "Đà Nẵng"} • Cập nhật ${weather.fetchedAt.hour.toString().padLeft(2, '0')}:${weather.fetchedAt.minute.toString().padLeft(2, '0')}',
+                          !hasWeather ? 'Chưa có số liệu quan trắc hiện tại' : 'Trạm quan trắc ${weather.locationKey.isNotEmpty ? weather.locationKey : "Đà Nẵng"} • Cập nhật ${weather.fetchedAt.hour.toString().padLeft(2, '0')}:${weather.fetchedAt.minute.toString().padLeft(2, '0')}',
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -195,8 +215,8 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                         iconColor: const Color(0xFF0284C7),
                         iconBg: const Color(0xFFE0F2FE),
                         label: 'Chiều cao sóng',
-                        value: '${weather.waveHeightM.toStringAsFixed(1)} m',
-                        status: weather.waveHeightM <= 1.2 ? 'Sóng êm' : (weather.waveHeightM <= 2.0 ? 'Sóng vừa' : 'Sóng lớn'),
+                        value: !hasWeather ? '—' : '${weather.waveHeightM.toStringAsFixed(1)} m',
+                        status: !hasWeather ? 'Chưa rõ' : weather.waveHeightM <= 1.2 ? 'Sóng êm' : (weather.waveHeightM <= 2.0 ? 'Sóng vừa' : 'Sóng lớn'),
                         statusColor: weather.waveHeightM <= 1.2 ? const Color(0xFF059669) : const Color(0xFFD97706),
                       ),
                     ),
@@ -207,27 +227,27 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                         iconColor: const Color(0xFF0D9488),
                         iconBg: const Color(0xFFCCFBF1),
                         label: 'Tốc độ gió',
-                        value: '${weather.windSpeedKmh.toStringAsFixed(0)} km/h',
-                        status: weather.windSpeedKmh <= 25 ? 'Gió nhẹ' : 'Gió giật',
+                        value: !hasWeather ? '—' : '${weather.windSpeedKmh.toStringAsFixed(0)} km/h',
+                        status: !hasWeather ? 'Chưa rõ' : weather.windSpeedKmh <= 25 ? 'Gió nhẹ' : 'Gió giật',
                         statusColor: weather.windSpeedKmh <= 25 ? const Color(0xFF059669) : const Color(0xFFDC2626),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: _buildTopMarineKpiCard(
-                        icon: (_advanceSafety?.canBook ?? true)
+                        icon: canRun
                             ? Icons.verified_user_rounded
                             : Icons.warning_amber_rounded,
-                        iconColor: (_advanceSafety?.canBook ?? true)
+                        iconColor: canRun
                             ? const Color(0xFF059669)
                             : const Color(0xFFD97706),
-                        iconBg: (_advanceSafety?.canBook ?? true)
+                        iconBg: canRun
                             ? const Color(0xFFD1FAE5)
                             : const Color(0xFFFEF3C7),
                         label: 'Khuyến nghị',
-                        value: (_advanceSafety?.canBook ?? true) ? 'An toàn' : 'Cảnh giác',
-                        status: (_advanceSafety?.canBook ?? true) ? 'Cho chạy' : 'Hạn chế',
-                        statusColor: (_advanceSafety?.canBook ?? true)
+                        value: canRun ? 'An toàn' : 'Cảnh giác',
+                        status: canRun ? 'Cho chạy' : 'Hạn chế',
+                        statusColor: canRun
                             ? const Color(0xFF059669)
                             : const Color(0xFFD97706),
                       ),
@@ -299,7 +319,11 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Sức gió đo được ${weather.windSpeedKmh.toStringAsFixed(0)} km/h, sóng cao ${weather.waveHeightM.toStringAsFixed(1)} m vượt ngưỡng an toàn. Khuyến nghị tạm dừng hoặc đổi ca cho khách.',
+                            !hasWeather
+                                ? 'Chưa có số liệu gió và sóng hiện tại. Vui lòng kiểm tra lại trước khi chạy.'
+                                : _advanceSafety?.summaryMessage.isNotEmpty == true
+                                    ? _advanceSafety!.summaryMessage
+                                    : 'Cần kiểm tra lại điều kiện an toàn của ca trước khi chạy.',
                             style: const TextStyle(fontSize: 12, color: Color(0xFF7C2D12), height: 1.35),
                           ),
                           const SizedBox(height: 12),
@@ -308,7 +332,12 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                               Expanded(
                                 child: ElevatedButton(
                                   onPressed: () async {
-                                    await VendorSlotRepository().toggleBlockSlot(targetSlot.slotId, !targetSlot.isBlocked);
+                                    try {
+                                      await VendorSlotRepository().toggleBlockSlot(targetSlot.slotId, !targetSlot.isBlocked);
+                                    } catch (_) {
+                                      if (mounted) ToastNotification.showError(context, 'Không thể cập nhật trạng thái ca.');
+                                      return;
+                                    }
                                     if (!mounted) return;
                                     ToastNotification.showSuccess(
                                       context,
@@ -460,9 +489,7 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
     }
 
     return InkWell(
-      onTap: () {
-        _db.markNotificationRead(notif.notificationId);
-      },
+      onTap: notif.isRead ? null : () => _markRead(notif.notificationId),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(

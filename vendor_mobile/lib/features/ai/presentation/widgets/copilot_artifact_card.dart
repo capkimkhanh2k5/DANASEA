@@ -70,10 +70,11 @@ class CopilotArtifactCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: const [
                   Icon(Icons.trending_up_rounded, size: 16, color: Color(0xFF0284C7)),
                   SizedBox(width: 6),

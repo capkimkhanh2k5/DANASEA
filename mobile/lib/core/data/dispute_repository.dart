@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import '../auth/auth_session.dart';
@@ -26,10 +25,6 @@ class DisputeRepository {
     : session = session ?? AuthSession.instance;
 
   final AuthSession session;
-
-  static final Uint8List sampleValidPngBytes = base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-  );
 
   static DisputeStatus mapDisputeStatus(String? raw) {
     switch (raw) {
@@ -112,10 +107,9 @@ class DisputeRepository {
         subOrderId,
         prefix: DisplayCodePrefix.subOrder,
       ),
-      serviceName:
-          fallbackServiceName ??
-          'Dịch vụ đơn ${formatDisplayCodeWithHash(subOrderId, prefix: DisplayCodePrefix.subOrder)}',
-      vendorName: fallbackVendorName ?? 'Đối tác DANASEA',
+      serviceName: json['serviceName']?.toString() ?? fallbackServiceName ?? '',
+      vendorName: json['vendorName']?.toString() ?? json['businessName']?.toString() ??
+          fallbackVendorName ?? '',
       raisedBy: json['customerId']?.toString() ?? '',
       category: reasonLabelFromBackend(rawReason),
       rawReason: rawReason,

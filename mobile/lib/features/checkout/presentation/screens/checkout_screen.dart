@@ -22,6 +22,7 @@ class CheckoutScreen extends StatefulWidget {
   final MasterOrderModel? masterOrder;
   final String? orderId;
   final String? bookingId;
+  final BookingHold? hold;
 
   const CheckoutScreen({
     super.key,
@@ -29,6 +30,7 @@ class CheckoutScreen extends StatefulWidget {
     this.masterOrder,
     this.orderId,
     this.bookingId,
+    this.hold,
   });
 
   @override
@@ -66,11 +68,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Duration _holdRemaining = Duration.zero;
 
   String? get _targetOrderId => _order?.id ?? widget.orderId ?? widget.masterOrder?.id;
-  String? get _targetBookingId => widget.bookingId ?? _order?.bookingId;
+  String? get _targetBookingId => _cartHold?.id ?? widget.bookingId ?? _order?.bookingId;
 
   @override
   void initState() {
     super.initState();
+    _cartHold = widget.hold;
     _order = widget.masterOrder;
     if (_order != null) {
       _waiverAccepted = _order!.subOrders.every(
@@ -79,8 +82,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     _initHoldCountdown();
     _loadAvailableProviders();
-    if ((_targetOrderId != null && _targetOrderId!.isNotEmpty) ||
-        widget.selectedItems.isNotEmpty) {
+    if ((_targetOrderId?.isNotEmpty ?? false) ||
+        (_cartHold == null && widget.selectedItems.isNotEmpty)) {
       _loadOrderAndPaymentStatus();
     }
   }
@@ -107,33 +110,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  void _initHoldCountdown() {
-    _updateHoldCountdown();
-    _countdownTimer?.cancel();
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      if (_holdRemaining.inSeconds > 0) {
-        setState(() {
-          _holdRemaining = _holdRemaining - const Duration(seconds: 1);
-        });
-      } else {
-        _countdownTimer?.cancel();
-      }
-    });
-  }
+  DateTime? get _deadline =>
+      _order?.paymentDeadline ?? _cartHold?.expiresAt;
 
-  void _updateHoldCountdown() {
-    if (_order != null) {
-      final deadline = _order!.createdAt.add(const Duration(minutes: 5));
-      final diff = deadline.difference(DateTime.now());
-      setState(() {
-        _holdRemaining = diff.isNegative ? Duration.zero : diff;
-      });
-    } else {
-      setState(() {
-        _holdRemaining = Duration.zero;
-      });
+  bool get _expired => (_deadline?.difference(DateTime.now()).inSeconds ?? 1) <= 0;
+
+  bool get _canCheckout => !_loadingOrder && !_previewingDiscount && !_expired &&
+      (_order?.status == MasterOrderStatus.pendingPayment ||
+          (_targetOrderId == null && _cartHold?.status == 'HOLD' && _cartHold!.id.isNotEmpty && _deadline != null));
+
+  bool get _canDiscount => _canCheckout && _order == null && (_targetBookingId?.isNotEmpty ?? false);
+
+  void _initHoldCountdown() {
+    _countdownTimer?.cancel();
+    final deadline = _deadline;
+    if (deadline == null) return;
+    void update() {
+      final remaining = deadline.difference(DateTime.now());
+      _holdRemaining = remaining.isNegative ? Duration.zero : remaining;
     }
+    update();
+    if (_expired) return;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted) setState(update);
+      if (!mounted || _expired) timer.cancel();
+    });
   }
 
   String _formatCountdown(Duration d) {
@@ -153,7 +154,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _loadOrderAndPaymentStatus() async {
     if (_loadingOrder) return;
     if (_targetOrderId == null && widget.selectedItems.isNotEmpty) {
-      await _createCartOrder();
+      await _prepareHold();
       return;
     }
     final targetId = _targetOrderId;
@@ -196,7 +197,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  Future<void> _createCartOrder() async {
+  Future<void> _prepareHold() async {
     setState(() {
       _loadingOrder = true;
       _error = null;
@@ -227,24 +228,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             idempotencyKey: 'hold_${_cartOrderKey}',
           );
         } on AuthFailure catch (e) {
-          _cartHoldUncertain = e.status == 0 || e.status >= 500;
+          _cartHoldUncertain = e is! SlotSafetyFailure && (e.status == 0 || e.status >= 500);
           rethrow;
         } catch (_) {
           _cartHoldUncertain = true;
           rethrow;
         }
       }
-      final order = await _orderRepository.createOrder(
-        bookingId: _cartHold!.id,
-        idempotencyKey: _cartOrderKey,
-      );
       if (!mounted) return;
-      setState(() {
-        _order = order;
-        _waiverAccepted = order.subOrders.every(
-          (s) => !s.waiverRequired || s.waiverAccepted,
-        );
-      });
+      if (_cartHold!.status != 'HOLD' || _cartHold!.id.isEmpty || _cartHold!.expiresAt == null) {
+        throw AuthFailure('Lượt đặt không còn ở trạng thái giữ chỗ.');
+      }
       _initHoldCountdown();
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -273,7 +267,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_discountPreview?.valid == true) {
       return _discountPreview!.originalTotalAmount.round();
     }
-    if (_cartHold != null) {
+    if (_cartHold != null && _order == null) {
       return _cartHold!.totalAmount.round();
     }
     if (_order != null) {
@@ -631,7 +625,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _applyDiscount() async {
-    if (_previewingDiscount || _submitting) return;
+    if (!_canDiscount || _previewingDiscount || _submitting) return;
     final code = _discountController.text.trim();
     if (code.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -656,6 +650,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     setState(() {
       _previewingDiscount = true;
+      _discountPreview = null;
       _error = null;
     });
     try {
@@ -663,7 +658,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         bookingId: bookingId,
         code: code,
       );
-      if (!mounted) return;
+      if (!mounted || _expired) return;
       setState(() {
         _discountPreview = preview;
       });
@@ -712,8 +707,51 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  Future<void> _submitCheckout() async {
+    if (_submitting || !_canCheckout) return;
+    if (_order == null) {
+      setState(() {
+        _submitting = true;
+        _error = null;
+      });
+      try {
+        final preview = _discountPreview;
+        final order = await _orderRepository.createOrder(
+          bookingId: _cartHold!.id,
+          idempotencyKey: _cartOrderKey,
+          discountCode: preview?.valid == true
+              ? (preview!.code.isEmpty ? _discountController.text.trim() : preview.code)
+              : null,
+        );
+        if (!mounted) return;
+        _order = order;
+        _discountPreview = null;
+        _initHoldCountdown();
+        final needsWaiver = order.subOrders.any(
+          (s) => s.waiverRequired && !s.waiverAccepted,
+        );
+        if (!needsWaiver) _waiverAccepted = true;
+        if (order.totalAmount != (preview?.valid == true
+            ? preview!.finalPayableAmount.round()
+            : _cartHold!.totalAmount.round())) {
+          _error = 'Tổng tiền đã thay đổi. Vui lòng kiểm tra lại trước khi thanh toán.';
+          return;
+        }
+      } on AuthFailure catch (e) {
+        if (mounted) _error = e.message;
+        return;
+      } catch (_) {
+        if (mounted) _error = 'Không thể tạo đơn hàng. Vui lòng kiểm tra mục Đặt chỗ của tôi.';
+        return;
+      } finally {
+        if (mounted) setState(() => _submitting = false);
+      }
+    }
+    if (mounted) await _processPayment();
+  }
+
   Future<void> _processPayment() async {
-    if (_submitting || _loadingOrder) return;
+    if (_submitting || !_canCheckout) return;
     if (_uncertainProviders.contains(_selectedProvider)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -997,7 +1035,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 1. COUNTDOWN INVENTORY LOCK BANNER (Trải nghiệm FOMO trực quan, không dùng mã kỹ thuật)
-                  if (order != null)
+                  if (_deadline != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -1062,7 +1100,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                               const SizedBox(height: 3),
                               LocalizedText(
-                                '(Chỗ của bạn đang được ưu tiên bảo lưu. Vui lòng thanh toán trước khi hết giờ).',
+                                _expired ? 'Đã hết thời gian giữ chỗ. Vui lòng đặt lại.' : '(Chỗ của bạn đang được ưu tiên bảo lưu. Vui lòng thanh toán trước khi hết giờ).',
                                 style: AppTypography.bodySm(
                                   color: AppColors.onSurfaceVariant,
                                 ).copyWith(
@@ -1352,6 +1390,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                             ? item.service.imageUrls.first
                                             : '',
                                         fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
                                       ),
                                     ),
                                   ),
@@ -1414,7 +1453,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         Expanded(
                           child: TextField(
                             controller: _discountController,
-                            enabled: !_previewingDiscount && !_submitting,
+                            enabled: _canDiscount && !_previewingDiscount && !_submitting,
                             textCapitalization: TextCapitalization.characters,
                             onTapOutside: (_) =>
                                 FocusManager.instance.primaryFocus?.unfocus(),
@@ -1443,7 +1482,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             size: 20,
                             color: AppColors.secondary,
                           ),
-                          onPressed: (_previewingDiscount || _submitting)
+                          onPressed: (!_canDiscount || _previewingDiscount || _submitting)
                               ? null
                               : _openVoucherWalletSheet,
                         ),
@@ -1455,7 +1494,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          onPressed: (_previewingDiscount || _submitting)
+                          onPressed: (!_canDiscount || _previewingDiscount || _submitting)
                               ? null
                               : _applyDiscount,
                           child: _previewingDiscount
@@ -1704,7 +1743,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               : 'Xác nhận thanh toán ${_formatPrice(_finalTotal)}',
                           variant: AppButtonVariant.primary,
                           width: double.infinity,
-                          onPressed: _submitting || _loadingProviders || _providerError ? null : _processPayment,
+                          onPressed: !_canCheckout || _submitting || _loadingProviders || _providerError ? null : _submitCheckout,
                         ),
                       ],
                     ),

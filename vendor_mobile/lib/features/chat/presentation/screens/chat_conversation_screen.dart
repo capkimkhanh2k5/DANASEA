@@ -5,7 +5,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/utils/display_code.dart';
 import '../../../orders/presentation/screens/sub_order_detail_screen.dart';
 
 class ChatConversationScreen extends StatefulWidget {
@@ -30,12 +29,57 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   final _db = VendorStore.instance;
   final _msgController = TextEditingController();
   final _scrollController = ScrollController();
+  bool _loading = true;
+  bool _loadFailed = false;
+  bool _sending = false;
+
+  Future<void> _loadMessages() async {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    try {
+      await VendorChatRepository().getMessages(widget.conversationId);
+      if (mounted) _scrollToBottom();
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _attachLink() async {
+    String link = '';
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Gửi liên kết ảnh'),
+        content: TextField(
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(hintText: 'https://'),
+          onChanged: (value) => link = value.trim(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
+          TextButton(onPressed: () {
+            final uri = Uri.tryParse(link);
+            if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Liên kết HTTPS không hợp lệ.')));
+              return;
+            }
+            Navigator.pop(ctx, link);
+          }, child: const Text('Gửi')),
+        ],
+      ),
+    );
+    if (mounted && url != null) await _sendMessage(url, attachmentUrl: url);
+  }
 
   @override
   void initState() {
     super.initState();
     _db.addListener(_onDbChanged);
-    _scrollToBottom();
+    _loadMessages();
   }
 
   @override
@@ -52,7 +96,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (mounted && _scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
@@ -69,31 +113,28 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         s == _db.currentUser.id);
   }
 
-  Future<void> _sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
+  Future<void> _sendMessage(String text, {String? attachmentUrl}) async {
+    if (_sending || _loading || _loadFailed || text.trim().isEmpty) return;
+    setState(() => _sending = true);
     try {
-      await VendorChatRepository().sendMessage(widget.conversationId, text.trim());
+      await VendorChatRepository().sendMessage(widget.conversationId, text.trim(), attachmentUrl: attachmentUrl);
+      if (!mounted) return;
+      if (_msgController.text == text) _msgController.clear();
+      _scrollToBottom();
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Không gửi được tin nhắn: $error')));
-      return;
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
-    if (!mounted) return;
-    _msgController.clear();
-    _scrollToBottom();
   }
 
   @override
   Widget build(BuildContext context) {
     final messages = _db.messages[widget.conversationId] ?? [];
-    final subOrder = _db.subOrders.firstWhere(
-      (o) =>
-          (widget.subOrderId != null &&
-              widget.subOrderId!.isNotEmpty &&
-              o.id == widget.subOrderId) ||
-          o.subOrderCode == widget.subOrderCode ||
-          o.id == widget.subOrderCode,
-      orElse: () => _db.subOrders.first,
-    );
+    final subOrder = _db.subOrders.where((o) =>
+        o.id.isNotEmpty && o.id == widget.subOrderId).firstOrNull;
+    final paid = subOrder?.paymentStatus == 'PAID';
+    final phone = subOrder?.customerPhone.trim() ?? '';
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -132,20 +173,6 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(width: 6, height: 6, decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondary)),
-                      const SizedBox(width: 4),
-                      const Flexible(
-                        child: LocalizedText(
-                          'Đang trực tuyến',
-                          style: TextStyle(fontSize: 10, color: AppColors.secondary),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -153,16 +180,23 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.call_outlined, color: AppColors.secondary),
-            onPressed: () {},
+            tooltip: 'Xem số điện thoại',
+            icon: const Icon(Icons.contact_phone_outlined),
+            onPressed: phone.isEmpty ? null : () => showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Số điện thoại khách hàng'),
+                content: SelectableText(phone),
+                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng'))],
+              ),
+            ),
           ),
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            // Pinned Sub-Order Context Banner
-            Container(
+            if (subOrder != null) Container(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -231,15 +265,19 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
             // Messages Stream
             Expanded(
-              child: ListView.builder(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _loadFailed
+                  ? Center(child: TextButton(onPressed: _loadMessages, child: const Text('Không tải được tin nhắn. Thử lại')))
+                  : ListView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                itemCount: messages.length + 1, // +1 for initial payment banner
+                itemCount: messages.length + (paid ? 1 : 0),
                 itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _buildPaymentNoticeBubble(subOrder);
+                  if (paid && index == 0) {
+                    return _buildPaymentNoticeBubble(subOrder!);
                   }
-                  final msgIndex = index - 1;
+                  final msgIndex = paid ? index - 1 : index;
                   final msg = messages[msgIndex];
                   final isMe = _isMyMessage(msg);
 
@@ -264,22 +302,21 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
             ),
 
             // Quick Recommendation Reply Pills
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  _buildQuickPill('Có sẵn túi chống nước', 'Bên mình có trang bị sẵn túi chống nước cho mỗi khách rồi bạn nhé!'),
-                  const SizedBox(width: 8),
-                  _buildQuickPill('Gửi đồ tại quầy', 'Dạ có tủ gửi đồ an toàn tại quầy luôn bạn nhé.'),
-                  const SizedBox(width: 8),
-                  _buildQuickPill('Vị trí tập kết', _db.currentVendor.address ?? ''),
-                ],
+            if (!_loading && !_loadFailed && !_sending)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(children: [
+                  _buildQuickPill('Chào khách', 'Xin chào, mình có thể hỗ trợ gì cho bạn?'),
+                  if ((_db.currentVendor.address ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    _buildQuickPill('Địa chỉ đối tác', _db.currentVendor.address!),
+                  ],
+                ]),
               ),
-            ),
-
-            // Input Bar
-            Container(
+            AbsorbPointer(
+              absorbing: _loading || _loadFailed || _sending,
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
@@ -290,10 +327,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.add_photo_alternate_outlined, color: AppColors.secondary, size: 22),
-                    onPressed: () {
-                      _sendMessage(_db.currentVendor.address ?? '');
-                    },
+                    icon: const Icon(Icons.add_link, color: AppColors.secondary, size: 22),
+                    tooltip: 'Gửi liên kết ảnh',
+                    onPressed: _attachLink,
                   ),
                   Expanded(
                     child: Container(
@@ -330,6 +366,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                   ),
                 ],
               ),
+            ),
             ),
           ],
         ),
@@ -502,8 +539,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       ),
                       if (isMe) ...[
                         const SizedBox(width: 4),
-                        const Icon(
-                          Icons.done_all,
+                        Icon(
+                          msg.isRead ? Icons.done_all : Icons.done,
                           size: 13,
                           color: Colors.white70,
                         ),
@@ -521,7 +558,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   Widget _buildQuickPill(String title, String fullText) {
     return InkWell(
-      onTap: () => _sendMessage(fullText),
+      onTap: () {
+        _msgController.value = TextEditingValue(
+          text: fullText,
+          selection: TextSelection.collapsed(offset: fullText.length),
+        );
+      },
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

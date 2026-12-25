@@ -65,6 +65,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   final _unitsController = TextEditingController();
   List<int> _unitCapacities = [];
 
+  bool _equipmentLoadFailed = false;
   List<VendorEquipmentModel> _warehouseEquipment = [];
   bool _isLoadingEquipment = false;
   final List<VendorEquipmentModel> _assignedEquipment = [];
@@ -228,18 +229,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         _hasInitializedOptionSelection = true;
       }
       _editingUnits = s.units.map((u) => Map<String, dynamic>.from(u)).toList();
-      if (_editingUnits.isEmpty &&
-          _inventoryType == 'SHARED_CAPACITY_UNITS' &&
-          s.capacity > 0) {
-        final count = (s.capacity / 2).ceil();
-        _editingUnits = List.generate(
-          count,
-          (i) => {'unitNumber': i + 1, 'capacity': 2},
-        );
-      }
       if (_editingUnits.isNotEmpty) {
         _unitCapacities = _editingUnits
-            .map<int>((u) => (u['capacity'] as num?)?.toInt() ?? 2)
+            .map<int>((u) => (u['capacity'] as num?)?.toInt() ?? 0)
             .toList();
       } else {
         _unitCapacities = [];
@@ -401,7 +393,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       final items = await _equipmentRepo.listEquipment();
       if (mounted) {
         setState(() {
-          _warehouseEquipment = items;
+          _equipmentLoadFailed = items.any((e) => e.capacity <= 0 || e.id.isEmpty);
+          _warehouseEquipment = items.where((e) => e.capacity > 0 && e.id.isNotEmpty).toList();
           _isLoadingEquipment = false;
           if (_inventoryType == 'SHARED_CAPACITY_UNITS' &&
               _assignedEquipment.isEmpty &&
@@ -421,7 +414,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                     id: eqId,
                     name: 'Thiết bị #${u['unitNumber']}',
                     compatibilityGroup: 'VESSEL',
-                    capacity: (u['capacity'] as num?)?.toInt() ?? 2,
+                    capacity: (u['capacity'] as num?)?.toInt() ?? 0,
                   ),
                 );
                 u['equipmentName'] = match.name;
@@ -431,7 +424,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoadingEquipment = false);
+      if (mounted) setState(() {
+        _equipmentLoadFailed = true;
+        _isLoadingEquipment = false;
+      });
     }
   }
 
@@ -444,6 +440,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       return;
     }
 
+    if (_warehouseEquipment.isEmpty && _equipmentLoadFailed) {
+      ToastNotification.showError(context, 'Không tải được dữ liệu thiết bị hợp lệ. Đang thử lại.');
+      await _loadWarehouseEquipment();
+      return;
+    }
     if (_warehouseEquipment.isEmpty) {
       ToastNotification.showInfo(
         context,
@@ -685,7 +686,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   Future<void> _openChangeEquipmentDialog(int unitIndex) async {
     final unit = _editingUnits[unitIndex];
     final unitNumber = (unit['unitNumber'] as num?)?.toInt() ?? (unitIndex + 1);
-    final unitCapacity = (unit['capacity'] as num?)?.toInt() ?? 2;
+    final unitCapacity = (unit['capacity'] as num?)?.toInt() ?? 0;
+    if (unitCapacity <= 0) {
+      ToastNotification.showError(context, 'Thiếu dữ liệu sức chứa của phương tiện.');
+      return;
+    }
     final currentEqId = unit['equipmentId']?.toString();
 
     final eligibleEquipment = _warehouseEquipment
@@ -1275,6 +1280,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     int totalEffectiveCap = _capacity;
     if (_isEdit) {
       if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
+        if (_editingUnits.isEmpty || _effectiveUnitCapacities.any((c) => c <= 0)) {
+          ToastNotification.showError(context, 'Thiếu dữ liệu sức chứa của phương tiện.');
+          return;
+        }
         units.addAll(_editingUnits);
         totalEffectiveCap = _capacity;
       }
@@ -1761,7 +1770,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              'Khung: ${_slotDurationMinutes >= 60 ? "${_slotDurationMinutes ~/ 60}h${_slotDurationMinutes % 60 > 0 ? '${_slotDurationMinutes % 60}p' : ''}" : "$_slotDurationMinutes phút"} • ${service?.durationMinutes ?? 15}p/lượt',
+                              'Khung: ${_slotDurationMinutes >= 60 ? "${_slotDurationMinutes ~/ 60}h${_slotDurationMinutes % 60 > 0 ? '${_slotDurationMinutes % 60}p' : ''}" : "$_slotDurationMinutes phút"}${(service?.durationMinutes ?? 0) > 0 ? ' • ${service!.durationMinutes}p/lượt' : ''}',
                               style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -2021,7 +2030,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                         const SizedBox(width: 3),
                         Expanded(
                           child: LocalizedText(
-                            service?.meetingPointName ?? 'Đà Nẵng',
+                            service?.meetingPointName ?? 'Chưa có điểm hẹn',
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.tertiary,
@@ -2231,10 +2240,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     isUnits
@@ -2379,16 +2389,18 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                                 : AppColors.tertiary,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'Theo tổng số khách',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: !isUnits
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: !isUnits
-                                  ? const Color(0xFF2563EB)
-                                  : AppColors.tertiary,
+                          Flexible(
+                            child: Text(
+                              'Theo tổng số khách',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: !isUnits
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: !isUnits
+                                    ? const Color(0xFF2563EB)
+                                    : AppColors.tertiary,
+                              ),
                             ),
                           ),
                         ],
@@ -2446,16 +2458,18 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                                 : AppColors.tertiary,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'Theo từng phương tiện',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isUnits
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: isUnits
-                                  ? AppColors.secondary
-                                  : AppColors.tertiary,
+                          Flexible(
+                            child: Text(
+                              'Theo từng phương tiện',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isUnits
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: isUnits
+                                    ? AppColors.secondary
+                                    : AppColors.tertiary,
+                              ),
                             ),
                           ),
                         ],
@@ -3873,7 +3887,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                     final u = _editingUnits[idx];
                     final uNum =
                         (u['unitNumber'] as num?)?.toInt() ?? (idx + 1);
-                    final uCap = (u['capacity'] as num?)?.toInt() ?? 2;
+                    final uCap = (u['capacity'] as num?)?.toInt() ?? 0;
                     final eqId = u['equipmentId']?.toString();
 
                     String displayName = u['equipmentName']?.toString() ?? '';
@@ -3894,7 +3908,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                       }
                     }
                     if (displayName.isEmpty) {
-                      displayName = 'Mô tô nước #$uNum';
+                      displayName = 'Đơn vị #$uNum';
                     }
 
                     return Container(
@@ -3924,7 +3938,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 LocalizedText(
-                                  '$displayName ($uCap chỗ)',
+                                  uCap > 0 ? '$displayName ($uCap chỗ)' : '$displayName (chưa rõ sức chứa)',
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,

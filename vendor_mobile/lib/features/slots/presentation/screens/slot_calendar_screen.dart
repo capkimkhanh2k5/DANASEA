@@ -698,8 +698,14 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                 // 1. Tạm khóa / Mở khóa
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () {
-                      _db.toggleSlotBlocked(slot.slotId);
+                    onPressed: () async {
+                      try {
+                        await _slotRepo.toggleBlockSlot(slot.slotId, !slot.isBlocked);
+                      } catch (_) {
+                        if (mounted) ToastNotification.showError(context, 'Không thể cập nhật trạng thái ca.');
+                        return;
+                      }
+                      if (!mounted) return;
                       ToastNotification.showInfo(
                         context,
                         slot.isBlocked ? 'Đã mở khóa ca ${slot.startTime}' : 'Đã tạm khóa ca ${slot.startTime}',

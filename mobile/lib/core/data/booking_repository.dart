@@ -1,4 +1,5 @@
 import '../auth/auth_session.dart';
+import 'weather_repository.dart';
 
 class BookingHold {
   const BookingHold({
@@ -32,6 +33,10 @@ class BookingHold {
       expiresAt: expiresAt,
     );
   }
+}
+
+class SlotSafetyFailure extends AuthFailure {
+  SlotSafetyFailure(super.message);
 }
 
 class BookingRepository {
@@ -76,7 +81,24 @@ class BookingRepository {
       json['refundEligible'] as bool,
       json['refundPercentage'] as int,
       json['refundAmount'] as num,
+      DateTime.tryParse(json['cancelledAt']?.toString() ?? ''),
     );
+  }
+
+  Future<void> _checkSafety(String slotId) async {
+    final AdvanceBookingSafetyModel safety;
+    try {
+      safety = await WeatherRepository(session).checkAdvanceSafety(slotId: slotId);
+    } on AuthFailure catch (e) {
+      throw SlotSafetyFailure(e.message);
+    }
+    if (!safety.isSafe || safety.stale) {
+      throw SlotSafetyFailure(
+        safety.stale
+            ? 'Dự báo đã cũ. Vui lòng cập nhật trước khi giữ chỗ.'
+            : 'Chưa thể giữ chỗ vì điều kiện an toàn biển. Vui lòng chọn ca khác.',
+      );
+    }
   }
 
   Future<BookingHold> hold({
@@ -95,6 +117,7 @@ class BookingRepository {
         (participantsCount != null && participantsCount < 1)) {
       throw AuthFailure('Vui lòng kiểm tra số lượng và khung giờ.');
     }
+    await _checkSafety(slotId);
     final cleanFlashSaleId =
         flashSaleId != null && flashSaleId.trim().isNotEmpty
             ? flashSaleId.trim()
@@ -136,6 +159,9 @@ class BookingRepository {
     if (items.isEmpty) {
       throw AuthFailure('Vui lòng chọn dịch vụ để giữ chỗ.');
     }
+    final slots = items.map((item) => item['slotId']?.toString() ?? '').toSet();
+    if (slots.contains('')) throw AuthFailure('Vui lòng chọn lại khung giờ.');
+    await Future.wait(slots.map(_checkSafety));
     final hasFlashSale = items.any(
       (item) => (item['flashSaleId']?.toString() ?? '').trim().isNotEmpty,
     );
@@ -241,8 +267,10 @@ class BookingCancellation {
     this.message,
     this.refundEligible,
     this.refundPercentage,
-    this.refundAmount,
-  );
+    this.refundAmount, [
+    this.cancelledAt,
+  ]);
+  final DateTime? cancelledAt;
   final String message;
   final bool refundEligible;
   final int refundPercentage;

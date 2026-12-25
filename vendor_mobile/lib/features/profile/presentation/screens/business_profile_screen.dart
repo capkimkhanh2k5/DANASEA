@@ -33,14 +33,12 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
   void initState() {
     super.initState();
     final v = _db.vendor;
+    _descController = TextEditingController(text: v.description ?? '');
     _businessNameController = TextEditingController(text: v.businessName);
     _addressController = TextEditingController(text: v.businessAddress ?? '');
     _taxCodeController = TextEditingController(text: v.taxCode ?? '');
     _phoneController = TextEditingController(
       text: (v.phone != null && v.phone!.isNotEmpty) ? v.phone! : (_db.currentUser.phone ?? ''),
-    );
-    _descController = TextEditingController(
-      text: v.description ?? '',
     );
   }
 
@@ -55,38 +53,18 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
   }
 
   Future<void> _saveProfile() async {
-    final v = _db.vendor;
     final businessName = _businessNameController.text.trim();
     final address = _addressController.text.trim();
     final taxCode = _taxCodeController.text.trim();
-    final phone = _phoneController.text.trim();
-    final description = _descController.text.trim();
     try {
       await VendorProfileRepository().updateVendorProfile(
         businessName: businessName,
         address: address,
         taxCode: taxCode,
-        phone: phone,
       );
-      final updated = _db.vendor.copyWith(
-        businessName: businessName,
-        businessAddress: address,
-        taxCode: taxCode,
-        phone: phone,
-        description: description,
-      );
-      _db.updateVendor(updated);
       if (!mounted) return;
       ToastNotification.showSuccess(context, 'Đã lưu hồ sơ doanh nghiệp thành công');
     } catch (e) {
-      final updated = v.copyWith(
-        businessName: businessName,
-        businessAddress: address,
-        taxCode: taxCode,
-        phone: phone,
-        description: description,
-      );
-      _db.updateVendor(updated);
       if (!mounted) return;
       ToastNotification.showError(context, 'Lỗi đồng bộ máy chủ: $e');
     }
@@ -224,8 +202,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                       children: [
                         Expanded(
                           child: _buildStat(
-                            '${_db.vendor.ratingAvg.toStringAsFixed(1)}★',
-                            '${_db.reviews.isNotEmpty ? _db.reviews.length : _db.vendor.ratingCount} Đánh giá',
+                            _db.vendor.ratingCount > 0 && _db.vendor.ratingAvg > 0
+                                ? '${_db.vendor.ratingAvg.toStringAsFixed(1)}★'
+                                : '—',
+                            '${_db.vendor.ratingCount} Đánh giá',
                             AppColors.secondary,
                           ),
                         ),
@@ -506,22 +486,25 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                         Expanded(
                           child: VendorTextField(
                             controller: _phoneController,
+                            readOnly: true,
                             label: 'Hotline bến bãi',
-                            hint: '0905 888 999',
+                            hint: 'Chưa có thông tin',
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    const LocalizedText('Mô tả giới thiệu dịch vụ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
+                    const LocalizedText('Mô tả giới thiệu dịch vụ (chỉ đọc)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
                     const SizedBox(height: 6),
                     TextField(
                       controller: _descController,
+                      readOnly: true,
                       maxLines: 4,
                       style: const TextStyle(fontSize: 12),
                       decoration: InputDecoration(
+                        hintText: 'Chưa có mô tả',
                         filled: true,
-                        fillColor: AppColors.surfaceContainerLow,
+                        fillColor: AppColors.surfaceContainer,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                       ),
                     ),

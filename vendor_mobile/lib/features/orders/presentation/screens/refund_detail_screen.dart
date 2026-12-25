@@ -20,7 +20,7 @@ class RefundDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final db = VendorStore.instance;
-    final currentRefund = this.refund ?? (db.refunds.isNotEmpty ? db.refunds.first : null);
+    final currentRefund = this.refund ?? db.refunds.where((r) => r.subOrderId == this.subOrder?.id).firstOrNull;
     if (currentRefund == null) {
       return Scaffold(
         backgroundColor: AppColors.surface,
@@ -40,32 +40,9 @@ class RefundDetailScreen extends StatelessWidget {
     }
     final refund = currentRefund;
 
-    final subOrder = this.subOrder ?? (db.subOrders.any((o) => o.id == refund.subOrderId)
-        ? db.subOrders.firstWhere((o) => o.id == refund.subOrderId)
-        : SubOrderModel(
-            id: refund.subOrderId,
-            masterOrderId: refund.subOrderId,
-            vendorId: db.vendor.id,
-            serviceId: '',
-            slotId: '',
-            quantity: 1,
-            unitPrice: refund.originalSubtotal,
-            subtotalAmount: refund.originalSubtotal,
-            commissionRate: 10.0,
-            commissionAmount: refund.originalSubtotal * 0.1,
-            vendorPayoutAmount: refund.originalSubtotal * 0.9,
-            status: SubOrderStatus.refunded,
-            qrSecret: '',
-            customerName: refund.customerName ?? 'Khách hàng',
-            customerPhone: '',
-            serviceName: refund.serviceName ?? '',
-            serviceImageUrl: '',
-            slotDate: '',
-            slotTime: '',
-            createdAt: refund.processedAt ?? DateTime.now(),
-          ));
-
-    final double originalTotal = subOrder.totalPrice > 0 ? subOrder.totalPrice : refund.originalSubtotal;
+    final subOrder = this.subOrder ?? db.subOrders.where((o) => o.id == refund.subOrderId).firstOrNull;
+    final processedAt = refund.processedAt?.toLocal();
+    final double originalTotal = subOrder?.totalPrice ?? refund.originalSubtotal;
     final double refundAmount = refund.amount;
     final double vendorRetained = (originalTotal - refundAmount).clamp(0.0, double.infinity);
     final String refundPercent = (refund.percentage * 100).toStringAsFixed(0);
@@ -87,7 +64,7 @@ class RefundDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // System Alert Notice
+              if (refund.reason == RefundReason.weather) ...[
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -128,7 +105,7 @@ class RefundDetailScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           LocalizedText(
-                            'Khoản hoàn tiền được xử lý theo quy định bảo vệ khách hàng do điều kiện thời tiết biển bất khả kháng (Đơn ${formatDisplayCodeWithHash(subOrder.subOrderCode.isNotEmpty ? subOrder.subOrderCode : subOrder.id, prefix: 'SUB')}).',
+                            'Khoản hoàn tiền được xử lý theo quy định bảo vệ khách hàng do điều kiện thời tiết biển bất khả kháng (Đơn ${formatDisplayCodeWithHash(subOrder?.subOrderCode ?? refund.subOrderId, prefix: 'SUB')}).',
                             style: const TextStyle(fontSize: 11, color: AppColors.onSecondaryFixedVariant),
                           ),
                         ],
@@ -139,7 +116,8 @@ class RefundDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // Related Sub-Order Overview Card
+              ],
+              if (subOrder != null) ...[
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -231,19 +209,6 @@ class RefundDetailScreen extends StatelessWidget {
                                       '${subOrder.totalPrice.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')} đ',
                                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                                     ),
-                                    const Row(
-                                      children: [
-                                        Icon(Icons.check_circle, size: 10, color: AppColors.secondary),
-                                        SizedBox(width: 2),
-                                        Flexible(
-                                          child: LocalizedText(
-                                            'Đã thanh toán',
-                                            style: TextStyle(fontSize: 10, color: AppColors.secondary, fontWeight: FontWeight.bold),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
                                   ],
                                 ),
                               ),
@@ -257,6 +222,8 @@ class RefundDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
+              ] else
+                const LocalizedText('Chưa có chi tiết đơn con.'),
               // Main Refund Execution Card
               Container(
                 padding: const EdgeInsets.all(16),
@@ -375,20 +342,6 @@ class RefundDetailScreen extends StatelessWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: const [
-                              Icon(Icons.storm, size: 18, color: AppColors.primary),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: LocalizedText(
-                                  'Điều kiện thời tiết biển không đảm bảo an toàn hoạt động theo khuyến cáo của cơ quan quản lý vịnh Đà Nẵng.',
-                                  style: TextStyle(fontSize: 11, color: AppColors.onSurfaceVariant, height: 1.4),
-                                ),
-                              ),
-                            ],
-                          ),
                         ],
                       ),
                     ),
@@ -407,7 +360,7 @@ class RefundDetailScreen extends StatelessWidget {
                             width: 34,
                             height: 34,
                             decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondary),
-                            child: const Icon(Icons.verified, color: Colors.white, size: 18),
+                            child: Icon(refund.status == RefundStatus.processed ? Icons.verified : Icons.info_outline, color: Colors.white, size: 18),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -416,9 +369,9 @@ class RefundDetailScreen extends StatelessWidget {
                               children: [
                                 Row(
                                   children: [
-                                    const Flexible(
+                                    Flexible(
                                       child: LocalizedText(
-                                        'Đã xử lý thành công',
+                                        refund.status.labelVi,
                                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.onSecondaryFixedVariant),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -427,19 +380,20 @@ class RefundDetailScreen extends StatelessWidget {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                       decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(6)),
-                                      child: const LocalizedText('PROCESSED', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white)),
+                                      child: LocalizedText(refund.status.dbValue, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white)),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 2),
-                                LocalizedText(
-                                  'Thời gian hoàn tất: ${refund.createdAt.hour}:${refund.createdAt.minute.toString().padLeft(2, '0')} • ${refund.createdAt.day}/${refund.createdAt.month}/${refund.createdAt.year}',
+                                if (processedAt != null && refund.status == RefundStatus.processed)
+                                  LocalizedText(
+                                  'Thời gian hoàn tất: ${processedAt.hour}:${processedAt.minute.toString().padLeft(2, '0')} • ${processedAt.day}/${processedAt.month}/${processedAt.year}',
                                   style: const TextStyle(fontSize: 10, color: AppColors.onSecondaryContainer),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.task_alt, color: AppColors.secondary, size: 22),
+                          if (refund.status == RefundStatus.processed) const Icon(Icons.task_alt, color: AppColors.secondary, size: 22),
                         ],
                       ),
                     ),

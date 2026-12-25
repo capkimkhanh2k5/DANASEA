@@ -704,7 +704,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                                         ),
                                       ),
                                       Text(
-                                        _formatDateText(_selectedDate),
+                                        tr(context, _formatDateText(_selectedDate)),
                                         style: AppTypography.labelMd(
                                           color: AppColors.onSurface,
                                           fontWeight: FontWeight.w700,
@@ -764,7 +764,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                                         ),
                                       ),
                                       Text(
-                                        '$_selectedGuests khách',
+                                        tr(context, '$_selectedGuests khách'),
                                         style: AppTypography.labelMd(
                                           color: AppColors.onSurface,
                                           fontWeight: FontWeight.w700,

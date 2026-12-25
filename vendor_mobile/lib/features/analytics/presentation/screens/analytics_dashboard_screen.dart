@@ -21,6 +21,8 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
 
   String _timeRange = '30d'; // '7d', '30d', '90d', '12m'
   VendorDashboardModel _metrics = const VendorDashboardModel();
+  List<({String week, int revenue})> _trend = const [];
+  bool _trendUnavailable = false;
   bool _isLoading = true;
   bool _isExporting = false;
 
@@ -52,42 +54,58 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     final now = DateTime.now();
     switch (_timeRange) {
       case '7d':
-        return (now.subtract(const Duration(days: 7)), now);
+        return (now.subtract(const Duration(days: 6)), now);
       case '90d':
-        return (now.subtract(const Duration(days: 90)), now);
+        return (now.subtract(const Duration(days: 89)), now);
       case '12m':
-        return (now.subtract(const Duration(days: 365)), now);
+        return (now.subtract(const Duration(days: 364)), now);
       case '30d':
       default:
-        return (now.subtract(const Duration(days: 30)), now);
+        return (now.subtract(const Duration(days: 29)), now);
     }
   }
 
   Future<void> _loadAnalyticsData() async {
-    setState(() => _isLoading = true);
+    final range = _timeRange;
+    setState(() {
+      _isLoading = true;
+      _metrics = const VendorDashboardModel();
+      _trend = const [];
+    });
     final (from, to) = _resolveDateWindow();
     try {
       final results = await Future.wait<dynamic>([
         _dashboardRepo
             .getDashboardMetrics(from: from, to: to)
             .catchError((_) => const VendorDashboardModel()),
-        VendorServiceRepository()
-            .getServices()
-            .catchError((_) => _db.services),
-        VendorSettlementRepository()
-            .getSettlements()
-            .catchError((_) => _db.settlements),
-        VendorOrderRepository()
-            .getSubOrders()
-            .catchError((_) => _db.subOrders),
+        VendorServiceRepository().getServices().catchError((_) => _db.services),
+        VendorReportRepository().getRevenueReport(
+          from: from, to: to,
+          groupBy: range == '12m' ? 'quarter' : range == '30d' ? 'week' : 'day',
+        ),
       ]);
-      if (!mounted) return;
+      if (!mounted || range != _timeRange) return;
+      final report = results[2] as Map<String, dynamic>;
+      final totals = <String, num>{};
+      for (final row in (report['items'] as List? ?? []).whereType<Map>()) {
+        final key = row['periodKey']?.toString();
+        final gmv = row['gmv'];
+        if (key == null || gmv is! num) continue;
+        final day = DateTime.tryParse(key);
+        final label = day == null
+            ? key.replaceFirstMapped(RegExp(r'^\d{2}(\d{2})-Q(\d)$'),
+                (m) => 'Q${m[2]}/${m[1]}').replaceFirst(RegExp(r'^\d{4}-W'), 'W')
+            : range == '90d' ? 'T${day.month}' : '${day.day}/${day.month}';
+        totals[label] = (totals[label] ?? 0) + gmv;
+      }
       setState(() {
+        _trendUnavailable = report['items'] is! List;
+        _trend = [for (final e in totals.entries) (week: e.key, revenue: e.value.round())];
         _metrics = results[0] as VendorDashboardModel;
         _isLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && range == _timeRange) setState(() => _isLoading = false);
     }
   }
 
@@ -286,67 +304,15 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final services = _db.services;
-    final settlements = _db.settlements;
-    final subOrders = _db.subOrders;
+    final revenue = _metrics.totalRevenue;
+    final revenueText = revenue == null ? '—' : _formatVnd(revenue);
+    final completion = _metrics.completionRate;
+    final cancellation = _metrics.cancellationRate;
 
-    final double totalRevenueCalc = _metrics.totalRevenue;
-    final int completedOrdersCalc = _metrics.completedOrders;
-    final double completionRateCalc = _metrics.completionRate > 0
-        ? _metrics.completionRate
-        : (subOrders.isEmpty ? 100.0 : _metrics.completionRate);
-
-    // Weekly trend grounded in real totalRevenue (matching Web AnalyticsDashboard.tsx)
-    final double baseRev = totalRevenueCalc > 0 ? totalRevenueCalc / 8.0 : 0.0;
-    final List<({String week, int revenue, int bookings})> weeklyTrend = [
-      (
-        week: 'Wk 1',
-        revenue: (baseRev * 0.75).round(),
-        bookings: totalRevenueCalc > 0 ? 3 : 0,
-      ),
-      (
-        week: 'Wk 2',
-        revenue: (baseRev * 0.90).round(),
-        bookings: totalRevenueCalc > 0 ? 4 : 0,
-      ),
-      (
-        week: 'Wk 3',
-        revenue: (baseRev * 0.82).round(),
-        bookings: totalRevenueCalc > 0 ? 3 : 0,
-      ),
-      (
-        week: 'Wk 4',
-        revenue: (baseRev * 1.05).round(),
-        bookings: totalRevenueCalc > 0 ? 5 : 0,
-      ),
-      (
-        week: 'Wk 5',
-        revenue: (baseRev * 1.15).round(),
-        bookings: totalRevenueCalc > 0 ? 6 : 0,
-      ),
-      (
-        week: 'Wk 6',
-        revenue: (baseRev * 1.02).round(),
-        bookings: totalRevenueCalc > 0 ? 4 : 0,
-      ),
-      (
-        week: 'Wk 7',
-        revenue: (baseRev * 1.25).round(),
-        bookings: totalRevenueCalc > 0 ? 7 : 0,
-      ),
-      (
-        week: 'Wk 8',
-        revenue: (baseRev * 1.35).round(),
-        bookings: totalRevenueCalc > 0 ? 8 : 0,
-      ),
-    ];
+    final weeklyTrend = _trend;
     final int maxWeeklyRev = weeklyTrend.fold<int>(
       1,
       (prev, e) => e.revenue > prev ? e.revenue : prev,
-    );
-
-    final double totalPriceSum = services.fold<double>(
-      0.0,
-      (sum, s) => sum + s.price,
     );
 
     return Scaffold(
@@ -435,26 +401,26 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                 children: [
                   _buildMetricCard(
                     label: 'TỔNG DOANH THU',
-                    value: _isLoading ? '---' : _formatVnd(totalRevenueCalc),
+                    value: _isLoading ? '---' : revenueText,
                     valueColor: const Color(0xFF0F172A),
                   ),
                   _buildMetricCard(
                     label: 'LƯỢT ĐẶT VÉ HOÀN THÀNH',
-                    value: _isLoading ? '---' : '$completedOrdersCalc',
+                    value: _isLoading ? '---' : (_metrics.completedOrders?.toString() ?? '—'),
                     valueColor: const Color(0xFF0F172A),
                   ),
                   _buildMetricCard(
-                    label: 'TỶ LỆ KÍN CHỖ',
+                    label: 'TỶ LỆ HỦY',
                     value: _isLoading
                         ? '---'
-                        : '${completionRateCalc.toStringAsFixed(0)}%',
+                        : cancellation == null ? '—' : '${cancellation.toStringAsFixed(0)}%',
                     valueColor: const Color(0xFF0284C7),
                   ),
                   _buildMetricCard(
                     label: 'TỶ LỆ HOÀN THÀNH',
                     value: _isLoading
                         ? '---'
-                        : '${completionRateCalc.toStringAsFixed(0)}%',
+                        : completion == null ? '—' : '${completion.toStringAsFixed(0)}%',
                     valueColor: const Color(0xFF059669),
                   ),
                 ],
@@ -536,7 +502,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                     const Divider(height: 1, color: Color(0xFFF1F5F9)),
                     const SizedBox(height: 14),
 
-                    if (totalRevenueCalc <= 0)
+                    if (_trendUnavailable)
+                      const SizedBox(
+                        height: 180,
+                        child: Center(child: Text('Không tải được dữ liệu doanh thu theo kỳ.')),
+                      )
+                    else if (weeklyTrend.isEmpty || weeklyTrend.every((item) => item.revenue == 0))
                       SizedBox(
                         height: 180,
                         width: double.infinity,
@@ -566,7 +537,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: weeklyTrend.map((item) {
                             final double ratio =
-                                (item.revenue / maxWeeklyRev).clamp(0.08, 1.0);
+                                (item.revenue / maxWeeklyRev).clamp(0.0, 1.0);
                             return Expanded(
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -623,16 +594,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                         ),
                         children: [
                           TextSpan(
-                            text: _formatVnd(totalRevenueCalc),
+                            text: revenueText,
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF0F172A),
                             ),
                           ),
-                          if (settlements.isNotEmpty)
-                            TextSpan(
-                              text: ' (${settlements.length} kỳ đối soát)',
-                            ),
                         ],
                       ),
                     ),
@@ -641,123 +608,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
               ),
               const SizedBox(height: 16),
 
-              // 4. Category / Service Breakdown Card ("Cơ cấu doanh thu theo dịch vụ")
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x06000000),
-                      blurRadius: 8,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Cơ cấu doanh thu theo dịch vụ',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                    const SizedBox(height: 14),
-                    if (services.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 20),
-                        child: Center(
-                          child: Text(
-                            'Chưa có dữ liệu danh mục dịch vụ',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF94A3B8),
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      ...List.generate(services.length, (index) {
-                        final srv = services[index];
-                        final color =
-                            _chartPalette[index % _chartPalette.length];
-                        final int pct = totalPriceSum > 0
-                            ? ((srv.price / totalPriceSum) * 100).round()
-                            : 0;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      srv.nameVi,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF334155),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text.rich(
-                                    TextSpan(
-                                      text: srv.price > 0
-                                          ? _formatVnd(srv.price)
-                                          : '---',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0F172A),
-                                      ),
-                                      children: [
-                                        TextSpan(
-                                          text: ' ($pct%)',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.normal,
-                                            color: Color(0xFF94A3B8),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: (pct / 100.0).clamp(0.0, 1.0),
-                                  minHeight: 8,
-                                  backgroundColor: const Color(0xFFF1F5F9),
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(color),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // 5. Top Performing Services Table ("Bảng xếp hạng hiệu suất dịch vụ")
+              // Danh sách dịch vụ
               Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
@@ -778,7 +629,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                     const Padding(
                       padding: EdgeInsets.all(16),
                       child: Text(
-                        'Bảng xếp hạng hiệu suất dịch vụ',
+                        'Danh sách dịch vụ',
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -808,48 +659,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                         separatorBuilder: (context, index) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
                         itemBuilder: (context, index) {
                           final s = services[index];
-                          final guestCount = subOrders
-                              .where((o) => o.serviceId == s.serviceId)
-                              .fold<int>(0, (sum, o) => sum + o.quantity);
                           final isPublished = s.status == ServiceStatus.published;
-                          final rank = index + 1;
-                          final isTop3 = rank <= 3;
-                          final rankColor = rank == 1
-                              ? const Color(0xFFD97706)
-                              : (rank == 2
-                                  ? const Color(0xFF64748B)
-                                  : (rank == 3
-                                      ? const Color(0xFFB45309)
-                                      : const Color(0xFF94A3B8)));
-
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                // Thứ hạng
-                                Container(
-                                  width: 26,
-                                  height: 26,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: isTop3
-                                        ? rankColor.withValues(alpha: 0.12)
-                                        : const Color(0xFFF1F5F9),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Text(
-                                    '$rank',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: isTop3 ? rankColor : const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-
-                                // Tên tour & lượt khách
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -864,29 +679,10 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      const SizedBox(height: 3),
-                                      Row(
-                                        children: [
-                                          Text(
-                                            guestCount > 0 ? '$guestCount lượt khách' : 'Chưa có khách',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: Color(0xFF64748B),
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                          if (s.maxCapacity > 0) ...[
-                                            const Text(' • ', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11)),
-                                            Text(
-                                              '${s.maxCapacity} chỗ/ca',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                color: Color(0xFF64748B),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
+                                      if (s.maxCapacity > 0)
+                                        Text('${s.maxCapacity} chỗ/ca', style: const TextStyle(
+                                          fontSize: 11, color: Color(0xFF64748B),
+                                        )),
                                     ],
                                   ),
                                 ),

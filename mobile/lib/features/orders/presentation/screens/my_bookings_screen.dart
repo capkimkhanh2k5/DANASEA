@@ -493,6 +493,8 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
             if (cancellation != null)
               _card([
                 LocalizedText(cancellation.message),
+                if (cancellation.cancelledAt != null)
+                  Text("${tr(context, 'Hủy lúc')}: ${_date(cancellation.cancelledAt)}"),
                 LocalizedText(
                   cancellation.refundEligible
                       ? 'Đủ điều kiện hoàn tiền'

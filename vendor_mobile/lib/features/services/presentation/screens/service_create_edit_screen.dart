@@ -1087,7 +1087,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       _descViController.text = s.descriptionVi;
       _descEnController.text = s.descriptionEn;
       _priceController.text = s.price.toStringAsFixed(0);
-      _durationController.text = s.durationMinutes.toString();
+      _durationController.text = s.durationMinutes > 0 ? s.durationMinutes.toString() : '';
       _capacityController.text = s.maxCapacity.toString();
       _meetingPointNameController.text = s.meetingPointName;
       _meetingPointAddressController.text = s.meetingPointAddress;

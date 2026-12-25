@@ -8,11 +8,17 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/widgets/vendor_button.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/utils/display_code.dart';
 import 'sub_order_detail_screen.dart';
 
 class QrCheckinScreen extends StatefulWidget {
+  static String checkinMessage(AuthFailure error) => switch (error.payload?['code']) {
+    'CHECKIN_NOT_OPEN' => 'Chưa đến giờ check-in cho ca này.',
+    'CHECKIN_CLOSED' => 'Đã quá hạn check-in cho ca này.',
+    'SLOT_ALREADY_CONCLUDED' => 'Khung giờ dịch vụ đã kết thúc.',
+    _ => error.message,
+  };
+
   const QrCheckinScreen({super.key});
 
   @override
@@ -151,11 +157,16 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
         data: {'qrToken': token},
         retry: false,
       );
+      if (response['status'] != 'CHECKED_IN' ||
+          (response['subOrderId']?.toString() ?? '').isEmpty ||
+          DateTime.tryParse(response['checkedInAt']?.toString() ?? '') == null) {
+        throw const FormatException('Thiếu xác nhận check-in.');
+      }
       message = response['message']?.toString() ?? message;
       await VendorOrderRepository().getSubOrders().catchError((_) => <SubOrderModel>[]);
     } on AuthFailure catch (e) {
       title = 'Không thể xác nhận check-in';
-      message = e.message;
+      message = QrCheckinScreen.checkinMessage(e);
     } catch (_) {
       title = 'Chưa xác định được kết quả';
       message = 'Vui lòng kiểm tra trạng thái đơn hàng trên máy chủ trước khi thử lại.';
@@ -177,61 +188,19 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
 
   void _handleCode(String rawInput) async {
     final token = rawInput.trim();
+    if (token.isEmpty) {
+      if (mounted) setState(() => _isProcessing = false);
+      return;
+    }
     if (RegExp(r'^[0-9a-fA-F-]{36}:').hasMatch(token) || token.contains('.')) {
       await _verifySignedTicket(token);
       return;
     }
 
-    try {
-      final response = await AuthSession.instance.request(
-        '/api/vendor/checkin/verify',
-        method: 'POST',
-        data: {'qrToken': token},
-        retry: false,
-      );
-      if (response['subOrderId'] != null) {
-        await VendorOrderRepository().getSubOrders().catchError((_) => <SubOrderModel>[]);
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Check-in thành công'),
-            content: Text(response['message']?.toString() ?? 'Vé đã được xác nhận thành công trên hệ thống.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Đóng'),
-              ),
-            ],
-          ),
-        );
-        if (mounted) setState(() => _isProcessing = false);
-        return;
-      }
-    } on AuthFailure catch (e) {
-      if (e.message.contains('hết hạn') || e.message.contains('sử dụng') || e.message.contains('chữ ký') || e.message.contains('không hợp lệ')) {
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Không thể xác nhận check-in'),
-            content: Text(e.message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Đóng'),
-              ),
-            ],
-          ),
-        );
-        if (mounted) setState(() => _isProcessing = false);
-        return;
-      }
-    } catch (_) {}
-
     if (_db.subOrders.isEmpty) {
       await VendorOrderRepository().getSubOrders().catchError((_) => <SubOrderModel>[]);
     }
+    if (!mounted) return;
     final cleaned = _extractCode(rawInput).replaceFirst(RegExp(r'^#'), '').toLowerCase();
     final currentVendorId = _db.currentVendor.id.toLowerCase();
 
@@ -298,34 +267,14 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
       builder: (bottomSheetContext) {
         final vendorName = _db.currentVendor.businessName.isNotEmpty
             ? _db.currentVendor.businessName
-            : 'Danabeach Club';
+            : 'đối tác hiện tại';
 
         final isFound = vendorOrders.isNotEmpty;
-
-        bool isFutureSlot(SubOrderModel order) {
-          final slotLower = order.slotTime.toLowerCase();
-          final isAfternoon = slotLower.contains('15:') ||
-              slotLower.contains('16:') ||
-              slotLower.contains('17:') ||
-              slotLower.contains('18:');
-          final hasMorningPending = vendorOrders.any((o) =>
-              !o.slotTime.contains('15:') &&
-              !o.slotTime.contains('16:') &&
-              !o.slotTime.contains('17:') &&
-              !o.slotTime.contains('18:') &&
-              o.checkedInAt == null);
-          return isAfternoon && hasMorningPending;
-        }
-
-        // Tự động tích chọn tất cả các dịch vụ đủ điều kiện check-in ngay
-        final eligibleOrders = vendorOrders
-            .where((o) => o.checkedInAt == null && !isFutureSlot(o))
-            .toList();
-        final Set<String> selectedSubOrderIds = eligibleOrders.map((o) => o.id).toSet();
+        final hasPending = vendorOrders.any((o) => o.pendingCheckin);
 
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final hasEligibleToBatchCheckIn = selectedSubOrderIds.isNotEmpty;
+
             final isAllUsed = isFound && vendorOrders.every((o) => o.checkedInAt != null);
 
             return Container(
@@ -357,13 +306,13 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   ),
 
                   // Status Header Banner
-                  if (hasEligibleToBatchCheckIn)
+                  if (hasPending)
                     _buildStatusBanner(
                       icon: Icons.check_circle,
                       iconColor: AppColors.secondary,
                       bgColor: AppColors.secondaryContainer,
-                      title: 'Xác nhận mã vé thành công!',
-                      subtitle: 'Có ${selectedSubOrderIds.length} dịch vụ đủ điều kiện check-in ngay',
+                      title: 'Đã tìm thấy đơn hàng',
+                      subtitle: 'Vui lòng quét mã QR của khách để xác nhận check-in.',
                       subtitleColor: AppColors.secondary,
                     )
                   else if (isAllUsed)
@@ -389,8 +338,8 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                       icon: Icons.hourglass_top_rounded,
                       iconColor: const Color(0xFFE65100),
                       bgColor: const Color(0xFFFFF3E0),
-                      title: 'Chưa đến giờ check-in',
-                      subtitle: 'Các hoạt động trong đơn chưa đến khung giờ vào bãi',
+                      title: 'Đơn không chờ check-in',
+                      subtitle: 'Vui lòng kiểm tra trạng thái dịch vụ trong chi tiết đơn.',
                       subtitleColor: const Color(0xFFE65100),
                     )
                   else
@@ -503,7 +452,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     ),
                     const SizedBox(height: 8),
 
-                    // List of activities with Checkboxes
+                    // Activities matching the entered code
                     ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: MediaQuery.of(bottomSheetContext).size.height * 0.35,
@@ -515,49 +464,25 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                         itemBuilder: (_, index) {
                           final order = vendorOrders[index];
                           final isUsed = order.checkedInAt != null;
-                          final isFuture = isFutureSlot(order);
-                          final isEligible = !isUsed && !isFuture;
-                          final isSelected = selectedSubOrderIds.contains(order.id);
+                          final isNotPending = !order.pendingCheckin;
 
                           return Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
                               color: isUsed
                                   ? AppColors.surfaceContainerLowest
-                                  : isFuture
+                                  : isNotPending
                                       ? const Color(0xFFFFFBF5)
                                       : const Color(0xFFF0FDF4),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: isSelected
-                                    ? AppColors.secondary
-                                    : isUsed
-                                        ? AppColors.outlineVariant.withValues(alpha: 0.4)
-                                        : isFuture
-                                            ? const Color(0xFFFFE0B2)
-                                            : const Color(0xFFBBF7D0),
-                                width: isSelected ? 1.5 : 1,
+                              color: isUsed
+                                  ? AppColors.outlineVariant.withValues(alpha: 0.4)
+                                  : isNotPending ? const Color(0xFFFFE0B2) : const Color(0xFFBBF7D0),
                               ),
                             ),
                             child: Row(
                               children: [
-                                // Checkbox for batch check-in
-                                Checkbox(
-                                  value: isSelected,
-                                  activeColor: AppColors.secondary,
-                                  onChanged: isEligible
-                                      ? (val) {
-                                          setModalState(() {
-                                            if (val == true) {
-                                              selectedSubOrderIds.add(order.id);
-                                            } else {
-                                              selectedSubOrderIds.remove(order.id);
-                                            }
-                                          });
-                                        }
-                                      : null,
-                                ),
-                                const SizedBox(width: 4),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,7 +532,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                                   decoration: BoxDecoration(
                                     color: isUsed
                                         ? const Color(0xFFEDE7F6)
-                                        : isFuture
+                                        : isNotPending
                                             ? const Color(0xFFFFF3E0)
                                             : const Color(0xFFDCFCE7),
                                     borderRadius: BorderRadius.circular(6),
@@ -615,15 +540,15 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                                   child: Text(
                                     isUsed
                                         ? 'ĐÃ CHECK-IN (${_formatDateTime(order.checkedInAt!).substring(0, 5)})'
-                                        : isFuture
-                                            ? 'CA CHIỀU (KHÓA)'
-                                            : 'SẴN SÀNG',
+                                        : isNotPending
+                                            ? 'KHÔNG CHỜ SOÁT'
+                                            : 'CHỜ SOÁT VÉ',
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                       color: isUsed
                                           ? const Color(0xFF5E35B1)
-                                          : isFuture
+                                          : isNotPending
                                               ? const Color(0xFFE65100)
                                               : const Color(0xFF15803D),
                                     ),
@@ -637,41 +562,13 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     ),
                     const SizedBox(height: 16),
 
-                    // Batch Check-in Button
-                    if (selectedSubOrderIds.isNotEmpty) ...[
-                      VendorButton(
-                        text: 'Xác nhận Check-in (${selectedSubOrderIds.length} dịch vụ)',
-                        icon: Icons.done_all_rounded,
-                        onPressed: () async {
-                          try {
-                            for (final id in selectedSubOrderIds) {
-                              await AuthSession.instance.request(
-                                '/api/vendor/checkin/verify',
-                                method: 'POST',
-                                data: {'qrToken': id},
-                                retry: false,
-                              ).catchError((_) => <String, dynamic>{});
-                            }
-                          } catch (_) {}
-                          _db.checkInBatchSubOrders(selectedSubOrderIds.toList());
-                          await VendorOrderRepository().getSubOrders().catchError((_) => <SubOrderModel>[]);
-                          if (!context.mounted) return;
-                          Navigator.pop(bottomSheetContext);
-                          ToastNotification.showSuccess(
-                            context,
-                            'Check-in thành công ${selectedSubOrderIds.length} dịch vụ!',
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                    ] else ...[
                       VendorButton(
                         text: 'Tiếp tục quét mã khác',
                         icon: Icons.qr_code_scanner,
                         onPressed: () => Navigator.pop(bottomSheetContext),
                       ),
-                      const SizedBox(height: 8),
-                    ],
+
+                    const SizedBox(height: 8),
 
                     OutlinedButton.icon(
                       onPressed: () {
@@ -890,8 +787,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
   }
 
   void _openPendingOrdersSheet() {
-    final pendingOrders =
-        _db.subOrders.where((o) => o.checkedInAt == null).toList();
+    final pendingOrders = _db.subOrders.where((o) => o.pendingCheckin).toList();
 
     showModalBottomSheet(
       context: context,
@@ -1089,8 +985,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
 
   @override
   Widget build(BuildContext context) {
-    final pendingCount =
-        _db.subOrders.where((o) => o.checkedInAt == null).length;
+    final pendingCount = _db.subOrders.where((o) => o.pendingCheckin).length;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -1119,7 +1014,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 8),
+
                       Text(
                         'Vui lòng cấp quyền Camera cho ứng dụng trong Cài đặt thiết bị hoặc khởi động lại ứng dụng.',
                         textAlign: TextAlign.center,
