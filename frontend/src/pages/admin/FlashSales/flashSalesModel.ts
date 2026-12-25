@@ -572,7 +572,7 @@ export function getLifecycleCapabilities(status: FlashSaleStatus) {
 }
 
 export function getEnabledTimeWindowStatus(
-  detail: AdminFlashSaleDetail,
+  detail: { flashSale: Pick<AdminFlashSaleDetail['flashSale'], 'status' | 'startsAt' | 'endsAt'> },
   nowMs: number = Date.now()
 ): CampaignTimeWindowStatus {
   if (detail.flashSale.status !== 'ENABLED') return null;

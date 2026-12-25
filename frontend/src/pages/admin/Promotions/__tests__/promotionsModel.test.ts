@@ -300,3 +300,14 @@ describe('promotionsModel — category scope, timezone +07:00 & limits', () => {
     assert.equal(savedItem?.validTo, '2026-12-27T23:59:59+07:00');
   });
 });
+
+test('future vouchers are separate from active, paused and expired vouchers', () => {
+  const future = makePromo({ validFrom: '2099-01-01T00:00:00+07:00', validTo: '2099-02-01T00:00:00+07:00' });
+  const paused = { ...future, isActive: false };
+  const expired = makePromo({ validFrom: '2020-01-01', validTo: '2020-02-01' });
+  const items = [future, paused, expired];
+  assert.deepEqual(filterPromotions(items, '', 'active', 'all'), []);
+  assert.deepEqual(filterPromotions(items, '', 'upcoming', 'all'), [future]);
+  assert.deepEqual(filterPromotions(items, '', 'inactive', 'all'), [paused]);
+  assert.deepEqual(filterPromotions(items, '', 'expired', 'all'), [expired]);
+});

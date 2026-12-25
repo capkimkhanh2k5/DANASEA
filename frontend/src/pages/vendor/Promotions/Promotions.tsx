@@ -17,6 +17,7 @@ import {
   AtlasButton,
   AtlasPagination
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
+import { AtlasDatePicker } from "../../../components/common/AtlasDatePicker";
 
 const optionalLimits = [
   { name: "minOrderAmount", label: "Đơn tối thiểu (đ)", min: 0, step: 1 },
@@ -716,25 +717,23 @@ export function Promotions() {
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
                     Có hiệu lực từ
                   </label>
-                  <input
-                    type="date"
-                    required={!editing || !!editing.validFrom}
+                  <AtlasDatePicker
                     value={validFrom}
-                    onChange={(e) => setValidFrom(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    onChange={setValidFrom}
+                    allowClear={Boolean(editing && !editing.validFrom)}
+                    className="w-full h-11 text-sm"
                   />
                 </div>
                 <div>
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
                     Hết hạn ngày
                   </label>
-                  <input
-                    type="date"
-                    required={!editing || !!editing.validTo}
-                    min={validFrom || undefined}
+                  <AtlasDatePicker
+                    minDate={validFrom || undefined}
                     value={validTo}
-                    onChange={(e) => setValidTo(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    onChange={setValidTo}
+                    allowClear={Boolean(editing && !editing.validTo)}
+                    className="w-full h-11 text-sm"
                   />
                 </div>
               </div>

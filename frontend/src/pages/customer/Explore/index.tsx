@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExploreCarouselDeck } from '../../../components/customer/ExploreCarouselDeck';
 import {
@@ -216,7 +216,9 @@ export function Explore() {
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [liveServices, setLiveServices] = useState<ServiceSummaryDto[]>([]);
   const navigate = useNavigate();
-  const [carouselIndex, setCarouselIndex] = useState(0);
+  const [carouselPhase, setCarouselPhase] = useState(0);
+  const phaseRef = useRef(0);
+  const snapTargetRef = useRef<number | null>(null);
   const [isCarouselPaused, setIsCarouselPaused] = useState(false);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 640 : false));
@@ -433,24 +435,67 @@ export function Explore() {
 
   const currentHero = heroSpots[activeHeroIndex] || heroSpots[0];
 
-  // Auto-advance coverflow carousel (2.5s, resets on manual navigation, respects reduced-motion)
+  // Continuous slow glide for coverflow carousel; pauses on hover, eases on manual navigation
   useEffect(() => {
-    if (isCarouselPaused || allExperiences.length === 0) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => {
-      setCarouselIndex((prev) => (prev + 1) % allExperiences.length);
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [isCarouselPaused, allExperiences.length, carouselIndex]);
+    const total = allExperiences.length;
+    if (total === 0) return;
+    if (isCarouselPaused && snapTargetRef.current === null) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const DRIFT_SPEED = 0.22; // ~4.5s per card, smooth continuous drift
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+
+      let next = phaseRef.current;
+      if (snapTargetRef.current !== null) {
+        const delta = snapTargetRef.current - next;
+        if (Math.abs(delta) < 0.002) {
+          next = snapTargetRef.current;
+          snapTargetRef.current = null;
+        } else {
+          next += delta * Math.min(1, dt * 10);
+        }
+      } else if (!isCarouselPaused) {
+        next += dt * DRIFT_SPEED;
+      }
+
+      if (next >= total) {
+        const shift = Math.floor(next / total) * total;
+        next -= shift;
+        if (snapTargetRef.current !== null) snapTargetRef.current -= shift;
+      } else if (next < 0) {
+        const shift = Math.ceil(-next / total) * total;
+        next += shift;
+        if (snapTargetRef.current !== null) snapTargetRef.current += shift;
+      }
+
+      phaseRef.current = next;
+      setCarouselPhase(next);
+
+      if (!isCarouselPaused || snapTargetRef.current !== null) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isCarouselPaused, allExperiences.length]);
 
   const handlePrevExperience = () => {
     if (allExperiences.length === 0) return;
-    setCarouselIndex((prev) => (prev - 1 + allExperiences.length) % allExperiences.length);
+    const base = snapTargetRef.current ?? phaseRef.current;
+    snapTargetRef.current = Math.round(base) - 1;
+    setCarouselPhase((p) => p + 1e-6); // trigger effect if paused
   };
 
   const handleNextExperience = () => {
     if (allExperiences.length === 0) return;
-    setCarouselIndex((prev) => (prev + 1) % allExperiences.length);
+    const base = snapTargetRef.current ?? phaseRef.current;
+    snapTargetRef.current = Math.round(base) + 1;
+    setCarouselPhase((p) => p + 1e-6); // trigger effect if paused
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -686,60 +731,31 @@ export function Explore() {
 
           {/* Cards Stage */}
           {allExperiences.map((item, index) => {
-            const diff = getOffset(index, carouselIndex, allExperiences.length);
-            const isCenter = diff === 0;
-            const isLeft = diff === -1;
-            const isRight = diff === 1;
+            const diff = getOffset(index, carouselPhase, allExperiences.length);
+            const abs = Math.abs(diff);
+            const isCenter = abs < 0.45;
+            const isLeft = diff <= -0.45 && diff > -1.5;
+            const isRight = diff >= 0.45 && diff < 1.5;
 
-            let transform: string;
-            let zIndex: number;
-            let opacity: number;
-            let pointerEvents: 'auto' | 'none' = 'none';
-
-            if (isCenter) {
-              transform = 'translate(-50%, -50%) scale(1)';
-              zIndex = 20;
-              opacity = 1;
-              pointerEvents = 'auto';
-            } else if (isLeft) {
-              transform = isMobile
-                ? 'translate(-86%, -50%) scale(0.88)'
-                : 'translate(-96%, -50%) scale(0.88)';
-              zIndex = 10;
-              opacity = 0.85;
-              pointerEvents = 'auto';
-            } else if (isRight) {
-              transform = isMobile
-                ? 'translate(-14%, -50%) scale(0.88)'
-                : 'translate(-4%, -50%) scale(0.88)';
-              zIndex = 10;
-              opacity = 0.85;
-              pointerEvents = 'auto';
-            } else if (diff < -1) {
-              transform = isMobile
-                ? 'translate(-140%, -50%) scale(0.7)'
-                : 'translate(-160%, -50%) scale(0.72)';
-              zIndex = 0;
-              opacity = 0;
-            } else {
-              transform = isMobile
-                ? 'translate(40%, -50%) scale(0.7)'
-                : 'translate(60%, -50%) scale(0.72)';
-              zIndex = 0;
-              opacity = 0;
-            }
+            const xOffset = -50 + diff * (isMobile ? 36 : 46);
+            const scale = Math.max(0.7, 1 - Math.min(1.5, abs) * 0.12);
+            const transform = `translate(${xOffset.toFixed(2)}%, -50%) scale(${scale.toFixed(4)})`;
+            const zIndex = Math.max(0, Math.round(20 - abs * 10));
+            const opacity =
+              abs <= 1 ? 1 - abs * 0.15 : Math.max(0, 0.85 - (abs - 1) * 1.1);
+            const pointerEvents: 'auto' | 'none' = abs < 1.45 ? 'auto' : 'none';
 
             return (
               <div
                 key={item.id}
                 onClick={(e) => {
-                  if (diff === -1) {
+                  if (isLeft) {
                     e.preventDefault();
                     handlePrevExperience();
-                  } else if (diff === 1) {
+                  } else if (isRight) {
                     e.preventDefault();
                     handleNextExperience();
-                  } else if (diff === 0) {
+                  } else if (isCenter) {
                     const target = e.target as HTMLElement | null;
                     if (target && !target.closest('a')) {
                       navigate(item.link);
@@ -752,7 +768,7 @@ export function Explore() {
                   opacity,
                   pointerEvents,
                 }}
-                className="absolute top-1/2 left-1/2 w-[86%] sm:w-[56%] md:w-[50%] lg:w-[46%] max-w-[580px] aspect-[4/3] rounded-3xl overflow-hidden transition-transform duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] will-change-transform group bg-slate-900"
+                className="absolute top-1/2 left-1/2 w-[86%] sm:w-[56%] md:w-[50%] lg:w-[46%] max-w-[580px] aspect-[4/3] rounded-3xl overflow-hidden will-change-transform group bg-slate-900"
               >
                 {/* Full-bleed Background Image */}
                 <img
@@ -837,23 +853,32 @@ export function Explore() {
 
         {/* Indicator Dots Below Stage with 32px Target */}
         <div className="flex items-center justify-center gap-1 mt-6 select-none">
-          {allExperiences.map((_, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setCarouselIndex(idx)}
-              aria-label={`Chuyển đến hoạt động ${idx + 1}`}
-              className="w-8 h-8 flex items-center justify-center cursor-pointer p-1"
-            >
-              <span
-                className={`h-2 transition-[width,background-color] duration-300 rounded-full ${
-                  idx === carouselIndex
-                    ? 'w-8 bg-[#0284C7]'
-                    : 'w-2 bg-slate-300 hover:bg-slate-400'
-                }`}
-              />
-            </button>
-          ))}
+          {allExperiences.map((_, idx) => {
+            const total = allExperiences.length;
+            const activeDotIndex =
+              total > 0 ? ((Math.round(carouselPhase) % total) + total) % total : 0;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  snapTargetRef.current =
+                    phaseRef.current + getOffset(idx, phaseRef.current, total);
+                  setCarouselPhase((p) => p + 1e-6);
+                }}
+                aria-label={`Chuyển đến hoạt động ${idx + 1}`}
+                className="w-8 h-8 flex items-center justify-center cursor-pointer p-1"
+              >
+                <span
+                  className={`h-2 transition-[width,background-color] duration-300 rounded-full ${
+                    idx === activeDotIndex
+                      ? 'w-8 bg-[#0284C7]'
+                      : 'w-2 bg-slate-300 hover:bg-slate-400'
+                  }`}
+                />
+              </button>
+            );
+          })}
         </div>
       </section>
 

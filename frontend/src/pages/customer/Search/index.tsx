@@ -278,11 +278,16 @@ export function Search() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Search input state (keyword is buffered until submit; other filters are URL-driven)
+  // Search input state (keyword & initial default date are buffered until submit/pick; URL params drive API filtering)
   const [keyword, setKeyword] = useState<string>(keywordParam);
+  const [draftDate, setDraftDate] = useState<string>(() => dateParam || formatLocalDateIso());
   const selectedDate = dateParam;
   const selectedTime = timeParam;
   const guests = normalizedGuestsParam;
+
+  useEffect(() => {
+    if (dateParam) setDraftDate(dateParam);
+  }, [dateParam]);
 
   // Active Filter States (derived cleanly from URL search params)
   const onlyTopRatedVendors = badgeTierParam?.toUpperCase() === 'TOP_RATED';
@@ -297,7 +302,7 @@ export function Search() {
       if (keyword.trim()) nextParams.set('q', keyword.trim());
       else nextParams.delete('q');
 
-      if (selectedDate) nextParams.set('date', selectedDate);
+      if (draftDate) nextParams.set('date', draftDate);
       else nextParams.delete('date');
 
       const normalizedTime = normalizeTimeSlotParam(selectedTime);
@@ -817,7 +822,7 @@ export function Search() {
       {/* =========================================================================
           HERO SEARCH SECTION (Ocean Background + Floating Horizontal Capsule Bar)
          ========================================================================= */}
-      <section className="relative z-30 w-full min-h-[480px] md:min-h-[560px] pt-36 sm:pt-44 pb-24 flex items-center justify-center">
+      <section className="relative z-30 w-full min-h-[260px] md:min-h-[300px] pt-28 md:pt-32 pb-0 flex items-end justify-center">
         {/* Ocean Background Image + Light Neutral Scrim */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <img
@@ -828,7 +833,7 @@ export function Search() {
           <div className="absolute inset-0 bg-slate-900/15" />
         </div>
 
-        <div className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 text-center">
+        <div className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 text-center translate-y-1/2">
           {/* DESKTOP CAPSULE SEARCH BAR (Solid White Standard Deck) */}
           <div
             ref={heroSearchRef}
@@ -923,7 +928,7 @@ export function Search() {
                     {heroSearch.date}
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block mt-0.5 tabular-nums">
-                    {selectedDate || heroSearch.dateEmpty}
+                    {draftDate || heroSearch.dateEmpty}
                   </span>
                 </button>
 
@@ -931,20 +936,22 @@ export function Search() {
                   <div className="animate-in fade-in zoom-in-95 duration-150 absolute top-full left-0 mt-3 w-[340px] z-50">
                     <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden">
                       <CalendarDatePicker
-                        value={selectedDate || undefined}
+                        value={draftDate || undefined}
                         language={isEn ? 'en' : 'vi'}
                         onChange={(d) => {
+                          setDraftDate(d);
                           handleDateChange(d);
                           setActiveHeroDropdown(null);
                         }}
                         onClose={() => setActiveHeroDropdown(null)}
                         className="w-full border-0 shadow-none rounded-none"
                       />
-                      {selectedDate && (
+                      {draftDate && (
                         <div className="px-3 pb-3 pt-1 border-t border-slate-100 flex justify-end bg-white">
                           <button
                             type="button"
                             onClick={() => {
+                              setDraftDate('');
                               handleDateChange('');
                               setActiveHeroDropdown(null);
                             }}
@@ -1184,7 +1191,7 @@ export function Search() {
       {/* =========================================================================
           MAIN 2-COLUMN SEARCH LAYOUT (Airbnb-Inspired: Clean Canvas + Minimalist Sidebar)
          ========================================================================= */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-6 relative z-10">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 md:pt-18 pb-6 relative z-10">
         
         {/* Mobile Filter Toggle Button */}
         <div className="lg:hidden mb-4 flex justify-end">
@@ -1237,7 +1244,7 @@ export function Search() {
                     if (e.key === 'Enter') handleSearchSubmit();
                   }}
                   placeholder={isEn ? 'Search tour or provider...' : 'Tìm tên tour, nhà cung cấp...'}
-                  className="w-full bg-transparent text-[13px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  className="w-full bg-transparent text-[13px] font-medium text-slate-900 placeholder:text-slate-500 focus:outline-none"
                 />
                 {keyword && (
                   <button
@@ -1893,7 +1900,7 @@ export function Search() {
                               <button
                                 type="button"
                                 onClick={(e) => handleCopyCode(service.bestVendorVoucher!.code, e)}
-                                title={isEn ? 'Click to copy shop code' : 'Nhấn để sao chép mã giảm giá'}
+                                aria-label={isEn ? 'Click to copy shop code' : 'Nhấn để sao chép mã giảm giá'}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300/80 text-amber-900 text-[11px] font-bold transition-colors max-w-full cursor-pointer"
                               >
                                 <Tag className="w-3 h-3 text-amber-600 shrink-0" />
@@ -1904,7 +1911,7 @@ export function Search() {
                                 </span>
                               </button>
                               {service.bestVendorVoucher.estimatedAfterVoucherPrice != null ? (
-                                <p className="text-[11px] text-emerald-700 font-semibold tabular-nums leading-snug">
+                                <p className="text-xs text-emerald-700 font-semibold tabular-nums leading-snug">
                                   {isEn
                                     ? `Est. ${service.bestVendorVoucher.estimatedAfterVoucherPrice.toLocaleString('vi-VN')} ₫ w/ code`
                                     : `Còn ~${service.bestVendorVoucher.estimatedAfterVoucherPrice.toLocaleString('vi-VN')} ₫ khi áp mã`}
