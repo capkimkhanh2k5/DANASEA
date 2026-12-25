@@ -562,7 +562,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
               variant: AppButtonVariant.primary,
               width: double.infinity,
               onPressed:
-                  _submitting || _uncertain ? null : _submitCancelRequest,
+                  _submitting || _uncertain || _loadingPreview || _preview == null
+                        ? null : _submitCancelRequest,
             ),
           ],
         ),

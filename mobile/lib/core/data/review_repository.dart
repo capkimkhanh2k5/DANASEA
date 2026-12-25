@@ -50,7 +50,10 @@ class ReviewRepository {
     }
     final rawImages = json['images'] as List? ?? const [];
     final customerName = (json['customerName']?.toString() ?? '').trim();
-    final ratingNum = json['rating'] as num? ?? 5;
+    final ratingNum = json['rating'];
+    if (!const {1, 2, 3, 4, 5}.contains(ratingNum)) {
+      throw AuthFailure('Thiếu điểm đánh giá hợp lệ.');
+    }
     final comment = json['comment']?.toString() ?? '';
     final subOrderId = json['subOrderId']?.toString() ?? '';
 
@@ -64,7 +67,7 @@ class ReviewRepository {
       customerAvatar: json['customerAvatar']?.toString(),
       vendorId: json['vendorId']?.toString() ?? '',
       serviceId: json['serviceId']?.toString() ?? '',
-      rating: ratingNum.toInt().clamp(1, 5),
+      rating: (ratingNum as num).toInt(),
       comment: comment,
       images: rawImages
           .map((e) => e?.toString() ?? '')
@@ -112,7 +115,7 @@ class ReviewRepository {
     final rawList = (json['content'] as List)
         .whereType<Map<String, dynamic>>()
         .toList();
-    final items = rawList.map(reviewFromJson).toList();
+    final items = rawList.where((row) => const {1, 2, 3, 4, 5}.contains(row['rating'])).map(reviewFromJson).toList();
     final pageNum =
         (json['number'] as num?)?.toInt() ??
         (json['page'] as num?)?.toInt() ??
@@ -151,7 +154,7 @@ class ReviewRepository {
     final rawList = (json['content'] as List)
         .whereType<Map<String, dynamic>>()
         .toList();
-    final items = rawList.map(reviewFromJson).toList();
+    final items = rawList.where((row) => const {1, 2, 3, 4, 5}.contains(row['rating'])).map(reviewFromJson).toList();
     final pageNum =
         (json['number'] as num?)?.toInt() ??
         (json['page'] as num?)?.toInt() ??

@@ -413,7 +413,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           StatusBadge(status: service.status),
-                          Container(
+                          if (service.ratingCount > 0 && service.avgRating > 0) Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
                               color: Colors.white.withOpacity(0.92),
@@ -546,7 +546,8 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        _buildSpecBadge(Icons.access_time_rounded, '${service.durationMinutes} phút'),
+                        if (service.durationMinutes > 0)
+                          _buildSpecBadge(Icons.access_time_rounded, '${service.durationMinutes} phút'),
                         _buildSpecBadge(Icons.people_alt_outlined, 'Tối đa ${service.maxCapacity} khách'),
                         _buildSpecBadge(Icons.sell_outlined, '${_optionCounts[service.serviceId] ?? 1} gói bán'),
                         if (service.meetingPointName.isNotEmpty)

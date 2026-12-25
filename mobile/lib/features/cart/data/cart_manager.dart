@@ -50,7 +50,7 @@ class CartManager extends ChangeNotifier {
             date: DateTime.tryParse(slot.date) ?? DateTime.now(),
             startTime: slot.startTime,
             endTime: slot.endTime,
-            capacity: slot.availableCapacity ?? 30,
+            capacity: slot.availableCapacity ?? service.capacityPerSlot,
             bookedCount: 0,
           ),
           quantity: quantity,

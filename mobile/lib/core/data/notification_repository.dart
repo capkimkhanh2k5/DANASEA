@@ -74,6 +74,9 @@ class NotificationRepository extends ChangeNotifier {
     }
 
     final updated = _mapNotification(Map<String, dynamic>.from(body));
+    if (updated.id != trimmed || !updated.isRead) {
+      throw AuthFailure('Chưa xác nhận trạng thái đã đọc.');
+    }
     if (_unreadCount > 0) {
       _unreadCount = _unreadCount - 1;
       notifyListeners();
@@ -90,9 +93,9 @@ class NotificationRepository extends ChangeNotifier {
       authenticated: true,
     );
 
-    int updatedCount = 0;
-    if (body is Map) {
-      updatedCount = _asInt(body['updatedCount']) ?? 0;
+    final updatedCount = body is Map ? _asInt(body['updatedCount']) : null;
+    if (updatedCount == null || updatedCount < 0) {
+      throw AuthFailure('Chưa xác nhận trạng thái đã đọc.');
     }
     if (_unreadCount != 0) {
       _unreadCount = 0;
@@ -129,7 +132,7 @@ class NotificationRepository extends ChangeNotifier {
       body: _asString(map['body']) ?? '',
       relatedEntityType: _asString(map['relatedEntityType']),
       relatedEntityId: _asString(map['relatedEntityId']),
-      isRead: map['isRead'] == true || map['read'] == true,
+      isRead: map['isRead'] == true || map['read'] == true || map['status'] == 'READ',
       createdAt:
           _parseDateTime(map['createdAt']) ??
           _parseDateTime(map['sentAt']) ??

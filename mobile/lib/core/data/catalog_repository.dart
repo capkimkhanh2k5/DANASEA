@@ -149,7 +149,7 @@ class CatalogRepository {
             json['locationDisplay'] as String? ??
             rawAddress)
         .trim();
-    final address = rawAddress.isNotEmpty ? rawAddress : (rawLocation.isNotEmpty ? rawLocation : 'Bãi biển Đà Nẵng');
+    final address = rawAddress.isNotEmpty ? rawAddress : rawLocation;
     final location = rawLocation.isNotEmpty ? rawLocation : address;
     final primary = json['primaryImageUrl'] as String?;
     final duration = (json['duration'] as num? ??

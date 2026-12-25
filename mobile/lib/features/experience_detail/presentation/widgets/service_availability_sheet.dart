@@ -12,6 +12,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../cart/data/cart_manager.dart';
+import '../../../cart/presentation/screens/cart_screen.dart';
 
 /// Bottom sheet chọn ngày, khung giờ & số lượng người trải nghiệm biển Danasea
 class ServiceAvailabilitySheet extends StatefulWidget {
@@ -43,7 +44,6 @@ class ServiceAvailabilitySheet extends StatefulWidget {
 
 class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   final _bookingRepository = BookingRepository();
-  final _orderRepository = OrderRepository();
 
   String? _optionId;
   late List<CatalogSlot> _slots;
@@ -261,20 +261,34 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         idempotencyKey: _holdIdempotencyKey,
       );
 
-      // 2. Tạo đơn hàng (Create Master Order)
-      final idempotencyKey = OrderRepository.generateIdempotencyKey('ord');
-      final order = await _orderRepository.createOrder(
-        bookingId: hold.id,
-        idempotencyKey: idempotencyKey,
-      );
-
       if (!mounted) return;
-
-      // 3. Đóng sheet và chuyển thẳng sang màn hình Thanh toán (Checkout)
       Navigator.of(context).pop();
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => CheckoutScreen(masterOrder: order),
+          builder: (_) => CheckoutScreen(
+            hold: hold,
+            selectedItems: [
+              CartItemData(
+                id: hold.id,
+                service: widget.service,
+                slot: ServiceSlotModel(
+                  id: slot.id,
+                  serviceId: widget.service.id,
+                  date: DateTime.parse(slot.date),
+                  startTime: slot.startTime,
+                  endTime: slot.endTime,
+                  capacity: slot.availableCapacity ?? widget.service.capacityPerSlot,
+                  bookedCount: 0,
+                ),
+                quantity: _quantity,
+                optionId: optId,
+                allowSplit: _allowSplit,
+                flashSaleId: flashSaleId,
+                unitPrice: promo.effectivePrice,
+                originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
+              ),
+            ],
+          ),
         ),
       );
     } on AuthFailure catch (e) {
@@ -723,7 +737,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   /// Bộ chọn số lượng vé / số người tham gia và tùy chọn chia nhóm
   Widget _buildQuantitySection() {
     final maxCapacity = (widget.isCartEdit && _selectedSlot!=null ? _remaining(_selectedSlot!) :
-        _selectedSlot?.availableCapacity ?? 30).clamp(1, 50);
+        _selectedSlot?.availableCapacity ?? 0).clamp(1, 50);
 
     return Container(
       padding: const EdgeInsets.all(16),

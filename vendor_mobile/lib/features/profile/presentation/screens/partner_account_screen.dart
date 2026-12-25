@@ -285,28 +285,13 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                             children: [
                               LocalizedText('Điểm đánh giá', style: AppTypography.labelSm.copyWith(color: AppColors.tertiary)),
                               const SizedBox(height: 2),
-                              LocalizedText('4.9 / 5.0', style: AppTypography.labelLg.copyWith(color: AppColors.secondary, fontWeight: FontWeight.bold)),
+                              LocalizedText(vendor.ratingCount > 0 && vendor.ratingAvg > 0 ? '${vendor.ratingAvg.toStringAsFixed(1)} / 5.0' : '—', style: AppTypography.labelLg.copyWith(color: AppColors.secondary, fontWeight: FontWeight.bold)),
                             ],
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceContainerLowest,
-                            borderRadius: BorderRadius.circular(AppShapes.rMd),
-                          ),
-                          child: Column(
-                            children: [
-                              LocalizedText('Tỉ lệ check-in', style: AppTypography.labelSm.copyWith(color: AppColors.tertiary)),
-                              const SizedBox(height: 2),
-                              LocalizedText('98.5%', style: AppTypography.labelLg.copyWith(color: AppColors.secondary, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ),
-                      ),
+                      const Spacer(),
                     ],
                   ),
                 ],

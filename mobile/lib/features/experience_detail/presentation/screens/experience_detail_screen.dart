@@ -22,6 +22,8 @@ import '../widgets/alarm_wheel_date_picker.dart';
 import '../widgets/fly_to_cart_animator.dart';
 
 class ExperienceDetailScreen extends StatefulWidget {
+  final DateTime? initialDate;
+  final int? initialGuests;
   final ServiceModel service;
   final VoidCallback? onAddToCart;
   final Future<void> Function()? onToggleFavorite;
@@ -35,6 +37,8 @@ class ExperienceDetailScreen extends StatefulWidget {
   const ExperienceDetailScreen({
     super.key,
     required this.service,
+    this.initialDate,
+    this.initialGuests,
     this.onAddToCart,
     this.onToggleFavorite,
     this.favoriteBusy = false,
@@ -73,7 +77,6 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   String? _aiSummaryError;
 
   final BookingRepository _bookingRepository = BookingRepository();
-  final OrderRepository _orderRepository = OrderRepository();
   String? _bookNowHoldKey;
   String? _bookNowHoldSignature;
 
@@ -167,6 +170,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   @override
   void initState() {
     super.initState();
+    _selectedDate = widget.initialDate ?? _selectedDate;
+    if ((widget.initialGuests ?? 0) > 0) _guestCount = widget.initialGuests!;
     _isFavorite = widget.service.isFavorite;
     _reviewTotalElements = widget.service.ratingCount;
     _catalogSlots = List.from(widget.service.catalogSlots);
@@ -569,7 +574,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   void _showInitialSlots() {
-    if (!_datePickedManually && _catalogSlots.isNotEmpty) {
+    if (!_datePickedManually && widget.initialDate == null && _catalogSlots.isNotEmpty) {
       final first = _catalogSlots.where((s) => s.bookable &&
           (s.availableCapacity ?? widget.service.capacityPerSlot) > 0).firstOrNull;
       _selectedDate = DateTime.tryParse((first ?? _catalogSlots.first).date) ??
@@ -732,16 +737,26 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         flashSaleId: flashSaleId,
         idempotencyKey: holdKey,
       );
-      final order = await _orderRepository.createOrder(
-        bookingId: hold.id,
-        idempotencyKey: OrderRepository.generateIdempotencyKey('ord'),
-      );
       _bookNowHoldKey = null;
       _bookNowHoldSignature = null;
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => CheckoutScreen(masterOrder: order),
+          builder: (_) => CheckoutScreen(
+            hold: hold,
+            selectedItems: [
+              CartItemData(
+                id: hold.id,
+                service: widget.service,
+                slot: slot,
+                quantity: _guestCount,
+                optionId: optId,
+                flashSaleId: flashSaleId,
+                unitPrice: promo.effectivePrice,
+                originalUnitPrice: promo.basePrice,
+              ),
+            ],
+          ),
         ),
       );
     } on AuthFailure catch (e) {
@@ -884,7 +899,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     final durationText = service.durationMinutes >= 60
         ? '${(service.durationMinutes / 60).toStringAsFixed(service.durationMinutes % 60 == 0 ? 0 : 1)} giờ'
         : '${service.durationMinutes} phút';
-    final guestsText = '${service.capacityPerSlot} khách';
+    final capacity = service.capacityPerSlot > 0
+        ? service.capacityPerSlot
+        : _selectedSlot?.remainingSlots;
+    final guestsText = capacity == null ? '—' : '$capacity khách';
     final cancellationText = service.cancellationPolicy.isNotEmpty
         ? 'Hủy 24h'
         : 'Linh hoạt';
@@ -1358,7 +1376,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                             const SizedBox(width: 4),
                             Expanded(
                               child: LocalizedText(
-                                '${service.locationName}, Đà Nẵng',
+                                service.locationName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.bodySm(

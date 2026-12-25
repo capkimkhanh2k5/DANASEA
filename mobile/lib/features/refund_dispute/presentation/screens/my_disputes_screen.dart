@@ -20,6 +20,20 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
   final DisputeRepository _disputeRepository = DisputeRepository();
   final OrderRepository _orderRepository = OrderRepository();
 
+  // Only treat a single explicitly credited illustration as sample media.
+  static final _sampleCredit = RegExp(
+    r'\s*Ảnh minh họa (?:demo|\(demo\))\s*\([^()\n]+\)\.\s*Nguồn: [^\n]+, Wikimedia Commons, CC[^.\n]*\d\.\d\.?\s*$',
+    caseSensitive: false,
+  );
+
+  String _description(DisputeModel dispute) {
+    if (dispute.attachmentUrls.length != 1 ||
+        Uri.tryParse(dispute.attachmentUrls.single)?.host != 'upload.wikimedia.org') {
+      return dispute.description;
+    }
+    return dispute.description.replaceFirst(_sampleCredit, '');
+  }
+
   int _selectedFilterIndex = 0;
   List<DisputeModel> _disputes = [];
   bool _loading = true;
@@ -96,6 +110,8 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
         ),
         builder: (sheetContext) {
           final statusColor = _getStatusColor(detail.status);
+          final description = _description(detail);
+          final illustrationOnly = description != detail.description;
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppShapes.gutterMobile),
@@ -138,8 +154,9 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  LocalizedText(
-                    '${detail.serviceName} • ${detail.vendorName}',
+                  if (detail.serviceName.isNotEmpty || detail.vendorName.isNotEmpty)
+                    LocalizedText(
+                    [detail.serviceName, detail.vendorName].where((s) => s.isNotEmpty).join(' • '),
                     style: AppTypography.labelMd(
                       color: AppColors.onSurface,
                       fontWeight: FontWeight.w700,
@@ -155,10 +172,12 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    detail.description,
+                    description,
                     style: AppTypography.bodySm(color: AppColors.onSurface),
                   ),
-                  if (detail.attachmentUrls.isNotEmpty) ...[
+                  if (illustrationOnly)
+                    const LocalizedText('Tệp đính kèm chỉ là ảnh minh họa.')
+                  else if (detail.attachmentUrls.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     LocalizedText(
                       'Minh chứng đính kèm (${detail.attachmentUrls.length}):',
@@ -563,14 +582,16 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                                                 fontWeight: FontWeight.w700,
                                               ).copyWith(fontSize: 10),
                                             ),
-                                            LocalizedText(
+                                            if (disp.serviceName.isNotEmpty)
+                                              LocalizedText(
                                               disp.serviceName,
                                               style: AppTypography.labelMd(
                                                 color: AppColors.onSurface,
                                                 fontWeight: FontWeight.w700,
                                               ),
                                             ),
-                                            LocalizedText(
+                                            if (disp.vendorName.isNotEmpty)
+                                              LocalizedText(
                                               disp.vendorName,
                                               style: AppTypography.bodySm(
                                                 color:
@@ -594,7 +615,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 LocalizedText(
-                                  disp.description,
+                                  _description(disp),
                                   style: AppTypography.bodySm(
                                     color: AppColors.onSurface,
                                   ),

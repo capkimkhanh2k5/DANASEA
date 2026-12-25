@@ -1137,8 +1137,12 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
     final escrowOrders = subOrders.where((o) => o.status == SubOrderStatus.confirmed || o.status == SubOrderStatus.pending).toList();
     final refundedOrders = subOrders.where((o) => o.status == SubOrderStatus.refunded).toList();
 
-    final double availableTotal = availableOrders.fold(0.0, (acc, o) => acc + (o.vendorPayoutAmount > 0 ? o.vendorPayoutAmount : o.totalPrice * 0.9));
-    final double escrowTotal = escrowOrders.fold(0.0, (acc, o) => acc + (o.vendorPayoutAmount > 0 ? o.vendorPayoutAmount : o.totalPrice * 0.9));
+    double? payoutTotal(List<SubOrderModel> orders) {
+      if (orders.any((o) => o.vendorPayoutAmount == null)) return null;
+      return orders.fold<double>(0, (sum, o) => sum + o.vendorPayoutAmount!);
+    }
+    final availableTotal = payoutTotal(availableOrders);
+    final escrowTotal = payoutTotal(escrowOrders);
     final double refundedTotal = refundedOrders.fold(0.0, (acc, o) => acc + o.totalPrice);
 
     List<SubOrderModel> displayOrders = subOrders;
@@ -1253,12 +1257,8 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
             itemBuilder: (context, index) {
               final order = displayOrders[index];
               final isRefunded = order.status == SubOrderStatus.refunded;
-              final double netPayout = order.vendorPayoutAmount > 0
-                  ? order.vendorPayoutAmount
-                  : (isRefunded ? 0.0 : order.totalPrice * 0.9);
-              final double fee = order.commissionAmount > 0
-                  ? order.commissionAmount
-                  : (isRefunded ? 0.0 : order.totalPrice * 0.1);
+              final netPayout = order.vendorPayoutAmount;
+              final fee = order.commissionAmount;
 
               return InkWell(
                 onTap: () {
@@ -1339,7 +1339,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 style: const TextStyle(fontSize: 11, color: AppColors.tertiary),
                               ),
                               Text(
-                                'Phí sàn: -${_formatVnd(fee)}',
+                                fee == null ? 'Phí sàn: —' : 'Phí sàn: -${_formatVnd(fee)}',
                                 style: const TextStyle(fontSize: 10.5, color: Color(0xFFEF4444)),
                               ),
                             ],
@@ -1352,7 +1352,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 style: TextStyle(fontSize: 10, color: AppColors.tertiary),
                               ),
                               Text(
-                                isRefunded ? '0 đ (Đã hoàn)' : '+ ${_formatVnd(netPayout)}',
+                                netPayout == null ? '—' : isRefunded ? '${_formatVnd(netPayout)} (Đã hoàn)' : '+ ${_formatVnd(netPayout)}',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
@@ -1375,7 +1375,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
 
   Widget _buildCashflowMetricItem({
     required String label,
-    required double amount,
+    required double? amount,
     required Color color,
     required IconData icon,
   }) {
@@ -1389,7 +1389,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
         ),
         const SizedBox(height: 2),
         Text(
-          _formatVnd(amount),
+          amount == null ? '—' : _formatVnd(amount),
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

@@ -170,10 +170,10 @@ class VendorModel {
     this.bankAccountNumber,
     this.bankName,
     this.bankAccountHolder,
-    this.verificationStatus = VendorVerificationStatus.approved,
+    this.verificationStatus = VendorVerificationStatus.pending,
     this.verifiedBy,
     this.verifiedAt,
-    this.ratingAvg = 5.0,
+    this.ratingAvg = 0.0,
     this.ratingCount = 0,
     this.badgeTier = VendorBadgeTier.none,
     required this.createdAt,
@@ -424,7 +424,7 @@ class ServiceModel {
     this.weatherSensitive = true,
     this.minWindKmh = 0.0,
     this.maxWaveM = 1.2,
-    this.avgRating = 5.0,
+    this.avgRating = 0.0,
     this.ratingCount = 0,
     this.viewCount = 0,
     this.imageUrls = const [],
@@ -655,7 +655,7 @@ class ServiceSlotModel {
   final String endTime;   // '07:00'
   final int capacity;
   final int bookedCount;  // READ-ONLY from DB
-  final int heldCount;    // Short-term Redis holds simulation
+  final int heldCount;
   final SlotStatus status;
 
   ServiceSlotModel({
@@ -685,7 +685,7 @@ class ServiceSlotModel {
         status = status ?? (isBlocked == true ? SlotStatus.blocked : SlotStatus.open);
 
   int get availableCount => max(0, capacity - bookedCount - heldCount);
-  bool get isBlocked => status == SlotStatus.blocked;
+  bool get isBlocked => status == SlotStatus.blocked || status == SlotStatus.closed;
   String get slotId => id;
   String get slotDate => '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   DateTime get createdAt => date;
@@ -765,8 +765,11 @@ enum SubOrderStatus {
 }
 
 class SubOrderModel {
+  bool get pendingCheckin => status == SubOrderStatus.confirmed && checkedInAt == null;
+
   final String id;               // Raw UUID
   final String masterOrderId;     // Raw UUID
+  final String? bookingItemId;
   final String? serverSubOrderCode;
   final String? serverMasterOrderCode;
   final String? serviceCode;
@@ -778,9 +781,9 @@ class SubOrderModel {
   final int quantity;
   final double unitPrice;
   final double subtotalAmount;
-  final double commissionRate;    // e.g. 10.0
-  final double commissionAmount;  // snapshot at booking
-  final double vendorPayoutAmount;// subtotal - commission
+  final double? commissionRate;    // e.g. 10.0
+  final double? commissionAmount;  // snapshot at booking
+  final double? vendorPayoutAmount;// subtotal - commission
   final SubOrderStatus status;
   final bool waiverAccepted;
   final DateTime? waiverAcceptedAt;
@@ -805,6 +808,7 @@ class SubOrderModel {
   const SubOrderModel({
     required this.id,
     required this.masterOrderId,
+    this.bookingItemId,
     this.serverSubOrderCode,
     this.serverMasterOrderCode,
     this.serviceCode,
@@ -854,7 +858,7 @@ class SubOrderModel {
         prefix: DisplayCodePrefix.order,
       );
   double get totalPrice => subtotalAmount;
-  double get payoutAmount => vendorPayoutAmount;
+  double? get payoutAmount => vendorPayoutAmount;
   DateTime? get waiverSignedAt => waiverAcceptedAt;
 
   SubOrderModel copyWith({
@@ -877,6 +881,7 @@ class SubOrderModel {
     return SubOrderModel(
       id: id,
       masterOrderId: masterOrderId,
+      bookingItemId: bookingItemId,
       serverSubOrderCode: serverSubOrderCode,
       serverMasterOrderCode: serverMasterOrderCode,
       serviceCode: serviceCode,
@@ -1035,8 +1040,8 @@ class DiscountCodeModel {
   final double discountValue;
   final int maxUses;
   final int usedCount; // Read-only from DB
-  final DateTime validFrom;
-  final DateTime validTo;
+  final DateTime? validFrom;
+  final DateTime? validTo;
   final bool isActive;
 
   const DiscountCodeModel({
@@ -1558,30 +1563,30 @@ class NotificationModel {
 }
 
 class VendorDashboardModel {
-  final double totalRevenue;
-  final double netPayout;
-  final int newOrders;
-  final int completedOrders;
-  final double completionRate;
-  final double cancellationRate;
+  final double? totalRevenue;
+  final double? netPayout;
+  final int? newOrders;
+  final int? completedOrders;
+  final double? completionRate;
+  final double? cancellationRate;
 
   const VendorDashboardModel({
-    this.totalRevenue = 0.0,
-    this.netPayout = 0.0,
-    this.newOrders = 0,
-    this.completedOrders = 0,
-    this.completionRate = 0.0,
-    this.cancellationRate = 0.0,
+    this.totalRevenue,
+    this.netPayout,
+    this.newOrders,
+    this.completedOrders,
+    this.completionRate,
+    this.cancellationRate,
   });
 
   factory VendorDashboardModel.fromJson(Map<String, dynamic> json) {
     return VendorDashboardModel(
-      totalRevenue: (json['totalRevenue'] as num?)?.toDouble() ?? 0.0,
-      netPayout: (json['netPayout'] as num?)?.toDouble() ?? 0.0,
-      newOrders: (json['newOrders'] as num?)?.toInt() ?? 0,
-      completedOrders: (json['completedOrders'] as num?)?.toInt() ?? 0,
-      completionRate: (json['completionRate'] as num?)?.toDouble() ?? 0.0,
-      cancellationRate: (json['cancellationRate'] as num?)?.toDouble() ?? 0.0,
+      totalRevenue: (json['totalRevenue'] as num?)?.toDouble(),
+      netPayout: (json['netPayout'] as num?)?.toDouble(),
+      newOrders: (json['newOrders'] as num?)?.toInt(),
+      completedOrders: (json['completedOrders'] as num?)?.toInt(),
+      completionRate: (json['completionRate'] as num?)?.toDouble(),
+      cancellationRate: (json['cancellationRate'] as num?)?.toDouble(),
     );
   }
 }
@@ -1623,8 +1628,8 @@ class AdvanceSafetyCheckModel {
   final double? precipitationMm;
 
   const AdvanceSafetyCheckModel({
-    this.safetyStatus = 'SAFE',
-    this.bookingAllowed = true,
+    this.safetyStatus = 'UNKNOWN',
+    this.bookingAllowed = false,
     this.summaryMessage = '',
     this.advisoryDetails = const [],
     this.windSpeedKmh,
@@ -1641,9 +1646,16 @@ class AdvanceSafetyCheckModel {
         }
       }
     }
+    final status = (json['safetyStatus'] ?? json['alertLevel'] ?? json['status'] ?? 'UNKNOWN')
+        .toString().toUpperCase();
+    final allowed = json['canBook'] ?? json['bookingAllowed'] ?? json['safe'];
     return AdvanceSafetyCheckModel(
-      safetyStatus: (json['safetyStatus'] ?? json['status'] ?? 'SAFE').toString(),
-      bookingAllowed: (json['canBook'] ?? json['bookingAllowed']) != false,
+      safetyStatus: status,
+      bookingAllowed: json['stale'] != true && json['safe'] != false &&
+          json['alertLevel']?.toString().toUpperCase() != 'RED' &&
+          json['bookingAllowed'] != false && json['canBook'] != false &&
+          !const {'RED', 'BLOCKED', 'DANGEROUS'}.contains(status) &&
+          (allowed == true || const {'SAFE', 'GREEN', 'YELLOW', 'CAUTION'}.contains(status)),
       summaryMessage: (json['summaryMessage'] ?? json['message'] ?? '').toString(),
       advisoryDetails: details,
       windSpeedKmh: (json['windSpeedKmh'] ?? json['windSpeed'] as num?)?.toDouble(),
@@ -1710,8 +1722,8 @@ class VendorEquipmentModel {
       id: json['id']?.toString() ?? '',
       equipmentCode: json['equipmentCode']?.toString(),
       name: json['name']?.toString() ?? '',
-      compatibilityGroup: json['compatibilityGroup']?.toString() ?? 'WATER_SPORTS',
-      capacity: (json['capacity'] as num?)?.toInt() ?? 1,
+      compatibilityGroup: json['compatibilityGroup']?.toString() ?? '',
+      capacity: (json['capacity'] as num?)?.toInt() ?? 0,
     );
   }
 }

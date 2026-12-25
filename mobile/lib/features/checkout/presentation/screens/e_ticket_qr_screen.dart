@@ -11,6 +11,13 @@ import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 
 class ETicketQrScreen extends StatefulWidget {
+  static String checkinMessage(AuthFailure error) => switch (error.payload?['code']) {
+    'CHECKIN_NOT_OPEN' => 'Chưa đến giờ check-in cho ca này.',
+    'CHECKIN_CLOSED' => 'Đã quá hạn check-in cho ca này.',
+    'SLOT_ALREADY_CONCLUDED' => 'Khung giờ dịch vụ đã kết thúc.',
+    _ => error.message,
+  };
+
   final SubOrderModel? subOrder;
   final List<SubOrderModel>? allSubOrders;
   final MasterOrderModel? masterOrder;
@@ -31,6 +38,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
   final Map<String, CheckinQrCode> _qrCache = <String, CheckinQrCode>{};
   bool _loadingQr = false;
   String? _qrError;
+  String? _qrErrorCode;
   int _generation = 0;
   MarineBriefingOverview? _marineBriefing;
   WeatherSnapshotModel? _weatherSnapshot;
@@ -136,6 +144,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
     setState(() {
       _loadingQr = true;
       _qrError = null;
+      _qrErrorCode = null;
     });
     try {
       final qr = await _orderRepository.generateQrCode(targetId);
@@ -146,7 +155,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
     } on AuthFailure catch (e) {
       if (mounted && generation == _generation) {
         setState(() {
-          _qrError = e.message;
+          _qrErrorCode = e.payload?['code']?.toString();
+          _qrError = ETicketQrScreen.checkinMessage(e);
         });
       }
     } catch (_) {
@@ -172,6 +182,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
 
   String _getNoticeTitle(String err) {
     final lower = err.toLowerCase();
+    if (_qrErrorCode == 'CHECKIN_NOT_OPEN') return 'Chưa đến giờ check-in';
+    if (_qrErrorCode == 'CHECKIN_CLOSED') return 'Đã quá hạn check-in';
     if (lower.contains('kết thúc')) {
       return 'Khung giờ dịch vụ đã kết thúc';
     }
@@ -362,9 +374,13 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                 const SizedBox(width: 4),
                                 Text(
                                   qrData != null
-                                      ? 'HỢP LỆ CHECK-IN'
+                                      ? 'ĐÃ CẤP MÃ QR'
                                       : _qrError != null
-                                          ? 'ĐÃ KẾT THÚC'
+                                          ? tr(context, switch (_qrErrorCode) {
+                                              'CHECKIN_NOT_OPEN' => 'CHƯA ĐẾN GIỜ',
+                                              'CHECKIN_CLOSED' => 'QUÁ HẠN CHECK-IN',
+                                              _ => _isExpiredNotice(_qrError!) ? 'ĐÃ KẾT THÚC' : 'LỖI TẢI MÃ',
+                                            })
                                           : 'CHỜ MÃ QR',
                                   style: TextStyle(
                                     color: qrData != null
@@ -620,7 +636,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  _getNoticeTitle(_qrError!),
+                                  tr(context, _getNoticeTitle(_qrError!)),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     fontSize: 15,
@@ -630,7 +646,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  _getNoticeMessage(_qrError!),
+                                  tr(context, _getNoticeMessage(_qrError!)),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     fontSize: 13,
