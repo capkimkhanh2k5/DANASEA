@@ -166,12 +166,18 @@ class AssistantRepository {
   }
 
   Future<void> claimGuestConversation(String id) async {
+    final trimmedId = id.trim();
+    final guestToken = await guestTokenFor(trimmedId);
     await _session.requestJson(
-      '/api/assistant/conversations/${Uri.encodeComponent(id)}/claim',
+      '/api/assistant/conversations/${Uri.encodeComponent(trimmedId)}/claim',
       method: 'POST',
+      headers: guestToken != null
+          ? {'X-Guest-Conversation-Token': guestToken}
+          : null,
       authenticated: true,
       retry: false,
     );
+    await _session.storage.delete(key: _guestTokenKey);
   }
 
   /// POST /api/assistant/chat
@@ -188,10 +194,19 @@ class AssistantRepository {
     }
 
     final key = idempotencyKey ?? generateIdempotencyKey('chat');
+    final headers = <String, String>{'Idempotency-Key': key};
+    final trimmedConvId = conversationId?.trim();
+    final storedGuestToken = (trimmedConvId != null && trimmedConvId.isNotEmpty)
+        ? await guestTokenFor(trimmedConvId)
+        : null;
+    if (storedGuestToken != null) {
+      headers['X-Guest-Conversation-Token'] = storedGuestToken;
+    }
+
     final body = await _session.requestJson(
       '/api/assistant/chat',
       method: 'POST',
-      headers: {'Idempotency-Key': key},
+      headers: headers,
       data: <String, dynamic>{
         'message': trimmed,
         if (conversationId != null && conversationId.trim().isNotEmpty)
@@ -211,6 +226,12 @@ class AssistantRepository {
 
     final map = Map<String, dynamic>.from(body);
     final convId = _asString(map['conversationId']) ?? conversationId ?? '';
+    final issuedGuestToken = _asString(map['guestToken']);
+    if (issuedGuestToken != null && convId.trim().isNotEmpty) {
+      await saveGuestToken(convId, issuedGuestToken);
+    } else if (_session.profile != null && storedGuestToken != null) {
+      await _session.storage.delete(key: _guestTokenKey);
+    }
     final replyText = _asString(map['message']) ?? '';
     final respStatus = _asString(map['responseStatus']) ?? 'OK';
     final cardsRaw = map['cards'];
@@ -329,7 +350,42 @@ class AssistantRepository {
     return _decodeMessages(body).reversed.toList();
   }
 
-  static const _guestKey='ai.guest.thread.v1';
+  static const _guestKey = 'ai.guest.thread.v1';
+  static const _guestTokenKey = 'ai.guest.token.v1';
+
+  Future<void> saveGuestToken(String conversationId, String token) {
+    final trimmedId = conversationId.trim();
+    final trimmedToken = token.trim();
+    if (trimmedId.isEmpty || trimmedToken.isEmpty) {
+      return Future.value();
+    }
+    return _session.storage.write(
+      key: _guestTokenKey,
+      value: jsonEncode({
+        'conversationId': trimmedId,
+        'token': trimmedToken,
+      }),
+    );
+  }
+
+  Future<String?> guestTokenFor(String? conversationId) async {
+    final raw = await _session.storage.read(key: _guestTokenKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final storedToken = _asString(decoded['token']);
+      if (storedToken == null) return null;
+      final targetId = conversationId?.trim();
+      if (targetId == null || targetId.isEmpty) {
+        return storedToken;
+      }
+      final storedId = _asString(decoded['conversationId']);
+      return storedId == targetId ? storedToken : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> saveGuestHistory(String id,List<AiMessageModel> messages) =>
     _session.storage.write(key:_guestKey,value:jsonEncode({
@@ -340,7 +396,10 @@ class AssistantRepository {
       }]
     }));
 
-  Future<void> clearGuestHistory()=>_session.storage.delete(key:_guestKey);
+  Future<void> clearGuestHistory() async {
+    await _session.storage.delete(key: _guestKey);
+    await _session.storage.delete(key: _guestTokenKey);
+  }
 
   Future<List<AiMessageModel>> guestHistory(String id) async {
     final text=await _session.storage.read(key:_guestKey);

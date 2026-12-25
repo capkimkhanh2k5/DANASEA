@@ -58,8 +58,12 @@ public class AssessTextUseCase {
         }
         if (!moderation.available()) reasons.add("MODEL_UNAVAILABLE");
         String status = reasons.isEmpty() ? "NO_RULE_SIGNAL" : "NEEDS_REVIEW";
+        String safeText = com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForStorage(text);
+        List<String> safeContacts = contacts.stream()
+                .map(com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer::sanitizeForStorage)
+                .toList();
         AssessmentCase stored = persist ? cases.create("TEXT_MODERATION", null, actorId, status,
-                Map.of("content", text, "sourceType", "USER_SUPPLIED_TEXT", "contactMatches", contacts, "reasonCodes", reasons),
+                Map.of("content", safeText, "sourceType", "USER_SUPPLIED_TEXT", "contactMatches", safeContacts, "reasonCodes", reasons),
                 Map.of("category", category, "moderation", moderation)) : null;
         return new Result(status, List.copyOf(reasons), contacts, category, moderation, stored, false, "TEXT_ONLY");
     }

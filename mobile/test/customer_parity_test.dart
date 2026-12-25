@@ -131,6 +131,18 @@ void main() {
       expect(await repo.guestHistory('c'), isEmpty);
     },
   );
+  test(
+    'guest session token matches only its bound conversation and clears on reset',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final repo = AssistantRepository.instance;
+      await repo.saveGuestToken('conv-1', 'secret-token-1');
+      expect(await repo.guestTokenFor('conv-1'), 'secret-token-1');
+      expect(await repo.guestTokenFor('conv-2'), isNull);
+      await repo.clearGuestHistory();
+      expect(await repo.guestTokenFor('conv-1'), isNull);
+    },
+  );
   for (final status in ['CONFIRMED', 'CANCELLED', 'REJECTED']) {
     testWidgets('AI disables checkout for $status before the deadline', (
       tester,

@@ -138,7 +138,7 @@ final class CopilotToolInvocationHelper {
             }
             log.info("AI_CHAT_TOOL_TRACE role={} conversationId={} tool={} faultInjected={} args={}",
                     role, context.conversationId(), toolName, faultInjected,
-                    isKnowledge ? "[redacted]" : (args == null ? "{}" : args));
+                    isKnowledge ? "[redacted]" : com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForLog(args == null ? "{}" : args));
             if (rawJson == null) return null;
             JsonNode result = mapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(rawJson);
             if (isKnowledge) {
@@ -222,7 +222,8 @@ final class CopilotToolInvocationHelper {
                 rawJson = activeTools.get(toolName).execute(args, context);
             }
             log.info("AI_CHAT_TOOL_TRACE role={} conversationId={} tool={} faultInjected={} args={}",
-                    role, context.conversationId(), toolName, faultInjected, args == null ? "{}" : args);
+                    role, context.conversationId(), toolName, faultInjected,
+                    com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForLog(args == null ? "{}" : args));
             if (rawJson == null) return null;
             JsonNode result = mapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(rawJson);
             if (result == null || result.isNull()) return null;

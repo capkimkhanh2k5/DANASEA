@@ -83,7 +83,8 @@ public class GetPolicyTool implements ToolExecutor {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to parse arguments for get_policy: {}", argumentsJson, e);
+            log.warn("Failed to parse arguments for get_policy: {}",
+                    com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForLog(argumentsJson), e);
         }
 
         if (canonicalPolicy != null && Set.of("CANCELLATION", "REFUND", "WEATHER_CANCELLATION")

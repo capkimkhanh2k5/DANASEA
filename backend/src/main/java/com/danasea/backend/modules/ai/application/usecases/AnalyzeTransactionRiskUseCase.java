@@ -36,8 +36,11 @@ public class AnalyzeTransactionRiskUseCase {
         Double probability = decision.probability("needs_review");
         String status = !signals.isEmpty() || !decision.available() || probability != null && probability >= 0.5
                 ? "NEEDS_REVIEW" : "NO_RULE_SIGNAL";
+        String safeComplaint = complaint == null
+                ? ""
+                : com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForStorage(complaint);
         return cases.create("TRANSACTION_RISK", orderId, adminId, status,
-                Map.of("observed", observed, "riskSignals", signals, "complaint", complaint == null ? "" : complaint,
+                Map.of("observed", observed, "riskSignals", signals, "complaint", safeComplaint,
                         "ruleVersion", "velocity-demo-v1", "fraudConfirmed", false), Map.of("risk", decision));
     }
 }

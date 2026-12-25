@@ -105,6 +105,16 @@ public class ChatUseCase {
     public void setDisputeClock(Clock disputeClock) {
         this.disputeClock = disputeClock == null ? Clock.system(ZoneId.of("Asia/Ho_Chi_Minh")) : disputeClock;
     }
+
+    @Autowired(required = false)
+    public void setPrivacyContactEmail(
+            @org.springframework.beans.factory.annotation.Value("${app.privacy.contact-email:support@danasea.vn}") String privacyContactEmail) {
+        this.privacyContactEmail = (privacyContactEmail == null || privacyContactEmail.isBlank())
+                ? CustomerPolicyFastPathHandler.DEFAULT_OFFICIAL_PRIVACY_EMAIL
+                : privacyContactEmail.trim();
+    }
+
+    private String privacyContactEmail = CustomerPolicyFastPathHandler.DEFAULT_OFFICIAL_PRIVACY_EMAIL;
     private final ThreadLocal<Long> activeTurnStartNs = new ThreadLocal<>();
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
 
@@ -159,7 +169,7 @@ public class ChatUseCase {
         this.policyFastPathHandler = new CustomerPolicyFastPathHandler(
                 objectMapper, this.knowledgeCitationService, this.orderSupportHandler,
                 this.toolExecutors, () -> this.messages, () -> this.customerPreferences,
-                () -> this.entityResolver, this::toolContext);
+                () -> this.entityResolver, this::toolContext, () -> this.privacyContactEmail);
     }
 
     public ChatUseCase(LlmClientPort llmClientPort, 
@@ -253,7 +263,7 @@ public class ChatUseCase {
         if (!moderationPort.isSafe(effectiveContent)) {
             if (auditLogService != null) {
                 try {
-                    auditLogService.logChatAction(conversationId, null, redactSensitiveIdentityText(userMessageContent),
+                    auditLogService.logChatAction(conversationId, userId, redactSensitiveIdentityText(userMessageContent),
                             "BLOCKED: Prompt injection detected", null);
                 } catch (Exception e) {
                     log.error("Failed to log moderation blocked event", e);
@@ -600,12 +610,12 @@ public class ChatUseCase {
                     () -> runToolExecutor(executor, arguments, language, conversationId, userId, call));
             if (injected.isPresent()) {
                 log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=true args={}",
-                        conversationId, call.getName(), traceArguments);
+                        conversationId, call.getName(), SensitiveIdentitySanitizer.sanitizeForLog(traceArguments));
                 return injected.get();
             }
         }
         log.info("AI_CHAT_TOOL_TRACE role=CUSTOMER conversationId={} tool={} faultInjected=false args={}",
-                conversationId, call.getName(), traceArguments);
+                conversationId, call.getName(), SensitiveIdentitySanitizer.sanitizeForLog(traceArguments));
         return runToolExecutor(executor, arguments, language, conversationId, userId, call);
     }
 
