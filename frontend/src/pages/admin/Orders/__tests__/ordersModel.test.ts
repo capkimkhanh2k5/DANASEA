@@ -2,6 +2,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatDisplayCode,
+  waiverLabel, orderHistory, canMatchReceipt, receiptTime,
   filterMasterOrders,
   formatSubOrderCommissionRate,
   getOrderStatusMeta,
@@ -219,4 +220,36 @@ describe('ordersModel — server displayCode suffix preservation & PAYU/PAYV/see
     assert.equal(newUuid, 'PAYU-A8C312FF');
     assert.ok(!payu.startsWith('#'));
   });
+});
+
+test('waiver distinguishes missing consent from explicit true or false', () => {
+  assert.equal(waiverLabel(true), 'Đã chấp thuận');
+  assert.equal(waiverLabel(false), 'Chưa chấp thuận');
+  assert.equal(waiverLabel(null), 'Chưa có dữ liệu');
+});
+
+test('history keeps every page and propagates an incomplete request', async () => {
+  assert.deepEqual(await orderHistory(async page => ({ content: [page], totalPages: 2 })), [0, 1]);
+  assert.deepEqual(await orderHistory(async () => ({ content: [], totalPages: 0 })), []);
+  await assert.rejects(orderHistory(async page => {
+    if (page) throw new Error('page failed');
+    return { content: [page], totalPages: 2 };
+  }), /page failed/);
+});
+
+test('receipt requires one eligible transaction for the same order and provider', () => {
+  const payment = { masterOrderId: 'a', provider: 'VNPAY', status: 'SUCCESS' };
+  const retry = { ...payment, status: 'FAILED' };
+  assert.equal(canMatchReceipt(payment, [payment, retry]), true);
+  assert.equal(canMatchReceipt(retry, [retry]), false);
+  assert.equal(canMatchReceipt(payment, [payment, { ...payment, status: 'REFUNDED' }]), false);
+});
+
+test('only a matching receipt with a valid confirmation time supplies paidAt', () => {
+  const payment = { masterOrderId: 'a', provider: 'VNPAY', status: 'REFUNDED' };
+  const receipt = { orderId: 'a', paymentProvider: 'VNPAY', paidAt: '2026-12-25T09:12:00+07:00' };
+  assert.equal(receiptTime(payment, receipt), receipt.paidAt);
+  for (const change of [{ orderId: 'b' }, { paymentProvider: 'PAYOS' }, { paidAt: undefined }, { paidAt: 'invalid' }]) {
+    assert.equal(receiptTime(payment, { ...receipt, ...change }), undefined);
+  }
 });

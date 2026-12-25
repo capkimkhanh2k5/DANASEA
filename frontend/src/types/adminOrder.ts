@@ -1,4 +1,4 @@
-export type MasterOrderStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+export type MasterOrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'CANCELLED';
 export type PaymentOrderStatus = 'UNPAID' | 'PAID' | 'REFUNDED' | 'NO_REFUND';
 export type SubOrderStatus =
   | 'PENDING'
@@ -46,6 +46,8 @@ export interface SubOrderResponse {
   discountAmount?: number;
   finalAmount?: number;
   waiverRequired?: boolean;
+  waiverAccepted?: boolean;
+  waiverAcceptedAt?: string;
 }
 
 export interface OrderResponse {
@@ -78,6 +80,7 @@ export interface PaymentResponse {
 
 export interface RefundDetailResponse {
   id: string;
+  paymentId?: string | null;
   subOrderId?: string | null;
   amount: number;
   percentage?: number | null;

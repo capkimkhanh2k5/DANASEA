@@ -36,8 +36,8 @@ export const adminOrderService = {
   },
 
   // GET /api/admin/payments - Danh sách giao dịch thanh toán kèm bộ lọc mã đơn
-  async getPayments(orderId?: string): Promise<SpringPage<PaymentResponse>> {
-    const params = orderId ? { orderId, size: 50 } : { size: 50 };
+  async getPayments(orderId?: string, page = 0): Promise<SpringPage<PaymentResponse>> {
+    const params = orderId ? { orderId, page, size: 50 } : { page, size: 50 };
     const response = await apiClient.get<SpringPage<PaymentResponse>>('/admin/payments', { params });
     return response.data;
   },
