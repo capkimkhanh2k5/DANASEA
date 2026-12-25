@@ -111,13 +111,14 @@ services:
     init: true
     restart: unless-stopped
     logging: *logging
-    mem_limit: 768m
-    memswap_limit: 1280m
-    cpus: "1.5"
+    mem_limit: 1024m
+    memswap_limit: 1536m
+    cpus: "3.5"
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_FLYWAY_ENABLED: "false"
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -Xmx512m -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError}
+      MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_APP_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD}
@@ -236,11 +237,11 @@ services:
       - /tmp
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
-      interval: 5s
+      interval: 10s
       timeout: 10s
       retries: 5
-      start_period: 30s
-      start_interval: 5s
+      start_period: 90s
+      start_interval: 2s
 
   quyet:
     image: ${QUYET_IMAGE:-${IMAGE_PREFIX:-ghcr.io/capkimkhanh2k5/danasea}-quyet:${IMAGE_TAG:-latest}}

@@ -158,7 +158,7 @@ prepare_public_config() { chmod 644 frontend/nginx.prod.conf; }
 diagnostics() {
   # Application logs may contain customer/provider data; retain them on the host.
   compose "$1" ps --all || true
-  docker inspect --format '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+  docker inspect --format '{{.Name}} {{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}} streak={{.State.Health.FailingStreak}}{{else}}none{{end}}' \
     danasea-frontend danasea-backend danasea-redis danasea-rabbitmq danasea-quyet cli-proxy-api 2>/dev/null || true
 }
 
