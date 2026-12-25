@@ -22,6 +22,18 @@ import type {
   SubOrderRescheduleResponse,
 } from '../types/order';
 
+export interface DisruptionResponse {
+  id: string;
+  subOrderId: string;
+  reason: RefundRequest['reason'];
+  status: string;
+  originalSlotId?: string | null;
+  originalDepartureAt?: string | null;
+  decisionDeadline?: string | null;
+  refundId?: string | null;
+  details?: string | null;
+}
+
 export const orderService = {
   /**
    * Get active public platform vouchers
@@ -30,6 +42,7 @@ export const orderService = {
   async getPublicPlatformVouchers(params?: {
     categoryId?: string;
     serviceId?: string;
+    page?: number;
     size?: number;
   }): Promise<PublicDiscountCodeResponse[]> {
     const response = await apiClient.get<
@@ -238,6 +251,17 @@ export const orderService = {
           'Idempotency-Key': key,
         },
       }
+    );
+    return response.data;
+  },
+
+  /**
+   * Request a full refund for an already verified disruption on a sub-order
+   * POST /api/sub-orders/{id}/disruption-refund
+   */
+  async requestDisruptionRefund(subOrderId: string): Promise<DisruptionResponse> {
+    const response = await apiClient.post<DisruptionResponse>(
+      `/sub-orders/${encodeURIComponent(subOrderId)}/disruption-refund`
     );
     return response.data;
   },

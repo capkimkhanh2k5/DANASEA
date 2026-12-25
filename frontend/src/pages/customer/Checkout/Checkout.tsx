@@ -13,6 +13,8 @@ import { bookingService } from "../../../services/bookingService";
 import { orderService } from "../../../services/orderService";
 import { customerDiscountService } from "../../../services/customerDiscountService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import { weatherService } from "../../../services/weatherService";
+import { resolveAdvanceSafetyState, type ResolvedAdvanceSafety } from "../../../utils/weatherSafety";
 import type { DiscountCodeResponse } from "../../../types/adminDiscountCode";
 import type { PublicVendorPromotionDto } from "../../../types/service";
 import { paymentService } from "../../../services/paymentService";
@@ -23,8 +25,9 @@ import type {
   PaymentProviderType,
   PublicDiscountCodeResponse,
 } from "../../../types/order";
+import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { contactErrors, holdState } from "../../../utils/customerRules";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   getPendingOrder,
   savePendingOrder,
@@ -90,6 +93,7 @@ interface CheckoutPaymentError {
       code?: string;
       errorCode?: string;
       message?: string;
+      missingSubOrders?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
       missingWaivers?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
     };
   };
@@ -129,6 +133,7 @@ function CheckoutSession() {
   const [bookingHold, setBookingHold] = useState<BookingHoldResponse | null>(null);
   const [bookingLoadFailed, setBookingLoadFailed] = useState<string | null>(null);
   const [holdServiceNames, setHoldServiceNames] = useState<Record<string, string>>({});
+  const [waiverPreviews, setWaiverPreviews] = useState<Array<{ serviceId: string; title: string; content: string }>>([]);
 
   const items = useMemo<CartItem[]>(() => {
     if (!isBookingMode) return cartItems;
@@ -161,6 +166,84 @@ function CheckoutSession() {
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
   const submitting = useRef(false);
   const [notes, setNotes] = useState<string>("");
+  const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
+  const [isCheckingWeather, setIsCheckingWeather] = useState<boolean>(false);
+
+  const checkoutSlotEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const entries: Array<{ slotId: string; serviceName: string }> = [];
+    for (const item of items) {
+      if (!item.slotId || !VALID_UUID_REGEX.test(item.slotId) || seen.has(item.slotId)) continue;
+      seen.add(item.slotId);
+      entries.push({
+        slotId: item.slotId,
+        serviceName: item.serviceName || (isEn ? 'Selected experience' : 'Trải nghiệm đã chọn'),
+      });
+    }
+    return entries;
+  }, [items, isEn]);
+
+  const checkoutSlotKey = checkoutSlotEntries.map((e) => e.slotId).sort().join(',');
+
+  const evaluateCheckoutWeather = useCallback(
+    async (entries: Array<{ slotId: string; serviceName: string }>): Promise<Record<string, ResolvedAdvanceSafety>> => {
+      if (entries.length === 0) return {};
+      const settled = await Promise.allSettled(
+        entries.map((entry) => weatherService.checkAdvanceSafety({ slotId: entry.slotId }))
+      );
+      const next: Record<string, ResolvedAdvanceSafety> = {};
+      entries.forEach((entry, idx) => {
+        const result = settled[idx];
+        if (result.status === 'fulfilled') {
+          next[entry.slotId] = resolveAdvanceSafetyState(result.value);
+        } else {
+          next[entry.slotId] = {
+            level: 'UNKNOWN',
+            isBlocked: false,
+            reason: isEn
+              ? 'Insufficient weather safety data for this slot.'
+              : 'Chưa đủ dữ liệu an toàn thời tiết cho suất này.',
+          };
+        }
+      });
+      return next;
+    },
+    [isEn]
+  );
+
+  useEffect(() => {
+    if (checkoutSlotEntries.length === 0) {
+      setWeatherSafetyBySlot({});
+      setIsCheckingWeather(false);
+      return;
+    }
+    let active = true;
+    setIsCheckingWeather(true);
+    void evaluateCheckoutWeather(checkoutSlotEntries)
+      .then((res) => {
+        if (active) setWeatherSafetyBySlot(res);
+      })
+      .finally(() => {
+        if (active) setIsCheckingWeather(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [checkoutSlotKey, checkoutSlotEntries, evaluateCheckoutWeather]);
+
+  const redWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'RED'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const yellowWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'YELLOW'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const unknownWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'UNKNOWN'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const hasRedWeather = redWeatherSlots.length > 0;
 
   const pendingOrderId = pendingOrder?.id;
   const paymentStatus = pendingStatus?.orderId === pendingOrderId ? pendingStatus : undefined;
@@ -253,29 +336,55 @@ function CheckoutSession() {
     return () => { active = false; };
   }, [isBookingMode, holdBookingId, isAuthenticated, pendingOrderKey, isEn]);
 
-  // Resolve service names for the held items
-  const heldServiceKey = isBookingMode
-    ? Array.from(new Set((bookingHold?.items ?? []).map((item) => item.serviceId))).sort().join(",")
-    : "";
+  // Resolve service names & real waiver content for items in checkout
+  const checkoutServiceKey = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...(bookingHold?.items ?? []).map((item) => item.serviceId),
+          ...cartItems.map((item) => item.serviceId),
+        ])
+      )
+        .filter((id) => VALID_UUID_REGEX.test(id))
+        .sort()
+        .join(","),
+    [bookingHold?.items, cartItems]
+  );
   useEffect(() => {
-    if (!heldServiceKey) return;
+    if (!checkoutServiceKey) return;
     let active = true;
-    Promise.all(heldServiceKey.split(",").map((serviceId) =>
-      serviceCatalogService.getServiceDetail(serviceId, { silent: true })
-        .then((detail) => [serviceId, (isEn && detail.nameEn) || detail.name] as const)
-        .catch(() => undefined)))
-      .then((entries) => {
-        if (!active) return;
-        setHoldServiceNames(Object.fromEntries(entries.filter((entry) => entry !== undefined)));
-      });
-    return () => { active = false; };
-  }, [heldServiceKey, isEn]);
+    Promise.all(
+      checkoutServiceKey.split(",").map((serviceId) =>
+        serviceCatalogService
+          .getServiceDetail(serviceId, { silent: true })
+          .then((detail) => ({
+            serviceId,
+            title: (isEn && detail.nameEn) || detail.name,
+            waiverContent: detail.waiverRequired ? (detail.waiverContent || "").trim() : "",
+          }))
+          .catch(() => undefined)
+      )
+    ).then((entries) => {
+      if (!active) return;
+      const valid = entries.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+      setHoldServiceNames(Object.fromEntries(valid.map((entry) => [entry.serviceId, entry.title])));
+      setWaiverPreviews(
+        valid
+          .filter((entry) => Boolean(entry.waiverContent))
+          .map((entry) => ({ serviceId: entry.serviceId, title: entry.title, content: entry.waiverContent }))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [checkoutServiceKey, isEn]);
 
   // Reuse the in-flight promise across StrictMode effect replays.
   const [attempt, setAttempt] = useState(0);
+  const [waiverAccepted, setWaiverAccepted] = useState(false);
   const holdRequest = useRef<{ attempt: number; customer?: string; request: Promise<BookingHoldResponse> } | null>(null);
   const phase = bookingLoadFailed ? 'failed' : holdState(bookingHold, now);
-  const canSubmit = isAuthenticated && !isHoldExpired && (Boolean(pendingOrderId) || (phase === 'ready' && !invalidContact));
+  const canSubmit = isAuthenticated && !isHoldExpired && waiverAccepted && (Boolean(pendingOrderId) || (phase === 'ready' && !invalidContact));
 
   useEffect(() => {
     if (resumeUnavailable || isBookingMode || !isAuthenticated || items.length === 0 || getPendingOrder(pendingOrderKey)) return;
@@ -448,17 +557,48 @@ function CheckoutSession() {
   // Submit Payment Handler
   const handlePayment = async () => {
     if (isHoldExpired) {
-      setPaymentError("Thời hạn đã kết thúc. Vui lòng quay lại giỏ hàng để chọn lại suất.");
+      setPaymentError(
+        language === 'en'
+          ? 'Hold window expired. Please return to your cart and select a slot again.'
+          : 'Thời hạn đã kết thúc. Vui lòng quay lại giỏ hàng để chọn lại suất.'
+      );
       return;
     }
     if (!paymentProvider || isProcessingPayment || submitting.current || !canSubmit) return;
     if (!pendingOrder && (invalidContact || holdState(bookingHold) !== 'ready')) return;
+    if (finalTotal <= 0) {
+      setPaymentError(
+        isEn
+          ? 'Orders with a 0 đ payable total cannot be submitted. Please remove or change the voucher.'
+          : 'Không thể thanh toán đơn hàng có tổng tiền 0 đ. Vui lòng gỡ hoặc đổi mã giảm giá.'
+      );
+      return;
+    }
     submitting.current = true;
     setIsProcessingPayment(true);
     setPaymentError(null);
 
     if (isAuthenticated) {
       try {
+        // Re-check live advance weather safety right before creating order / payment intent
+        if (checkoutSlotEntries.length > 0) {
+          const freshWeather = await evaluateCheckoutWeather(checkoutSlotEntries);
+          setWeatherSafetyBySlot(freshWeather);
+          const blockedEntry = checkoutSlotEntries.find((entry) => freshWeather[entry.slotId]?.isBlocked);
+          if (blockedEntry) {
+            const blockedReason = freshWeather[blockedEntry.slotId]?.reason;
+            setIsProcessingPayment(false);
+            setPaymentError(
+              blockedReason
+                ? `${blockedEntry.serviceName}: ${blockedReason}`
+                : isEn
+                  ? `${blockedEntry.serviceName}: Payment blocked due to unsafe marine weather.`
+                  : `${blockedEntry.serviceName}: Tạm khóa thanh toán do điều kiện thời tiết biển không an toàn.`
+            );
+            return;
+          }
+        }
+
         // Resume the same order after an uncertain payment submission or browser refresh.
         let orderRes;
         if (pendingOrder) {
@@ -476,7 +616,11 @@ function CheckoutSession() {
             savePendingOrder(pendingOrderKey, null);
             setResumeUnavailable(true);
             setIsProcessingPayment(false);
-            setPaymentError("Đơn hàng này đã được xử lý. Vui lòng kiểm tra trạng thái trong mục Đơn hàng.");
+            setPaymentError(
+              language === 'en'
+                ? 'This order has already been processed. Please check your Orders page.'
+                : 'Đơn hàng này đã được xử lý. Vui lòng kiểm tra trạng thái trong mục Đơn hàng.'
+            );
             return;
           }
         } else {
@@ -503,26 +647,43 @@ function CheckoutSession() {
               || currentStatus.paymentStatus !== "UNPAID") {
             setIsProcessingPayment(false);
             setPaymentError(currentStatus.isExpired
-              ? "Đơn hàng đã hết hạn thanh toán. Vui lòng quay lại giỏ hàng để chọn lại suất."
-              : "Đơn hàng đã được xử lý. Vui lòng kiểm tra trạng thái trong mục Đơn hàng.");
+              ? (language === 'en'
+                  ? 'Order payment window expired. Please return to your cart and select a slot again.'
+                  : 'Đơn hàng đã hết hạn thanh toán. Vui lòng quay lại giỏ hàng để chọn lại suất.')
+              : (language === 'en'
+                  ? 'This order has already been processed. Please check your Orders page.'
+                  : 'Đơn hàng đã được xử lý. Vui lòng kiểm tra trạng thái trong mục Đơn hàng.'));
             return;
           }
         }
         if (currentStatus?.activeProvider && currentStatus.activeProvider !== paymentProvider
             && currentStatus.activeProvider !== paymentStatus?.activeProvider) {
           setIsProcessingPayment(false);
-          setPaymentError("Phương thức đang giữ giao dịch đã thay đổi. Vui lòng kiểm tra lựa chọn trước khi đổi cổng.");
+          setPaymentError(
+            language === 'en'
+              ? 'The active payment method changed. Please review your selection before switching providers.'
+              : 'Phương thức đang giữ giao dịch đã thay đổi. Vui lòng kiểm tra lựa chọn trước khi đổi cổng.'
+          );
           return;
         }
         savePendingOrder(pendingOrderKey, { id: orderId, provider: paymentProvider });
 
-        // 2. Synchronize safety waiver acceptance for all sub-orders requiring it
+        // 2. Synchronize safety waiver acceptance only after explicit user confirmation
         const orderSubOrders = orderRes.items || orderRes.subOrders || [];
         const pendingWaivers = orderSubOrders.filter(
           (sub) => sub.waiverRequired && !sub.waiverAccepted
         );
 
         if (pendingWaivers.length > 0) {
+          if (!waiverAccepted) {
+            setIsProcessingPayment(false);
+            setPaymentError(
+              isEn
+                ? "Please review and accept the marine safety waiver before paying."
+                : "Vui lòng đọc và xác nhận điều khoản miễn trừ an toàn biển trước khi thanh toán."
+            );
+            return;
+          }
           await Promise.all(
             pendingWaivers.map((sub) => {
               const subId = sub.id || sub.subOrderId;
@@ -530,7 +691,7 @@ function CheckoutSession() {
               return orderService.acceptSubOrderWaiver(subId, {
                 accepted: true,
                 version: sub.waiverVersion || 1,
-                language: sub.waiverLanguage || 'VI',
+                language: isEn ? 'EN' : (sub.waiverLanguage || 'VI'),
               });
             })
           );
@@ -546,13 +707,23 @@ function CheckoutSession() {
           payRes = await submitIntent();
         } catch (error) {
           const data = (error as CheckoutPaymentError).response?.data;
-          if ((data?.errorCode ?? data?.code) === "WAIVER_ACCEPTANCE_REQUIRED" && Array.isArray(data?.missingWaivers)) {
+          const missingWaivers = data?.missingSubOrders ?? data?.missingWaivers;
+          if ((data?.errorCode ?? data?.code) === "WAIVER_ACCEPTANCE_REQUIRED" && Array.isArray(missingWaivers)) {
+            if (!waiverAccepted) {
+              setIsProcessingPayment(false);
+              setPaymentError(
+                isEn
+                  ? "Please confirm the marine safety waiver to proceed with payment."
+                  : "Vui lòng xác nhận điều khoản miễn trừ an toàn biển để tiếp tục thanh toán."
+              );
+              return;
+            }
             await Promise.all(
-              data.missingWaivers.map((m) =>
+              missingWaivers.map((m) =>
                 orderService.acceptSubOrderWaiver(m.subOrderId, {
                   accepted: true,
                   version: m.waiverVersion || 1,
-                  language: m.contentLanguage || 'VI',
+                  language: (isEn ? 'EN' : (m.contentLanguage || 'VI')).toUpperCase(),
                 })
               )
             );
@@ -854,10 +1025,12 @@ function CheckoutSession() {
                 <div className="flex flex-col gap-3">
                   {items.map((item) => {
                     const title = item.serviceName || (isEn ? 'Marine Experience' : 'Trải nghiệm biển');
-                    const image = item.thumbnailUrl || 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800';
-                    const location = item.locationName || 'Đà Nẵng';
-                    const dateStr = item.selectedDate || item.date || (isEn ? 'Today' : 'Hôm nay');
-                    const timeStr = item.timeSlot || '08:00 - 10:00';
+                    const image = item.thumbnailUrl ? getCardThumbnailUrl(item.thumbnailUrl) : FALLBACK_CARD_IMAGE;
+                    const location = item.locationName || '';
+                    const dateStr = item.selectedDate || item.date || '';
+                    const timeStr = item.timeSlot || (isEn ? 'Not specified' : 'Chưa cập nhật');
+                    const isPackage = item.pricingUnit === 'PER_PACKAGE';
+                    const paxCount = item.participantsCount ?? item.quantity;
 
                     return (
                       <div key={item.id} className="flex gap-3 items-start pb-3 border-b border-slate-100 last:border-0 last:pb-0">
@@ -878,7 +1051,9 @@ function CheckoutSession() {
                             {timeStr} • {dateStr}
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            {item.quantity} {isEn ? (item.quantity > 1 ? 'guests' : 'guest') : 'khách'} × {formatVndInt(item.unitPrice)}₫
+                            {isPackage
+                              ? `${item.quantity} ${isEn ? (item.quantity > 1 ? 'packages' : 'package') : 'gói'} (${paxCount} ${isEn ? (paxCount > 1 ? 'guests' : 'guest') : 'khách'}) × ${formatVndInt(item.unitPrice)}₫`
+                              : `${item.quantity} ${isEn ? (item.quantity > 1 ? 'guests' : 'guest') : 'khách'} × ${formatVndInt(item.unitPrice)}₫`}
                           </p>
                         </div>
                       </div>
@@ -886,7 +1061,8 @@ function CheckoutSession() {
                   })}
                 </div>
                 
-                {/* Promo Code Input */}
+                {/* Promo Code Input (disabled when resuming an already-created pendingOrder without hold) */}
+                {!(Boolean(pendingOrderId) && !bookingHold) && (
                 <div className="pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold text-slate-700">{isEn ? "Promo Code" : "Mã ưu đãi chuyến đi"}</label>
@@ -936,6 +1112,7 @@ function CheckoutSession() {
                     </div>
                   )}
                 </div>
+                )}
                 
                 {/* Subtotal & Price breakdown */}
                 <div className="flex flex-col gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
@@ -984,6 +1161,107 @@ function CheckoutSession() {
                     </span>
                   </div>
 
+                  {!isHoldExpired && (
+                    <div className="space-y-2">
+                      {waiverPreviews.length > 0 && (
+                        <details className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                          <summary className="font-semibold text-slate-900 cursor-pointer">
+                            {isEn ? `View safety waiver terms (${waiverPreviews.length})` : `Xem nội dung cam kết an toàn (${waiverPreviews.length})`}
+                          </summary>
+                          <div className="mt-2 space-y-2 max-h-40 overflow-y-auto pr-1">
+                            {waiverPreviews.map((wp) => (
+                              <div key={wp.serviceId}>
+                                <p className="font-semibold text-slate-900">{wp.title}</p>
+                                <p className="whitespace-pre-line leading-relaxed text-slate-600 mt-0.5">{wp.content}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                      <label className="flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={waiverAccepted}
+                          onChange={(e) => setWaiverAccepted(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0284c7] focus:ring-[#0284c7] shrink-0 cursor-pointer"
+                        />
+                        <span>
+                          {isEn
+                            ? "I have read and agree to the marine safety waiver and service terms."
+                            : "Tôi đã đọc và đồng ý với điều khoản miễn trừ an toàn biển và điều kiện đặt dịch vụ."}
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
+                  {!isHoldExpired && finalTotal <= 0 && (
+                    <p className="text-xs text-rose-700 font-medium">
+                      {isEn
+                        ? "Payable total must be greater than 0 đ. Please remove or change the voucher."
+                        : "Tổng thanh toán phải lớn hơn 0 đ. Vui lòng gỡ hoặc đổi mã giảm giá."}
+                    </p>
+                  )}
+
+                  {(redWeatherSlots.length > 0 || yellowWeatherSlots.length > 0 || unknownWeatherSlots.length > 0) && (
+                    <div className="space-y-2">
+                      {redWeatherSlots.length > 0 && (
+                        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 space-y-1">
+                          <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {isEn ? 'Booking blocked due to rough sea' : 'Không thể thanh toán do biển động'}
+                            </span>
+                          </div>
+                          {redWeatherSlots.map((entry) => (
+                            <p key={entry.slotId} className="leading-relaxed">
+                              <strong>{entry.serviceName}:</strong>{' '}
+                              {weatherSafetyBySlot[entry.slotId]?.reason ||
+                                (isEn
+                                  ? 'Unsafe marine weather reported by forecast.'
+                                  : 'Điều kiện thời tiết biển không đảm bảo an toàn.')}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {yellowWeatherSlots.length > 0 && (
+                        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                            <span>
+                              {isEn ? 'Weather caution' : 'Cảnh báo thời tiết'}
+                            </span>
+                          </div>
+                          {yellowWeatherSlots.map((entry) => (
+                            <p key={entry.slotId} className="leading-relaxed">
+                              <strong>{entry.serviceName}:</strong>{' '}
+                              {weatherSafetyBySlot[entry.slotId]?.reason ||
+                                (isEn
+                                  ? 'Forecast indicates moderate sea conditions; booking remains available.'
+                                  : 'Dự báo biển có dấu hiệu thay đổi; bạn vẫn có thể tiếp tục đặt.')}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {unknownWeatherSlots.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-0.5">
+                          <p className="font-semibold">
+                            {isEn
+                              ? 'Insufficient weather safety data for selected slot(s)'
+                              : 'Chưa đủ dữ liệu an toàn thời tiết cho suất đã chọn'}
+                          </p>
+                          {unknownWeatherSlots.map((entry) => {
+                            const note = weatherSafetyBySlot[entry.slotId]?.reason;
+                            return note ? (
+                              <p key={entry.slotId} className="text-slate-600 leading-relaxed">
+                                {entry.serviceName}: {note}
+                              </p>
+                            ) : null;
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {isHoldExpired ? (
                     <button
                       onClick={() => {
@@ -1003,10 +1281,10 @@ function CheckoutSession() {
                   ) : (
                     <button 
                       onClick={handlePayment} 
-                      disabled={isProcessingPayment || !paymentProvider || !canSubmit}
-                      className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center cursor-pointer ${
-                        !isProcessingPayment && canSubmit
-                          ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-95'
+                      disabled={isProcessingPayment || isCheckingWeather || hasRedWeather || !paymentProvider || !canSubmit || finalTotal <= 0}
+                      className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center ${
+                        !isProcessingPayment && !isCheckingWeather && !hasRedWeather && canSubmit && finalTotal > 0
+                          ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-95 cursor-pointer'
                           : 'bg-slate-100 text-slate-600 border border-slate-300 cursor-not-allowed'
                       }`} 
                       type="button"
@@ -1016,6 +1294,10 @@ function CheckoutSession() {
                           <Loader2 className="w-4 h-4 animate-spin" />
                           <span>{isEn ? "Connecting to payment gateway..." : "Đang kết nối cổng thanh toán..."}</span>
                         </span>
+                      ) : isCheckingWeather ? (
+                        <span>{isEn ? "Checking weather safety..." : "Đang kiểm tra thời tiết..."}</span>
+                      ) : hasRedWeather ? (
+                        <span>{isEn ? "Unavailable due to weather" : "Tạm khóa do thời tiết xấu"}</span>
                       ) : (
                         <span>
                           {paymentStatus?.activeProvider && paymentStatus.activeProvider !== paymentProvider
@@ -1023,6 +1305,21 @@ function CheckoutSession() {
                             : (isEn ? "Confirm & Pay" : "Xác nhận & Thanh toán")}
                         </span>
                       )}
+                    </button>
+                  )}
+                  {!pendingOrderId && bookingHold?.bookingId && !isHoldExpired && (
+                    <button
+                      type="button"
+                      disabled={isProcessingPayment}
+                      onClick={() => {
+                        void (async () => {
+                          await bookingService.cancelBookingHold(bookingHold.bookingId).catch(() => {});
+                          navigate(isBookingMode ? '/explore' : '/cart');
+                        })();
+                      }}
+                      className="w-full py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isEn ? "Release hold & go back" : "Hủy giữ chỗ & quay lại"}
                     </button>
                   )}
                 </div>

@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { vendorPromotionService, type PromotionResponse } from "../../../services/vendorPromotionService";
+import { vendorService } from "../../../services/vendorService";
+import type { VendorServiceDto } from "../../../types/vendorService";
 import { validateVendorPromotionInput } from "./vendorPromotionValidation";
 import { Plus, History, Edit2, X, Tag, Search, RotateCcw, Loader2, AlertCircle, Info } from "lucide-react";
 import {
@@ -25,12 +27,12 @@ const optionalLimits = [
   { name: "maxUsesPerUser", label: "Lượt mỗi khách", min: 1, step: 1 },
 ] as const;
 
-interface PromoCode extends Pick<PromotionResponse, "minOrderAmount" | "maxDiscountAmount" | "maxUsesPerUser"> {
+interface PromoCode extends Pick<PromotionResponse, "minOrderAmount" | "maxDiscountAmount" | "maxUsesPerUser" | "sponsorType" | "serviceId"> {
   id: string;
   code: string;
   description: string;
   type: "PERCENTAGE" | "FIXED";
-  scope: "VENDOR";
+  scope: "PLATFORM" | "VENDOR";
   value: number;
   maxUses?: number;
   usedCount: number;
@@ -41,12 +43,20 @@ interface PromoCode extends Pick<PromotionResponse, "minOrderAmount" | "maxDisco
 }
 
 function toPromoCode(p: PromotionResponse): PromoCode {
+  const isPlatform = p.scope === "PLATFORM";
+  const hasSpecificService = Boolean(p.serviceId);
   return {
     id: p.id,
     code: p.code,
-    description: p.scope === "VENDOR" ? "Toàn bộ dịch vụ của gian hàng" : "Dịch vụ chỉ định",
+    description: isPlatform
+      ? "Mã khuyến mãi toàn nền tảng"
+      : hasSpecificService
+      ? "Áp dụng cho dịch vụ chỉ định"
+      : "Toàn bộ dịch vụ của gian hàng",
     type: p.discountType,
-    scope: "VENDOR",
+    scope: p.scope,
+    sponsorType: p.sponsorType,
+    serviceId: p.serviceId,
     value: Number(p.discountValue),
     maxUses: p.maxUses ?? undefined,
     minOrderAmount: p.minOrderAmount,
@@ -56,7 +66,7 @@ function toPromoCode(p: PromotionResponse): PromoCode {
     validFrom: p.validFrom ?? "",
     validTo: p.validTo ?? "",
     isActive: p.isActive,
-    tag: p.scope === "VENDOR" ? "Toàn bộ gian hàng" : "Chỉ định",
+    tag: isPlatform ? "Nền tảng" : hasSpecificService ? "Theo dịch vụ" : "Toàn bộ gian hàng",
   };
 }
 
@@ -64,9 +74,18 @@ export function Promotions() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [selectedVoucherHistory, setSelectedVoucherHistory] = useState<PromoCode | null>(null);
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 4000);
   };
 
   // Filter tab
@@ -80,13 +99,23 @@ export function Promotions() {
 
   // Vouchers List
   const [promotions, setPromotions] = useState<PromoCode[]>([]);
+  const [vendorServices, setVendorServices] = useState<VendorServiceDto[]>([]);
 
   const fetchPromotions = useCallback(async () => {
     setLoadError(null);
     try {
       setIsLoading(true);
-      const res = await vendorPromotionService.getPromotions(0, 50);
-      setPromotions(res.content.map(toPromoCode));
+      const [res, svcRes] = await Promise.allSettled([
+        vendorPromotionService.getPromotions(0, 50),
+        vendorService.getMyServices(),
+      ]);
+      if (res.status === "rejected") {
+        throw res.reason;
+      }
+      setPromotions(res.value.content.map(toPromoCode));
+      if (svcRes.status === "fulfilled" && Array.isArray(svcRes.value)) {
+        setVendorServices(svcRes.value);
+      }
     } catch (err) {
       console.error("[Promotions] Lỗi tải mã khuyến mãi:", err);
       setLoadError("Không thể tải danh sách mã khuyến mãi. Vui lòng thử lại.");
@@ -117,12 +146,12 @@ export function Promotions() {
 
   // Form Fields
   const [code, setCode] = useState("");
-  const [description, setDescription] = useState("");
   const [type, setType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
   const [value, setValue] = useState(10);
   const [maxUses, setMaxUses] = useState<number | "">(100);
   const [validFrom, setValidFrom] = useState(() => getVietnamTodayString());
   const [validTo, setValidTo] = useState(() => getVietnamTodayString());
+  const [serviceId, setServiceId] = useState("");
   const [isActive, setIsActive] = useState(true);
 
   // Toggle Active
@@ -147,13 +176,13 @@ export function Promotions() {
     setEditing(null);
     setSaveError("");
     setCode("");
-    setDescription("");
     setType("PERCENTAGE");
     setValue(10);
     setMaxUses(100);
     const today = getVietnamTodayString();
     setValidFrom(today);
     setValidTo(today);
+    setServiceId("");
     setIsActive(true);
     setIsModalOpen(true);
   };
@@ -163,12 +192,12 @@ export function Promotions() {
     setEditing(p);
     setSaveError("");
     setCode(p.code);
-    setDescription(p.description);
     setType(p.type);
     setValue(p.value);
     setMaxUses(p.maxUses ?? "");
     setValidFrom(toVietnamDateString(p.validFrom));
     setValidTo(toVietnamDateString(p.validTo));
+    setServiceId(p.serviceId || "");
     setIsActive(p.isActive);
     setIsModalOpen(true);
   };
@@ -244,6 +273,7 @@ export function Promotions() {
         const created = await vendorPromotionService.createPromotion({
           code: code.trim().toUpperCase(),
           scope: 'VENDOR',
+          serviceId: serviceId || undefined,
           discountType: type,
           discountValue: value,
           minOrderAmount,
@@ -256,7 +286,6 @@ export function Promotions() {
         });
         const newPromo: PromoCode = {
           ...toPromoCode(created),
-          description: description || "Toàn bộ gian hàng",
           tag: "Mới tạo",
         };
         setPromotions((prev) => [newPromo, ...prev]);
@@ -361,7 +390,7 @@ export function Promotions() {
             />
             {searchQuery && (
               <button
-                onClick={() => setSearchQuery("")}
+                onClick={() => { setSearchQuery(""); setCurrentPage(1); }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -479,32 +508,41 @@ export function Promotions() {
                       <div>{toVietnamDateString(p.validFrom) || "—"} – {toVietnamDateString(p.validTo) || "—"}</div>
                     </td>
                     <td className="py-3.5 px-3 text-center">
-                      <button
-                        onClick={() => handleToggleActive(p.id)}
-                        className="cursor-pointer"
-                      >
+                      {p.sponsorType && p.sponsorType !== "VENDOR" ? (
                         <AtlasBadge
                           label={p.isActive ? "Đang mở" : "Tạm tắt"}
                           variant={p.isActive ? "success" : "neutral"}
                         />
-                      </button>
+                      ) : (
+                        <button
+                          onClick={() => handleToggleActive(p.id)}
+                          className="cursor-pointer"
+                        >
+                          <AtlasBadge
+                            label={p.isActive ? "Đang mở" : "Tạm tắt"}
+                            variant={p.isActive ? "success" : "neutral"}
+                          />
+                        </button>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => setSelectedVoucherHistory(p)}
                           className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                          aria-label="Lịch sử áp dụng"
+                          aria-label="Thống kê lượt dùng"
                         >
                           <History className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => handleOpenEdit(p)}
-                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                          aria-label="Sửa mã"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
+                        {(!p.sponsorType || p.sponsorType === "VENDOR") && (
+                          <button
+                            onClick={() => handleOpenEdit(p)}
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                            aria-label="Sửa mã"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -536,13 +574,13 @@ export function Promotions() {
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-slate-700" />
                 <h3 className="text-base font-bold text-slate-900 font-display">
-                  Lịch sử áp dụng: #{selectedVoucherHistory.code}
+                  Thống kê lượt dùng: #{selectedVoucherHistory.code}
                 </h3>
               </div>
               <button
                 onClick={() => setSelectedVoucherHistory(null)}
                 className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Đóng lịch sử"
+                aria-label="Đóng thống kê"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -631,20 +669,6 @@ export function Promotions() {
                 />
               </div>
 
-              <div>
-                <label className="text-xs text-slate-700 font-semibold block mb-1">
-                  Mô tả ưu đãi
-                </label>
-                <input
-                  type="text"
-                  disabled={!!editing}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Giảm giá tour ca sáng cho nhóm bạn"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
@@ -657,12 +681,12 @@ export function Promotions() {
                     className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                   >
                     <option value="PERCENTAGE">Theo Phần trăm (%)</option>
-                    <option value="FIXED">Số tiền cố định (VNĐ)</option>
+                    <option value="FIXED">Số tiền cố định (VND)</option>
                   </select>
                 </div>
                 <div>
                   <label className="text-xs text-slate-700 font-semibold block mb-1">
-                    Giá trị giảm ({type === "PERCENTAGE" ? "%" : "VNĐ"}) *
+                    Giá trị giảm ({type === "PERCENTAGE" ? "%" : "VND"}) *
                   </label>
                     <input
                     type="number"
@@ -737,6 +761,36 @@ export function Promotions() {
                   />
                 </div>
               </div>
+
+              {!editing && vendorServices.length > 0 && (
+                <div>
+                  <label className="text-xs text-slate-700 font-semibold block mb-1">
+                    Phạm vi áp dụng dịch vụ
+                  </label>
+                  <select
+                    value={serviceId}
+                    onChange={(e) => setServiceId(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                  >
+                    <option value="">Toàn bộ dịch vụ của gian hàng</option>
+                    {vendorServices.map((svc) => (
+                      <option key={svc.id} value={svc.id}>
+                        {svc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+                <span className="text-xs font-semibold text-slate-700">Kích hoạt mã ngay sau khi lưu</span>
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="w-4 h-4 rounded accent-slate-900 cursor-pointer"
+                />
+              </label>
 
               <div className="flex items-start gap-2.5 p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80 text-xs text-slate-700 leading-relaxed">
                 <Info className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" aria-hidden="true" />

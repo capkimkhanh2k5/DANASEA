@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Paperclip, ShoppingBag, Compass, ChevronRight, X, ArrowLeft } from 'lucide-react';
+import { Paperclip, ShoppingBag, Compass, ChevronRight, X, ArrowLeft, Search } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { orderService } from '../../services/orderService';
 import { serviceCatalogService } from '../../services/serviceCatalogService';
 import { formatDisplayCode } from '../../utils/displayCode';
-import { getServiceName } from '../../data/serviceDurations';
+import { resolveServicePromotion } from '../../utils/servicePromotion';
+import { isFlashSaleActive } from '../../utils/flashSaleCountdown';
 
 export interface CustomerPinnedContext {
   type: 'ORDER' | 'SERVICE';
@@ -32,6 +33,8 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
   const [isOpen, setIsOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<'ORDER' | 'SERVICE' | null>(null);
   const [items, setItems] = useState<CustomerPinnedContext[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const isEn = language === 'en';
@@ -50,6 +53,8 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
 
   const handleSelectCategory = async (cat: 'ORDER' | 'SERVICE') => {
     setActiveCategory(cat);
+    setSearchQuery('');
+    setLoadError(null);
     setIsLoading(true);
     try {
       if (cat === 'ORDER') {
@@ -57,14 +62,13 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
           setItems([]);
           return;
         }
-        const res = await orderService.getMyOrders(0, 15).catch(() => null);
+        const res = await orderService.getMyOrders(0, 30);
         const list = res?.content || [];
         setItems(
           list.map((o) => {
             const subOrders = o.items || o.subOrders || [];
             const firstItem = subOrders[0];
             const resolvedServiceName =
-              (firstItem?.serviceId ? getServiceName(firstItem.serviceId, isEn) : null) ||
               firstItem?.serviceName ||
               (isEn ? 'Marine Activity' : 'Trải nghiệm biển');
             const extraCount = subOrders.length > 1 ? ` (+${subOrders.length - 1})` : '';
@@ -86,25 +90,48 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
           })
         );
       } else {
-        const res = await serviceCatalogService.getServices({ page: 0, size: 15 }).catch(() => null);
+        const res = await serviceCatalogService.getServices({ page: 0, size: 50 });
         const list = res?.content || [];
         setItems(
-          list.map((s) => ({
-            type: 'SERVICE',
-            id: s.id,
-            label: isEn && s.nameEn ? s.nameEn : s.name,
-            title: isEn && s.nameEn ? s.nameEn : s.name,
-            subtitle: s.address || (s.price ? `${s.price.toLocaleString('vi-VN')} đ` : undefined),
-            imageUrl: s.primaryImageUrl,
-            price: s.price,
-            code: formatDisplayCode(s.id, 'SRV'),
-          }))
+          list.map((s) => {
+            const activeFs = (s.flashSales ?? []).filter((fs) => isFlashSaleActive(fs.endsAt));
+            const promo = resolveServicePromotion({
+              price: Number(s.price) || 0,
+              flashSales: activeFs,
+              vendorPromotions: s.vendorPromotions,
+            });
+            const effectivePrice = promo.effectivePrice;
+            return {
+              type: 'SERVICE',
+              id: s.id,
+              label: isEn && s.nameEn ? s.nameEn : s.name,
+              title: isEn && s.nameEn ? s.nameEn : s.name,
+              subtitle: s.address || (effectivePrice ? `${effectivePrice.toLocaleString('vi-VN')} đ` : undefined),
+              imageUrl: s.primaryImageUrl,
+              price: effectivePrice,
+              code: formatDisplayCode(s.id, 'SRV'),
+            };
+          })
         );
       }
+    } catch {
+      setItems([]);
+      setLoadError(isEn ? 'Could not load items. Please try again.' : 'Không thể tải dữ liệu. Vui lòng thử lại.');
     } finally {
       setIsLoading(false);
     }
   };
+
+  const filteredItems = items.filter((item) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (item.title || '').toLowerCase().includes(q) ||
+      (item.label || '').toLowerCase().includes(q) ||
+      (item.subtitle || '').toLowerCase().includes(q) ||
+      (item.code || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -179,18 +206,42 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
                 </button>
               </div>
 
+              <div className="px-2 py-1.5 border-b border-slate-100">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isEn ? 'Search...' : 'Tìm kiếm...'}
+                    className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
               <div className="p-1.5 max-h-56 overflow-y-auto space-y-0.5">
                 {isLoading ? (
                   <div className="space-y-1.5 p-1">
-                    <div className="h-8 rounded-lg bg-slate-100 animate-pulse" />
-                    <div className="h-8 rounded-lg bg-slate-100 animate-pulse" />
+                    <div className="h-8 rounded-lg bg-slate-100" />
+                    <div className="h-8 rounded-lg bg-slate-100" />
                   </div>
-                ) : items.length === 0 ? (
+                ) : loadError ? (
+                  <div className="text-center py-3 px-2 space-y-2">
+                    <p className="text-[11px] text-rose-700">{loadError}</p>
+                    <button
+                      type="button"
+                      onClick={() => activeCategory && void handleSelectCategory(activeCategory)}
+                      className="px-3 h-7 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-800 cursor-pointer"
+                    >
+                      {isEn ? 'Retry' : 'Thử lại'}
+                    </button>
+                  </div>
+                ) : filteredItems.length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-4">
                     {isEn ? 'No items found.' : 'Chưa có dữ liệu phù hợp.'}
                   </p>
                 ) : (
-                  items.map((item) => (
+                  filteredItems.map((item) => (
                     <button
                       key={item.id}
                       type="button"

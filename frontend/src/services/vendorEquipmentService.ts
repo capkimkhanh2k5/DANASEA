@@ -3,11 +3,10 @@ import { apiClient } from './apiClient';
 export interface BackendEquipment {
   status?: string | null;
   id: string;
-  vendorId?: string;
+  equipmentCode?: string;
   name: string;
   compatibilityGroup: string;
   capacity: number;
-  createdAt?: string;
 }
 
 export interface CreateBackendEquipmentRequest {
@@ -16,15 +15,18 @@ export interface CreateBackendEquipmentRequest {
   capacity: number;
 }
 
-export interface EquipmentMaintenanceDto {
+export interface EquipmentMaintenanceRecord {
   id: string;
   equipmentId: string;
-  startsAt: string;
-  endsAt: string;
+  start: string;
+  end: string;
   urgent: boolean;
   reason: string;
-  affectedSlots: number;
-  movedAllocations: number;
+}
+
+export interface EquipmentMaintenanceDto {
+  maintenance: EquipmentMaintenanceRecord;
+  affectedBookings: Array<Record<string, unknown>>;
 }
 
 export const vendorEquipmentService = {

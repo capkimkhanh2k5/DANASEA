@@ -6,7 +6,8 @@ export interface NotificationResponse {
   type: string;
   status: string;
   channel: string;
-  locale: string;
+  locale?: string;
+  sentAt?: string | null;
   isRead: boolean;
   readAt: string | null;
   relatedEntityType: string | null;

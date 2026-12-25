@@ -56,8 +56,13 @@ export function SEOHead({
     const defaultImage = `${baseUrl}/logo192.png`;
     const defaultDescription = isEnglish ? DEFAULT_DESCRIPTION_EN : DEFAULT_DESCRIPTION_VI;
 
-    // 1. Title (Cố định tên tab là DANASEA theo yêu cầu)
-    const formattedTitle = 'DANASEA';
+    // 1. Dynamic page title with DANASEA suffix
+    const trimmedTitle = title?.trim();
+    const formattedTitle = trimmedTitle
+      ? /danasea/i.test(trimmedTitle)
+        ? trimmedTitle
+        : `${trimmedTitle} | DANASEA`
+      : 'DANASEA';
     document.title = formattedTitle;
 
     // 2. Language attribute on <html>

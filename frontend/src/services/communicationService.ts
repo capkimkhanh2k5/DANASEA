@@ -31,7 +31,18 @@ export interface SpringPage<T> {
   empty?: boolean;
 }
 
-const vendorCache = new Map<string, { businessName: string; address?: string }>();
+export interface PublicVendorInfo {
+  id?: string;
+  vendorCode?: string;
+  businessName: string;
+  address?: string;
+  badgeTier?: string;
+  ratingAvg?: number;
+  ratingCount?: number;
+  activeServicesCount?: number;
+}
+
+const vendorCache = new Map<string, PublicVendorInfo>();
 
 export const communicationService = {
   /**
@@ -47,8 +58,13 @@ export const communicationService = {
   /**
    * Fetch message history in a conversation
    */
-  async getMessages(conversationId: string): Promise<MessageItem[]> {
-    const response = await apiClient.get<MessageItem[]>(`/conversations/${conversationId}/messages`);
+  async getMessages(
+    conversationId: string,
+    params?: { page?: number; size?: number; after?: string; afterSequence?: number; sort?: string }
+  ): Promise<MessageItem[]> {
+    const response = await apiClient.get<MessageItem[]>(`/conversations/${conversationId}/messages`, {
+      params,
+    });
     return response.data || [];
   },
 
@@ -77,22 +93,22 @@ export const communicationService = {
   /**
    * Get vendor info by vendorId (cached)
    */
-  async getVendorInfo(vendorId: string): Promise<{ businessName: string; address?: string }> {
+  async getVendorInfo(vendorId: string): Promise<PublicVendorInfo> {
     if (vendorCache.has(vendorId)) {
       return vendorCache.get(vendorId)!;
     }
-    try {
-      const res = await apiClient.get<{ businessName?: string; address?: string }>(`/vendors/${vendorId}`);
-      const info = {
-        businessName: res.data?.businessName || 'Nhà điều hành đối tác',
-        address: res.data?.address || undefined,
-      };
-      vendorCache.set(vendorId, info);
-      return info;
-    } catch {
-      const fallback = { businessName: 'Nhà điều hành tour biển' };
-      vendorCache.set(vendorId, fallback);
-      return fallback;
-    }
+    const res = await apiClient.get<Partial<PublicVendorInfo>>(`/vendors/${vendorId}`);
+    const info: PublicVendorInfo = {
+      id: res.data?.id,
+      vendorCode: res.data?.vendorCode,
+      businessName: res.data?.businessName || 'Nhà điều hành đối tác',
+      address: res.data?.address || undefined,
+      badgeTier: res.data?.badgeTier,
+      ratingAvg: res.data?.ratingAvg,
+      ratingCount: res.data?.ratingCount,
+      activeServicesCount: res.data?.activeServicesCount,
+    };
+    vendorCache.set(vendorId, info);
+    return info;
   },
 };

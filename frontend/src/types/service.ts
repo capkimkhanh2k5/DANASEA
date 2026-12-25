@@ -34,6 +34,7 @@ export interface ServiceSummaryDto {
   duration?: number | null;
   categoryId?: string | null;
   id: string;
+  serviceCode?: string;
   vendorId?: string;
   vendorBadgeTier?: BadgeTier;
   name: string;
@@ -92,6 +93,7 @@ export interface StructuredSlotDto {
 
 export interface ServiceDetailDto {
   id: string;
+  serviceCode?: string;
   name: string;
   nameEn?: string;
   slug?: string;

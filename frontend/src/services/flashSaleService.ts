@@ -22,10 +22,15 @@ export interface ActiveFlashSaleItem {
   id: string;
   flashSaleId: string;
   serviceId: string;
+  serviceOptionId: string;
   serviceName: string;
   originalPrice: number;
   salePrice: number;
   discountPercentage: number;
+  actualDiscountAmount?: number;
+  remainingQuota: number;
+  availability: string;
+  currency: string;
   stockAllocated: number;
   stockSold: number;
   maxPerUser?: number | null;
@@ -37,27 +42,27 @@ export interface ActiveFlashSaleItem {
 
 export const flashSaleService = {
   getActiveFlashSales: async (): Promise<ActiveFlashSaleItem[]> => {
-    try {
-      const response = await apiClient.get<ActiveFlashSaleBackendPayload[]>('/flash-sales/active');
-      const rawItems = response.data || [];
-      return rawItems.map((item) => ({
-        id: item.flashSaleId,
-        flashSaleId: item.flashSaleId,
-        serviceId: item.serviceId,
-        serviceName: item.serviceName,
-        originalPrice: item.originalPrice,
-        salePrice: item.salePrice,
-        discountPercentage: Math.round(item.actualDiscountPercent ?? 0),
-        stockAllocated: item.remainingQuota ?? 10,
-        stockSold: 0,
-        maxPerUser: item.maxPerUser ?? null,
-        startTime: item.startsAt,
-        endTime: item.endsAt,
-        imageUrl: item.serviceImage,
-        location: 'Đà Nẵng',
-      }));
-    } catch {
-      return [];
-    }
+    const response = await apiClient.get<ActiveFlashSaleBackendPayload[]>('/flash-sales/active');
+    const rawItems = response.data || [];
+    return rawItems.map((item) => ({
+      id: item.flashSaleId,
+      flashSaleId: item.flashSaleId,
+      serviceId: item.serviceId,
+      serviceOptionId: item.serviceOptionId,
+      serviceName: item.serviceName,
+      originalPrice: item.originalPrice,
+      salePrice: item.salePrice,
+      discountPercentage: Math.round(item.actualDiscountPercent ?? 0),
+      actualDiscountAmount: item.actualDiscountAmount,
+      remainingQuota: item.remainingQuota ?? 0,
+      availability: item.availability,
+      currency: item.currency,
+      stockAllocated: item.remainingQuota ?? 0,
+      stockSold: 0,
+      maxPerUser: item.maxPerUser ?? null,
+      startTime: item.startsAt,
+      endTime: item.endsAt,
+      imageUrl: item.serviceImage,
+    }));
   },
 };

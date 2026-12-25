@@ -1,12 +1,15 @@
 import { apiClient } from './apiClient';
-import type { WeatherInfoDto, MarineSafetySummary } from '../types/weather';
+import type {
+  WeatherInfoDto,
+  MarineSafetySummary,
+  AdvanceBookingSafetyResponse,
+} from '../types/weather';
 
 const MAN_THAI_LAT = 16.089035780716284;
 const MAN_THAI_LNG = 108.24959555394304;
 
-// Cache memory to prevent excessive API calls on navigation (5-minute TTL)
-let cachedWeather: WeatherInfoDto | null = null;
-let cacheTimestamp = 0;
+// Cache memory keyed by rounded lat/lng to prevent cross-location cache collisions (5-minute TTL)
+const weatherCache = new Map<string, { data: WeatherInfoDto; timestamp: number }>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export const weatherService = {
@@ -18,30 +21,41 @@ export const weatherService = {
     lng: number = MAN_THAI_LNG,
     forceRefresh: boolean = false
   ): Promise<WeatherInfoDto> {
+    const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
     const now = Date.now();
-    if (!forceRefresh && cachedWeather && now - cacheTimestamp < CACHE_TTL_MS) {
-      console.log('[weatherService] Trả về dữ liệu thời tiết biển từ in-memory cache:', cachedWeather);
-      return cachedWeather;
+    const cached = weatherCache.get(cacheKey);
+    if (!forceRefresh && cached && now - cached.timestamp < CACHE_TTL_MS) {
+      if (import.meta.env.DEV) {
+        console.log('[weatherService] Cache hit:', cacheKey, cached.data);
+      }
+      return cached.data;
     }
 
-    console.groupCollapsed('%c[Weather API] Lấy dữ liệu thời tiết biển thời gian thực...', 'color: #00646f; font-weight: bold;');
-    console.log('[Bước 1/3] Gửi yêu cầu GET /api/weather/current với tọa độ:', { lat, lng });
+    if (import.meta.env.DEV) {
+      console.groupCollapsed('%c[Weather API] Lấy dữ liệu thời tiết biển thời gian thực...', 'color: #00646f; font-weight: bold;');
+      console.log('[Bước 1/3] GET /api/weather/current', { lat, lng });
+    }
 
     try {
       const response = await apiClient.get<WeatherInfoDto>('/weather/current', {
         params: { lat, lng },
       });
 
-      console.log('[Bước 2/3] Nhận dữ liệu thành công từ Backend:', response.data);
-      cachedWeather = response.data;
-      cacheTimestamp = now;
+      if (import.meta.env.DEV) {
+        console.log('[Bước 2/3] Response:', response.data);
+      }
+      weatherCache.set(cacheKey, { data: response.data, timestamp: now });
 
-      console.log('[Bước 3/3] Cache dữ liệu thành công (TTL: 5 phút)');
-      console.groupEnd();
+      if (import.meta.env.DEV) {
+        console.log('[Bước 3/3] Cached (TTL: 5m):', cacheKey);
+        console.groupEnd();
+      }
       return response.data;
     } catch (err) {
-      console.groupEnd();
-      console.error('[weatherService] Lỗi khi tải dữ liệu thời tiết biển:', err);
+      if (import.meta.env.DEV) {
+        console.groupEnd();
+        console.error('[weatherService] Lỗi khi tải dữ liệu thời tiết biển:', err);
+      }
       throw err;
     }
   },
@@ -79,5 +93,26 @@ export const weatherService = {
       statusLabel: 'Biển êm',
       statusLabelEn: 'Calm Sea',
     };
+  },
+
+  /**
+   * Check forecast marine safety for an upcoming slot or booking date
+   * GET /api/weather/advance-safety-check
+   */
+  async checkAdvanceSafety(params: {
+    slotId?: string;
+    bookingDate?: string;
+    startTime?: string;
+    endTime?: string;
+    latitude?: number;
+    longitude?: number;
+    categoryId?: string;
+    categorySlug?: string;
+  }): Promise<AdvanceBookingSafetyResponse> {
+    const response = await apiClient.get<AdvanceBookingSafetyResponse>(
+      '/weather/advance-safety-check',
+      { params }
+    );
+    return response.data;
   },
 };

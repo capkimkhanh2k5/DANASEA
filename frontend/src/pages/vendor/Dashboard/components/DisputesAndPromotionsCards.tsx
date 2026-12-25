@@ -80,12 +80,11 @@ export function DisputesAndPromotionsCards({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">Khiếu nại đang mở</h3>
-              <p className="text-xs text-slate-500">Theo dõi phản hồi & đối chiếu bằng chứng</p>
             </div>
           </div>
 
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border tabular-nums ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border tabular-nums ${
               disputeStats.openCount > 0
                 ? "bg-rose-50 text-rose-700 border-rose-200"
                 : "bg-emerald-50 text-emerald-700 border-emerald-200"

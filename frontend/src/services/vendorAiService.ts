@@ -14,6 +14,17 @@ import type {
   UpdateConversationMetaRequest
 } from '../types/vendorAi';
 
+export interface VendorInsightDto {
+  id: string;
+  vendorId: string;
+  serviceId?: string | null;
+  insightType: string;
+  sourceFingerprint?: string | null;
+  payloadJson: string;
+  analysisMethod: string;
+  createdAt: string;
+}
+
 export const vendorAiService = {
   /**
    * POST /api/vendor/ai/listings/optimize
@@ -90,6 +101,17 @@ export const vendorAiService = {
       periodDays,
     }, { timeout: AI_TIMEOUT_CONFIG.COPILOT_CHAT_MS });
     return res.data;
+  },
+
+  /**
+   * GET /api/vendor/ai/review-coaching/history
+   * Lịch sử các lần phân tích đánh giá bằng AI của Vendor
+   */
+  async getReviewCoachingHistory(limit = 10): Promise<VendorInsightDto[]> {
+    const res = await apiClient.get<VendorInsightDto[]>('/vendor/ai/review-coaching/history', {
+      params: { limit },
+    });
+    return Array.isArray(res.data) ? res.data : [];
   },
 
   /**

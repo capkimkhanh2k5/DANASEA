@@ -2,7 +2,10 @@ import { apiClient } from './apiClient';
 
 export interface CreatePromotionRequest {
   code: string;
-  scope: 'VENDOR' | 'SERVICE' | 'GLOBAL';
+  scope: 'PLATFORM' | 'VENDOR';
+  sponsorType?: string;
+  vendorId?: string;
+  categoryId?: string;
   discountType: 'PERCENTAGE' | 'FIXED';
   discountValue: number;
   minOrderAmount?: number;
@@ -27,7 +30,11 @@ export interface UpdatePromotionRequest extends Pick<CreatePromotionRequest,
 export interface PromotionResponse {
   id: string;
   code: string;
-  scope: 'VENDOR' | 'SERVICE' | 'GLOBAL';
+  scope: 'PLATFORM' | 'VENDOR';
+  sponsorType?: string | null;
+  vendorId?: string | null;
+  serviceId?: string | null;
+  categoryId?: string | null;
   discountType: 'PERCENTAGE' | 'FIXED';
   discountValue: number;
   minOrderAmount?: number;
@@ -39,6 +46,10 @@ export interface PromotionResponse {
   validTo?: string;
   isActive: boolean;
   createdAt?: string;
+  updatedAt?: string;
+  recipientCustomerId?: string | null;
+  replacementSubOrderId?: string | null;
+  compensationDisruptionId?: string | null;
 }
 
 export interface PromotionPageResponse {

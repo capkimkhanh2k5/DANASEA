@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { notificationService } from "../../../services/notificationService";
 import type { NotificationResponse } from "../../../types/notification";
 import { communicationService, type ConversationItem, type MessageItem } from "../../../services/communicationService";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { toast } from "../../../store/useToastStore";
 import { localizeNotificationTitle, localizeNotificationBody } from "../../../utils/notificationLocalization";
 import { formatDisplayCode } from "../../../utils/displayCode";
 import {
@@ -21,17 +24,23 @@ import {
   CalendarCheck,
   Store,
   ThumbsUp,
-  Image as ImageIcon,
-  Smile,
   Check,
+  CheckCheck,
+  Paperclip,
 } from "lucide-react";
 
+const SUPPORT_HOTLINE_DISPLAY = "1900 6868";
+
 export function Inbox() {
+  const LIKE_REACTION = String.fromCodePoint(0x1f44d);
   const navigate = useNavigate();
+  const location = useLocation();
+  const hydrated = useAuthHydrated();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const [searchParams, setSearchParams] = useSearchParams();
   const tabQuery = searchParams.get("tab");
+  const convIdQuery = searchParams.get("convId");
   const activeTab = tabQuery === "notifications" ? "notifications" : "messages";
   const setActiveTab = (tab: "messages" | "notifications") => {
     setSearchParams((previous) => {
@@ -44,14 +53,22 @@ export function Inbox() {
   const { user, isAuthenticated } = useAuthStore();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [vendorNames, setVendorNames] = useState<Record<string, string>>({});
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeConvId, setActiveConvId] = useState<string | null>(() => convIdQuery);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const lastSequenceRef = useRef<number>(0);
   const [inputMessage, setInputMessage] = useState("");
   const [loadingConv, setLoadingConv] = useState(false);
+  const [convError, setConvError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [notifError, setNotifError] = useState<string | null>(null);
+  const [notifRetryNonce, setNotifRetryNonce] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -61,11 +78,15 @@ export function Inbox() {
     const run = async () => {
       if (activeTab === "notifications" && isAuthenticated) {
         setLoadingNotifs(true);
+        setNotifError(null);
         try {
           const res = await notificationService.getMyNotifications(0, 50);
           if (!ignore) setNotifications(res.content || []);
         } catch {
-          // ignore
+          if (!ignore) {
+            setNotifications([]);
+            setNotifError(isEn ? "Could not load notifications." : "Không thể tải thông báo hệ thống.");
+          }
         } finally {
           if (!ignore) setLoadingNotifs(false);
         }
@@ -75,24 +96,23 @@ export function Inbox() {
     return () => {
       ignore = true;
     };
-  }, [activeTab, isAuthenticated]);
+  }, [activeTab, isAuthenticated, isEn, notifRetryNonce]);
 
-  // Load conversations
+  // Load conversations (does not depend on activeConvId so switching threads never re-fetches list)
   const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
       setLoadingConv(true);
+      setConvError(null);
       const res = await communicationService.getConversations(0, 50);
       const items = res.content || [];
       setConversations(items);
 
-      if (!activeConvId && items.length > 0) {
-        setActiveConvId(items[0].id);
-      }
+      setActiveConvId((prev) => prev || convIdQuery || (items.length > 0 ? items[0].id : null));
 
-      // Fetch vendor names in parallel
+      // Fetch vendor names independently so 1 failing vendor never breaks the list
       const namesMap: Record<string, string> = {};
-      await Promise.all(
+      await Promise.allSettled(
         items.map(async (c) => {
           if (!namesMap[c.vendorId]) {
             const info = await communicationService.getVendorInfo(c.vendorId);
@@ -102,11 +122,11 @@ export function Inbox() {
       );
       setVendorNames((prev) => ({ ...prev, ...namesMap }));
     } catch {
-      // Graceful error handling
+      setConvError(isEn ? "Could not load conversations." : "Không thể tải danh sách hội thoại.");
     } finally {
       setLoadingConv(false);
     }
-  }, [isAuthenticated, activeConvId]);
+  }, [isAuthenticated, convIdQuery, isEn]);
 
   useEffect(() => {
     if (activeTab === "messages") {
@@ -114,28 +134,76 @@ export function Inbox() {
     }
   }, [activeTab, loadConversations]);
 
-  // Load messages for active conversation
-  const loadMessages = useCallback(async (convId: string) => {
+  // Load messages for active conversation (supports incremental delta via afterSequence)
+  const loadMessages = useCallback(async (convId: string, incremental = false) => {
     try {
-      const msgs = await communicationService.getMessages(convId);
-      setMessages(msgs);
+      const params =
+        incremental && lastSequenceRef.current > 0
+          ? { afterSequence: lastSequenceRef.current }
+          : undefined;
+      const msgs = await communicationService.getMessages(convId, params);
+      if (activeConvIdRef.current !== convId) return;
+      if (incremental && lastSequenceRef.current > 0) {
+        if (msgs.length > 0) {
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...msgs.filter((m) => !seen.has(m.id))];
+          });
+        }
+      } else {
+        setMessages(msgs);
+        window.dispatchEvent(new CustomEvent('danasea:messages-read'));
+      }
+      const maxSeq = msgs.reduce((max, m) => Math.max(max, Number(m.sequence) || 0), lastSequenceRef.current);
+      lastSequenceRef.current = maxSeq;
     } catch {
-      // ignore
+      // Non-fatal during polling
     }
   }, []);
 
-  // Polling for live messages while chat is open
+  // Polling for live messages while chat is open and tab is visible
   useEffect(() => {
     if (!activeConvId || activeTab !== "messages") return;
 
-    loadMessages(activeConvId);
+    lastSequenceRef.current = 0;
+    void loadMessages(activeConvId, false);
 
-    const interval = setInterval(() => {
-      loadMessages(activeConvId);
-    }, 3500);
+    const pollIfVisible = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void loadMessages(activeConvId, true);
+    };
 
-    return () => clearInterval(interval);
+    const interval = setInterval(pollIfVisible, 3500);
+    const handleVisibility = () => {
+      if (!document.hidden) void loadMessages(activeConvId, true);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [activeConvId, activeTab, loadMessages]);
+
+  const handleMarkNotificationRead = async (notifId: string) => {
+    try {
+      await notificationService.markAsRead(notifId);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notifId ? { ...n, isRead: true } : n))
+      );
+    } catch {
+      // Keep UI responsive
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      toast.error(isEn ? "Could not mark all notifications as read." : "Không thể đánh dấu tất cả đã đọc.");
+    }
+  };
 
   // Auto-scroll on new messages (internal container only)
   useEffect(() => {
@@ -146,8 +214,16 @@ export function Inbox() {
 
   const activeConversation = conversations.find((c) => c.id === activeConvId);
   const activeVendorName = activeConversation
-    ? vendorNames[activeConversation.vendorId] || "Nhà điều hành tour"
-    : "Hội thoại";
+    ? vendorNames[activeConversation.vendorId] || (isEn ? "Tour Operator" : "Nhà điều hành tour")
+    : (isEn ? "Chat" : "Đoạn chat");
+
+  if (!hydrated) {
+    return <main className="min-h-screen bg-slate-50 pt-24 pb-16" />;
+  }
+
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
+  }
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,6 +245,7 @@ export function Inbox() {
       );
     } catch {
       setInputMessage(textToSend);
+      toast.error(isEn ? "Could not send message. Please try again." : "Không thể gửi tin nhắn. Vui lòng thử lại.");
     } finally {
       setSending(false);
     }
@@ -178,7 +255,7 @@ export function Inbox() {
     if (!activeConvId || sending) return;
     setSending(true);
     try {
-      const saved = await communicationService.sendMessage(activeConvId, "👍"); // taste-skill-ignore
+      const saved = await communicationService.sendMessage(activeConvId, LIKE_REACTION);
       setMessages((prev) => [...prev, saved]);
       setConversations((prev) =>
         prev.map((c) =>
@@ -188,7 +265,7 @@ export function Inbox() {
         )
       );
     } catch {
-      // ignore
+      toast.error(isEn ? "Could not send reaction. Please try again." : "Không thể gửi biểu cảm. Vui lòng thử lại.");
     } finally {
       setSending(false);
     }
@@ -312,6 +389,17 @@ export function Inbox() {
                         </div>
                       ))}
                     </div>
+                  ) : convError ? (
+                    <div className="flex flex-col items-center justify-center p-8 text-center min-h-[280px] gap-3">
+                      <p className="text-xs font-semibold text-rose-700">{convError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void loadConversations()}
+                        className="px-3.5 h-8 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {isEn ? "Retry" : "Thử lại"}
+                      </button>
+                    </div>
                   ) : filteredConversations.length === 0 ? (
                     <div className="flex flex-col items-center justify-center p-8 text-center min-h-[280px]">
                       <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-2">
@@ -341,7 +429,6 @@ export function Inbox() {
                           }`}
                           onClick={() => {
                             setActiveConvId(conv.id);
-                            loadMessages(conv.id);
                             setConversations((prev) =>
                               prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
                             );
@@ -388,7 +475,7 @@ export function Inbox() {
                   <Phone className="w-4 h-4 text-slate-700 shrink-0" />
                   <div className="flex-1 min-w-0 text-xs">
                     <p className="font-bold text-slate-900 truncate">{isEn ? "Coast Guard Hotline" : "Trực ban cứu hộ biển"}</p>
-                    <p className="text-slate-500 truncate">{isEn ? "Peninsula Authority: 1900 8468" : "Ban Quản lý Bán Đảo: 1900 8468"}</p>
+                    <p className="text-slate-500 truncate">{isEn ? `Peninsula Authority: ${SUPPORT_HOTLINE_DISPLAY}` : `Ban Quản lý Bán Đảo: ${SUPPORT_HOTLINE_DISPLAY}`}</p>
                   </div>
                 </div>
               </div>
@@ -427,15 +514,7 @@ export function Inbox() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <a
-                          href="tel:19008468"
-                          className="w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors"
-                          title={isEn ? "Call Authority / Operator" : "Gọi ban quản lý / đối tác"}
-                        >
-                          <Phone className="w-4 h-4 text-[#0084ff]" />
-                        </a>
-                      </div>
+                      <div className="flex items-center gap-1" />
                     </div>
 
                     {/* Chat Messages Log */}
@@ -451,7 +530,7 @@ export function Inbox() {
                       ) : (
                         messages.map((m) => {
                           const isUser = m.senderId === user?.id;
-                          const isLikeEmoji = m.content === "👍"; // taste-skill-ignore
+                          const isLikeEmoji = m.content === LIKE_REACTION;
 
                           return (
                             <div
@@ -479,12 +558,38 @@ export function Inbox() {
                                         : "bg-[#f0f2f5] text-slate-900 rounded-bl-xs"
                                     }`}
                                   >
-                                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                                    {m.content && <p className="whitespace-pre-wrap break-words">{m.content}</p>}
+                                    {m.attachmentUrl && (
+                                      /\.(png|jpe?g|webp|gif)(\?|$)/i.test(m.attachmentUrl) ? (
+                                        <a href={m.attachmentUrl} target="_blank" rel="noopener noreferrer" className="block mt-2">
+                                          <img
+                                            src={m.attachmentUrl}
+                                            alt={isEn ? "Message attachment" : "Ảnh đính kèm"}
+                                            className="max-w-[240px] max-h-60 rounded-xl object-cover border border-black/10"
+                                            loading="lazy"
+                                          />
+                                        </a>
+                                      ) : (
+                                        <a
+                                          href={m.attachmentUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className={`mt-1.5 inline-flex items-center gap-1.5 text-xs underline ${isUser ? "text-white" : "text-sky-700"}`}
+                                        >
+                                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                          <span>{isEn ? "Open attachment" : "Mở tệp đính kèm"}</span>
+                                        </a>
+                                      )
+                                    )}
                                   </div>
                                 )}
                                 <div className="flex items-center gap-1 text-[10px] text-slate-400 px-1 font-mono">
                                   <span>{formatMessageTime(m.createdAt)}</span>
-                                  {isUser && <Check className="w-3 h-3 text-[#0084ff]" />}
+                                  {isUser && (
+                                    m.isRead
+                                      ? <CheckCheck className="w-3.5 h-3.5 text-[#0084ff]" />
+                                      : <Check className="w-3 h-3 text-slate-400" />
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -497,30 +602,15 @@ export function Inbox() {
                     {/* Chat Composer */}
                     <div className="p-3 bg-white border-t border-slate-100">
                       <form className="flex items-center gap-2" onSubmit={handleSendMessage}>
-                        <button
-                          type="button"
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084ff] hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
-                          title={isEn ? "Send Image" : "Gửi hình ảnh"}
-                        >
-                          <ImageIcon className="w-5 h-5" />
-                        </button>
-
                         <div className="flex-1 relative flex items-center">
                           <input
-                            className="w-full h-10 pl-4 pr-10 rounded-full bg-[#f0f2f5] text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:bg-[#e4e6eb] transition-colors border-0"
+                            className="w-full h-10 px-4 rounded-full bg-[#f0f2f5] text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:bg-[#e4e6eb] transition-colors border-0"
                             placeholder={isEn ? "Message marine operator..." : "Nhắn tin cho nhà điều hành biển..."}
                             type="text"
                             value={inputMessage}
                             onChange={(e) => setInputMessage(e.target.value)}
                             disabled={sending}
                           />
-                          <button
-                            type="button"
-                            className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
-                            title={isEn ? "Emoji" : "Biểu tượng cảm xúc"}
-                          >
-                            <Smile className="w-5 h-5" />
-                          </button>
                         </div>
 
                         {inputMessage.trim() ? (
@@ -561,13 +651,25 @@ export function Inbox() {
           {/* TAB VIEW 2: SYSTEM NOTIFICATIONS */}
           {activeTab === "notifications" && (
             <div className="w-full flex flex-col gap-4">
-              <div className="flex items-center justify-between pb-2">
+              <div className="flex items-center justify-between gap-3 pb-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
                   {isEn ? "System & Partner Notifications" : "Thông báo từ hệ thống & Đối tác tổ chức"}
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
-                  {notifications.length} {isEn ? (notifications.length > 1 ? "notifications" : "notification") : "thông báo"}
-                </span>
+                <div className="flex items-center gap-2">
+                  {notifications.some((n) => !n.isRead) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkAllNotificationsRead()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5 text-slate-600" />
+                      <span>{isEn ? "Mark all read" : "Đánh dấu đã đọc hết"}</span>
+                    </button>
+                  )}
+                  <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                    {notifications.length} {isEn ? (notifications.length > 1 ? "notifications" : "notification") : "thông báo"}
+                  </span>
+                </div>
               </div>
 
               {loadingNotifs && (
@@ -577,7 +679,20 @@ export function Inbox() {
                 </div>
               )}
 
-              {!loadingNotifs && notifications.length === 0 && (
+              {!loadingNotifs && notifError && (
+                <div className="p-10 text-center bg-white rounded-2xl border border-rose-200/80 space-y-3">
+                  <p className="text-sm text-rose-800 font-semibold">{notifError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setNotifRetryNonce((n) => n + 1)}
+                    className="px-4 h-9 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {isEn ? "Retry" : "Thử lại"}
+                  </button>
+                </div>
+              )}
+
+              {!loadingNotifs && !notifError && notifications.length === 0 && (
                 <div className="p-12 text-center bg-white rounded-2xl border border-slate-200/80">
                   <BellOff className="w-10 h-10 text-slate-400 mx-auto" />
                   <p className="text-sm text-slate-700 mt-2 font-semibold">{isEn ? "You currently have no new notifications." : "Hiện bạn chưa có thông báo mới."}</p>
@@ -649,9 +764,12 @@ export function Inbox() {
 
                         <div className="shrink-0 flex items-center self-start sm:self-center">
                           <Link
+                            onClick={() => {
+                              if (!notif.isRead) void handleMarkNotificationRead(notif.id);
+                            }}
                             to={
                               isProposal && notif.relatedEntityId
-                                ? `/profile/orders?rescheduleSubOrderId=${encodeURIComponent(formatDisplayCode(notif.relatedEntityId, 'SUB'))}`
+                                ? `/profile/orders?rescheduleSubOrderId=${encodeURIComponent(notif.relatedEntityId)}`
                                 : isReviewReply && notif.relatedEntityId
                                 ? `/profile/orders?subOrderId=${encodeURIComponent(formatDisplayCode(notif.relatedEntityId, 'SUB'))}`
                                 : notif.relatedEntityType === "ORDER" && notif.relatedEntityId

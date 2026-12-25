@@ -2,8 +2,13 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, Link } from "react-router-dom";
 import axios from "axios";
-import { vendorService, type OperatingScheduleExceptionDto } from "../../../services/vendorService";
+import {
+  vendorService,
+  type OperatingScheduleExceptionDto,
+  type SlotDepartureCancellationStatusDto,
+} from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
+import { formatDisplayCode } from "../../../utils/displayCode";
 import { toast } from "../../../store/useToastStore";
 import { AtlasDatePicker } from "../../../components/common/AtlasDatePicker";
 import { extractErrorMessage } from "../../../utils/errorHandler";
@@ -38,6 +43,8 @@ import {
   CalendarOff,
   Trash2,
   ExternalLink,
+  FileText,
+  RefreshCw,
 } from "lucide-react";
 import {
   AtlasPageHeader,
@@ -94,7 +101,12 @@ export function Schedule() {
   );
   const todayStr = useMemo(() => dateInVietnam.format(new Date()), [dateInVietnam]);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [nowTimestamp] = useState(() => Date.now());
+  const [nowTimestamp, setNowTimestamp] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTimestamp(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Equipment Fleet State
   const [equipmentList, setEquipmentList] = useState<BackendEquipment[]>([]);
@@ -176,6 +188,13 @@ export function Schedule() {
   const [cancellingSlot, setCancellingSlot] = useState<VendorServiceSlotDto | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [isSubmittingCancel, setIsSubmittingCancel] = useState(false);
+
+  // Modal State: Cancelled Slot Refund Status (GET /vendor/services/{s}/slots/{sl}/cancel)
+  const [viewingCancelStatusSlot, setViewingCancelStatusSlot] = useState<VendorServiceSlotDto | null>(null);
+  const [cancelStatusData, setCancelStatusData] = useState<SlotDepartureCancellationStatusDto | null>(null);
+  const [cancelStatusLoading, setCancelStatusLoading] = useState(false);
+  const [cancelStatusError, setCancelStatusError] = useState<string | null>(null);
+  const [detachingUnitKey, setDetachingUnitKey] = useState<string | null>(null);
 
   // Modal State: Operating Schedule Exceptions (Ngày nghỉ / Ngoại lệ)
   const [isExceptionsModalOpen, setIsExceptionsModalOpen] = useState(false);
@@ -299,19 +318,28 @@ export function Schedule() {
     return slots.filter((s) => s.date === selectedDate);
   }, [slots, selectedDate]);
 
-  // Generate 7-day strip centered around selectedDate (or today)
+  // Generate 7-day strip centered around selectedDate (or today) using local calendar math (no UTC drift)
+  const parseLocalIsoDate = (iso: string): Date => {
+    const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  };
+  const formatLocalIsoDate = (date: Date): string => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
   const weekDays = useMemo(() => {
-    const baseDate = selectedDate ? new Date(selectedDate) : new Date(todayStr);
+    const baseDate = parseLocalIsoDate(selectedDate || todayStr);
     const dayOfWeek = baseDate.getDay();
     const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const monday = new Date(baseDate);
-    monday.setDate(baseDate.getDate() + mondayOffset);
+    const monday = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + mondayOffset);
 
     const days = [];
     for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const isoStr = d.toISOString().split("T")[0];
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      const isoStr = formatLocalIsoDate(d);
       const slotCount = slots.filter((s) => s.date === isoStr).length;
       const dayNames = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
       days.push({
@@ -328,15 +356,15 @@ export function Schedule() {
   }, [selectedDate, todayStr, slots]);
 
   const handleNextDay = () => {
-    const cur = new Date(selectedDate || todayStr);
+    const cur = parseLocalIsoDate(selectedDate || todayStr);
     cur.setDate(cur.getDate() + 1);
-    setSelectedDate(cur.toISOString().split("T")[0]);
+    setSelectedDate(formatLocalIsoDate(cur));
   };
 
   const handlePrevDay = () => {
-    const cur = new Date(selectedDate || todayStr);
+    const cur = parseLocalIsoDate(selectedDate || todayStr);
     cur.setDate(cur.getDate() - 1);
-    setSelectedDate(cur.toISOString().split("T")[0]);
+    setSelectedDate(formatLocalIsoDate(cur));
   };
 
   const handleToggleNewOption = (optionId: string) => {
@@ -555,6 +583,7 @@ export function Schedule() {
       toast.success("Đã thêm ngày nghỉ / lịch ngoại lệ thành công!");
       setNewExReason("");
       loadExceptions(selectedServiceId);
+      if (typeof loadSlots === "function") void loadSlots(selectedServiceId);
     } catch (err) {
       toast.error(extractErrorMessage(err, "Không thể thêm ngày nghỉ ngoại lệ"));
     } finally {
@@ -592,6 +621,38 @@ export function Schedule() {
       toast.error(extractErrorMessage(err, "Hủy ca xuất bến thất bại"));
     } finally {
       setIsSubmittingCancel(false);
+    }
+  };
+
+  const handleOpenCancelStatus = async (slot: VendorServiceSlotDto) => {
+    if (!selectedServiceId) return;
+    setViewingCancelStatusSlot(slot);
+    setCancelStatusData(null);
+    setCancelStatusError(null);
+    setCancelStatusLoading(true);
+    try {
+      const res = await vendorService.getSlotDepartureCancellation(selectedServiceId, slot.id);
+      setCancelStatusData(res);
+    } catch (err) {
+      setCancelStatusError(extractErrorMessage(err, "Không thể tải trạng thái hoàn tiền của ca đã hủy."));
+    } finally {
+      setCancelStatusLoading(false);
+    }
+  };
+
+  const handleDetachEquipmentUnit = async (equipmentId: string, slotId: string, unitNumber: number) => {
+    if (!selectedServiceId) return;
+    const key = `${slotId}:${unitNumber}:${equipmentId}`;
+    setDetachingUnitKey(key);
+    try {
+      await vendorEquipmentService.detachEquipmentFromSlot(equipmentId, slotId, unitNumber);
+      toast.success(`Đã gỡ thiết bị khỏi đơn vị #${unitNumber}.`);
+      await loadSlots(selectedServiceId);
+      loadAllVendorSlots(services);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Không thể gỡ thiết bị khỏi ca này."));
+    } finally {
+      setDetachingUnitKey(null);
     }
   };
 
@@ -642,7 +703,11 @@ export function Schedule() {
     }
 
     const hasOverlap = slots.some(
-      (s) => s.date === newDate && s.status !== "CANCELLED" && s.startTime.slice(0, 5) === newStartTime
+      (s) =>
+        s.date === newDate &&
+        s.status !== "CANCELLED" &&
+        s.startTime.slice(0, 5) < newEndTime &&
+        s.endTime.slice(0, 5) > newStartTime
     );
     if (hasOverlap) {
       errors.time = `Đã có ca khởi hành lúc ${newStartTime} vào ngày ${newDate}. Vui lòng chọn khung giờ khác.`;
@@ -902,53 +967,72 @@ export function Schedule() {
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5 self-center">
+        <div className="flex flex-wrap items-center gap-2 self-center">
+          {/* Joined Date Stepper */}
+          <div className="inline-flex items-center h-9 rounded-xl border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={handlePrevDay}
+              className="w-9 h-full flex items-center justify-center hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+              title="Ngày trước"
+              aria-label="Ngày trước"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <AtlasDatePicker
+              value={selectedDate}
+              onChange={setSelectedDate}
+              className="!h-full min-w-[132px] !border-0 !rounded-none !bg-transparent !shadow-none font-mono"
+            />
+
+            <button
+              type="button"
+              onClick={handleNextDay}
+              className="w-9 h-full flex items-center justify-center hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+              title="Ngày sau"
+              aria-label="Ngày sau"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Neutral Today Shortcut */}
           <button
             type="button"
-            onClick={handlePrevDay}
-            className="h-9 w-9 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-            title="Ngày trước"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <AtlasDatePicker
-            value={selectedDate}
-            onChange={setSelectedDate}
-            className="h-9 min-w-[136px] bg-slate-50 font-mono"
-          />
-
-          <button
-            type="button"
-            onClick={handleNextDay}
-            className="h-9 w-9 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-            title="Ngày sau"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
+            disabled={selectedDate === todayStr}
             onClick={() => setSelectedDate(todayStr)}
-            className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              selectedDate === todayStr
-                ? "bg-sky-50 text-sky-800 border border-sky-200"
-                : "bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600"
-            }`}
+            className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-45 disabled:hover:bg-white disabled:cursor-default"
           >
             Hôm nay
           </button>
 
-          {selectedDate && (
+          {/* Segmented View Toggle */}
+          <div className="inline-flex h-9 items-center rounded-xl bg-slate-100 p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setSelectedDate(selectedDate || todayStr)}
+              className={`h-full px-3 rounded-lg transition-colors cursor-pointer ${
+                selectedDate
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Theo ngày
+            </button>
             <button
               type="button"
               onClick={() => setSelectedDate("")}
-              className="h-9 px-2 rounded-lg text-slate-400 hover:text-slate-600 text-xs hover:bg-slate-50 cursor-pointer"
+              className={`h-full px-3 rounded-lg transition-colors cursor-pointer ${
+                !selectedDate
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
               title="Xem tất cả ngày"
             >
-              Xem tất cả
+              Tất cả
             </button>
-          )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 self-end md:self-center">
@@ -1041,9 +1125,9 @@ export function Schedule() {
                 const booked = slot.bookedCount || 0;
                 const available =
                   slot.availableCapacity != null ? slot.availableCapacity : slot.capacity - booked;
-                const isClosed = slot.status === "CLOSED";
-                const isCancelled = (slot.status as string) === "CANCELLED";
                 const isBlocked = (slot.status as string) === "BLOCKED";
+                const isClosed = slot.status === "CLOSED" || isBlocked;
+                const isCancelled = (slot.status as string) === "CANCELLED";
                 const isFull = available <= 0;
                 const slotDateTime = new Date(`${slot.date}T${slot.endTime || "23:59:59"}`);
                 const isPastSlot = slot.date < todayStr || slotDateTime.getTime() < nowTimestamp;
@@ -1118,7 +1202,7 @@ export function Schedule() {
                                         : "bg-sky-100 text-sky-800"
                                     }`}
                                   >
-                                    {opt.optionType}
+                                    {opt.optionType === "PRIVATE" ? "Thuê riêng" : "Vé ghép"}
                                   </span>
                                 </div>
                                 <span className="font-mono font-bold text-[11px] shrink-0">
@@ -1138,10 +1222,10 @@ export function Schedule() {
                             <span className="font-semibold">{slot.optionName}</span>
                             {slot.optionType && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/70">
-                                {slot.optionType}
+                                {slot.optionType === "PRIVATE" ? "Thuê riêng" : "Vé ghép"}
                               </span>
                             )}
-                            <span className="text-[10px] text-slate-600 font-medium">· Legacy đơn lẻ</span>
+                            <span className="text-[10px] text-slate-600 font-medium">· Cấu hình cũ</span>
                           </div>
                         ) : (() => {
                           const compat =
@@ -1155,7 +1239,7 @@ export function Schedule() {
                           return (
                             <div className="space-y-1.5">
                               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
-                                Chưa gắn option trực tiếp · Tương thích legacy
+                                Chưa gắn gói dịch vụ trực tiếp
                               </span>
                               {compat.length > 0 && (
                                 <div className="space-y-1">
@@ -1308,6 +1392,18 @@ export function Schedule() {
                                       ? linkedEq?.name || "Đã liên kết"
                                       : "Tự cấu hình"}
                                 </span>
+                                {u.equipmentId && !isPastSlot && !isCancelled && u.bookedCount === 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={detachingUnitKey === `${slot.id}:${u.unitNumber}:${u.equipmentId}`}
+                                    onClick={() => handleDetachEquipmentUnit(u.equipmentId!, slot.id, u.unitNumber)}
+                                    className="ml-1 inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-40 cursor-pointer"
+                                    title="Gỡ thiết bị khỏi đơn vị này"
+                                    aria-label="Gỡ thiết bị"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </span>
                             );
                           })}
@@ -1339,7 +1435,17 @@ export function Schedule() {
                         </AtlasButton>
                       </div>
 
-                      {!isPastSlot && !isCancelled && (
+                      {isCancelled ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCancelStatus(slot)}
+                          className="h-8 px-2.5 text-xs font-semibold text-slate-700 hover:text-sky-700 hover:bg-sky-50 rounded-lg border border-slate-200 hover:border-sky-400 transition-colors cursor-pointer flex items-center gap-1.5"
+                          title="Xem lý do hủy và danh sách hoàn tiền cần rà soát"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Trạng thái hoàn tiền</span>
+                        </button>
+                      ) : !isPastSlot && (
                         <button
                           type="button"
                           onClick={() => handleOpenCancelDeparture(slot)}
@@ -1663,6 +1769,7 @@ export function Schedule() {
                         type="button"
                         onClick={() => {
                           setNewUnits((prev) => {
+                            const nextUnitNumber = prev.reduce((max, u) => Math.max(max, u.unitNumber), 0) + 1;
                             const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
                             const nextAvail = equipmentList.find(
                               (item) => !assignedIds.has(item.id) && !getEquipmentBusyConflict(item.id, newDate, newStartTime, newEndTime)
@@ -1670,10 +1777,10 @@ export function Schedule() {
                             if (nextAvail) {
                               return [
                                 ...prev,
-                                { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
+                                { unitNumber: nextUnitNumber, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
                               ];
                             }
-                            return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
+                            return [...prev, { unitNumber: nextUnitNumber, capacity: 5 }];
                           });
                         }}
                         className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
@@ -1914,6 +2021,7 @@ export function Schedule() {
                         onClick={() => {
                           setEditUnits((prev) => {
                             const assignedIds = new Set(prev.map((item) => item.equipmentId).filter(Boolean));
+                            const nextUnitNumber = prev.reduce((max, u) => Math.max(max, u.unitNumber), 0) + 1;
                             const nextAvail = equipmentList.find(
                               (item) =>
                                 !assignedIds.has(item.id) &&
@@ -1928,10 +2036,10 @@ export function Schedule() {
                             if (nextAvail) {
                               return [
                                 ...prev,
-                                { unitNumber: prev.length + 1, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
+                                { unitNumber: nextUnitNumber, capacity: nextAvail.capacity, equipmentId: nextAvail.id },
                               ];
                             }
-                            return [...prev, { unitNumber: prev.length + 1, capacity: 5 }];
+                            return [...prev, { unitNumber: nextUnitNumber, capacity: 5 }];
                           });
                         }}
                         className="text-xs text-sky-700 font-semibold hover:underline flex items-center gap-1 cursor-pointer shrink-0"
@@ -1966,11 +2074,7 @@ export function Schedule() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setEditUnits((prev) =>
-                                      prev
-                                        .filter((_, i) => i !== idx)
-                                        .map((item, i) => ({ ...item, unitNumber: i + 1 }))
-                                    )
+                                    setEditUnits((prev) => prev.filter((_, i) => i !== idx))
                                   }
                                   className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer transition-colors"
                                   title="Xóa đơn vị này"
@@ -2292,6 +2396,7 @@ export function Schedule() {
                 <div>
                   <label className="text-[11px] text-slate-500 block mb-1">Từ ngày:</label>
                   <AtlasDatePicker
+                    minDate={todayStr}
                     value={newExDateFrom}
                     onChange={setNewExDateFrom}
                     className="w-full h-9 bg-slate-50"
@@ -2339,6 +2444,118 @@ export function Schedule() {
                 </AtlasButton>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Cancelled Slot Refund Status Modal */}
+      {viewingCancelStatusSlot && createPortal(
+        <div
+          className="fixed inset-0 z-[100] bg-slate-950/50 flex items-center justify-center p-4"
+          onClick={() => setViewingCancelStatusSlot(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-status-title"
+            className="bg-white rounded-2xl border border-slate-200/80 p-6 max-w-lg w-full space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="cancel-status-title" className="text-base font-bold text-slate-900">
+                Trạng thái hoàn tiền ca {viewingCancelStatusSlot.date}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setViewingCancelStatusSlot(null)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                aria-label="Đóng"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {cancelStatusLoading ? (
+              <div className="space-y-3 py-2">
+                <div className="h-4 w-2/3 rounded bg-slate-200/80" />
+                <div className="h-12 w-full rounded-xl bg-slate-100" />
+                <div className="h-12 w-full rounded-xl bg-slate-100" />
+              </div>
+            ) : cancelStatusError ? (
+              <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-4 text-center space-y-3">
+                <p className="text-xs font-medium text-rose-800">{cancelStatusError}</p>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCancelStatus(viewingCancelStatusSlot)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white border border-rose-200 hover:border-rose-300 text-xs font-semibold text-rose-700 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Thử lại</span>
+                </button>
+              </div>
+            ) : cancelStatusData ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 space-y-1">
+                  <p className="text-xs font-semibold text-slate-900">
+                    Lý do hủy: {cancelStatusData.cancellation?.reason || "Chưa ghi nhận"}
+                  </p>
+                  {cancelStatusData.cancellation?.cancelledAt && (
+                    <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      Thời điểm hủy: {new Date(cancelStatusData.cancellation.cancelledAt).toLocaleString("vi-VN")}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-800">
+                    Hoàn tiền cần rà soát ({cancelStatusData.existingRefundsToReview?.length || 0})
+                  </p>
+                  {!cancelStatusData.existingRefundsToReview || cancelStatusData.existingRefundsToReview.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-4 text-center bg-slate-50 rounded-xl border border-slate-200/70">
+                      Không có khoản hoàn tiền nào cần rà soát thêm.
+                    </p>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto space-y-2">
+                      {cancelStatusData.existingRefundsToReview.map((item) => (
+                        <div
+                          key={item.refundId}
+                          className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 bg-white text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono font-semibold text-slate-900 truncate">
+                              #{formatDisplayCode(item.subOrderId, "SUB")}
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-500 truncate">
+                              #{formatDisplayCode(item.refundId, "REF")}
+                            </p>
+                          </div>
+                          <AtlasBadge
+                            label={
+                              item.status === "FAILED"
+                                ? "Thất bại"
+                                : item.status === "PROCESSED" || item.status === "COMPLETED"
+                                  ? "Đã hoàn tiền"
+                                  : item.status === "PENDING"
+                                    ? "Chờ xử lý"
+                                    : item.status
+                            }
+                            variant={item.status === "FAILED" ? "danger" : item.status === "PROCESSED" || item.status === "COMPLETED" ? "success" : "warning"}
+                            showDot={false}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <AtlasButton variant="outline" size="sm" onClick={() => setViewingCancelStatusSlot(null)}>
+                Đóng
+              </AtlasButton>
+            </div>
           </div>
         </div>,
         document.body

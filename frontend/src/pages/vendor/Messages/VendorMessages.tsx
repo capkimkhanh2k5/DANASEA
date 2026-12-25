@@ -7,15 +7,15 @@ import {
   Ticket,
   ThumbsUp,
   Image as ImageIcon,
-  Smile,
   Check,
+  CheckCheck,
 } from 'lucide-react';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { communicationService, type ConversationItem, type MessageItem } from '../../../services/communicationService';
 import { disputeService } from '../../../services/disputeService';
 import { vendorOrderService } from '../../../services/vendorOrderService';
-import { getAuthoritativeCustomer } from '../../../data/demoCustomerMap';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { toast } from '../../../store/useToastStore';
 
 export function VendorMessages() {
   const { user } = useAuthStore();
@@ -24,6 +24,7 @@ export function VendorMessages() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [customerNames, setCustomerNames] = useState<Record<string, string>>({});
@@ -31,52 +32,106 @@ export function VendorMessages() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
+  const lastSequenceRef = useRef<number>(0);
 
   // Load Vendor Conversations & Order metadata to match customer names
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
+      setLoadError(null);
       const [convRes, orderRes] = await Promise.allSettled([
         communicationService.getConversations(0, 50),
         vendorOrderService.getVendorOrders(0, 50),
       ]);
 
-      const items = convRes.status === 'fulfilled' ? convRes.value.content || [] : [];
+      if (convRes.status === 'rejected') {
+        if (!silent) {
+          setConversations([]);
+          setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
+        }
+        return;
+      }
+
+      const items = convRes.value.content || [];
       setConversations(items);
 
-      // Build customer name map from orders if available
+      // Build customer name map from orders (key by both masterOrderId and sub-order id)
       const nameMap: Record<string, string> = {};
       if (orderRes.status === 'fulfilled' && orderRes.value.content) {
         orderRes.value.content.forEach((ord) => {
           if (ord.customerName) {
+            if (ord.masterOrderId) nameMap[ord.masterOrderId] = ord.customerName;
             nameMap[ord.id] = ord.customerName;
           }
         });
       }
       setCustomerNames(nameMap);
 
-      // Select first conversation if none selected
-      if (!activeConvId && items.length > 0) {
-        setActiveConvId(items[0].id);
-      }
+      // Select first conversation only when none is selected yet
+      setActiveConvId((prev) => prev ?? (items.length > 0 ? items[0].id : null));
     } catch {
-      // Graceful error handling
+      if (!silent) setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeConvId]);
+  }, []);
 
   useEffect(() => {
-    loadConversations();
+    void loadConversations(false);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadConversations(true);
+      }
+    }, 15000);
+    return () => clearInterval(interval);
   }, [loadConversations]);
 
-  // Load message history
-  const loadMessages = useCallback(async (convId: string) => {
+  // Load message history (supports incremental delta via afterSequence and guards stale switches)
+  const loadMessages = useCallback(async (convId: string, incremental = false) => {
     try {
-      const msgs = await communicationService.getMessages(convId);
-      setMessages(msgs);
+      if (incremental && lastSequenceRef.current > 0) {
+        const delta = await communicationService.getMessages(convId, {
+          afterSequence: lastSequenceRef.current,
+        });
+        if (activeConvIdRef.current !== convId) return;
+        if (Array.isArray(delta) && delta.length > 0) {
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...delta.filter((m) => !seen.has(m.id))];
+          });
+          lastSequenceRef.current = delta.reduce(
+            (max, m) => Math.max(max, Number(m.sequence) || 0),
+            lastSequenceRef.current
+          );
+        }
+        return;
+      }
+
+      const collected: MessageItem[] = [];
+      let page = 0;
+      const PAGE_SIZE = 50;
+      while (page < 50) {
+        const chunk = await communicationService.getMessages(convId, { page, size: PAGE_SIZE });
+        if (activeConvIdRef.current !== convId) return;
+        if (!Array.isArray(chunk) || chunk.length === 0) break;
+        collected.push(...chunk);
+        if (chunk.length < PAGE_SIZE) break;
+        page += 1;
+      }
+      if (activeConvIdRef.current !== convId) return;
+      setMessages(collected);
+      lastSequenceRef.current = collected.reduce(
+        (max, m) => Math.max(max, Number(m.sequence) || 0),
+        0
+      );
     } catch {
-      // Error handling
+      if (!incremental && activeConvIdRef.current === convId) {
+        toast.error('Không thể tải tin nhắn hội thoại.');
+      }
     }
   }, []);
 
@@ -84,10 +139,13 @@ export function VendorMessages() {
   useEffect(() => {
     if (!activeConvId) return;
 
-    loadMessages(activeConvId);
+    lastSequenceRef.current = 0;
+    void loadMessages(activeConvId, false);
 
     const interval = setInterval(() => {
-      loadMessages(activeConvId);
+      if (document.visibilityState === 'visible') {
+        void loadMessages(activeConvId, true);
+      }
     }, 3500);
 
     return () => clearInterval(interval);
@@ -112,7 +170,8 @@ export function VendorMessages() {
 
     try {
       const saved = await communicationService.sendMessage(activeConvId, textToSend);
-      setMessages((prev) => [...prev, saved]);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       // Update snippet in conversation list
       setConversations((prev) =>
         prev.map((c) =>
@@ -123,6 +182,7 @@ export function VendorMessages() {
       );
     } catch {
       setInputMessage(textToSend);
+      toast.error('Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setSending(false);
     }
@@ -133,7 +193,8 @@ export function VendorMessages() {
     setSending(true);
     try {
       const saved = await communicationService.sendMessage(activeConvId, '\u{1F44D}'); // taste-skill-ignore
-      setMessages((prev) => [...prev, saved]);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvId
@@ -142,7 +203,7 @@ export function VendorMessages() {
         )
       );
     } catch {
-      // ignore
+      toast.error('Không thể gửi biểu cảm. Vui lòng thử lại.');
     } finally {
       setSending(false);
     }
@@ -153,42 +214,34 @@ export function VendorMessages() {
     if (!file || !activeConvId || sending || uploadingImage) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước ảnh tối đa là 5MB');
+      toast.error('Kích thước ảnh tối đa là 5MB');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     setUploadingImage(true);
     try {
-      let attachmentUrl = '';
-      try {
-        const uploadRes = await disputeService.uploadEvidence(file);
-        attachmentUrl = uploadRes.fileUrl;
-      } catch {
-        // Fallback to base64 Data URL if evidence upload endpoint fails/offline
-        attachmentUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
+      const uploadRes = await disputeService.uploadEvidence(file);
+      const attachmentUrl = uploadRes.fileUrl;
+      if (!attachmentUrl) {
+        toast.error('Tải ảnh thất bại. Vui lòng thử lại.');
+        return;
       }
 
-      if (attachmentUrl) {
-        const textPayload = inputMessage.trim() || '[Hình ảnh]';
-        setInputMessage('');
-        const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
-        setMessages((prev) => [...prev, saved]);
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === activeConvId
-              ? { ...c, lastMessage: saved, updatedAt: saved.createdAt }
-              : c
-          )
-        );
-      }
+      const textPayload = inputMessage.trim() || '[Hình ảnh]';
+      setInputMessage('');
+      const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? { ...c, lastMessage: saved, updatedAt: saved.createdAt }
+            : c
+        )
+      );
     } catch {
-      alert('Không thể gửi hình ảnh. Vui lòng thử lại sau.');
+      toast.error('Tải ảnh thất bại. Vui lòng thử lại.');
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -203,14 +256,12 @@ export function VendorMessages() {
   };
 
   const getCustomerLabel = (conv: ConversationItem) => {
-    if (customerNames[conv.masterOrderId || '']) {
-      return customerNames[conv.masterOrderId || ''];
+    if (conv.masterOrderId && customerNames[conv.masterOrderId]) {
+      return customerNames[conv.masterOrderId];
     }
-    const authCust = getAuthoritativeCustomer(conv.masterOrderId || '') || getAuthoritativeCustomer(conv.customerId);
-    if (authCust) {
-      return authCust.name;
-    }
-    return `Khách hàng #${formatDisplayCode(conv.customerId, 'USR')}`;
+    return conv.customerId
+      ? `Khách hàng #${formatDisplayCode(conv.customerId, 'USR')}`
+      : 'Khách hàng';
   };
 
   const filteredConversations = conversations.filter((c) => {
@@ -251,6 +302,20 @@ export function VendorMessages() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center justify-center p-8 text-center min-h-[300px]">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 mb-2">
+                <MessageSquare className="w-6 h-6 stroke-[1.5]" />
+              </div>
+              <p className="text-xs font-semibold text-slate-800">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void loadConversations(false)}
+                className="mt-3 px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Thử lại
+              </button>
             </div>
           ) : filteredConversations.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-8 text-center min-h-[300px] select-none">
@@ -410,7 +475,11 @@ export function VendorMessages() {
                       )}
                       <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1 px-1 font-mono tabular-nums">
                         <span>{formatMessageTime(m.createdAt)}</span>
-                        {isVendor && <Check className="w-3 h-3 text-slate-500" />}
+                        {isVendor && (
+                          m.isRead
+                            ? <CheckCheck className="w-3.5 h-3.5 text-sky-600" aria-label="Đã đọc" />
+                            : <Check className="w-3 h-3 text-slate-400" aria-label="Đã gửi" />
+                        )}
                       </div>
                     </div>
                   );
@@ -453,13 +522,6 @@ export function VendorMessages() {
                     disabled={sending}
                     className="w-full bg-slate-100 hover:bg-slate-100/80 focus:bg-white border border-transparent focus:border-sky-500 rounded-xl px-3.5 h-10 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
                   />
-                  <button
-                    type="button"
-                    className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
-                    title="Biểu tượng cảm xúc"
-                  >
-                    <Smile className="w-4 h-4" />
-                  </button>
                 </div>
 
                 {inputMessage.trim() ? (

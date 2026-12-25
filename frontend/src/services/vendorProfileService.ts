@@ -23,17 +23,20 @@ export interface VendorProfileDto {
   ratingAverage?: number;
   totalReviews?: number;
   verifiedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface VendorDocumentDto {
   id: string;
   vendorId: string;
-  docType: 'BUSINESS_LICENSE' | 'MARITIME_PERMIT' | 'SAFETY_CERT' | 'INSURANCE' | 'OTHER';
+  docType: 'BUSINESS_LICENSE' | 'SAFETY_CERT';
   fileName?: string;
   fileUrl: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   rejectionReason?: string;
   reviewedBy?: string;
+  reviewedByName?: string | null;
   reviewedAt?: string;
   createdAt?: string;
   updatedAt?: string;

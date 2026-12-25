@@ -1,29 +1,33 @@
 import { apiClient } from './apiClient';
 
-export type SettlementStatus = 'PENDING' | 'FINALIZED' | 'PAID' | 'DISPUTED';
+export type SettlementStatus = 'DRAFT' | 'FINALIZED' | 'PAID' | 'PENDING';
 
 export interface SettlementLineItemResponse {
   id: string;
   subOrderId: string;
-  orderNumber?: string;
-  serviceTitle?: string;
-  customerName?: string;
-  departureTime?: string;
   grossAmount: number;
+  refundAmount?: number;
   commissionRate: number;
   commissionAmount: number;
   netAmount: number;
-  status: string;
+  excludedReason?: string | null;
+  isExcluded?: boolean;
 }
 
 export interface SettlementResponse {
   id: string;
+  settlementCode?: string;
   vendorId: string;
   periodStart: string;
   periodEnd: string;
   grossAmount: number;
   commissionAmount: number;
   netPayableAmount: number;
+  vendorFaultCompensationDeductedAmount?: number;
+  safetyRebateRate?: number | null;
+  safetyRebateAmount?: number | null;
+  safetyRebateQualified?: boolean | null;
+  safetyRebateNote?: string | null;
   status: SettlementStatus;
   generatedAt?: string;
   createdAt?: string;

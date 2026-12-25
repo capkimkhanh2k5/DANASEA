@@ -75,6 +75,7 @@ if (process.argv[2]) {
       }
     } catch {}
   }
+  targets = targets.filter((f) => existsSync(path.join(FRONTEND_DIR, f)));
 }
 
 if (targets.length === 0) {

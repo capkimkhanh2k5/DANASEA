@@ -12,10 +12,40 @@ import {
 } from 'lucide-react';
 import type { CopilotArtifact } from '../../../types/vendorAi';
 import { getBadgeTierLabel, normalizeBadgeTier } from '../../../utils/badgeTier';
-import {
-  formatAssessmentStatusLabel,
-  formatContentReasonLabel,
-} from '../../../pages/admin/Copilot/copilotArtifactHelpers';
+import { formatDisplayCode } from '../../../utils/displayCode';
+
+const ASSESSMENT_STATUS_LABELS: Record<string, string> = {
+  NEEDS_REVIEW: 'Cần kiểm duyệt',
+  NO_RULE_SIGNAL: 'Chưa phát hiện vi phạm',
+  CLEAN: 'Ổn định',
+  APPROVED: 'Đã duyệt',
+};
+
+const CONTENT_REASON_LABELS: Record<string, string> = {
+  EXTERNAL_CONTACT_DETECTED: 'Phát hiện thông tin liên hệ ngoài nền tảng',
+  EXTERNAL_CONTACT_OR_LINK: 'Phát hiện liên hệ hoặc đường link ngoài',
+  EXTERNAL_CONTACT_SOLICITATION_SIGNAL: 'Có dấu hiệu mời giao dịch ngoài nền tảng',
+  MODEL_SUGGESTS_EXTERNAL_PAYMENT: 'Nghi vấn đề nghị thanh toán ngoài nền tảng',
+  MODEL_SUGGESTS_SPAM: 'Nghi vấn nội dung spam',
+  MODEL_SUGGESTS_ABUSE: 'Nghi vấn nội dung không phù hợp',
+  MODEL_UNAVAILABLE: 'Mô hình AI tạm thời không khả dụng',
+};
+
+function mapEnumLabel(code: string, dict: Record<string, string>): string {
+  const key = String(code || '').trim().toUpperCase();
+  if (!key) return '';
+  if (dict[key]) return dict[key];
+  const spaced = key.replace(/_/g, ' ').toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function formatAssessmentStatusLabel(code: string): string {
+  return mapEnumLabel(code, ASSESSMENT_STATUS_LABELS);
+}
+
+function formatContentReasonLabel(code: string): string {
+  return mapEnumLabel(code, CONTENT_REASON_LABELS);
+}
 
 const REVIEW_PILLAR_LABELS: Record<string, string> = {
   GUIDE: 'Hướng dẫn viên',
@@ -272,7 +302,9 @@ export function CopilotArtifactCard({ artifact }: CopilotArtifactCardProps) {
 
         <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-600">
           {typeof data.serviceId === 'string' && (
-            <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">Dịch vụ: {data.serviceId}</span>
+            <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">
+              Dịch vụ: #{formatDisplayCode(data.serviceId, 'SRV')}
+            </span>
           )}
           <span className="bg-slate-100 px-1.5 py-0.5 rounded">Không tự duyệt xuất bản</span>
           {negatedWarningOnly && (

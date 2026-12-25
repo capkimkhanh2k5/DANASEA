@@ -45,6 +45,9 @@ interface AiModalState {
   syncAfterLogin: () => Promise<void>;
   resetForLogout: () => void;
   clearHistory: () => void;
+  selectConversation: (conversationId: string) => Promise<void>;
+  renameConversation: (conversationId: string, title: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<void>;
 }
 
 const INITIAL_AI_MESSAGE: AiChatMessage = {
@@ -208,7 +211,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       ? 'Please sign in to continue chatting.'
       : 'Vui lòng đăng nhập để tiếp tục trò chuyện.';
 
-    if (isGuest && getGuestChatCount() >= GUEST_FREE_CHAT_LIMIT && !activeConversationId) {
+    if (isGuest && getGuestChatCount() >= GUEST_FREE_CHAT_LIMIT) {
       const limitNotice: AiChatMessage = {
         id: `ai-err-${Date.now()}`,
         role: 'ai',
@@ -237,7 +240,9 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
 
     try {
       const effectivePrompt = context
-        ? `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
+        ? isEn
+          ? `[About ${context.type === 'ORDER' ? 'Order' : 'Service'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
+          : `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
         : prompt.trim();
       const response = await aiService.chat(
         effectivePrompt,
@@ -342,5 +347,28 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
         },
       ],
     });
+  },
+
+  selectConversation: async (conversationId: string) => {
+    const history = await aiService.getConversationHistory(conversationId, 40);
+    const mapped = mapHistoryMessagesToChatMessages(history) as AiChatMessage[];
+    set({
+      conversationId,
+      conversationWasGuest: false,
+      userClearedThread: false,
+      cardOutcomes: {},
+      messages: mapped.length > 0 ? mapped : [INITIAL_AI_MESSAGE],
+    });
+  },
+
+  renameConversation: async (conversationId: string, title: string) => {
+    await aiService.updateConversationMeta(conversationId, { title: title.trim() });
+  },
+
+  deleteConversation: async (conversationId: string) => {
+    await aiService.deleteConversation(conversationId);
+    if (get().conversationId === conversationId) {
+      get().clearHistory();
+    }
   },
 }));

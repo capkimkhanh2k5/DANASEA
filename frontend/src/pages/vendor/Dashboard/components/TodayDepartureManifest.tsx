@@ -14,7 +14,7 @@ import type { OperationSlot } from "./dashboardTypes";
 interface TodayDepartureManifestProps {
   slots: OperationSlot[];
   isLoading: boolean;
-  checkedInTotal: number;
+  checkedInTotal?: number;
   totalBookedToday: number;
   onQuickCheckin: () => void;
 }
@@ -71,7 +71,9 @@ export function TodayDepartureManifest({
             <span>Ca khởi hành hôm nay tại bến</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            Tiến độ toàn bến: Đã check-in {checkedInTotal}/{totalBookedToday} khách đã đặt · {sortedSlots.length} ca
+            Tiến độ hôm nay:{' '}
+            {checkedInTotal !== undefined ? `${checkedInTotal} lượt đơn đã check-in · ` : ''}
+            {totalBookedToday} chỗ đã đặt · {sortedSlots.length} ca
           </p>
         </div>
 
@@ -127,7 +129,7 @@ export function TodayDepartureManifest({
                         {slot.title}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusMeta.classes}`}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${statusMeta.classes}`}
                       >
                         <StatusIcon className="w-3 h-3" aria-hidden="true" />
                         {statusMeta.label}

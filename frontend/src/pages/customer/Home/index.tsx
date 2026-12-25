@@ -7,6 +7,7 @@ import type { ActivityCardData, FlashSaleExperience } from "../../../data/custom
 // Customer Home Subcomponents
 import { FlashSaleSection } from "../../../components/customer/FlashSaleSection";
 import { CategoryExperienceCarousel } from "../../../components/customer/CategoryExperienceCarousel";
+import { RecentlyViewedStrip } from "../../../components/customer/RecentlyViewedStrip";
 import { DanaseaAppShowcase } from "../../../components/customer/DanaseaAppShowcase";
 import { GuestGalleryMarquee } from "../../../components/customer/GuestGalleryMarquee";
 import { CoastalVideoSpotlights } from "../../../components/customer/CoastalVideoSpotlights";
@@ -24,118 +25,13 @@ import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/
 import { isFlashSaleActive } from "../../../utils/flashSaleCountdown";
 import { buildSearchUrl, getDefaultSearchDateIso, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
 
-interface ChatMessage {
-  chatPrompt: string;
-  chatPromptEn?: string;
-  chatReply: string | null;
-  chatReplyEn?: string;
-  chatTourName?: string;
-  chatTourNameEn?: string;
-}
-interface MarineMetric { val: string; desc: string; descEn: string }
-interface BeachInfo extends ChatMessage {
-  temp: MarineMetric;
-  wave: MarineMetric;
-  visibility: MarineMetric;
-  wind: MarineMetric;
-  recommendationTitle: string;
-  recommendationTitleEn: string;
-  recommendationDesc: string;
-  recommendationDescEn: string;
-}
-
-// AI Beach Data for Maritime Concierge
-const AI_BEACH_DATA: Record<string, BeachInfo> = {
-  'Mỹ Khê': {
-    chatPrompt: 'Nhóm mình 4 người muốn chèo SUP sáng mai ở Mỹ Khê, giờ nào biển êm và ánh sáng chụp ảnh đẹp nhất vậy bạn?',
-    chatPromptEn: 'Our group of 4 wants to paddle SUP tomorrow morning at My Khe. What time has the calmest waves and best photoshoot light?',
-    chatReply: 'Chào bạn! Sáng mai tại Mỹ Khê, thủy triều đạt mức đẹp từ 05:15 - 06:45. Sóng chỉ cao 0.3m, mặt nước phẳng như gương và mặt trời ló rạng ngay tầm mắt.',
-    chatReplyEn: 'Hello! Tomorrow at My Khe, optimal tides are 05:15 - 06:45. Swell is only 0.3m, water mirrored calm with morning sun directly on the horizon.',
-    chatTourName: 'SUP Bình Minh Mỹ Khê (Kèm Nhiếp Ảnh)',
-    chatTourNameEn: 'Sunrise SUP My Khe (With Photoshoot)',
-    temp: { val: '28°C', desc: 'Nắng nhẹ, gió biển mát', descEn: 'Mild sun, fresh breeze' },
-    wave: { val: '0.4 m', desc: 'Sóng êm • Lý tưởng cho SUP', descEn: 'Calm swell • Ideal for SUP' },
-    visibility: { val: '8 mét', desc: 'Nước trong ngắm san hô', descEn: 'Clear water visibility' },
-    wind: { val: '12 km/h', desc: 'Hướng Đông Nam đều đặn', descEn: 'Steady SE breeze' },
-    recommendationTitle: 'Rất thích hợp cho Chèo SUP & Lặn biển ngắm san hô',
-    recommendationTitleEn: 'Highly Recommended for Sunrise SUP & Coral Snorkeling',
-    recommendationDesc: 'Biển tĩnh lặng kéo dài đến 10:30 sáng. Hãy trang bị kem chống nắng thân thiện môi trường rạn san hô.',
-    recommendationDescEn: 'Calm water lasts until 10:30 AM. Coral-safe sunscreen recommended.',
-  },
-  'Sơn Trà': {
-    chatPrompt: 'Cho mình xin lịch trình lặn ngắm san hô ở Sơn Trà vào cuối tuần này với?',
-    chatPromptEn: 'Could you recommend an itinerary for scuba diving in Son Tra this weekend?',
-    chatReply: 'Tuyệt vời! Cuối tuần này tại Sơn Trà, nước rất trong với tầm nhìn lên đến 12m. Bạn nên đi tầm 08:30 sáng ở khu vực Bãi Rạng hoặc Mũi Nghê để có trải nghiệm ngắm san hô đẹp nhất nhé.',
-    chatReplyEn: 'Great choice! This weekend at Son Tra, underwater visibility reaches up to 12m. Optimal departure is 08:30 AM at Bai Rang or Mui Nghe.',
-    chatTourName: 'Lặn ngắm san hô Mũi Nghê',
-    chatTourNameEn: 'Mui Nghe Coral Reef Dive',
-    temp: { val: '26°C', desc: 'Mát mẻ, bóng râm từ rừng', descEn: 'Pleasant shade from hills' },
-    wave: { val: '0.2 m', desc: 'Biển cực êm', descEn: 'Ultra calm water' },
-    visibility: { val: '12 mét', desc: 'Tuyệt hảo cho lặn biển', descEn: 'Superb for scuba dive' },
-    wind: { val: '8 km/h', desc: 'Gió rất nhẹ', descEn: 'Gentle breeze' },
-    recommendationTitle: 'Thời điểm vàng để lặn biển và khám phá sinh thái',
-    recommendationTitleEn: 'Prime Window for Coral Diving & Marine Safari',
-    recommendationDesc: 'Hệ sinh thái san hô đang ở trạng thái tốt nhất. Cẩn thận các bãi đá ngầm khi chèo thuyền tiếp cận.',
-    recommendationDescEn: 'Coral ecosystem in top condition. Watch for shallow underwater rocks when approaching.',
-  },
-  'Non Nước': {
-    chatPrompt: 'Mình muốn tìm một hoạt động biển nhẹ nhàng cho gia đình có trẻ nhỏ ở Non Nước.',
-    chatPromptEn: 'Looking for a gentle seaside activity for a family with young kids at Non Nuoc.',
-    chatReply: 'Chào bạn! Bãi Non Nước hiện tại sóng rất êm, bờ cát rộng. Gia đình mình có thể tham gia trải nghiệm dù lượn cano hoặc thuê lều cắm trại ngay trên bãi biển vào buổi chiều tà.',
-    chatReplyEn: 'Non Nuoc beach currently has gentle waves and wide soft sand. Perfect for family seaside relaxation or sunset beach camp.',
-    chatTourName: 'Cắm trại hoàng hôn Non Nước',
-    chatTourNameEn: 'Sunset Beach Camp Non Nuoc',
-    temp: { val: '29°C', desc: 'Nắng ráo, thích hợp tắm biển', descEn: 'Sunny, pleasant for swim' },
-    wave: { val: '0.6 m', desc: 'Sóng vừa phải', descEn: 'Moderate playful waves' },
-    visibility: { val: '6 mét', desc: 'Tầm nhìn khá', descEn: 'Good coastal clarity' },
-    wind: { val: '15 km/h', desc: 'Gió lộng, mát mẻ', descEn: 'Invigorating sea breeze' },
-    recommendationTitle: 'Tuyệt vời cho các hoạt động thể thao nước và gia đình',
-    recommendationTitleEn: 'Perfect for Family Seaside Gatherings & Sunset Watersports',
-    recommendationDesc: 'Bãi biển rộng rãi, an toàn cho trẻ em. Gió lý tưởng để vui chơi và thư giãn cuối ngày.',
-    recommendationDescEn: 'Spacious beach, guarded safe zones. Wonderful afternoon breeze.',
-  }
-};
-
-const CUSTOM_PROMPT_DATA: Record<string, ChatMessage> = {
-  'group': {
-    chatPrompt: 'Nhóm mình 6 người muốn đi biển nửa ngày, có hoạt động nào vui mà gắn kết không AI?',
-    chatPromptEn: 'Our group of 6 wants a half-day marine outing. What activities are fun and bonding?',
-    chatReply: 'Chào bạn! Với nhóm 6 người đi nửa ngày, tuyệt vời nhất là thuê 3 ván SUP lớn tại Mỹ Khê hoặc lặn ống thở ngắm san hô bãi cạn ở Sơn Trà. Hai hoạt động này đều dễ tham gia và cực vui cho nhóm đông.',
-    chatReplyEn: 'For a group of 6, renting 3 tandem SUP boards at My Khe or snorkeling over Son Tra shallow reefs is fantastic and easy for everyone.',
-    chatTourName: 'Combo chèo SUP & Snorkeling Nhóm',
-    chatTourNameEn: 'Group SUP & Snorkeling Combo',
-  },
-  'couple': {
-    chatPrompt: 'Vợ chồng mình muốn tìm trải nghiệm thư giãn, nhẹ nhàng vào buổi chiều tối.',
-    chatPromptEn: 'My partner and I want a romantic, tranquil afternoon sea experience.',
-    chatReply: 'Tuyệt vời! Buổi chiều mát mẻ ở biển Non Nước rất vắng và êm. Mình gợi ý gói thuê lều cắm trại hoàng hôn, kết hợp set BBQ nhẹ trên bãi biển dành riêng cho 2 người.',
-    chatReplyEn: 'Non Nuoc beach in late afternoon is serene. I recommend our Sunset Romantic Camp with fresh seaside mocktails & BBQ for two.',
-    chatTourName: 'Cắm trại hoàng hôn lãng mạn',
-    chatTourNameEn: 'Romantic Sunset Camp',
-  },
-  'weather': {
-    chatPrompt: 'Dự báo ngày mai trời có nắng gắt không? Nên chơi gì cho mát?',
-    chatPromptEn: 'Is it too hot tomorrow? What sea activity is most refreshing?',
-    chatReply: 'Ngày mai Đà Nẵng nắng khá gắt vào buổi trưa. Bạn nên chèo SUP thật sớm lúc 5h30 sáng để đón bình minh, hoặc đợi đến 16h chiều để chơi lướt ván cano trên biển nhé!',
-    chatReplyEn: 'Da Nang will be sunny around noon. Optimal timing is early 05:30 AM sunrise SUP or late 16:00 PM speedboat wakeboarding.',
-    chatTourName: 'Lướt ván cano chiều mát',
-    chatTourNameEn: 'Late Afternoon Speedboat Boarding',
-  }
-};
-
 export function Home() {
   const { language, t } = useLanguageStore();
   const navigate = useNavigate();
 
-  // AI Concierge State
-  const activeAIBeach = 'Mỹ Khê';
-  const [activeCustomPrompt] = useState<string | null>(null);
-  const [chatHistory] = useState<ChatMessage[]>([]);
-  const chatContainerRef = useRef<HTMLDivElement>(null);
-
   // Search Capsule State
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
-  const [selectedRegions, setSelectedRegions] = useState<string[]>(['Mỹ Khê']);
+  const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(() => getDefaultSearchDateIso());
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
   const [selectedTime, setSelectedTime] = useState<string>('');
@@ -156,26 +52,10 @@ export function Home() {
     };
   }, [isMobileSearchOpen]);
 
-  // Live Services from Backend (with intelligent fallback)
+  // Live Services & Active Flash Sales loaded from Backend (Zero Mock Data)
   const [liveServices, setLiveServices] = useState<ServiceSummaryDto[]>([]);
-  useEffect(() => {
-    let isMounted = true;
-    serviceCatalogService
-      .getServices({ size: 30 })
-      .then((res) => {
-        if (isMounted && res.content && res.content.length > 0) {
-          setLiveServices(res.content);
-        }
-      })
-      .catch((err) => {
-        console.warn('[Home] Không thể tải dịch vụ, dùng fallback:', err);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [language]);
-
-  // Active Flash Sales loaded from real API GET /api/flash-sales/active
+  const [liveServicesTotal, setLiveServicesTotal] = useState<number>(0);
+  const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
   const isMountedRef = useRef(true);
   const flashSaleRefreshInFlightRef = useRef(false);
@@ -190,10 +70,11 @@ export function Home() {
   const refreshActiveFlashSales = useCallback(async () => {
     if (flashSaleRefreshInFlightRef.current) return;
     flashSaleRefreshInFlightRef.current = true;
+    setCatalogLoadError(null);
     try {
       const [flashRes, servicesRes] = await Promise.allSettled([
         flashSaleService.getActiveFlashSales(),
-        serviceCatalogService.getServices({ size: 30 }),
+        serviceCatalogService.getServices({ size: 100 }),
       ]);
       if (!isMountedRef.current) return;
       if (flashRes.status === 'fulfilled') {
@@ -201,26 +82,30 @@ export function Home() {
       } else {
         setActiveFlashSales([]);
       }
-      if (
-        servicesRes.status === 'fulfilled' &&
-        servicesRes.value.content &&
-        servicesRes.value.content.length > 0
-      ) {
-        setLiveServices(servicesRes.value.content);
+      if (servicesRes.status === 'fulfilled') {
+        const content = servicesRes.value.content || [];
+        setLiveServices(content);
+        setLiveServicesTotal(servicesRes.value.totalElements ?? servicesRes.value.total ?? content.length);
+      } else {
+        setCatalogLoadError(
+          language === 'en'
+            ? 'Could not load marine experiences. Please try again.'
+            : 'Không thể tải danh sách trải nghiệm biển. Vui lòng thử lại.'
+        );
       }
     } finally {
       flashSaleRefreshInFlightRef.current = false;
     }
-  }, []);
+  }, [language]);
 
   useEffect(() => {
-    refreshActiveFlashSales();
+    void refreshActiveFlashSales();
   }, [refreshActiveFlashSales]);
 
   // Curated Featured Activities exclusively from Live Backend Catalog (Zero Mock Data)
   const featuredActivities: ActivityCardData[] = useMemo(() => {
     return liveServices.slice(0, 8).map((s) => {
-      const durationMin = getServiceDurationMinutes(s.id);
+      const durationMin = getServiceDurationMinutes(s.duration);
       const matchedFs = activeFlashSales.find(
         (fs) => String(fs.serviceId) === String(s.id)
       );
@@ -255,16 +140,20 @@ export function Home() {
         flashSales: flashSalesToResolve,
         vendorPromotions: s.vendorPromotions,
       });
+      const realCategory =
+        'categoryName' in s && typeof s.categoryName === 'string' && s.categoryName.trim()
+          ? s.categoryName.trim()
+          : '';
       return {
         id: s.id,
         slug: s.slug,
         title: s.name,
         titleEn: s.nameEn || s.name,
-        category: 'Trải nghiệm biển',
-        categoryEn: 'Marine Experience',
+        category: realCategory,
+        categoryEn: realCategory,
         location: s.address || 'Đà Nẵng',
-        duration: formatServiceDuration(durationMin, false),
-        durationEn: formatServiceDuration(durationMin, true),
+        duration: durationMin !== null ? formatServiceDuration(durationMin, false) : '',
+        durationEn: durationMin !== null ? formatServiceDuration(durationMin, true) : '',
         price: promo.effectivePrice,
         originalPrice: promo.strikethroughPrice,
         flashSalePercent: promo.flashSalePercent || undefined,
@@ -272,7 +161,7 @@ export function Home() {
         vendorVoucherLabelVi: promo.bestVendorVoucher?.shortLabelVi ?? null,
         vendorVoucherLabelEn: promo.bestVendorVoucher?.shortLabelEn ?? null,
         estimatedAfterVoucherPrice: promo.bestVendorVoucher?.estimatedAfterVoucherPrice ?? null,
-        rating: Number(s.averageRating) || 5.0,
+        rating: Number(s.averageRating) || 0,
         reviewCount: s.reviewCount || 0,
         imageUrl: getCardThumbnailUrl(s.primaryImageUrl || FALLBACK_CARD_IMAGE),
         videoUrl: s.videoUrl || undefined,
@@ -283,43 +172,39 @@ export function Home() {
   const flashSaleList: FlashSaleExperience[] = useMemo(() => {
     return activeFlashSales.map((fs) => {
       const matchedSvc = liveServices.find((s) => s.id === fs.serviceId);
-      const rating = matchedSvc ? Number(matchedSvc.averageRating) || 5.0 : 5.0;
+      const rating = matchedSvc ? Number(matchedSvc.averageRating) || 0 : 0;
       const reviewCount = matchedSvc ? (matchedSvc.reviewCount ?? 0) : 0;
-      const durationMin = matchedSvc ? getServiceDurationMinutes(matchedSvc.id) : 15;
+      const durationMin = matchedSvc ? getServiceDurationMinutes(matchedSvc.duration) : null;
       const location = matchedSvc?.address || fs.location || 'Đà Nẵng';
+
+      const matchedCategory =
+        matchedSvc && 'categoryName' in matchedSvc && typeof matchedSvc.categoryName === 'string' && matchedSvc.categoryName.trim()
+          ? matchedSvc.categoryName.trim()
+          : '';
 
       return {
         id: fs.serviceId || fs.id,
         title: fs.serviceName,
         titleEn: (matchedSvc && matchedSvc.nameEn) ? matchedSvc.nameEn : fs.serviceName,
-        category: 'Ưu đãi biển',
-        categoryEn: 'Marine Special',
+        category: matchedCategory,
+        categoryEn: matchedCategory,
         location,
         locationEn: location,
-        duration: formatServiceDuration(durationMin, false),
-        durationEn: formatServiceDuration(durationMin, true),
+        duration: durationMin !== null ? formatServiceDuration(durationMin, false) : '',
+        durationEn: durationMin !== null ? formatServiceDuration(durationMin, true) : '',
         originalPrice: fs.originalPrice,
         salePrice: fs.salePrice,
         discountPercent: fs.discountPercentage,
         rating,
         reviewCount,
         slotsLeft: Math.max(0, fs.stockAllocated - fs.stockSold),
-        totalSlots: fs.stockAllocated || 10,
+        totalSlots: fs.stockAllocated ?? 0,
         imageUrl: getCardThumbnailUrl(fs.imageUrl || matchedSvc?.primaryImageUrl || FALLBACK_CARD_IMAGE),
         videoUrl: matchedSvc?.videoUrl || undefined,
         endTime: fs.endTime,
       };
     });
   }, [activeFlashSales, liveServices]);
-
-  const baseMessage = activeCustomPrompt ? CUSTOM_PROMPT_DATA[activeCustomPrompt] : AI_BEACH_DATA[activeAIBeach];
-  const displayMessages = useMemo(() => [baseMessage, ...chatHistory], [baseMessage, chatHistory]);
-
-  useEffect(() => {
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-    }
-  }, [displayMessages]);
 
   // Click outside and Escape key to close search dropdown
   useEffect(() => {
@@ -373,7 +258,7 @@ export function Home() {
       tagEn: 'Central • Watersports',
       desc: 'Lướt ván SUP, dù lượn, cano sôi động',
       descEn: 'SUP paddleboard, parasailing, speedboats',
-      img: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=160&auto=format&fit=crop&q=80',
+      img: '/images/scenes/mykhe-danang-1.webp',
     },
     {
       name: 'Sơn Trà',
@@ -382,7 +267,7 @@ export function Home() {
       tagEn: 'Peninsula • Coral reef',
       desc: 'Lặn ngắm rạn san hô hoang sơ pha lê',
       descEn: 'Crystal waters, vibrant coral reefs',
-      img: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=160&auto=format&fit=crop&q=80',
+      img: '/images/scenes/coral-dive.webp',
     },
     {
       name: 'Bãi Rạng',
@@ -391,7 +276,7 @@ export function Home() {
       tagEn: 'Calm cove • Kayak',
       desc: 'Vịnh đá ngầm, nước biển trong vắt',
       descEn: 'Rocky lagoons, tranquil sea breeze',
-      img: 'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?w=160&auto=format&fit=crop&q=80',
+      img: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.webp',
     },
     {
       name: 'Non Nước',
@@ -400,7 +285,7 @@ export function Home() {
       tagEn: 'Family • Sunset camping',
       desc: 'Bãi cát thoai thoải, cắm trại chiều tà',
       descEn: 'Soft white sand, sunset beach camp',
-      img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=160&auto=format&fit=crop&q=80',
+      img: '/images/scenes/austin-neill-uHD0uyp79Dg-unsplash.webp',
     },
   ];
 
@@ -637,7 +522,7 @@ export function Home() {
                     </div>
 
                     <div className="grid grid-cols-7 gap-1 text-center mb-1">
-                      {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((day) => (
+                      {(language === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']).map((day) => (
                         <span key={day} className="text-[10px] font-bold text-slate-400 uppercase py-1">
                           {day}
                         </span>
@@ -1055,7 +940,7 @@ export function Home() {
                       </div>
 
                       <div className="grid grid-cols-7 gap-1 text-center mb-1">
-                        {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+                        {(language === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']).map((d) => (
                           <span key={d} className="text-[10px] font-bold text-slate-400 uppercase py-1">
                             {d}
                           </span>
@@ -1185,7 +1070,7 @@ export function Home() {
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedRegions(['Mỹ Khê']);
+                      setSelectedRegions([]);
                       setSelectedDate(getDefaultSearchDateIso());
                       setSelectedTime('');
                       setGuests(2);
@@ -1221,6 +1106,19 @@ export function Home() {
       <div className="relative z-20 bg-white border-t border-slate-200/80 pt-10 pb-20 text-slate-900">
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-14 sm:space-y-16">
           
+          {catalogLoadError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-900">
+              <span>{catalogLoadError}</span>
+              <button
+                type="button"
+                onClick={() => void refreshActiveFlashSales()}
+                className="px-3.5 h-8 rounded-lg bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                {language === 'en' ? 'Retry' : 'Thử lại'}
+              </button>
+            </div>
+          )}
+
           {/* 1. Flash Sale Section (Ưu đãi giờ vàng giới hạn) */}
           <FlashSaleSection experiences={flashSaleList} onExpired={refreshActiveFlashSales} />
 
@@ -1236,6 +1134,9 @@ export function Home() {
             experiences={featuredActivities}
             onFlashSaleExpired={refreshActiveFlashSales}
           />
+
+          {/* Recently Viewed Strip (from live BE /api/recently-viewed) */}
+          <RecentlyViewedStrip />
 
 
 
@@ -1325,9 +1226,13 @@ export function Home() {
                   {language === 'en' ? 'Ready to Explore Da Nang Waters?' : 'Sẵn sàng trải nghiệm biển Đà Nẵng ngay hôm nay?'}
                 </h3>
                 <p className="text-sm sm:text-base text-slate-200 max-w-xl font-normal drop-shadow-sm leading-relaxed">
-                  {language === 'en'
-                    ? 'Explore 20+ certified water sports and marine expeditions tailored for you.'
-                    : 'Hơn 20+ trải nghiệm thể thao biển chuẩn quốc tế với đầy đủ bảo hiểm và thiết bị chuyên nghiệp.'}
+                  {liveServicesTotal > 0
+                    ? language === 'en'
+                      ? `Browse ${liveServicesTotal} active marine experiences from verified operators in Da Nang.`
+                      : `Khám phá ${liveServicesTotal} trải nghiệm thể thao biển đang mở bán từ các đơn vị đã xác minh tại Đà Nẵng.`
+                    : language === 'en'
+                      ? 'Browse active marine experiences from verified operators in Da Nang.'
+                      : 'Khám phá các trải nghiệm thể thao biển đang mở bán từ các đơn vị đã xác minh tại Đà Nẵng.'}
                 </p>
               </div>
 

@@ -1,16 +1,11 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { 
-  Minus, 
   X, 
   Send, 
   ArrowLeft, 
   Loader2, 
   Store, 
   Search, 
-  Phone, 
-  Video, 
-  Image as ImageIcon, 
-  Smile, 
   ThumbsUp, 
   CheckCheck,
   ShoppingBag,
@@ -18,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { toast } from '../../store/useToastStore';
 import { CustomerContextPinButton, type CustomerPinnedContext } from './CustomerContextPinButton';
 import { AttachedContextCard } from './AttachedContextCard';
 import { parseMessageAttachment } from '../../utils/messageAttachment';
@@ -35,11 +31,16 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [vendorNames, setVendorNames] = useState<Record<string, string>>({});
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -48,13 +49,14 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     if (!isAuthenticated) return;
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await communicationService.getConversations(0, 50);
       const items = res.content || [];
       setConversations(items);
 
-      // Fetch vendor names in parallel
+      // Fetch vendor names independently so 1 failing vendor never breaks the whole list
       const namesMap: Record<string, string> = {};
-      await Promise.all(
+      await Promise.allSettled(
         items.map(async (c) => {
           if (!namesMap[c.vendorId]) {
             const info = await communicationService.getVendorInfo(c.vendorId);
@@ -64,11 +66,11 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
       );
       setVendorNames((prev) => ({ ...prev, ...namesMap }));
     } catch {
-      // Silent error handler
+      setLoadError(isEn ? 'Could not load conversations.' : 'Không thể tải danh sách hội thoại.');
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isEn]);
 
   useEffect(() => {
     if (isOpen) {
@@ -77,26 +79,40 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   }, [isOpen, loadConversations]);
 
   // Load messages for active conversation
-  const loadMessages = useCallback(async (convId: string) => {
+  const loadMessages = useCallback(async (convId: string, notifyRead = false) => {
     try {
       const msgs = await communicationService.getMessages(convId);
+      if (activeConvIdRef.current !== convId) return;
       setMessages(msgs);
+      if (notifyRead) {
+        window.dispatchEvent(new CustomEvent('danasea:messages-read'));
+      }
     } catch {
       // Silent error handler
     }
   }, []);
 
-  // Polling for new messages while chat is open
+  // Polling for new messages while chat is open and tab is visible
   useEffect(() => {
     if (!activeConvId || !isOpen) return;
 
-    loadMessages(activeConvId);
+    void loadMessages(activeConvId, true);
 
-    const interval = setInterval(() => {
-      loadMessages(activeConvId);
-    }, 3500);
+    const pollIfVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void loadMessages(activeConvId, false);
+    };
 
-    return () => clearInterval(interval);
+    const interval = setInterval(pollIfVisible, 3500);
+    const handleVisibility = () => {
+      if (!document.hidden) void loadMessages(activeConvId, false);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [activeConvId, isOpen, loadMessages]);
 
   // Auto-scroll on new messages
@@ -115,7 +131,6 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
   const handleSelectConversation = (id: string) => {
     setActiveConvId(id);
-    loadMessages(id);
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
     );
@@ -140,6 +155,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
       );
     } catch {
       setInputMessage(textToSend);
+      toast.error(isEn ? 'Could not send message. Please try again.' : 'Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setSending(false);
     }
@@ -176,7 +192,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   return (
     <div
       role="dialog"
-      aria-label="Cửa sổ Tin nhắn Messenger Danasea"
+      aria-label={isEn ? 'DANASEA Messages window' : 'Cửa sổ Tin nhắn DANASEA'}
       className="fixed bottom-22 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto sm:w-[380px] h-[520px] max-h-[calc(100vh-96px)] bg-white rounded-2xl border border-slate-200/90 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.18)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 select-none font-sans"
     >
       {/* ==================== MESSENGER HEADER ==================== */}
@@ -205,33 +221,6 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
         {/* Header Action Buttons */}
         <div className="flex items-center gap-1 shrink-0 ml-2">
-          {activeConvId && (
-            <>
-              <button
-                type="button"
-                className="w-7 h-7 rounded-lg text-sky-600 hover:bg-sky-50 flex items-center justify-center transition-colors cursor-pointer"
-                title={isEn ? "Voice call" : "Gọi thoại"}
-              >
-                <Phone className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                className="w-7 h-7 rounded-lg text-sky-600 hover:bg-sky-50 flex items-center justify-center transition-colors cursor-pointer"
-                title={isEn ? "Video call" : "Gọi video"}
-              >
-                <Video className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            title={isEn ? "Minimize" : "Thu nhỏ"}
-            aria-label={isEn ? "Minimize" : "Thu nhỏ"}
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <Minus className="w-4 h-4" />
-          </button>
           <button
             type="button"
             onClick={onClose}
@@ -272,7 +261,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
                 type="text"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder={isEn ? 'Search conversations...' : 'Tìm kiếm trên Messenger...'}
+                placeholder={isEn ? 'Search conversations...' : 'Tìm kiếm hội thoại...'}
                 className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[#f0f2f5] text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#0084ff] transition-all"
               />
             </div>
@@ -291,6 +280,17 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
                     </div>
                   </div>
                 ))}
+              </div>
+            ) : loadError ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center min-h-[300px] gap-3">
+                <p className="text-xs font-semibold text-rose-700">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadConversations()}
+                  className="px-3.5 h-8 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {isEn ? 'Retry' : 'Thử lại'}
+                </button>
               </div>
             ) : filteredConversations.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[300px]">
@@ -495,21 +495,6 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
               onPin={setPinnedContext}
               language={isEn ? 'en' : 'vi'}
             />
-            {/* Action Icons (Image & Emoji) */}
-            <button
-              type="button"
-              className="p-1.5 text-sky-600 hover:bg-blue-50 rounded-full transition-colors cursor-pointer shrink-0"
-              title={isEn ? "Attach photo / voucher" : "Đính kèm ảnh / vé"}
-            >
-              <ImageIcon className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              className="p-1.5 text-sky-600 hover:bg-blue-50 rounded-full transition-colors cursor-pointer shrink-0"
-              title={isEn ? "Emoji" : "Biểu cảm"}
-            >
-              <Smile className="w-4 h-4" />
-            </button>
 
             {/* Pill-shaped Input Field */}
             <input

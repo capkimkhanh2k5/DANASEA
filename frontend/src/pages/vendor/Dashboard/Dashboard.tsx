@@ -9,6 +9,7 @@ import type {
 import { vendorOrderService } from "../../../services/vendorOrderService";
 import type { PromotionResponse } from "../../../services/vendorPromotionService";
 import { toast } from "../../../store/useToastStore";
+import { extractErrorMessage } from "../../../utils/errorHandler";
 import { formatVietnamIsoDate } from "../../../utils/analyticsDateRange";
 import {
   bucketHourlyCapacity,
@@ -40,6 +41,7 @@ export function Dashboard() {
   const [dateRange, setDateRange] = useState<VendorDashboardDateRange>("TODAY");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [failedSections, setFailedSections] = useState<string[]>([]);
 
   const [metrics, setMetrics] = useState<VendorDashboardResponse | null>(null);
   const [prevMetrics, setPrevMetrics] = useState<VendorDashboardResponse | null>(null);
@@ -89,8 +91,10 @@ export function Dashboard() {
         setPromotionStats(payload.promotionStats);
         setDisputeStats(payload.disputeStats);
         setLoadError(payload.loadError);
+        setFailedSections(payload.failedSections);
       } catch {
         setLoadError("Không thể tải dữ liệu tổng quan vận hành. Vui lòng thử lại.");
+        setFailedSections([]);
       } finally {
         setIsLoading(false);
       }
@@ -106,28 +110,6 @@ export function Dashboard() {
     e.preventDefault();
     if (!qrInput.trim()) {
       toast.warning("Vui lòng nhập mã vé QR hoặc mã đơn.");
-      return;
-    }
-
-    if (qrInput.trim().toUpperCase() === "FIFO-DEMO" || qrInput.trim().toUpperCase() === "TEST-FIFO") {
-      setCheckinResult({
-        success: true,
-        message: "Soát vé thành công! Khách đã đủ điều kiện lên tàu.",
-        details: {
-          subOrderId: "SUB-89412-01",
-          serviceId: "service-demo-01",
-          verifiedAt: new Date().toISOString(),
-          earlyDispatchSuggestion: {
-            available: true,
-            suggestedSlotId: "demo-slot-early-0830",
-            startTime: "08:30:00",
-            endTime: "10:00:00",
-            availableCapacity: 4,
-            date: todayStr,
-          },
-        },
-      });
-      setQrInput("");
       return;
     }
 
@@ -149,7 +131,7 @@ export function Dashboard() {
       setQrInput("");
       void loadDashboardData(dateRange);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Mã vé không hợp lệ, đã sử dụng hoặc quá hạn.";
+      const msg = extractErrorMessage(err, "Mã vé không hợp lệ, đã sử dụng hoặc quá hạn.");
       setCheckinResult({ success: false, message: msg });
       toast.error(msg);
     } finally {
@@ -188,14 +170,15 @@ export function Dashboard() {
     const totalBooked = breakdown?.summary.totalBookedSeats ?? (dateRange === "TODAY" ? slots.reduce((s, x) => s + x.booked, 0) : 0);
     const totalCapacity = breakdown?.summary.totalCapacity ?? (dateRange === "TODAY" ? slots.reduce((s, x) => s + x.capacity, 0) : 0);
     const checkedIn = breakdown?.summary.checkedInCount ?? 0;
+    const paidOrActiveOrders = breakdown?.summary.paidOrderCount ?? metrics?.newOrders ?? 0;
     return {
       title,
       totalBooked,
       totalCapacity,
       occupancyRate: clampOccupancyRate(totalBooked, totalCapacity),
       checkedIn,
-      pending: Math.max(0, totalBooked - checkedIn),
-      orderCount: metrics?.newOrders ?? breakdown?.summary.paidOrderCount ?? 0,
+      pending: Math.max(0, paidOrActiveOrders - checkedIn),
+      orderCount: paidOrActiveOrders,
     };
   }, [dateRange, breakdown, slots, metrics]);
 
@@ -253,13 +236,18 @@ export function Dashboard() {
     [dateRange, revenueItems, bookingItems],
   );
 
-  const revenueTrendData = useMemo(
-    () =>
-      dateRange === "TODAY"
-        ? hourlyCapacityData.map((h) => ({ label: h.slotTime, date: todayStr, amount: h.revenue, net: Math.round(h.revenue * 0.9) }))
-        : continuousTrend.map((pt) => ({ label: pt.label, date: pt.date, amount: pt.revenue, net: pt.net })),
-    [dateRange, hourlyCapacityData, continuousTrend, todayStr],
-  );
+  const revenueTrendData = useMemo(() => {
+    if (dateRange !== "TODAY") {
+      return continuousTrend.map((pt) => ({ label: pt.label, date: pt.date, amount: pt.revenue, net: pt.net }));
+    }
+    const netRatio = financialSummary.gross > 0 ? financialSummary.net / financialSummary.gross : 1;
+    return hourlyCapacityData.map((h) => ({
+      label: h.slotTime,
+      date: todayStr,
+      amount: h.revenue,
+      net: Math.round(h.revenue * netRatio),
+    }));
+  }, [dateRange, hourlyCapacityData, continuousTrend, todayStr, financialSummary.gross, financialSummary.net]);
 
   const volumeTrendData = useMemo(
     () =>
@@ -293,6 +281,15 @@ export function Dashboard() {
         </div>
       )}
 
+      {!loadError && failedSections.length > 0 && (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-900">
+          <span>Không tải được dữ liệu: {failedSections.join(", ")}.</span>
+          <button type="button" onClick={() => void loadDashboardData(dateRange)} className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer shrink-0">
+            Thử lại
+          </button>
+        </div>
+      )}
+
       <VendorOverviewDeck
         dateRange={dateRange}
         onChangeDateRange={setDateRange}
@@ -310,7 +307,7 @@ export function Dashboard() {
       <TodayDepartureManifest
         slots={slots}
         isLoading={isLoading}
-        checkedInTotal={customerMetrics.checkedIn}
+        checkedInTotal={dateRange === "TODAY" ? customerMetrics.checkedIn : undefined}
         totalBookedToday={slots.reduce((sum, s) => sum + s.booked, 0)}
         onQuickCheckin={openCheckinModal}
       />
@@ -325,6 +322,7 @@ export function Dashboard() {
         totalChartRevenue={totalChartRevenue}
         totalBooked={customerMetrics.totalBooked}
         totalOrders={customerMetrics.orderCount}
+        isHourlyMode={dateRange === "TODAY"}
       />
 
       <DisputesAndPromotionsCards

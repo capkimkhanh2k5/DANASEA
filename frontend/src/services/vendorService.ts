@@ -155,8 +155,10 @@ export const vendorService = {
   },
 
   // 4. SAFETY DOCUMENTS (V06 Tab 4)
-  async getSafetyDocuments(serviceId: string): Promise<SafetyDocumentDto[]> {
-    const res = await apiClient.get<SafetyDocumentDto[]>(`/vendor/services/${serviceId}/safety-documents`);
+  async getSafetyDocuments(serviceId: string, includeInactive?: boolean): Promise<SafetyDocumentDto[]> {
+    const res = await apiClient.get<SafetyDocumentDto[]>(`/vendor/services/${serviceId}/safety-documents`, {
+      params: includeInactive !== undefined ? { includeInactive } : undefined,
+    });
     return res.data || [];
   },
 
@@ -189,8 +191,9 @@ export const vendorService = {
     return res.data;
   },
 
-  async deleteSafetyDocument(serviceId: string, documentId: string): Promise<void> {
-    await apiClient.delete(`/vendor/services/${serviceId}/safety-documents/${documentId}`);
+  async deleteSafetyDocument(serviceId: string, documentId: string): Promise<SafetyDocumentDto> {
+    const res = await apiClient.delete<SafetyDocumentDto>(`/vendor/services/${serviceId}/safety-documents/${documentId}`);
+    return res.data;
   },
 
   // 5. SERVICE SLOTS / SCHEDULE (V08, V09)
@@ -239,8 +242,8 @@ export const vendorService = {
   async addOperatingScheduleException(
     serviceId: string,
     data: { dateFrom: string; dateTo: string; startTime?: string; reason: string }
-  ): Promise<OperatingScheduleExceptionDto> {
-    const res = await apiClient.post<OperatingScheduleExceptionDto>(
+  ): Promise<OperatingScheduleExceptionUpdateDto> {
+    const res = await apiClient.post<OperatingScheduleExceptionUpdateDto>(
       `/vendor/services/${serviceId}/operating-schedule/exceptions`,
       data
     );
@@ -283,6 +286,11 @@ export interface OperatingScheduleExceptionDto {
   reason: string;
 }
 
+export interface OperatingScheduleExceptionUpdateDto {
+  exception: OperatingScheduleExceptionDto;
+  closedSlots: number;
+}
+
 export interface SlotDepartureCancellationDto {
   slotId: string;
   reason: string;
@@ -293,7 +301,7 @@ export interface SlotDepartureCancellationStatusDto {
   cancellation: SlotDepartureCancellationDto;
   existingRefundsToReview: Array<{
     subOrderId: string;
-    refundAmount: number;
+    refundId: string;
     status: string;
   }>;
 }

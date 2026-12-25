@@ -3,6 +3,7 @@ import { clearPaymentIntentKey, getPaymentIntentKey } from '../utils/checkoutPay
 import type {
   CreatePaymentIntentRequest,
   PaymentIntentResponse,
+  PaymentWindowResponse,
   OrderPaymentStatusResponse,
   PaymentProviderType,
   PaymentResponse,
@@ -17,15 +18,15 @@ export const paymentProviderNames: Record<PaymentProviderType, string> = {
   SEPAY: 'SePay',
 };
 
-async function requestPaymentIntent(
+async function requestPaymentIntent<T extends PaymentIntentResponse | PaymentWindowResponse = PaymentIntentResponse>(
   orderId: string,
   request: CreatePaymentIntentRequest,
   action: 'create-intent' | 'switch-provider'
-): Promise<PaymentIntentResponse> {
+): Promise<T> {
   const { provider } = request;
   const key = getPaymentIntentKey(orderId, provider);
   try {
-    const response = await apiClient.post<PaymentIntentResponse>(
+    const response = await apiClient.post<T>(
       `/payments/${orderId}/${action}`,
       request,
       { headers: { 'Idempotency-Key': key } }
@@ -62,13 +63,15 @@ export const paymentService = {
     orderId: string,
     request: CreatePaymentIntentRequest,
     status: OrderPaymentStatusResponse
-  ): Promise<PaymentIntentResponse> {
+  ): Promise<PaymentIntentResponse | PaymentWindowResponse> {
     if (status.isExpired) throw new Error('Đơn hàng đã hết hạn thanh toán. Vui lòng đặt lại.');
     if (status.orderStatus !== 'PENDING_PAYMENT' || status.paymentStatus !== 'UNPAID') {
       throw new Error('Đơn hàng đã được xử lý. Vui lòng kiểm tra trạng thái đơn.');
     }
     const switching = status.activeProvider && status.activeProvider !== request.provider;
-    return requestPaymentIntent(orderId, request, switching ? 'switch-provider' : 'create-intent');
+    return switching
+      ? requestPaymentIntent<PaymentWindowResponse>(orderId, request, 'switch-provider')
+      : requestPaymentIntent<PaymentIntentResponse>(orderId, request, 'create-intent');
   },
 
   async getPaymentDetail(paymentId: string, signal?: AbortSignal): Promise<PaymentResponse> {

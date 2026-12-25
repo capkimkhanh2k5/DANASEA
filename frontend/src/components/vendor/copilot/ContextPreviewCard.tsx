@@ -7,51 +7,6 @@ interface ContextPreviewCardProps {
   className?: string;
 }
 
-// Authoritative local database map to hydrate full details if context was restored from history without meta
-const AUTHORITATIVE_SERVICE_MAP: Record<string, {
-  name: string;
-  price: string;
-  duration: string;
-  location: string;
-  status: string;
-}> = {
-  '4190046d-112a-5b93-beb2-bcc8b1cd16d4': {
-    name: 'Dù bay trên biển – Kajin Vina',
-    price: '650,000 đ',
-    duration: '15 phút / lượt bay',
-    location: 'Khu vực biển Đà Nẵng',
-    status: 'Đang mở bán',
-  },
-  'fd6fced2-812e-56ce-817f-80bb3d0841e9': {
-    name: 'Phao chuối – Kajin Vina',
-    price: '1,000,000 đ',
-    duration: '12 phút / lượt',
-    location: 'Khu vực biển Đà Nẵng',
-    status: 'Đang mở bán',
-  },
-  '2cdfabcf-13a2-550a-8f9e-283aad7053c9': {
-    name: 'Mô tô nước – Kajin Vina',
-    price: '650,000 đ',
-    duration: '15 phút / lượt',
-    location: 'Bãi biển Mỹ Khê, Đà Nẵng',
-    status: 'Đang mở bán',
-  },
-  '088d874c-a61e-5b58-a7a9-497f32a56901': {
-    name: 'Mô tô nước – Danabeach',
-    price: '650,000 đ',
-    duration: '15 phút / lượt',
-    location: '51 Võ Nguyên Giáp, Đà Nẵng',
-    status: 'Đang mở bán',
-  },
-  '3758c297-54ff-5887-89bd-62220227570b': {
-    name: 'Dù bay trên biển – Danabeach',
-    price: '650,000 đ',
-    duration: '15 phút / lượt',
-    location: '51 Võ Nguyên Giáp, Đà Nẵng',
-    status: 'Đang mở bán',
-  },
-};
-
 const CONTEXT_TYPE_LABELS: Record<string, string> = {
   SERVICE: 'Dịch vụ',
   ORDER: 'Đơn hàng',
@@ -79,11 +34,9 @@ const CONTEXT_CODE_PREFIX: Record<string, string> = {
 };
 
 export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context, className = '' }) => {
-  // Extract or hydrate real business data
-  const cachedDbInfo = context.type === 'SERVICE' ? AUTHORITATIVE_SERVICE_MAP[context.id] : undefined;
-  const title = (context.meta?.title as string) || cachedDbInfo?.name || context.label;
+  const title = (context.meta?.title as string) || context.label;
   const subtitle = (context.meta?.subtitle as string) || undefined;
-  const badge = (context.meta?.badge as string) || cachedDbInfo?.status || 'Hoàn thành';
+  const badge = (context.meta?.badge as string) || 'Đã ghim';
   const typeLabel = (context.meta?.categoryLabel as string) || CONTEXT_TYPE_LABELS[context.type] || 'Đối tượng';
   const codePrefix = CONTEXT_CODE_PREFIX[context.type] || 'SRV';
 
@@ -91,13 +44,6 @@ export const ContextPreviewCard: React.FC<ContextPreviewCardProps> = ({ context,
   let specs: Array<{ label: string; value: string }> = [];
   if (context.meta?.detailSpecs && Array.isArray(context.meta.detailSpecs) && context.meta.detailSpecs.length > 0) {
     specs = context.meta.detailSpecs as Array<{ label: string; value: string }>;
-  } else if (cachedDbInfo) {
-    specs = [
-      { label: 'Giá vé niêm yết', value: cachedDbInfo.price },
-      { label: 'Thời lượng vận hành', value: cachedDbInfo.duration },
-      { label: 'Địa điểm xuất bến', value: cachedDbInfo.location },
-      { label: 'Trạng thái phát hành', value: cachedDbInfo.status },
-    ];
   } else if (subtitle) {
     specs = [
       { label: 'Thông tin', value: subtitle },

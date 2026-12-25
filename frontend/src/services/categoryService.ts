@@ -33,7 +33,7 @@ export const categoryService = {
     } catch (err) {
       console.groupEnd();
       console.error('[categoryService] Lỗi khi nạp danh mục:', err);
-      return cached?.data || [];
+      throw err;
     }
   },
 };

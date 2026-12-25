@@ -8,12 +8,9 @@ export type DisputeReason =
 export type DisputeStatus =
   | 'OPEN'
   | 'UNDER_REVIEW'
-  | 'IN_PROGRESS'
-  | 'RESOLVED'
   | 'RESOLVED_REFUND'
   | 'RESOLVED_REJECTED'
-  | 'RESOLVED_PARTIAL'
-  | 'CLOSED';
+  | 'RESOLVED_PARTIAL';
 
 export interface CreateDisputeRequest {
   subOrderId: string;
@@ -29,6 +26,7 @@ export interface SubmitVendorResponseRequest {
 
 export interface DisputeResponse {
   id: string;
+  disputeCode?: string;
   orderId: string;
   subOrderId: string;
   customerId: string;
@@ -39,6 +37,7 @@ export interface DisputeResponse {
   refundPercentage?: number;
   adminNote?: string;
   resolvedBy?: string;
+  resolvedByName?: string | null;
   resolvedAt?: string;
   createdAt: string;
   updatedAt?: string;

@@ -510,7 +510,7 @@ export function buildCashflowAllocationModel(
   const settlementSegments: CashflowAllocationSegment[] = [
     {
       key: "available",
-      label: "Khả dụng rút ngay",
+      label: "Khả dụng rút ngay (toàn ví)",
       amount: available,
       signedAmount: available,
       pct: roundPct(available, statusTotal),
@@ -519,7 +519,7 @@ export function buildCashflowAllocationModel(
     },
     {
       key: "pendingSettlement",
-      label: "Chờ đối soát định kỳ",
+      label: "Chờ đối soát (kỳ chọn)",
       amount: pendingSettlement,
       signedAmount: pendingSettlement,
       pct: roundPct(pendingSettlement, statusTotal),

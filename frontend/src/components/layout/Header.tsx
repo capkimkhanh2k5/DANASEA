@@ -228,7 +228,7 @@ export function Header() {
 
   const handleSelectLanguage = (nextLang: 'vi' | 'en') => {
     setLanguage(nextLang);
-    if (isAuthenticated && accessToken && !accessToken.startsWith('mock_jwt_token_')) {
+    if (isAuthenticated && accessToken) {
       updateUser({ locale: nextLang });
       void authService.updateProfile({ locale: nextLang }).catch(() => {
         // Non-fatal: local UI language still switches immediately
@@ -238,7 +238,10 @@ export function Header() {
 
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [notifList, setNotifList] = useState<NotificationResponse[]>([]);
+  const [notifPage, setNotifPage] = useState(0);
+  const [notifHasMore, setNotifHasMore] = useState(false);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [loadingMoreNotifs, setLoadingMoreNotifs] = useState(false);
 
   // Unified Account Menu & Slide-down Pop-up State
   const [showAccountMenu, setShowAccountMenu] = useState(false);
@@ -277,28 +280,55 @@ export function Header() {
   const handleOpenNotifications = async () => {
     setAccountMenuView('notifications');
     setLoadingNotifs(true);
+    setNotifPage(0);
     try {
       const res = await notificationService.getMyNotifications(0, 10);
       if (res && res.content) {
         setNotifList(res.content);
+        setNotifHasMore((res.number ?? 0) + 1 < (res.totalPages ?? 1));
       } else {
         setNotifList([]);
+        setNotifHasMore(false);
       }
     } catch (err) {
       console.warn('Lỗi nạp thông báo:', err);
+      setNotifHasMore(false);
     } finally {
       setLoadingNotifs(false);
+    }
+  };
+
+  const handleLoadMoreNotifications = async () => {
+    if (loadingMoreNotifs || !notifHasMore) return;
+    const nextPage = notifPage + 1;
+    setLoadingMoreNotifs(true);
+    try {
+      const res = await notificationService.getMyNotifications(nextPage, 10);
+      if (res && res.content) {
+        setNotifList((prev) => {
+          const seen = new Set(prev.map((n) => n.id));
+          return [...prev, ...res.content.filter((n) => !seen.has(n.id))];
+        });
+        setNotifPage(nextPage);
+        setNotifHasMore((res.number ?? nextPage) + 1 < (res.totalPages ?? 1));
+      } else {
+        setNotifHasMore(false);
+      }
+    } catch (err) {
+      console.warn('Lỗi tải thêm thông báo:', err);
+    } finally {
+      setLoadingMoreNotifs(false);
     }
   };
 
   const handleMarkAllRead = async () => {
     try {
       await notificationService.markAllAsRead();
-    } catch {
-      // ignore
+      setUnreadNotifs(0);
+      setNotifList((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch (err) {
+      console.warn('Lỗi đánh dấu tất cả thông báo đã đọc:', err);
     }
-    setUnreadNotifs(0);
-    setNotifList((prev) => prev.map((n) => ({ ...n, isRead: true })));
   };
 
   const handleNotificationClick = async (notif: NotificationResponse) => {
@@ -307,13 +337,13 @@ export function Header() {
     if (!notif.isRead) {
       try {
         await notificationService.markAsRead(notif.id);
-      } catch {
-        // ignore
+        setNotifList((prev) =>
+          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
+        );
+        setUnreadNotifs((prev) => Math.max(0, prev - 1));
+      } catch (err) {
+        console.warn('Lỗi đánh dấu thông báo đã đọc:', err);
       }
-      setNotifList((prev) =>
-        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-      );
-      setUnreadNotifs((prev) => Math.max(0, prev - 1));
     }
   };
 
@@ -529,7 +559,7 @@ export function Header() {
 
           {/* Slide-Down Pop-up Menu (Ultra-compact, content-fitted geometry) */}
           {showAccountMenu && (
-            <div className={`absolute right-0 top-full mt-2 ${accountMenuView === 'notifications' ? 'w-80' : 'w-[208px]'} bg-white rounded-xl shadow-xl border border-slate-200/90 z-50 overflow-hidden text-left animate-in fade-in slide-in-from-top-1.5 duration-150 text-slate-900`}>
+            <div className={`absolute right-0 top-full mt-2 ${accountMenuView === 'notifications' || accountMenuView === 'detail' ? 'w-80' : 'w-[228px]'} bg-white rounded-xl shadow-xl border border-slate-200/90 z-50 overflow-hidden text-left animate-in fade-in slide-in-from-top-1.5 duration-150 text-slate-900`}>
               {accountMenuView === 'menu' ? (
                 <div className="divide-y divide-slate-100">
                   {/* User Profile Header or Guest Greeting */}
@@ -615,6 +645,34 @@ export function Header() {
 
                   {/* Core Navigation Items (Compact 34px-36px Rows) */}
                   <div className="p-1 space-y-0.5">
+                    {/* Mobile / Tablet primary navigation links (hidden on desktop where top nav is shown) */}
+                    <div className="lg:hidden pb-1 mb-1 border-b border-slate-100 space-y-0.5">
+                      <Link
+                        to="/"
+                        onClick={() => setShowAccountMenu(false)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900"
+                      >
+                        <span className="text-xs font-medium">{language === 'en' ? 'Home' : 'Trang chủ'}</span>
+                        <ChevronRight className="w-3 h-3 text-slate-300" />
+                      </Link>
+                      <Link
+                        to="/explore"
+                        onClick={() => setShowAccountMenu(false)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900"
+                      >
+                        <span className="text-xs font-medium">{language === 'en' ? 'Explore' : 'Khám phá'}</span>
+                        <ChevronRight className="w-3 h-3 text-slate-300" />
+                      </Link>
+                      <Link
+                        to="/search"
+                        onClick={() => setShowAccountMenu(false)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900"
+                      >
+                        <span className="text-xs font-medium">{language === 'en' ? 'Experiences' : 'Trải nghiệm'}</span>
+                        <ChevronRight className="w-3 h-3 text-slate-300" />
+                      </Link>
+                    </div>
+
                     {/* Yêu thích */}
                     <Link
                       to="/profile/wishlist"
@@ -672,27 +730,29 @@ export function Header() {
                       <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
                     </Link>
 
-                    {/* Thông báo */}
-                    <button
-                      type="button"
-                      onClick={handleOpenNotifications}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900 group cursor-pointer text-left"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Bell className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-900 transition-colors shrink-0" />
-                        <span className="text-xs font-medium">
-                          {language === 'en' ? 'Notifications' : 'Thông báo'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {unreadNotifs > 0 && (
-                          <span className="min-w-[18px] h-4.5 px-1.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px] flex items-center justify-center tabular-nums">
-                            {unreadNotifs > 9 ? "9+" : unreadNotifs}
+                    {/* Thông báo (authenticated only to avoid 401) */}
+                    {isAuthenticated && (
+                      <button
+                        type="button"
+                        onClick={handleOpenNotifications}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900 group cursor-pointer text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Bell className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-900 transition-colors shrink-0" />
+                          <span className="text-xs font-medium">
+                            {language === 'en' ? 'Notifications' : 'Thông báo'}
                           </span>
-                        )}
-                        <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
-                      </div>
-                    </button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {unreadNotifs > 0 && (
+                            <span className="min-w-[18px] h-4.5 px-1.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px] flex items-center justify-center tabular-nums">
+                              {unreadNotifs > 9 ? "9+" : unreadNotifs}
+                            </span>
+                          )}
+                          <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
+                        </div>
+                      </button>
+                    )}
                   </div>
 
                   {/* Logout Row if Authenticated */}
@@ -792,6 +852,20 @@ export function Header() {
                         {language === 'en' ? 'No system notifications' : 'Không có thông báo hệ thống nào'}
                       </div>
                     )}
+                    {notifHasMore && notifList.length > 0 && (
+                      <div className="p-2.5 text-center bg-slate-50/60">
+                        <button
+                          type="button"
+                          disabled={loadingMoreNotifs}
+                          onClick={handleLoadMoreNotifications}
+                          className="w-full h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                        >
+                          {loadingMoreNotifs
+                            ? (language === 'en' ? 'Loading...' : 'Đang tải...')
+                            : (language === 'en' ? 'Load more' : 'Xem thêm')}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : selectedNotif ? (
@@ -852,7 +926,7 @@ export function Header() {
                           if (selectedNotif.relatedEntityType === 'SUB_ORDER' && selectedNotif.relatedEntityId) {
                             targetUrl = `/profile/orders?subOrderId=${encodeURIComponent(formatDisplayCode(selectedNotif.relatedEntityId, 'SUB'))}`;
                             if (selectedNotif.type?.includes('RESCHEDULE')) {
-                              targetUrl += `&rescheduleSubOrderId=${encodeURIComponent(formatDisplayCode(selectedNotif.relatedEntityId, 'SUB'))}`;
+                              targetUrl += `&rescheduleSubOrderId=${encodeURIComponent(selectedNotif.relatedEntityId)}`;
                             }
                           } else if (selectedNotif.relatedEntityType === 'ORDER' && selectedNotif.relatedEntityId) {
                             targetUrl = `/profile/orders?orderId=${encodeURIComponent(formatDisplayCode(selectedNotif.relatedEntityId, 'ORD'))}`;
