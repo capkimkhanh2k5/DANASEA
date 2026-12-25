@@ -66,6 +66,7 @@ const AdminFlashSales = lazy(() => import("./pages/admin/FlashSales/AdminFlashSa
 const AdminPayouts = lazy(() => import("./pages/admin/Payouts/AdminPayouts").then((m) => ({ default: m.AdminPayouts })));
 const Disputes = lazy(() => import("./pages/admin/Disputes/Disputes").then((m) => ({ default: m.Disputes })));
 const Settings = lazy(() => import("./pages/admin/Settings/Settings").then((m) => ({ default: m.Settings })));
+const SafetyRules = lazy(() => import("./pages/admin/SafetyRules/SafetyRules").then((m) => ({ default: m.SafetyRules })));
 const Logs = lazy(() => import("./pages/admin/Logs/Logs").then((m) => ({ default: m.Logs })));
 
 function App() {
@@ -165,6 +166,7 @@ function App() {
             <Route path="weather-alerts" element={<Navigate to="/admin/orders" replace />} />
             <Route path="ai-monitor" element={<AdminAiMonitor />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="safety-rules" element={<SafetyRules />} />
             <Route path="logs" element={<Logs />} />
           </Route>
         </Routes>

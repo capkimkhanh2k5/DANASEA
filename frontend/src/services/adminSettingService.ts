@@ -3,6 +3,7 @@ import { apiClient } from './apiClient';
 import type {
   CategorySafetyRuleResponse,
   CommissionRuleDto,
+  SafetyRulePresetMode,
   SystemConfigDto,
   UpdateCategorySafetyRuleRequest,
   UpdateCommissionRuleRequest,
@@ -26,6 +27,15 @@ export const adminSettingService = {
     const { data } = await apiClient.patch<CategorySafetyRuleResponse>(
       `/admin/category-safety-rules/${encodeURIComponent(categoryId)}`,
       payload
+    );
+    return data;
+  },
+
+  // Áp dụng nhanh một chế độ ngưỡng an toàn cho toàn bộ danh mục
+  async applySafetyRulePreset(mode: SafetyRulePresetMode): Promise<CategorySafetyRuleResponse[]> {
+    const { data } = await apiClient.post<CategorySafetyRuleResponse[]>(
+      '/admin/category-safety-rules/preset',
+      { mode }
     );
     return data;
   },

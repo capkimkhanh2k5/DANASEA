@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Info,
   Pencil,
   Waves,
-  Wind,
 } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
@@ -20,7 +21,6 @@ import type {
   SystemConfigDto,
 } from '../../../types/adminSetting';
 import {
-  safetyPatch,
   formatPercentDisplay,
   getCategoryGroupMeta,
   parseSafetyRebatePercent,
@@ -32,114 +32,12 @@ import {
 } from './settingsModel';
 import './Settings.css';
 
-function SafetyRules({ categories }: { categories: AdminCategoryDto[] }) {
-  const [rules, setRules] = useState<CategorySafetyRuleResponse[]>();
-  const [categoryId, setCategoryId] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    adminSettingService.getCategorySafetyRules(controller.signal).then(rows => {
-      if (controller.signal.aborted) return;
-      if (!Array.isArray(rows)) throw new Error('Dữ liệu an toàn không hợp lệ');
-      setRules(rows);
-      setCategoryId(rows[0]?.categoryId ?? '');
-    }).catch(err => {
-      if (!controller.signal.aborted) setError(getAdminSettingError(err).message);
-    });
-    return () => controller.abort();
-  }, [retry]);
-
-  const rule = rules?.find(row => row.categoryId === categoryId);
-  const [wave, setWave] = useState<string>();
-  const [gust, setGust] = useState<string>();
-  function resetDraft() {
-    setWave(undefined);
-    setGust(undefined);
-    setError('');
-    setMessage('');
-  }
-
-  async function save() {
-    if (!rule || saving) return;
-    setMessage('');
-    setError('');
-    const payload = safetyPatch(rule, wave, gust);
-    if (typeof payload === 'string') {
-      setError(payload);
-      return;
-    }
-    setSaving(true);
-    try {
-      const updated = await adminSettingService.updateCategorySafetyRule(categoryId, payload);
-      if (updated.categoryId !== categoryId) {
-        setError('Danh mục trả về không khớp. Vui lòng tải lại trang.');
-        return;
-      }
-      setRules(list => list?.map(row => row.categoryId === categoryId ? updated : row));
-      resetDraft();
-      setMessage('Đã cập nhật ngưỡng an toàn.');
-    } catch (err) {
-      setError(getAdminSettingError(err, true).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <section className="admin-safety-group" aria-labelledby="heading-safety-group">
-      <div className="admin-safety-group-header">
-        <h2 id="heading-safety-group" className="admin-safety-group-title">Ngưỡng cảnh báo an toàn biển</h2>
-        {rule && (
-          <select aria-label="Danh mục an toàn biển" className="admin-form-input" disabled={saving}
-            value={categoryId} onChange={e => { resetDraft(); setCategoryId(e.target.value); }}>
-            {rules?.map(row => (
-              <option key={row.categoryId} value={row.categoryId}>
-                {row.categoryName || categories.find(c => c.id === row.categoryId)?.name || row.categorySlug || row.categoryId}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-      {error && <div role="alert">{error}</div>}
-      {!rules && (error
-        ? <AdminButton onClick={() => { setError(''); setRetry(n => n + 1); }}>Thử tải lại</AdminButton>
-        : <span>Đang tải ngưỡng an toàn…</span>)}
-      {rules && !rule && <span>Chưa cấu hình ngưỡng an toàn.</span>}
-      {rule && (
-        <>
-          <div className="admin-settings-grid-row">
-            <label className="admin-settings-card">
-              <span className="admin-card-category"><Waves size={16} />Chiều cao sóng tối đa (m)</span>
-              <input className="admin-form-input" type="number" min={rule.cautionWaveHeightM ?? 0} step="any"
-                disabled={saving} placeholder="Chưa cấu hình" value={wave ?? rule.maxWaveHeightM ?? ''}
-                onChange={e => { setWave(e.target.value); setMessage(''); }} />
-            </label>
-            <label className="admin-settings-card">
-              <span className="admin-card-category"><Wind size={16} />Tốc độ gió giật tối đa (km/h)</span>
-              <input className="admin-form-input" type="number" min="0" step="any" disabled={saving}
-                placeholder="Chưa cấu hình" value={gust ?? rule.maxWindGustKmh ?? ''}
-                onChange={e => { setGust(e.target.value); setMessage(''); }} />
-            </label>
-          </div>
-          {message && <span role="status">{message}</span>}
-          <AdminButton variant="primary" disabled={saving || (wave == null && gust == null)} onClick={save}>
-            {saving ? 'Đang lưu…' : 'Lưu ngưỡng an toàn'}
-          </AdminButton>
-        </>
-      )}
-    </section>
-  );
-}
-
 export function Settings() {
   // API Data State
   const [commissionRules, setCommissionRules] = useState<CommissionRuleDto[]>([]);
   const [systemConfigs, setSystemConfigs] = useState<SystemConfigDto[]>([]);
   const [categories, setCategories] = useState<AdminCategoryDto[]>([]);
+  const [safetyRules, setSafetyRules] = useState<CategorySafetyRuleResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -182,14 +80,16 @@ export function Settings() {
     setFetchError(null);
     try {
       const sig = signal || new AbortController().signal;
-      const [rules, configs, cats] = await Promise.all([
+      const [rules, configs, cats, safety] = await Promise.all([
         adminSettingService.getCommissionRules(sig),
         adminSettingService.getSystemConfigs(sig),
         adminCategoryService.getCategories(sig).catch(() => [] as AdminCategoryDto[]),
+        adminSettingService.getCategorySafetyRules(sig).catch(() => [] as CategorySafetyRuleResponse[]),
       ]);
       setCommissionRules(rules);
       setSystemConfigs(configs);
       setCategories(cats);
+      setSafetyRules(safety);
     } catch (err) {
       if (signal?.aborted) return;
       const { message } = getAdminSettingError(err);
@@ -756,7 +656,33 @@ export function Settings() {
             />
           </section>
 
-          <SafetyRules categories={categories} />
+          {/* KHU VỰC 3 — LIÊN KẾT SANG TRANG CÀI ĐẶT AN TOÀN THỜI TIẾT */}
+          <div className="admin-safety-group" role="region" aria-labelledby="heading-safety-group">
+            <div className="admin-safety-group-header">
+              <h2 id="heading-safety-group" className="admin-safety-group-title">
+                Ngưỡng cảnh báo an toàn biển
+              </h2>
+            </div>
+
+            <section className="admin-settings-card admin-safety-summary-card" aria-labelledby="heading-safety-summary-card">
+              <div className="admin-safety-summary-content">
+                <div className="admin-card-category" id="heading-safety-summary-card">
+                  <span className="admin-card-category-icon" aria-hidden="true">
+                    <Waves size={16} />
+                  </span>
+                  <span>Quy chuẩn an toàn thời tiết theo danh mục</span>
+                </div>
+                <p className="admin-setting-description">
+                  {safetyRules.filter(rule => Boolean(rule.id && rule.categoryId)).length}/
+                  {Math.max(categories.length, safetyRules.length) || 12} danh mục đã thiết lập ngưỡng sóng, gió, hải lưu, tầm nhìn và mã dông sét WMO (sàn bắt buộc 95, 96, 99).
+                </p>
+              </div>
+              <Link to="/admin/safety-rules" className="admin-button admin-button--primary">
+                <span>Mở trang cài đặt an toàn thời tiết</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </section>
+          </div>
         </div>
       )}
 

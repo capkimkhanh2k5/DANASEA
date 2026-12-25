@@ -518,12 +518,6 @@
   gap: 16px;
 }
 
-.admin-safety-group .admin-settings-card {
-  min-height: auto;
-  justify-content: flex-start;
-  gap: 12px;
-}
-
 .admin-safety-group-header {
   border-top: 1px solid var(--admin-border, #d9e3e7);
   padding-top: 24px;
@@ -711,4 +705,21 @@
   font-size: 11.5px;
   color: var(--admin-muted, #595959);
   margin: 2px 0 0 0;
+}
+
+.admin-safety-summary-card {
+  min-height: auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-safety-summary-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 240px;
 }

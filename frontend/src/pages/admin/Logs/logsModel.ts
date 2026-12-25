@@ -24,6 +24,7 @@ export function getLogEntityDisplayPrefix(entityType?: string | null): string {
     REVIEW: 'REV',
     EQUIPMENT: 'EQP',
     VENDOR_EQUIPMENT: 'EQP',
+    CATEGORY_SAFETY_RULE: 'SAFE',
     AI_ITINERARY: 'ITIN',
     ITINERARY: 'ITIN',
     AI_RISK_CASE: 'CASE',
@@ -61,6 +62,9 @@ export type LogActionFilter =
   | 'DISPUTE_RESOLVED'
   | 'SYSTEM_CONFIG_UPDATED'
   | 'COMMISSION_RULE_UPDATED'
+  | 'CATEGORY_SAFETY_RULE_CREATED'
+  | 'CATEGORY_SAFETY_RULE_UPDATED'
+  | 'CATEGORY_SAFETY_RULE_BULK_UPDATED'
   | 'REFUND_MANUALLY_COMPLETED'
   | 'USER_LOCKED'
   | 'USER_UNLOCKED'
@@ -107,6 +111,7 @@ export type LogEntityFilter =
   | 'DISPUTE'
   | 'SYSTEM_CONFIG'
   | 'COMMISSION_RULE'
+  | 'CATEGORY_SAFETY_RULE'
   | 'REFUND'
   | 'USER'
   | 'ORDER'
@@ -236,6 +241,21 @@ export const ACTION_METAS: Record<string, ActionMeta> = {
     label: 'Cập nhật quy tắc hoa hồng',
     tone: 'amber',
     description: 'Quản trị viên điều chỉnh tỷ lệ hoặc điều kiện quy tắc hoa hồng sàn.',
+  },
+  CATEGORY_SAFETY_RULE_CREATED: {
+    label: 'Tạo quy tắc an toàn thời tiết',
+    tone: 'amber',
+    description: 'Quản trị viên thiết lập bộ ngưỡng an toàn thời tiết biển riêng cho danh mục dịch vụ.',
+  },
+  CATEGORY_SAFETY_RULE_UPDATED: {
+    label: 'Cập nhật quy tắc an toàn thời tiết',
+    tone: 'amber',
+    description: 'Quản trị viên điều chỉnh ngưỡng an toàn thời tiết biển hoặc mã WMO nguy hiểm cho danh mục.',
+  },
+  CATEGORY_SAFETY_RULE_BULK_UPDATED: {
+    label: 'Áp dụng ngưỡng an toàn hàng loạt',
+    tone: 'amber',
+    description: 'Quản trị viên áp dụng nhanh cấu hình ngưỡng an toàn (Tối đa, Siết tối đa hoặc Khôi phục chuẩn) cho toàn bộ danh mục.',
   },
   REFUND_MANUALLY_COMPLETED: {
     label: 'Hoàn tiền thủ công thành công',
@@ -400,6 +420,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   DISPUTE: 'Khiếu nại khách hàng',
   SYSTEM_CONFIG: 'Cấu hình hệ thống',
   COMMISSION_RULE: 'Quy tắc hoa hồng',
+  CATEGORY_SAFETY_RULE: 'Quy tắc an toàn thời tiết',
   REFUND: 'Yêu cầu hoàn tiền',
   USER: 'Tài khoản người dùng',
   ORDER: 'Đơn hàng',
@@ -587,6 +608,23 @@ export const FIELD_LABELS: Record<string, string> = {
   isActive: 'Trạng thái kích hoạt',
   previousDurationDays: 'Thời hạn trước đó (ngày)',
   durationDays: 'Thời hạn áp dụng (ngày)',
+  categoryId: 'Mã danh mục',
+  categorySlug: 'Slug danh mục',
+  categoryName: 'Tên danh mục',
+  cautionWaveHeightM: 'Ngưỡng sóng thận trọng (m)',
+  maxWaveHeightM: 'Ngưỡng sóng nguy hiểm (m)',
+  cautionWindSpeedKmh: 'Ngưỡng gió thận trọng (km/h)',
+  maxWindSpeedKmh: 'Ngưỡng gió nguy hiểm (km/h)',
+  maxWindGustKmh: 'Ngưỡng gió giật tối đa (km/h)',
+  maxOceanCurrentMs: 'Ngưỡng dòng hải lưu tối đa (m/s)',
+  minVisibilityM: 'Tầm nhìn tối thiểu (m)',
+  fatalThunderstormCodes: 'Mã WMO dông sét nguy hiểm',
+  previous: 'Cấu hình trước thay đổi',
+  current: 'Cấu hình mới áp dụng',
+  mode: 'Chế độ áp dụng nhanh',
+  affectedCount: 'Số danh mục được cập nhật',
+  categorySlugs: 'Danh sách slug danh mục',
+  appliedThresholds: 'Ngưỡng đã áp dụng',
   updatedBy: 'Người cập nhật',
   description: 'Mô tả chi tiết',
   badgeTier: 'Huy hiệu đối tác',
@@ -631,6 +669,10 @@ export const VALUE_TRANSLATIONS: Record<string, string> = {
   VENDOR_PAYOUT: 'Thanh toán cho đối tác (VENDOR_PAYOUT)',
   SPLIT_EQUAL: 'Phân chia 50-50 (SPLIT_EQUAL)',
   DISMISSED: 'Bác đơn khiếu nại (DISMISSED)',
+  MAX_OPEN_BOOKING: 'Ngưỡng tối đa (MAX_OPEN_BOOKING)',
+  MIN_STRICT: 'Siết ngưỡng thấp nhất — Chặn tối đa (MIN_STRICT)',
+  DEFAULT_BENCHMARK: 'Khôi phục chuẩn tham chiếu ASTM/PADI (DEFAULT_BENCHMARK)',
+  BENCHMARK_BY_CATEGORY: 'Chuẩn tham chiếu theo từng danh mục',
 };
 
 /**

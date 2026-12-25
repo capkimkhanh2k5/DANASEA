@@ -493,6 +493,7 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] GET /api/v1/weather/advance-safety-check (alias của GET /api/weather/advance-safety-check)
 - [x] GET /api/admin/category-safety-rules
 - [x] PATCH /api/admin/category-safety-rules/{categoryId}
+- [x] POST /api/admin/category-safety-rules/preset (áp dụng nhanh preset ngưỡng an toàn cho toàn bộ danh mục: MAX_OPEN_BOOKING, MIN_STRICT, DEFAULT_BENCHMARK)
 - [x] GET /api/admin/weather-alerts
 - [x] POST /api/admin/weather-alerts/{evaluationId}/resolve (evaluationId là ID bản đánh giá an toàn; action CANCEL_AND_REFUND hoặc DISMISSED; DISMISSED không gán isSafe=true)
 - [x] GET /api/sub-orders/{id}/reschedule-options (xem ca thay thế khả dụng, kiểm tra sức chứa đoàn/gói và phí đổi lịch 0 VNĐ)
