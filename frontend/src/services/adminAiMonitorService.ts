@@ -25,7 +25,7 @@ export function getAdminAiMonitorError(err: unknown, fallback: string): string {
 }
 
 export const adminAiMonitorService = {
-  async getOverview(window: MonitorWindow = '24h'): Promise<AiMonitorOverview> {
+  async getOverview(window: MonitorWindow = '7d'): Promise<AiMonitorOverview> {
     const response = await apiClient.get<AiMonitorOverview>('/admin/ai/monitor/overview', {
       params: { window },
       timeout: 12_000,

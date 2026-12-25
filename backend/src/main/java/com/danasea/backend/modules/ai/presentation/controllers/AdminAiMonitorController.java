@@ -25,7 +25,7 @@ public class AdminAiMonitorController {
 
     @GetMapping("/overview")
     public ResponseEntity<OverviewResponse> getOverview(
-            @RequestParam(defaultValue = "24h") String window) {
+            @RequestParam(defaultValue = "7d") String window) {
         return ResponseEntity.ok(monitorUseCase.getOverview(window));
     }
 

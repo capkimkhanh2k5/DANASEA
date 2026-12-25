@@ -1,53 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Activity,
-  Cpu,
-  Database,
-  Gauge,
-  RefreshCw,
-  Server,
-  ShieldAlert,
-  Sparkles,
-  Timer,
-  Wifi,
-} from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
+import { Activity, Cpu, Gauge, Timer } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
-import {
-  AdminButton,
-  AdminFilterTabs,
-  AdminNotice,
-  AdminPagination,
-} from '../../../components/admin/AdminWorkspace';
+import { AdminButton, AdminPagination } from '../../../components/admin/AdminWorkspace';
 import { EChartBox } from '../../../components/common/EChartBox';
 import {
   adminAiMonitorService,
   getAdminAiMonitorError,
 } from '../../../services/adminAiMonitorService';
-import type {
-  AiMonitorEvent,
-  AiMonitorOverview,
-  AiMonitorProbeResponse,
-  MonitorWindow,
-} from '../../../types/adminAiMonitor';
+import type { AiMonitorEvent, AiMonitorOverview } from '../../../types/adminAiMonitor';
+import type { AdminOutletContext } from '../Dashboard/dashboardModel';
 import {
+  buildLatencyChartOption,
   buildRouteBreakdownOption,
-  buildTrafficChartOption,
+  buildStabilityChartOption,
+  buildUsageChartOption,
   formatCompactNumber,
   formatDateTimeShort,
   formatLatency,
   getEventStatusMeta,
-  getHealthMeta,
   getRouteLabel,
+  getWindowLabel,
 } from './aiMonitorModel';
 import '../../../components/admin/admin.css';
 import '../../../components/admin/adminInteractions.css';
 import './AdminAiMonitor.css';
-
-const WINDOW_ITEMS: { value: MonitorWindow; label: string }[] = [
-  { value: '1h', label: '1 giờ' },
-  { value: '24h', label: '24 giờ' },
-  { value: '7d', label: '7 ngày' },
-];
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: '', label: 'Tất cả trạng thái' },
@@ -61,25 +38,17 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
 ];
 
 const EVENTS_PAGE_SIZE = 10;
-const AUTO_REFRESH_MS = 15_000;
-
-function progressBarClass(ratio: number): string {
-  if (ratio >= 0.85) return 'ai-monitor-progress-fill ai-monitor-progress-fill--danger';
-  if (ratio >= 0.65) return 'ai-monitor-progress-fill ai-monitor-progress-fill--warn';
-  return 'ai-monitor-progress-fill';
-}
+const AUTO_REFRESH_MS = 30_000;
 
 export function AdminAiMonitor() {
-  const [windowRange, setWindowRange] = useState<MonitorWindow>('24h');
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const outletCtx = useOutletContext<AdminOutletContext | undefined>();
+  const windowRange = outletCtx?.aiMonitorWindow ?? '7d';
+  const windowLabel = getWindowLabel(windowRange);
+
   const [overview, setOverview] = useState<AiMonitorOverview | null>(null);
   const [events, setEvents] = useState<AiMonitorEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [probing, setProbing] = useState(false);
-  const [probeResult, setProbeResult] = useState<AiMonitorProbeResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState('');
   const [routeSearch, setRouteSearch] = useState('');
@@ -87,9 +56,7 @@ export function AdminAiMonitor() {
 
   const fetchData = useCallback(
     async (background = false) => {
-      if (background) {
-        setRefreshing(true);
-      } else {
+      if (!background) {
         setLoading(true);
       }
       setErrorMessage(null);
@@ -108,7 +75,6 @@ export function AdminAiMonitor() {
         setErrorMessage(getAdminAiMonitorError(err, 'Không thể tải dữ liệu giám sát hệ thống AI.'));
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [windowRange, statusFilter, routeSearch],
@@ -119,38 +85,28 @@ export function AdminAiMonitor() {
   }, [fetchData]);
 
   useEffect(() => {
-    if (!autoRefresh) return undefined;
     const timer = window.setInterval(() => {
       void fetchData(true);
     }, AUTO_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [autoRefresh, fetchData]);
+  }, [fetchData]);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [statusFilter, routeSearch, windowRange]);
 
-  const handleProbe = async () => {
-    setProbing(true);
-    setNotice(null);
-    try {
-      const result = await adminAiMonitorService.runProbe(false);
-      setProbeResult(result);
-      setNotice(
-        result.cached
-          ? `Sử dụng kết quả kiểm tra gần nhất (chống spam ${result.cooldownSeconds}s).`
-          : 'Đã kiểm tra kết nối trực tiếp tới CLI Proxy, Quyet Worker và RAG FTS.',
-      );
-      await fetchData(true);
-    } catch (err) {
-      setErrorMessage(getAdminAiMonitorError(err, 'Kiểm tra kết nối AI thất bại.'));
-    } finally {
-      setProbing(false);
-    }
-  };
+  const usageOption = useMemo(
+    () => buildUsageChartOption(overview?.timeseries ?? []),
+    [overview?.timeseries],
+  );
 
-  const trafficOption = useMemo(
-    () => buildTrafficChartOption(overview?.timeseries ?? []),
+  const stabilityOption = useMemo(
+    () => buildStabilityChartOption(overview?.timeseries ?? []),
+    [overview?.timeseries],
+  );
+
+  const latencyOption = useMemo(
+    () => buildLatencyChartOption(overview?.timeseries ?? []),
     [overview?.timeseries],
   );
 
@@ -159,7 +115,7 @@ export function AdminAiMonitor() {
     [overview?.byRoute],
   );
 
-  const hasTrafficInWindow = Boolean(overview && overview.kpi.windowRequests > 0);
+  const hasTimeseries = Boolean(overview && overview.timeseries.length > 0);
   const hasRouteBreakdown = useMemo(
     () => Boolean(overview && Object.values(overview.byRoute ?? {}).some((v) => v > 0)),
     [overview],
@@ -172,103 +128,12 @@ export function AdminAiMonitor() {
     return events.slice(start, start + EVENTS_PAGE_SIZE);
   }, [events, safePage]);
 
-  const cliMeta = overview ? getHealthMeta(overview.cliProxy.status) : null;
-  const quyetMeta = overview ? getHealthMeta(overview.quyet.status) : null;
-  const ragMeta = overview ? getHealthMeta(overview.rag.status) : null;
-
-  const semaphoreRatio =
-    overview && overview.resources.maxConcurrentRequests > 0
-      ? overview.resources.activeConcurrentRequests / overview.resources.maxConcurrentRequests
-      : 0;
-  const heapRatio = overview ? overview.resources.jvmHeapUsagePercent / 100 : 0;
+  const blockedOrBusyTotal = overview
+    ? overview.kpi.moderationBlockedCount + overview.kpi.quyetBusyCount
+    : 0;
 
   return (
     <main className="ai-monitor-page">
-      <section className="ai-monitor-toolbar" aria-label="Điều khiển giám sát AI">
-        <div className="ai-monitor-toolbar-left">
-          <AdminFilterTabs
-            label="Chọn khoảng thời gian"
-            value={windowRange}
-            items={WINDOW_ITEMS}
-            onChange={(val) => setWindowRange(val as MonitorWindow)}
-          />
-          {overview && (
-            <span className="ai-monitor-updated-at">
-              Cập nhật: {formatDateTimeShort(overview.generatedAt)}
-            </span>
-          )}
-        </div>
-
-        <div className="ai-monitor-toolbar-right">
-          <button
-            type="button"
-            className="ai-monitor-toggle-btn"
-            aria-pressed={autoRefresh}
-            aria-label="Bật tắt tự động làm mới mỗi 15 giây"
-            onClick={() => setAutoRefresh((prev) => !prev)}
-          >
-            <Timer size={15} aria-hidden="true" />
-            <span>Tự làm mới 15s: {autoRefresh ? 'Bật' : 'Tắt'}</span>
-          </button>
-
-          <AdminButton
-            loading={refreshing}
-            onClick={() => void fetchData(true)}
-            aria-label="Làm mới số liệu"
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>Làm mới</span>
-          </AdminButton>
-
-          <AdminButton
-            variant="primary"
-            loading={probing}
-            onClick={() => void handleProbe()}
-            aria-label="Kiểm tra kết nối AI ngay"
-          >
-            <Wifi size={15} aria-hidden="true" />
-            <span>Kiểm tra kết nối AI</span>
-          </AdminButton>
-        </div>
-      </section>
-
-      <AdminNotice message={notice} onDismiss={() => setNotice(null)} />
-
-      {probeResult && (
-        <section className="admin-card ai-monitor-probe-panel" aria-label="Kết quả kiểm tra trực tiếp">
-          <div className="ai-monitor-probe-head">
-            <h2>
-              <Wifi size={16} aria-hidden="true" />
-              <span>Kết quả kiểm tra kết nối trực tiếp ({formatDateTimeShort(probeResult.probedAt)})</span>
-            </h2>
-            <AdminBadge tone={probeResult.cached ? 'neutral' : 'teal'}>
-              {probeResult.cached ? `Cache (${probeResult.cooldownSeconds}s)` : 'Đo mới'}
-            </AdminBadge>
-          </div>
-          <div className="ai-monitor-probe-grid">
-            {[
-              { name: 'CLI Proxy LLM', item: probeResult.cliProxy },
-              { name: 'Quyet Worker', item: probeResult.quyet },
-              { name: 'RAG PostgreSQL FTS', item: probeResult.rag },
-            ].map(({ name, item }) => {
-              const meta = getHealthMeta(item.status);
-              return (
-                <div key={name} className="ai-monitor-probe-item">
-                  <div className="ai-monitor-probe-top">
-                    <span>{name}</span>
-                    <AdminBadge tone={meta.tone}>{meta.label}</AdminBadge>
-                  </div>
-                  <p className="ai-monitor-probe-detail">{item.detail}</p>
-                  <span className="ai-monitor-probe-latency">
-                    Độ trễ đo: {formatLatency(item.latencyMs)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {loading && !overview ? (
         <div className="admin-card">
           <AdminState kind="loading" title="Đang tải trạng thái hệ thống AI..." />
@@ -301,276 +166,117 @@ export function AdminAiMonitor() {
             </div>
           )}
 
-          {/* 4 Health & Resource Cards */}
-          <section className="ai-monitor-health-grid" aria-label="Tình trạng thành phần AI">
-            <article className="admin-card ai-monitor-health-card">
-              <div className="ai-monitor-health-head">
-                <div className="ai-monitor-health-title">
-                  <span className="ai-monitor-health-icon">
-                    <Sparkles size={17} aria-hidden="true" />
-                  </span>
-                  <h2>CLI Proxy LLM</h2>
-                </div>
-                {cliMeta && <AdminBadge tone={cliMeta.tone}>{cliMeta.label}</AdminBadge>}
-              </div>
-              <ul className="ai-monitor-meta-list">
-                <li className="ai-monitor-meta-row">
-                  <span>Model chính</span>
-                  <strong>{overview.cliProxy.model}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Dự phòng</span>
-                  <strong>{overview.cliProxy.fallbackModel}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Độ trễ /models</span>
-                  <strong>{formatLatency(overview.cliProxy.latencyMs)}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Điểm cuối</span>
-                  <strong className="ai-monitor-mono">{overview.cliProxy.baseUrlMasked || '—'}</strong>
-                </li>
-              </ul>
-              <p className="ai-monitor-health-note">{overview.cliProxy.detail}</p>
-            </article>
-
-            <article className="admin-card ai-monitor-health-card">
-              <div className="ai-monitor-health-head">
-                <div className="ai-monitor-health-title">
-                  <span className="ai-monitor-health-icon">
-                    <Cpu size={17} aria-hidden="true" />
-                  </span>
-                  <h2>Quyet Worker</h2>
-                </div>
-                {quyetMeta && <AdminBadge tone={quyetMeta.tone}>{quyetMeta.label}</AdminBadge>}
-              </div>
-              <ul className="ai-monitor-meta-list">
-                <li className="ai-monitor-meta-row">
-                  <span>Chế độ nén RAM</span>
-                  <strong>{overview.quyet.compressionMode}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Cooldown</span>
-                  <strong>{overview.quyet.inCooldown ? 'Đang tạm nghỉ' : 'Bình thường'}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Lỗi liên tiếp</span>
-                  <strong>{overview.quyet.consecutiveFailures}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Độ trễ /health</span>
-                  <strong>{formatLatency(overview.quyet.latencyMs)}</strong>
-                </li>
-              </ul>
-              <p className="ai-monitor-health-note">{overview.quyet.detail}</p>
-            </article>
-
-            <article className="admin-card ai-monitor-health-card">
-              <div className="ai-monitor-health-head">
-                <div className="ai-monitor-health-title">
-                  <span className="ai-monitor-health-icon">
-                    <Database size={17} aria-hidden="true" />
-                  </span>
-                  <h2>RAG PostgreSQL FTS</h2>
-                </div>
-                {ragMeta && <AdminBadge tone={ragMeta.tone}>{ragMeta.label}</AdminBadge>}
-              </div>
-              <ul className="ai-monitor-meta-list">
-                <li className="ai-monitor-meta-row">
-                  <span>Tài liệu / Mục</span>
-                  <strong>
-                    {formatCompactNumber(overview.rag.documentCount)} /{' '}
-                    {formatCompactNumber(overview.rag.sectionCount)}
-                  </strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Phiên bản corpus</span>
-                  <strong className="ai-monitor-mono">{overview.rag.corpusVersion || '—'}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Đồng bộ cuối</span>
-                  <strong>{formatDateTimeShort(overview.rag.lastSyncedAt)}</strong>
-                </li>
-                <li className="ai-monitor-meta-row">
-                  <span>Timeout truy vấn</span>
-                  <strong>{overview.rag.retrievalTimeoutMs} ms</strong>
-                </li>
-              </ul>
-              <p className="ai-monitor-health-note">
-                Cổng bật: Customer {overview.rag.customerEnabled ? 'Bật' : 'Tắt'} · Vendor{' '}
-                {overview.rag.vendorEnabled ? 'Bật' : 'Tắt'} · Admin{' '}
-                {overview.rag.adminEnabled ? 'Bật' : 'Tắt'}
-              </p>
-            </article>
-
-            <article className="admin-card ai-monitor-health-card">
-              <div className="ai-monitor-health-head">
-                <div className="ai-monitor-health-title">
-                  <span className="ai-monitor-health-icon">
-                    <Server size={17} aria-hidden="true" />
-                  </span>
-                  <h2>Tài nguyên &amp; Hàng đợi</h2>
-                </div>
-                <AdminBadge tone={overview.resources.needsReviewCases > 0 ? 'amber' : 'teal'}>
-                  {formatCompactNumber(overview.resources.needsReviewCases)} chờ duyệt
-                </AdminBadge>
-              </div>
-              <div className="ai-monitor-meta-list">
-                <div className="ai-monitor-progress-block">
-                  <div className="ai-monitor-meta-row">
-                    <span>Luồng suy luận AI</span>
-                    <strong>
-                      {overview.resources.activeConcurrentRequests} /{' '}
-                      {overview.resources.maxConcurrentRequests}
-                    </strong>
-                  </div>
-                  <div className="ai-monitor-progress-track">
-                    <div
-                      className={progressBarClass(semaphoreRatio)}
-                      style={{ width: `${Math.min(100, Math.round(semaphoreRatio * 100))}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="ai-monitor-progress-block">
-                  <div className="ai-monitor-meta-row">
-                    <span>JVM Heap Backend</span>
-                    <strong>
-                      {overview.resources.jvmHeapUsedMb} / {overview.resources.jvmHeapMaxMb} MB (
-                      {overview.resources.jvmHeapUsagePercent}%)
-                    </strong>
-                  </div>
-                  <div className="ai-monitor-progress-track">
-                    <div
-                      className={progressBarClass(heapRatio)}
-                      style={{ width: `${Math.min(100, Math.round(heapRatio * 100))}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="ai-monitor-meta-row">
-                  <span>Hồ sơ NEEDS_REVIEW</span>
-                  <strong>
-                    {formatCompactNumber(overview.resources.needsReviewCases)} /{' '}
-                    {formatCompactNumber(overview.resources.totalAssessmentCases)}
-                  </strong>
-                </div>
-                <div className="ai-monitor-meta-row">
-                  <span>Audit log (24h)</span>
-                  <strong>{formatCompactNumber(overview.resources.recentAuditLogs24h)}</strong>
-                </div>
-              </div>
-            </article>
-          </section>
-
-          {/* 5 KPI Cards */}
-          <section className="ai-monitor-kpi-grid" aria-label="Chỉ số vận hành AI">
-            <div className="admin-card ai-monitor-kpi-card">
-              <div className="ai-monitor-kpi-label">
-                <span>Lượt gọi ({overview.window})</span>
-                <Activity size={15} aria-hidden="true" />
-              </div>
-              <strong className="ai-monitor-kpi-value">
-                {formatCompactNumber(overview.kpi.windowRequests)}
-              </strong>
-              <p className="ai-monitor-kpi-sub">
-                Tích lũy từ lúc khởi động: {formatCompactNumber(overview.kpi.lifetimeRequests)}
-              </p>
-            </div>
-
-            <div className="admin-card ai-monitor-kpi-card">
-              <div className="ai-monitor-kpi-label">
-                <span>Tỷ lệ ổn định</span>
-                <Gauge size={15} aria-hidden="true" />
-              </div>
-              <strong className="ai-monitor-kpi-value">{overview.kpi.successRate}%</strong>
-              <p className="ai-monitor-kpi-sub">
-                Lỗi: {formatCompactNumber(overview.kpi.errorCount)} · Dự phòng:{' '}
-                {formatCompactNumber(overview.kpi.fallbackCount)}
-              </p>
-            </div>
-
-            <div className="admin-card ai-monitor-kpi-card">
-              <div className="ai-monitor-kpi-label">
-                <span>Độ trễ p50 / p95</span>
-                <Timer size={15} aria-hidden="true" />
-              </div>
-              <strong className="ai-monitor-kpi-value">
-                {formatLatency(overview.kpi.p50LatencyMs)} / {formatLatency(overview.kpi.p95LatencyMs)}
-              </strong>
-              <p className="ai-monitor-kpi-sub">
-                Trung bình: {formatLatency(overview.kpi.avgLatencyMs)}
-              </p>
-            </div>
-
-            <div className="admin-card ai-monitor-kpi-card">
-              <div className="ai-monitor-kpi-label">
-                <span>Token LLM ({overview.window})</span>
-                <Sparkles size={15} aria-hidden="true" />
-              </div>
-              <strong className="ai-monitor-kpi-value">
-                {formatCompactNumber(overview.kpi.totalTokens)}
-              </strong>
-              <p className="ai-monitor-kpi-sub">
-                In: {formatCompactNumber(overview.kpi.promptTokens)} · Out:{' '}
-                {formatCompactNumber(overview.kpi.completionTokens)}
-              </p>
-            </div>
-
-            <div className="admin-card ai-monitor-kpi-card">
-              <div className="ai-monitor-kpi-label">
-                <span>Chặn &amp; Tắc nghẽn</span>
-                <ShieldAlert size={15} aria-hidden="true" />
-              </div>
-              <strong className="ai-monitor-kpi-value">
-                {formatCompactNumber(
-                  overview.kpi.moderationBlockedCount + overview.kpi.quyetBusyCount,
-                )}
-              </strong>
-              <p className="ai-monitor-kpi-sub">
-                Kiểm duyệt: {formatCompactNumber(overview.kpi.moderationBlockedCount)} · Quyet bận:{' '}
-                {formatCompactNumber(overview.kpi.quyetBusyCount)}
-              </p>
-            </div>
-          </section>
-
-          {/* Charts */}
-          <section className="ai-monitor-charts-grid" aria-label="Biểu đồ lưu lượng AI">
+          {/* 2x2 Charts Grid */}
+          <section className="ai-monitor-charts-grid" aria-label="Biểu đồ giám sát AI">
             <article className="admin-card ai-monitor-chart-card">
-              <div className="ai-monitor-card-head">
+              <div className="ai-monitor-card-head ai-monitor-card-head--split">
                 <h2>
                   <Activity size={16} aria-hidden="true" />
-                  <span>Lưu lượng &amp; Sự cố theo thời gian</span>
+                  <span>Token LLM, Lượt gọi &amp; Chặn tắc nghẽn</span>
                 </h2>
-                <p className="ai-monitor-card-caption">
-                  Số lượt gọi, dự phòng và lỗi trong cửa sổ {overview.window}.
-                </p>
+                <div className="ai-monitor-chart-pills">
+                  <span className="ai-monitor-stat-pill ai-monitor-stat-pill--teal">
+                    Lượt gọi {formatCompactNumber(overview.kpi.windowRequests)}
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    Token {formatCompactNumber(overview.kpi.totalTokens)}
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    Chặn &amp; Tắc nghẽn {formatCompactNumber(blockedOrBusyTotal)}
+                  </span>
+                </div>
               </div>
-              {hasTrafficInWindow ? (
+              {hasTimeseries ? (
                 <EChartBox
-                  option={trafficOption}
+                  option={usageOption}
                   className="ai-monitor-chart-canvas"
-                  ariaLabel="Biểu đồ lưu lượng và lỗi AI theo thời gian"
+                  ariaLabel="Biểu đồ Token LLM, Lượt gọi và Chặn tắc nghẽn"
                 />
               ) : (
                 <AdminState
                   compact
                   kind="empty"
-                  title="Chưa có lưu lượng AI trong cửa sổ này"
-                  description="Số liệu sẽ tự động cập nhật khi có lượt chat, copilot hoặc phân loại Quyet."
+                  title="Chưa có dữ liệu lưu lượng"
+                  description="Số liệu lượt gọi, token và chặn tắc nghẽn sẽ hiển thị tại đây."
                 />
               )}
             </article>
 
             <article className="admin-card ai-monitor-chart-card">
-              <div className="ai-monitor-card-head">
+              <div className="ai-monitor-card-head ai-monitor-card-head--split">
+                <h2>
+                  <Gauge size={16} aria-hidden="true" />
+                  <span>Độ ổn định hệ thống</span>
+                </h2>
+                <div className="ai-monitor-chart-pills">
+                  <span className="ai-monitor-stat-pill ai-monitor-stat-pill--teal">
+                    Ổn định {overview.kpi.successRate}%
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    Dự phòng {formatCompactNumber(overview.kpi.fallbackCount)}
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    Lỗi {formatCompactNumber(overview.kpi.errorCount)}
+                  </span>
+                </div>
+              </div>
+              {hasTimeseries ? (
+                <EChartBox
+                  option={stabilityOption}
+                  className="ai-monitor-chart-canvas"
+                  ariaLabel="Biểu đồ độ ổn định hệ thống AI"
+                />
+              ) : (
+                <AdminState
+                  compact
+                  kind="empty"
+                  title="Chưa có dữ liệu ổn định"
+                  description="Số liệu ổn định sẽ hiển thị khi có lưu lượng AI."
+                />
+              )}
+            </article>
+
+            <article className="admin-card ai-monitor-chart-card">
+              <div className="ai-monitor-card-head ai-monitor-card-head--split">
+                <h2>
+                  <Timer size={16} aria-hidden="true" />
+                  <span>Độ trễ phản hồi AI</span>
+                </h2>
+                <div className="ai-monitor-chart-pills">
+                  <span className="ai-monitor-stat-pill ai-monitor-stat-pill--teal">
+                    p50 {formatLatency(overview.kpi.p50LatencyMs)}
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    p95 {formatLatency(overview.kpi.p95LatencyMs)}
+                  </span>
+                  <span className="ai-monitor-stat-pill">
+                    TB {formatLatency(overview.kpi.avgLatencyMs)}
+                  </span>
+                </div>
+              </div>
+              {hasTimeseries ? (
+                <EChartBox
+                  option={latencyOption}
+                  className="ai-monitor-chart-canvas"
+                  ariaLabel="Biểu đồ độ trễ p50, p95 và trung bình AI"
+                />
+              ) : (
+                <AdminState
+                  compact
+                  kind="empty"
+                  title="Chưa có dữ liệu độ trễ"
+                  description="Số liệu p50, p95 và trung bình sẽ hiển thị khi có lượt gọi AI."
+                />
+              )}
+            </article>
+
+            <article className="admin-card ai-monitor-chart-card">
+              <div className="ai-monitor-card-head ai-monitor-card-head--split">
                 <h2>
                   <Cpu size={16} aria-hidden="true" />
                   <span>Phân bố theo kênh &amp; tác vụ AI</span>
                 </h2>
-                <p className="ai-monitor-card-caption">
-                  Nhóm kênh và tác vụ phát sinh nhiều yêu cầu nhất.
-                </p>
+                <span className="ai-monitor-stat-pill">Kỳ {windowLabel}</span>
               </div>
               {hasRouteBreakdown ? (
                 <EChartBox
@@ -583,7 +289,7 @@ export function AdminAiMonitor() {
                   compact
                   kind="empty"
                   title="Chưa ghi nhận phân bố tác vụ"
-                  description="Thử gọi trợ lý AI hoặc kiểm tra kết nối để khởi tạo dữ liệu thống kê."
+                  description="Số liệu sẽ cập nhật khi có lượt chat, copilot hoặc phân loại Quyet."
                 />
               )}
             </article>
@@ -595,7 +301,7 @@ export function AdminAiMonitor() {
               <div className="ai-monitor-card-head">
                 <h2>Nhật ký kỹ thuật AI gần đây</h2>
                 <p className="ai-monitor-card-caption">
-                  Chỉ hiển thị metadata kỹ thuật (tối đa 100 bản ghi), không chứa nội dung hội thoại hay PII.
+                  Chỉ lưu metadata kỹ thuật (tối đa 100 bản ghi), không chứa hội thoại hay PII.
                 </p>
               </div>
 
@@ -617,7 +323,7 @@ export function AdminAiMonitor() {
                   type="search"
                   className="ai-monitor-input"
                   aria-label="Lọc theo kênh hoặc tác vụ"
-                  placeholder="Lọc kênh (vd: assistant_chat, risk)..."
+                  placeholder="Lọc kênh (vd: Công cụ, risk)..."
                   value={routeSearch}
                   onChange={(e) => setRouteSearch(e.target.value)}
                 />

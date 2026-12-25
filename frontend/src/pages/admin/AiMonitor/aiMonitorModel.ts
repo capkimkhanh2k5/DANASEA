@@ -1,14 +1,19 @@
 import type { EChartsOption } from '../../../components/common/EChartBox';
 import { DANASEA_CHART_COLORS } from '../../../components/common/chartTheme';
-import type { EngineHealthStatus, TimeBucket } from '../../../types/adminAiMonitor';
+import type { EngineHealthStatus, MonitorWindow, TimeBucket } from '../../../types/adminAiMonitor';
 
 export type BadgeTone = 'teal' | 'amber' | 'rose' | 'neutral';
 
 const ROUTE_LABELS: Record<string, string> = {
+  llm_tools: 'Công cụ',
+  llm_text: 'Hội thoại LLM',
   assistant_chat: 'Chat khách hàng (LLM)',
   customer_copilot: 'Trợ lý khách hàng',
   vendor_copilot: 'Copilot Đối tác',
   admin_copilot: 'Copilot Quản trị',
+  'copilot:customer': 'Trợ lý khách hàng',
+  'copilot:vendor': 'Copilot Đối tác',
+  'copilot:admin': 'Copilot Quản trị',
   moderation: 'Kiểm duyệt nội dung',
   intent: 'Phân loại ý định (Quyet)',
   service_category: 'Phân loại dịch vụ (Quyet)',
@@ -19,6 +24,16 @@ const ROUTE_LABELS: Record<string, string> = {
   confirm_booking: 'Xác nhận đặt chỗ',
   search_knowledge: 'Tra cứu tri thức FTS',
 };
+
+const WINDOW_LABELS: Record<MonitorWindow, string> = {
+  '7d': '7 ngày',
+  '30d': '30 ngày',
+  '12m': '12 tháng',
+};
+
+export function getWindowLabel(window: MonitorWindow): string {
+  return WINDOW_LABELS[window] ?? '7 ngày';
+}
 
 export function getHealthMeta(status: EngineHealthStatus): { label: string; tone: BadgeTone } {
   switch (String(status).toUpperCase()) {
@@ -79,6 +94,17 @@ export function formatCompactNumber(value: number | null | undefined): string {
   return new Intl.NumberFormat('vi-VN').format(Math.round(value));
 }
 
+export function formatAxisTokens(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}k`;
+  }
+  return String(Math.round(value));
+}
+
 export function formatDateTimeShort(iso: string | null | undefined): string {
   if (!iso) return '—';
   const date = new Date(iso);
@@ -93,11 +119,11 @@ export function formatDateTimeShort(iso: string | null | undefined): string {
   }).format(date);
 }
 
-export function buildTrafficChartOption(timeseries: TimeBucket[]): EChartsOption {
+export function buildUsageChartOption(timeseries: TimeBucket[]): EChartsOption {
   const labels = timeseries.map((bucket) => bucket.label);
   const requests = timeseries.map((bucket) => bucket.requests);
-  const errors = timeseries.map((bucket) => bucket.errors);
-  const fallbacks = timeseries.map((bucket) => bucket.fallbacks);
+  const blockedOrBusy = timeseries.map((bucket) => bucket.blockedOrBusy);
+  const tokens = timeseries.map((bucket) => bucket.tokens);
 
   return {
     tooltip: {
@@ -109,10 +135,174 @@ export function buildTrafficChartOption(timeseries: TimeBucket[]): EChartsOption
       textStyle: { fontSize: 12, color: '#525252' },
     },
     grid: {
-      top: 16,
-      right: 16,
-      bottom: 36,
-      left: 44,
+      top: 22,
+      right: 52,
+      bottom: 38,
+      left: 42,
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: { color: '#595959', fontSize: 11 },
+      axisLine: { lineStyle: { color: '#e3eaed' } },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: 'Lượt',
+        nameTextStyle: { color: '#595959', fontSize: 11 },
+        minInterval: 1,
+        axisLabel: { color: '#595959', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#eef3f5' } },
+      },
+      {
+        type: 'value',
+        name: 'Token',
+        nameTextStyle: { color: '#595959', fontSize: 11 },
+        min: 0,
+        axisLabel: { color: '#595959', fontSize: 11, formatter: formatAxisTokens },
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: 'Lượt gọi',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [4, 4, 0, 0] },
+        data: requests,
+      },
+      {
+        name: 'Chặn & Tắc nghẽn',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
+        data: blockedOrBusy,
+      },
+      {
+        name: 'Token LLM',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2.5, color: DANASEA_CHART_COLORS.primary },
+        itemStyle: { color: DANASEA_CHART_COLORS.primary },
+        areaStyle: { color: 'rgba(2, 132, 199, 0.12)' },
+        data: tokens,
+      },
+    ],
+  };
+}
+
+export function buildStabilityChartOption(timeseries: TimeBucket[]): EChartsOption {
+  const labels = timeseries.map((bucket) => bucket.label);
+  const successCalls = timeseries.map((bucket) =>
+    Math.max(0, bucket.requests - bucket.errors - bucket.fallbacks),
+  );
+  const fallbacks = timeseries.map((bucket) => bucket.fallbacks);
+  const errors = timeseries.map((bucket) => bucket.errors);
+  const stability = timeseries.map((bucket) => bucket.successRate);
+
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 12, color: '#525252' },
+    },
+    grid: {
+      top: 22,
+      right: 48,
+      bottom: 38,
+      left: 42,
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: { color: '#595959', fontSize: 11 },
+      axisLine: { lineStyle: { color: '#e3eaed' } },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: 'Lượt',
+        nameTextStyle: { color: '#595959', fontSize: 11 },
+        minInterval: 1,
+        axisLabel: { color: '#595959', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#eef3f5' } },
+      },
+      {
+        type: 'value',
+        min: 0,
+        max: 100,
+        interval: 25,
+        axisLabel: { color: '#595959', fontSize: 11, formatter: '{value}%' },
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: 'Thành công',
+        type: 'bar',
+        stack: 'requests',
+        barMaxWidth: 20,
+        itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [0, 0, 0, 0] },
+        data: successCalls,
+      },
+      {
+        name: 'Dự phòng',
+        type: 'bar',
+        stack: 'requests',
+        barMaxWidth: 20,
+        itemStyle: { color: DANASEA_CHART_COLORS.amber },
+        data: fallbacks,
+      },
+      {
+        name: 'Lỗi',
+        type: 'bar',
+        stack: 'requests',
+        barMaxWidth: 20,
+        itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
+        data: errors,
+      },
+      {
+        name: 'Độ ổn định (%)',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2.5, color: DANASEA_CHART_COLORS.emerald },
+        itemStyle: { color: DANASEA_CHART_COLORS.emerald },
+        data: stability,
+      },
+    ],
+  };
+}
+
+export function buildLatencyChartOption(timeseries: TimeBucket[]): EChartsOption {
+  const labels = timeseries.map((bucket) => bucket.label);
+  const p95Values = timeseries.map((bucket) => bucket.p95LatencyMs);
+  const p50Values = timeseries.map((bucket) => bucket.p50LatencyMs);
+  const avgValues = timeseries.map((bucket) => bucket.avgLatencyMs);
+
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'line' },
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 12, color: '#525252' },
+    },
+    grid: {
+      top: 22,
+      right: 18,
+      bottom: 38,
+      left: 56,
     },
     xAxis: {
       type: 'category',
@@ -122,37 +312,40 @@ export function buildTrafficChartOption(timeseries: TimeBucket[]): EChartsOption
     },
     yAxis: {
       type: 'value',
-      minInterval: 1,
-      axisLabel: { color: '#595959', fontSize: 11 },
+      min: 0,
+      axisLabel: { color: '#595959', fontSize: 11, formatter: '{value} ms' },
       splitLine: { lineStyle: { color: '#eef3f5' } },
     },
     series: [
       {
-        name: 'Tổng lượt gọi',
-        type: 'bar',
-        barMaxWidth: 22,
-        itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [4, 4, 0, 0] },
-        data: requests,
-      },
-      {
-        name: 'Dự phòng',
+        name: 'Độ trễ p95',
         type: 'line',
         smooth: true,
         symbol: 'circle',
-        symbolSize: 6,
-        lineStyle: { width: 2, color: DANASEA_CHART_COLORS.amber },
-        itemStyle: { color: DANASEA_CHART_COLORS.amber },
-        data: fallbacks,
+        symbolSize: 5,
+        lineStyle: { width: 2.5, color: DANASEA_CHART_COLORS.primary },
+        itemStyle: { color: DANASEA_CHART_COLORS.primary },
+        areaStyle: { color: 'rgba(2, 132, 199, 0.12)' },
+        data: p95Values,
       },
       {
-        name: 'Lỗi',
+        name: 'Độ trễ p50',
         type: 'line',
         smooth: true,
-        symbol: 'diamond',
-        symbolSize: 6,
-        lineStyle: { width: 2, color: DANASEA_CHART_COLORS.rose },
-        itemStyle: { color: DANASEA_CHART_COLORS.rose },
-        data: errors,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2, color: DANASEA_CHART_COLORS.teal },
+        itemStyle: { color: DANASEA_CHART_COLORS.teal },
+        data: p50Values,
+      },
+      {
+        name: 'Trung bình',
+        type: 'line',
+        smooth: true,
+        symbol: 'none',
+        lineStyle: { width: 1.75, type: 'dashed', color: DANASEA_CHART_COLORS.slate },
+        itemStyle: { color: DANASEA_CHART_COLORS.slate },
+        data: avgValues,
       },
     ],
   };
@@ -177,7 +370,7 @@ export function buildRouteBreakdownOption(byRoute: Record<string, number>): ECha
       top: 12,
       right: 24,
       bottom: 24,
-      left: 160,
+      left: 150,
     },
     xAxis: {
       type: 'value',
@@ -188,7 +381,7 @@ export function buildRouteBreakdownOption(byRoute: Record<string, number>): ECha
     yAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: '#262626', fontSize: 12, width: 150, overflow: 'truncate' },
+      axisLabel: { color: '#262626', fontSize: 12, width: 140, overflow: 'truncate' },
       axisLine: { lineStyle: { color: '#e3eaed' } },
     },
     series: [

@@ -99,9 +99,33 @@ class AiTelemetryTrackerTest {
         assertThat(stats24h.timeseries()).hasSize(24);
         assertThat(stats24h.timeseries().stream().mapToLong(AiTelemetryTracker.TimeBucket::requests).sum()).isEqualTo(4L);
 
-        var stats7d = tracker.computeWindowStats(Duration.ofDays(7));
-        assertThat(stats7d.timeseries()).hasSize(7);
-        assertThat(stats7d.timeseries().stream().mapToLong(AiTelemetryTracker.TimeBucket::requests).sum()).isEqualTo(4L);
+        var stats7dDuration = tracker.computeWindowStats(Duration.ofDays(7));
+        assertThat(stats7dDuration.timeseries()).hasSize(7);
+        assertThat(stats7dDuration.timeseries().stream().mapToLong(AiTelemetryTracker.TimeBucket::requests).sum()).isEqualTo(4L);
+
+        var stats7dKey = tracker.computeWindowStats("7d");
+        assertThat(stats7dKey.timeseries()).hasSize(7);
+        var todayBucket7d = stats7dKey.timeseries().getLast();
+        assertThat(todayBucket7d.requests()).isEqualTo(4L);
+        assertThat(todayBucket7d.errors()).isEqualTo(1L);
+        assertThat(todayBucket7d.fallbacks()).isEqualTo(1L);
+        assertThat(todayBucket7d.blockedOrBusy()).isEqualTo(1L);
+        assertThat(todayBucket7d.avgLatencyMs()).isEqualTo(238L);
+        assertThat(todayBucket7d.p50LatencyMs()).isEqualTo(100L);
+        assertThat(todayBucket7d.p95LatencyMs()).isEqualTo(500L);
+        assertThat(todayBucket7d.successRate()).isEqualTo(75.0);
+        assertThat(stats7dKey.timeseries().getFirst().successRate()).isEqualTo(100.0);
+
+        var stats30d = tracker.computeWindowStats("30d");
+        assertThat(stats30d.timeseries()).hasSize(30);
+        assertThat(stats30d.timeseries().getLast().requests()).isEqualTo(4L);
+        assertThat(stats30d.timeseries().getLast().p95LatencyMs()).isEqualTo(500L);
+
+        var stats12m = tracker.computeWindowStats("12m");
+        assertThat(stats12m.timeseries()).hasSize(12);
+        assertThat(stats12m.timeseries().getLast().label()).matches("\\d{2}/\\d{4}");
+        assertThat(stats12m.timeseries().getLast().requests()).isEqualTo(4L);
+        assertThat(stats12m.timeseries().getLast().successRate()).isEqualTo(75.0);
 
         var filteredErrors = tracker.filterRecentEvents(10, "ERROR", "copilot");
         assertThat(filteredErrors).hasSize(1);

@@ -265,13 +265,12 @@ public class GetAdminAiMonitorUseCase {
 
     public OverviewResponse getOverview(String rawWindow) {
         String normalizedWindow = normalizeWindow(rawWindow);
-        Duration duration = parseWindowDuration(normalizedWindow);
 
         CachedHealth engines = getOrRefreshPassiveHealth();
         RagHealth rag = inspectRagHealth();
         ResourceSnapshot resources = collectResourceSnapshot();
 
-        AiTelemetryTracker.WindowStats stats = telemetryTracker.computeWindowStats(duration);
+        AiTelemetryTracker.WindowStats stats = telemetryTracker.computeWindowStats(normalizedWindow);
         AiTelemetryTracker.Snapshot lifetime = telemetryTracker.snapshot(0);
 
         KpiSnapshot kpi = new KpiSnapshot(
@@ -737,20 +736,14 @@ public class GetAdminAiMonitorUseCase {
 
     private static String normalizeWindow(String raw) {
         if (raw == null || raw.isBlank()) {
-            return "24h";
+            return "7d";
         }
         return switch (raw.trim().toLowerCase(Locale.ROOT)) {
             case "1h" -> "1h";
-            case "7d" -> "7d";
-            default -> "24h";
-        };
-    }
-
-    private static Duration parseWindowDuration(String normalized) {
-        return switch (normalized) {
-            case "1h" -> Duration.ofHours(1);
-            case "7d" -> Duration.ofDays(7);
-            default -> Duration.ofHours(24);
+            case "24h" -> "24h";
+            case "30d" -> "30d";
+            case "12m" -> "12m";
+            default -> "7d";
         };
     }
 

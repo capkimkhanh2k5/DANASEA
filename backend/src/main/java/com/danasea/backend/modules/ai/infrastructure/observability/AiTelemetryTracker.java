@@ -3,6 +3,7 @@ package com.danasea.backend.modules.ai.infrastructure.observability;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.ToIntFunction;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,7 +57,12 @@ public class AiTelemetryTracker {
             long requests,
             long errors,
             long fallbacks,
-            long tokens
+            long blockedOrBusy,
+            long tokens,
+            long avgLatencyMs,
+            long p50LatencyMs,
+            long p95LatencyMs,
+            double successRate
     ) {}
 
     public record WindowStats(
@@ -234,6 +241,22 @@ public class AiTelemetryTracker {
 
     /**
      * Computes window KPIs, latency percentiles, distributions, and time buckets without exposing PII.
+     * Supports preset keys: {@code 7d}, {@code 30d}, {@code 12m}, {@code 1h}, {@code 24h}.
+     */
+    public WindowStats computeWindowStats(String windowKey) {
+        String normalized = windowKey == null ? "7d" : windowKey.trim().toLowerCase(Locale.ROOT);
+        Instant now = Instant.now();
+        return switch (normalized) {
+            case "1h" -> computeWindowStats(Duration.ofHours(1));
+            case "24h" -> computeWindowStats(Duration.ofHours(24));
+            case "30d" -> computeDailyStats(now, 30);
+            case "12m" -> computeMonthlyStats(now, 12);
+            default -> computeDailyStats(now, 7);
+        };
+    }
+
+    /**
+     * Computes window KPIs, latency percentiles, distributions, and time buckets without exposing PII.
      * {@code successRate} is the non-error percentage over requests in the window (100.0 when empty).
      */
     public WindowStats computeWindowStats(Duration window) {
@@ -243,41 +266,89 @@ public class AiTelemetryTracker {
         Instant now = Instant.now();
         Instant cutoff = now.minus(effectiveWindow);
 
-        int bucketCount;
-        long bucketSeconds;
-        DateTimeFormatter labelFormatter;
-        Instant firstBucketStart;
-        boolean dailyBuckets = effectiveWindow.toHours() > 24;
-
-        if (effectiveWindow.toMinutes() <= 60) {
-            bucketCount = 12;
-            bucketSeconds = 300;
-            labelFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(VN_ZONE);
-            long alignedEnd = (now.getEpochSecond() / bucketSeconds) * bucketSeconds;
-            firstBucketStart = Instant.ofEpochSecond(alignedEnd - (long) (bucketCount - 1) * bucketSeconds);
-        } else if (!dailyBuckets) {
-            bucketCount = 24;
-            bucketSeconds = 3600;
-            labelFormatter = DateTimeFormatter.ofPattern("HH:00").withZone(VN_ZONE);
-            long alignedEnd = (now.getEpochSecond() / bucketSeconds) * bucketSeconds;
-            firstBucketStart = Instant.ofEpochSecond(alignedEnd - (long) (bucketCount - 1) * bucketSeconds);
-        } else {
-            bucketCount = (int) Math.max(2, Math.min(30, effectiveWindow.toDays()));
-            bucketSeconds = 86400;
-            labelFormatter = DateTimeFormatter.ofPattern("dd/MM").withZone(VN_ZONE);
-            LocalDate today = now.atZone(VN_ZONE).toLocalDate();
-            firstBucketStart = today.minusDays(bucketCount - 1L).atStartOfDay(VN_ZONE).toInstant();
+        if (effectiveWindow.toHours() > 24) {
+            int bucketCount = (int) Math.max(2, Math.min(30, effectiveWindow.toDays()));
+            return buildDailyWindowStats(now, cutoff, bucketCount);
         }
+
+        int bucketCount = effectiveWindow.toMinutes() <= 60 ? 12 : 24;
+        long bucketSeconds = effectiveWindow.toMinutes() <= 60 ? 300 : 3600;
+        DateTimeFormatter labelFormatter = DateTimeFormatter
+                .ofPattern(effectiveWindow.toMinutes() <= 60 ? "HH:mm" : "HH:00")
+                .withZone(VN_ZONE);
+        long alignedEnd = (now.getEpochSecond() / bucketSeconds) * bucketSeconds;
+        Instant firstBucketStart = Instant.ofEpochSecond(alignedEnd - (long) (bucketCount - 1) * bucketSeconds);
 
         Instant[] bucketStarts = new Instant[bucketCount];
         String[] bucketLabels = new String[bucketCount];
-        long[] bucketRequests = new long[bucketCount];
-        long[] bucketErrors = new long[bucketCount];
-        long[] bucketFallbacks = new long[bucketCount];
-        long[] bucketTokens = new long[bucketCount];
         for (int i = 0; i < bucketCount; i++) {
             bucketStarts[i] = firstBucketStart.plusSeconds((long) i * bucketSeconds);
             bucketLabels[i] = labelFormatter.format(bucketStarts[i]);
+        }
+
+        return aggregateStats(cutoff, bucketStarts, bucketLabels, ts -> {
+            long offset = ts.getEpochSecond() - firstBucketStart.getEpochSecond();
+            return (int) Math.max(0, Math.min(bucketCount - 1, Math.floorDiv(offset, bucketSeconds)));
+        });
+    }
+
+    private WindowStats computeDailyStats(Instant now, int days) {
+        Instant firstBucketStart = now.atZone(VN_ZONE).toLocalDate()
+                .minusDays(days - 1L)
+                .atStartOfDay(VN_ZONE)
+                .toInstant();
+        return buildDailyWindowStats(now, firstBucketStart, days);
+    }
+
+    private WindowStats buildDailyWindowStats(Instant now, Instant cutoff, int bucketCount) {
+        DateTimeFormatter labelFormatter = DateTimeFormatter.ofPattern("dd/MM").withZone(VN_ZONE);
+        LocalDate firstDate = now.atZone(VN_ZONE).toLocalDate().minusDays(bucketCount - 1L);
+        Instant[] bucketStarts = new Instant[bucketCount];
+        String[] bucketLabels = new String[bucketCount];
+        for (int i = 0; i < bucketCount; i++) {
+            bucketStarts[i] = firstDate.plusDays(i).atStartOfDay(VN_ZONE).toInstant();
+            bucketLabels[i] = labelFormatter.format(bucketStarts[i]);
+        }
+        return aggregateStats(cutoff, bucketStarts, bucketLabels, ts -> {
+            long daysBetween = ChronoUnit.DAYS.between(firstDate, ts.atZone(VN_ZONE).toLocalDate());
+            return (int) Math.max(0, Math.min(bucketCount - 1, daysBetween));
+        });
+    }
+
+    private WindowStats computeMonthlyStats(Instant now, int months) {
+        YearMonth currentMonth = YearMonth.now(VN_ZONE);
+        YearMonth firstMonth = currentMonth.minusMonths(months - 1L);
+        DateTimeFormatter labelFormatter = DateTimeFormatter.ofPattern("MM/yyyy");
+        Instant[] bucketStarts = new Instant[months];
+        String[] bucketLabels = new String[months];
+        for (int i = 0; i < months; i++) {
+            YearMonth ym = firstMonth.plusMonths(i);
+            bucketStarts[i] = ym.atDay(1).atStartOfDay(VN_ZONE).toInstant();
+            bucketLabels[i] = labelFormatter.format(ym);
+        }
+        Instant cutoff = bucketStarts[0];
+        return aggregateStats(cutoff, bucketStarts, bucketLabels, ts -> {
+            long monthsBetween = ChronoUnit.MONTHS.between(firstMonth, YearMonth.from(ts.atZone(VN_ZONE)));
+            return (int) Math.max(0, Math.min(months - 1, monthsBetween));
+        });
+    }
+
+    private WindowStats aggregateStats(
+            Instant cutoff,
+            Instant[] bucketStarts,
+            String[] bucketLabels,
+            ToIntFunction<Instant> bucketLocator
+    ) {
+        int bucketCount = bucketStarts.length;
+        long[] bucketRequests = new long[bucketCount];
+        long[] bucketErrors = new long[bucketCount];
+        long[] bucketFallbacks = new long[bucketCount];
+        long[] bucketBlockedOrBusy = new long[bucketCount];
+        long[] bucketTokens = new long[bucketCount];
+        long[] bucketLatencySums = new long[bucketCount];
+        List<List<Long>> bucketLatencies = new ArrayList<>(bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            bucketLatencies.add(new ArrayList<>());
         }
 
         long windowRequests = 0;
@@ -293,7 +364,6 @@ public class AiTelemetryTracker {
         List<Long> latencies = new ArrayList<>();
         Map<String, Long> byRoute = new LinkedHashMap<>();
         Map<String, Long> byEngine = new LinkedHashMap<>();
-        LocalDate firstDate = dailyBuckets ? firstBucketStart.atZone(VN_ZONE).toLocalDate() : null;
 
         for (MetricPoint point : metricPoints) {
             if (point.timestamp().isBefore(cutoff)) {
@@ -316,40 +386,47 @@ public class AiTelemetryTracker {
             byRoute.merge(point.route(), 1L, Long::sum);
             byEngine.merge(point.engine(), 1L, Long::sum);
 
-            int idx;
-            if (dailyBuckets && firstDate != null) {
-                long days = ChronoUnit.DAYS.between(firstDate, point.timestamp().atZone(VN_ZONE).toLocalDate());
-                idx = (int) Math.max(0, Math.min(bucketCount - 1, days));
-            } else {
-                long offset = point.timestamp().getEpochSecond() - firstBucketStart.getEpochSecond();
-                idx = (int) Math.max(0, Math.min(bucketCount - 1, Math.floorDiv(offset, bucketSeconds)));
-            }
+            int idx = bucketLocator.applyAsInt(point.timestamp());
             bucketRequests[idx]++;
             if ("ERROR".equals(point.status())) {
                 bucketErrors[idx]++;
             } else if ("FALLBACK".equals(point.status())) {
                 bucketFallbacks[idx]++;
+            } else if ("MODERATION_BLOCKED".equals(point.status())
+                    || "QUYET_BUSY".equals(point.status())
+                    || "QUYET_COOLDOWN".equals(point.status())) {
+                bucketBlockedOrBusy[idx]++;
             }
             bucketTokens[idx] += point.totalTokens();
+            bucketLatencySums[idx] += point.latencyMs();
+            bucketLatencies.get(idx).add(point.latencyMs());
         }
 
         Collections.sort(latencies);
         long p50 = percentile(latencies, 50);
         long p95 = percentile(latencies, 95);
         long avgLatency = windowRequests == 0 ? 0L : Math.round((double) latencySum / windowRequests);
-        double successRate = windowRequests == 0
-                ? 100.0
-                : Math.round(((windowRequests - errorCount) * 1000.0) / windowRequests) / 10.0;
+        double successRate = computeSuccessRate(windowRequests, errorCount);
 
         List<TimeBucket> series = new ArrayList<>(bucketCount);
         for (int i = 0; i < bucketCount; i++) {
+            long bReq = bucketRequests[i];
+            long bErr = bucketErrors[i];
+            List<Long> bLat = bucketLatencies.get(i);
+            Collections.sort(bLat);
+            long bAvg = bReq == 0 ? 0L : Math.round((double) bucketLatencySums[i] / bReq);
             series.add(new TimeBucket(
                     bucketStarts[i],
                     bucketLabels[i],
-                    bucketRequests[i],
-                    bucketErrors[i],
+                    bReq,
+                    bErr,
                     bucketFallbacks[i],
-                    bucketTokens[i]
+                    bucketBlockedOrBusy[i],
+                    bucketTokens[i],
+                    bAvg,
+                    percentile(bLat, 50),
+                    percentile(bLat, 95),
+                    computeSuccessRate(bReq, bErr)
             ));
         }
 
@@ -371,6 +448,12 @@ public class AiTelemetryTracker {
                 Collections.unmodifiableMap(byEngine),
                 Collections.unmodifiableList(series)
         );
+    }
+
+    private static double computeSuccessRate(long requests, long errors) {
+        return requests == 0
+                ? 100.0
+                : Math.round(((requests - errors) * 1000.0) / requests) / 10.0;
     }
 
     public List<AiEvent> filterRecentEvents(int limit, String status, String route) {

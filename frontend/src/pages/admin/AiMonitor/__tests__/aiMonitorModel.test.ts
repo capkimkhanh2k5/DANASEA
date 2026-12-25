@@ -1,20 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildLatencyChartOption,
   buildRouteBreakdownOption,
-  buildTrafficChartOption,
+  buildStabilityChartOption,
+  buildUsageChartOption,
+  formatAxisTokens,
   formatCompactNumber,
   formatLatency,
   getEventStatusMeta,
   getHealthMeta,
   getRouteLabel,
+  getWindowLabel,
 } from '../aiMonitorModel';
 
-test('aiMonitorModel maps health and event statuses accurately', () => {
+test('aiMonitorModel maps health, window, and event statuses accurately', () => {
   assert.deepEqual(getHealthMeta('UP'), { label: 'Hoạt động', tone: 'teal' });
   assert.deepEqual(getHealthMeta('DEGRADED'), { label: 'Suy giảm', tone: 'amber' });
   assert.deepEqual(getHealthMeta('DOWN'), { label: 'Ngừng phản hồi', tone: 'rose' });
   assert.deepEqual(getHealthMeta('DISABLED'), { label: 'Đã tắt', tone: 'neutral' });
+
+  assert.equal(getWindowLabel('7d'), '7 ngày');
+  assert.equal(getWindowLabel('30d'), '30 ngày');
+  assert.equal(getWindowLabel('12m'), '12 tháng');
 
   assert.deepEqual(getEventStatusMeta('SUCCESS'), { label: 'Thành công', tone: 'teal' });
   assert.deepEqual(getEventStatusMeta('FALLBACK'), { label: 'Dự phòng', tone: 'amber' });
@@ -23,25 +31,76 @@ test('aiMonitorModel maps health and event statuses accurately', () => {
   assert.deepEqual(getEventStatusMeta('LOGGED'), { label: 'Ghi nhận', tone: 'neutral' });
 });
 
-test('aiMonitorModel formats latency, numbers, and route labels cleanly', () => {
+test('aiMonitorModel formats latency, tokens, numbers, and route labels cleanly', () => {
   assert.equal(formatLatency(null), '—');
   assert.equal(formatLatency(240), '240 ms');
   assert.equal(formatLatency(1250), '1.25 s');
   assert.equal(formatCompactNumber(12500), '12.500');
+  assert.equal(formatAxisTokens(0), '0');
+  assert.equal(formatAxisTokens(650), '650');
+  assert.equal(formatAxisTokens(56040), '56k');
+  assert.equal(formatAxisTokens(1500000), '1.5M');
+  assert.equal(getRouteLabel('llm_tools'), 'Công cụ');
+  assert.equal(getRouteLabel('llm_text'), 'Hội thoại LLM');
+  assert.equal(getRouteLabel('copilot:admin'), 'Copilot Quản trị');
   assert.equal(getRouteLabel('assistant_chat'), 'Chat khách hàng (LLM)');
   assert.equal(getRouteLabel('custom_route'), 'custom_route');
 });
 
-test('aiMonitorModel builds traffic and top-8 sorted route chart options', () => {
-  const traffic = buildTrafficChartOption([
-    { bucketStart: '2026-12-25T08:00:00Z', label: '15:00', requests: 12, errors: 1, fallbacks: 2, tokens: 900 },
-    { bucketStart: '2026-12-25T09:00:00Z', label: '16:00', requests: 8, errors: 0, fallbacks: 0, tokens: 450 },
-  ]);
+test('aiMonitorModel builds usage, stability, latency, and top-8 sorted route chart options', () => {
+  const sampleSeries = [
+    {
+      bucketStart: '2026-12-24T00:00:00Z',
+      label: '24/12',
+      requests: 12,
+      errors: 1,
+      fallbacks: 2,
+      blockedOrBusy: 3,
+      tokens: 24500,
+      avgLatencyMs: 210,
+      p50LatencyMs: 180,
+      p95LatencyMs: 420,
+      successRate: 91.7,
+    },
+    {
+      bucketStart: '2026-12-25T00:00:00Z',
+      label: '25/12',
+      requests: 8,
+      errors: 0,
+      fallbacks: 0,
+      blockedOrBusy: 0,
+      tokens: 12400,
+      avgLatencyMs: 130,
+      p50LatencyMs: 120,
+      p95LatencyMs: 250,
+      successRate: 100,
+    },
+  ];
 
-  assert.equal((traffic.xAxis as { data: string[] }).data.length, 2);
-  assert.equal((traffic.series as Array<{ data: number[] }>).length, 3);
-  assert.deepEqual((traffic.series as Array<{ data: number[] }>)[0].data, [12, 8]);
-  assert.deepEqual((traffic.series as Array<{ data: number[] }>)[2].data, [1, 0]);
+  const usage = buildUsageChartOption(sampleSeries);
+  assert.deepEqual((usage.xAxis as { data: string[] }).data, ['24/12', '25/12']);
+  const usageSeries = usage.series as Array<{ data: number[] }>;
+  assert.equal(usageSeries.length, 3);
+  assert.deepEqual(usageSeries[0].data, [12, 8]);
+  assert.deepEqual(usageSeries[1].data, [3, 0]);
+  assert.deepEqual(usageSeries[2].data, [24500, 12400]);
+
+  const stability = buildStabilityChartOption(sampleSeries);
+  assert.deepEqual((stability.xAxis as { data: string[] }).data, ['24/12', '25/12']);
+  const stabilitySeries = stability.series as Array<{ data: number[] }>;
+  assert.equal(stabilitySeries.length, 4);
+  assert.deepEqual(stabilitySeries[0].data, [9, 8]);
+  assert.deepEqual(stabilitySeries[1].data, [2, 0]);
+  assert.deepEqual(stabilitySeries[2].data, [1, 0]);
+  assert.deepEqual(stabilitySeries[3].data, [91.7, 100]);
+
+  const latency = buildLatencyChartOption(sampleSeries);
+  assert.deepEqual((latency.xAxis as { data: string[] }).data, ['24/12', '25/12']);
+  const latencySeries = latency.series as Array<{ data: number[] }>;
+  assert.equal(latencySeries.length, 3);
+  assert.deepEqual(latencySeries[0].data, [420, 250]);
+  assert.deepEqual(latencySeries[1].data, [180, 120]);
+  assert.deepEqual(latencySeries[2].data, [210, 130]);
 
   const manyRoutes: Record<string, number> = {
     r1: 1,

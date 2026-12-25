@@ -1,4 +1,4 @@
-export type MonitorWindow = '1h' | '24h' | '7d';
+export type MonitorWindow = '7d' | '30d' | '12m';
 
 export type EngineHealthStatus = 'UP' | 'DEGRADED' | 'DOWN' | 'DISABLED' | string;
 
@@ -73,7 +73,12 @@ export interface TimeBucket {
   requests: number;
   errors: number;
   fallbacks: number;
+  blockedOrBusy: number;
   tokens: number;
+  avgLatencyMs: number;
+  p50LatencyMs: number;
+  p95LatencyMs: number;
+  successRate: number;
 }
 
 export interface AiMonitorOverview {

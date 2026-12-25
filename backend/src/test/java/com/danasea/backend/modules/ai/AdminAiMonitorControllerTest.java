@@ -77,14 +77,29 @@ class AdminAiMonitorControllerTest extends BaseSecurityIntegrationTest {
         mvc.perform(post("/api/admin/ai/monitor/probe").with(user(customerId.toString()).roles("CUSTOMER")))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(get("/api/admin/ai/monitor/overview?window=1h").with(user(adminId.toString()).roles("ADMIN")))
+        mvc.perform(get("/api/admin/ai/monitor/overview").with(user(adminId.toString()).roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.window").value("1h"))
+                .andExpect(jsonPath("$.window").value("7d"))
                 .andExpect(jsonPath("$.cliProxy").exists())
                 .andExpect(jsonPath("$.quyet").exists())
                 .andExpect(jsonPath("$.rag").exists())
                 .andExpect(jsonPath("$.resources").exists())
                 .andExpect(jsonPath("$.kpi").exists())
+                .andExpect(jsonPath("$.timeseries.length()").value(7))
+                .andExpect(jsonPath("$.timeseries[0].blockedOrBusy").isNumber())
+                .andExpect(jsonPath("$.timeseries[0].avgLatencyMs").isNumber())
+                .andExpect(jsonPath("$.timeseries[0].p50LatencyMs").isNumber())
+                .andExpect(jsonPath("$.timeseries[0].p95LatencyMs").isNumber())
+                .andExpect(jsonPath("$.timeseries[0].successRate").isNumber());
+
+        mvc.perform(get("/api/admin/ai/monitor/overview?window=30d").with(user(adminId.toString()).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.window").value("30d"))
+                .andExpect(jsonPath("$.timeseries.length()").value(30));
+
+        mvc.perform(get("/api/admin/ai/monitor/overview?window=12m").with(user(adminId.toString()).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.window").value("12m"))
                 .andExpect(jsonPath("$.timeseries.length()").value(12));
     }
 
