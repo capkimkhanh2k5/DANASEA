@@ -1,6 +1,6 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterDisputes, type DisputeExtended } from '../disputesModel.ts';
+import { disputeFields, disputedItem, draftFields, refundPreview, filterDisputes, type DisputeExtended } from '../disputesModel.ts';
 
 describe('disputesModel — filterDisputes with display codes', () => {
   const sampleDisputes: DisputeExtended[] = [
@@ -80,4 +80,28 @@ describe('disputesModel — filterDisputes with display codes', () => {
     assert.equal(resolved.length, 1);
     assert.equal(resolved[0].id, '77777777-7777-7777-7777-777777777704');
   });
+});
+
+test('only the requested suborder supplies the amount, including zero', () => {
+  const items = [{ id: 'a', finalAmount: 200 }, { id: 'b', finalAmount: 0 }];
+  assert.equal(refundPreview(disputedItem(items, 'b')?.finalAmount, 50), 0);
+  assert.equal(refundPreview(disputedItem(items, 'c')?.finalAmount, 50), undefined);
+  assert.equal(disputedItem([{ id: 'a', subOrderId: 'b' }], 'a'), undefined);
+  assert.equal(refundPreview(200, 30), 60);
+});
+
+test('retain API reason, outcome and explicit refund percentage', () => {
+  for (const status of ['RESOLVED_REFUND', 'RESOLVED_PARTIAL', 'RESOLVED_REJECTED'] as const) {
+    const d = disputeFields({ reason: 'PAYMENT_ISSUE', status, refundPercentage: 0 });
+    assert.equal(d.category, 'PAYMENT_ISSUE');
+    assert.equal(d.outcome, status);
+    assert.equal(d.refundPercentage, 0);
+  }
+});
+
+test('AI drafts target the matching confirmation only', () => {
+  assert.deepEqual(draftFields('note', 'RESOLVED_REJECTED'), { resolutionNote: '', dismissReason: 'note' });
+  assert.equal(draftFields('note', 'RESOLVED_REFUND').rate, 100);
+  assert.equal(draftFields('note', 'RESOLVED_PARTIAL', 35).rate, 35);
+  assert.equal(draftFields('note', 'MANUAL_REVIEW_REQUIRED').rate, undefined);
 });
