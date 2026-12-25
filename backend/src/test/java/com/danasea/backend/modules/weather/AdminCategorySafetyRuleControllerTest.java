@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import com.danasea.backend.modules.weather.application.dtos.ApplySafetyRulePresetRequest;
 import com.danasea.backend.modules.weather.application.dtos.CategorySafetyRuleResponse;
 import com.danasea.backend.modules.weather.application.dtos.UpdateCategorySafetyRuleRequest;
 import com.danasea.backend.modules.weather.domain.exceptions.CategorySafetyRuleNotFoundException;
@@ -229,6 +231,66 @@ class AdminCategorySafetyRuleControllerTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code", is("CATEGORY_SAFETY_RULE_NOT_FOUND")))
                     .andExpect(jsonPath("$.message", is("Không tìm thấy quy tắc an toàn của danh mục.")));
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /api/admin/category-safety-rules/preset")
+    class ApplyPresetTests {
+
+        @Test
+        @DisplayName("Admin áp dụng preset hàng loạt thành công -> Trả về 200 OK")
+        void applySafetyRulePreset_success() throws Exception {
+            ApplySafetyRulePresetRequest request = ApplySafetyRulePresetRequest.builder()
+                    .mode(ApplySafetyRulePresetRequest.PresetMode.MAX_OPEN_BOOKING)
+                    .build();
+
+            CategorySafetyRule openedRule = CategorySafetyRule.builder()
+                    .id(sampleRule.getId())
+                    .categoryId(categoryId)
+                    .categorySlug("cheo-sup-kayak")
+                    .categoryName("Chèo SUP & Kayak")
+                    .cautionWaveHeightM(99.0)
+                    .maxWaveHeightM(99.0)
+                    .cautionWindSpeedKmh(300.0)
+                    .maxWindSpeedKmh(300.0)
+                    .maxWindGustKmh(350.0)
+                    .maxOceanCurrentMs(20.0)
+                    .minVisibilityM(0.0)
+                    .fatalThunderstormCodes("95,96,99")
+                    .build();
+
+            CategorySafetyRuleResponse openedResponse = CategorySafetyRuleResponse.builder()
+                    .id(sampleRule.getId())
+                    .categoryId(categoryId)
+                    .categorySlug("cheo-sup-kayak")
+                    .categoryName("Chèo SUP & Kayak")
+                    .cautionWaveHeightM(99.0)
+                    .maxWaveHeightM(99.0)
+                    .maxWindGustKmh(350.0)
+                    .build();
+
+            when(safetyRuleService.applyPresetToAllCategories(ApplySafetyRulePresetRequest.PresetMode.MAX_OPEN_BOOKING))
+                    .thenReturn(List.of(openedRule));
+            when(safetyRuleService.mapToResponse(openedRule)).thenReturn(openedResponse);
+
+            mockMvc.perform(post("/api/admin/category-safety-rules/preset")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].maxWaveHeightM", is(99.0)))
+                    .andExpect(jsonPath("$[0].maxWindGustKmh", is(350.0)));
+        }
+
+        @Test
+        @DisplayName("Validation Error: thiếu mode -> Trả về 400 Bad Request")
+        void applySafetyRulePreset_missingMode_returns400() throws Exception {
+            mockMvc.perform(post("/api/admin/category-safety-rules/preset")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code", is("INVALID_INPUT")));
         }
     }
 }

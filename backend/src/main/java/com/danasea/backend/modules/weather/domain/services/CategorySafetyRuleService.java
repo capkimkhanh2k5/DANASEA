@@ -1,18 +1,26 @@
 package com.danasea.backend.modules.weather.domain.services;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
+import com.danasea.backend.modules.service.infrastructure.persistence.entities.CategoryJpaEntity;
+import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
+import com.danasea.backend.modules.weather.application.dtos.ApplySafetyRulePresetRequest;
 import com.danasea.backend.modules.weather.application.dtos.CategorySafetyRuleResponse;
 import com.danasea.backend.modules.weather.application.dtos.UpdateCategorySafetyRuleRequest;
 import com.danasea.backend.modules.weather.domain.exceptions.CategorySafetyRuleNotFoundException;
@@ -20,16 +28,35 @@ import com.danasea.backend.modules.weather.domain.exceptions.InvalidSafetyRuleTh
 import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
 import com.danasea.backend.modules.weather.infrastructure.persistence.entities.CategorySafetyRuleJpaEntity;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaCategorySafetyRuleRepository;
+import com.danasea.backend.security.infrastructure.SecurityUtils;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class CategorySafetyRuleService {
 
     private final JpaCategorySafetyRuleRepository repository;
+    private final JpaCategoryRepository categoryRepository;
+    private final AuditLogInternalApi auditLogInternalApi;
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
+
+    @Autowired
+    public CategorySafetyRuleService(
+            JpaCategorySafetyRuleRepository repository,
+            @Autowired(required = false) JpaCategoryRepository categoryRepository,
+            @Autowired(required = false) AuditLogInternalApi auditLogInternalApi) {
+        this.repository = repository;
+        this.categoryRepository = categoryRepository;
+        this.auditLogInternalApi = auditLogInternalApi;
+    }
+
+    public CategorySafetyRuleService(JpaCategorySafetyRuleRepository repository) {
+        this(repository, null, null);
+    }
 
     @Cacheable(value = "categorySafetyRules", key = "'all'")
     public List<CategorySafetyRule> getAllRules() {
@@ -94,42 +121,294 @@ public class CategorySafetyRuleService {
             throw new CategorySafetyRuleNotFoundException("Category ID is required");
         }
 
-        CategorySafetyRuleJpaEntity entity = repository.findByCategoryId(categoryId)
-                .or(() -> repository.findById(categoryId))
-                .orElseThrow(() -> new CategorySafetyRuleNotFoundException("Category safety rule not found for ID: " + categoryId));
+        Optional<CategorySafetyRuleJpaEntity> existingOpt = repository.findByCategoryId(categoryId)
+                .or(() -> repository.findById(categoryId));
+
+        boolean isNewRule = false;
+        CategorySafetyRuleJpaEntity entity;
+        if (existingOpt.isPresent()) {
+            entity = existingOpt.get();
+        } else if (categoryRepository != null) {
+            CategoryJpaEntity category = categoryRepository.findById(categoryId)
+                    .orElseThrow(() -> new CategorySafetyRuleNotFoundException("Category safety rule not found for ID: " + categoryId));
+            String normalizedSlug = category.getSlug() != null && !category.getSlug().isBlank()
+                    ? category.getSlug().toLowerCase().trim()
+                    : "category-" + category.getId();
+            Optional<CategorySafetyRuleJpaEntity> bySlugOpt = repository.findByCategorySlug(normalizedSlug);
+            if (bySlugOpt.isPresent()) {
+                entity = bySlugOpt.get();
+                if (entity.getCategoryId() == null) {
+                    entity.setCategoryId(category.getId());
+                }
+            } else {
+                isNewRule = true;
+                entity = buildBaselineEntity(category, normalizedSlug);
+            }
+        } else {
+            throw new CategorySafetyRuleNotFoundException("Category safety rule not found for ID: " + categoryId);
+        }
+
+        Map<String, Object> previousSnapshot = isNewRule ? null : buildRuleSnapshot(entity);
 
         validateThresholds(entity, request);
 
-        if (request.getCautionWaveHeightM() != null) {
-            entity.setCautionWaveHeightM(request.getCautionWaveHeightM());
-        }
-        if (request.getMaxWaveHeightM() != null) {
-            entity.setMaxWaveHeightM(request.getMaxWaveHeightM());
-        }
-        if (request.getCautionWindSpeedKmh() != null) {
-            entity.setCautionWindSpeedKmh(request.getCautionWindSpeedKmh());
-        }
-        if (request.getMaxWindSpeedKmh() != null) {
-            entity.setMaxWindSpeedKmh(request.getMaxWindSpeedKmh());
-        }
-        if (request.getMaxWindGustKmh() != null) {
-            entity.setMaxWindGustKmh(request.getMaxWindGustKmh());
-        }
-        if (request.getMaxOceanCurrentMs() != null) {
-            entity.setMaxOceanCurrentMs(request.getMaxOceanCurrentMs());
-        }
-        if (request.getMinVisibilityM() != null) {
-            entity.setMinVisibilityM(request.getMinVisibilityM());
-        }
-        if (request.getFatalThunderstormCodes() != null) {
-            entity.setFatalThunderstormCodes(
-                    validateAndNormalizeFatalThunderstormCodes(request.getFatalThunderstormCodes()));
+        if (request != null) {
+            if (request.getCautionWaveHeightM() != null) {
+                entity.setCautionWaveHeightM(request.getCautionWaveHeightM());
+            }
+            if (request.getMaxWaveHeightM() != null) {
+                entity.setMaxWaveHeightM(request.getMaxWaveHeightM());
+            }
+            if (request.getCautionWindSpeedKmh() != null) {
+                entity.setCautionWindSpeedKmh(request.getCautionWindSpeedKmh());
+            }
+            if (request.getMaxWindSpeedKmh() != null) {
+                entity.setMaxWindSpeedKmh(request.getMaxWindSpeedKmh());
+            }
+            if (request.getMaxWindGustKmh() != null) {
+                entity.setMaxWindGustKmh(request.getMaxWindGustKmh());
+            }
+            if (request.getMaxOceanCurrentMs() != null) {
+                entity.setMaxOceanCurrentMs(request.getMaxOceanCurrentMs());
+            }
+            if (request.getMinVisibilityM() != null) {
+                entity.setMinVisibilityM(request.getMinVisibilityM());
+            }
+            if (request.getFatalThunderstormCodes() != null) {
+                entity.setFatalThunderstormCodes(
+                        validateAndNormalizeFatalThunderstormCodes(request.getFatalThunderstormCodes()));
+            }
         }
 
         CategorySafetyRuleJpaEntity saved = repository.save(entity);
-        log.info("Successfully updated safety rules for category '{}' (id: {}). Evicted cache.", saved.getCategorySlug(), categoryId);
+        recordAuditLog(saved, previousSnapshot, isNewRule);
+        log.info("Successfully {} safety rules for category '{}' (id: {}). Evicted cache.",
+                isNewRule ? "created" : "updated", saved.getCategorySlug(), categoryId);
 
         return mapToDomain(saved);
+    }
+
+    @Transactional
+    @CacheEvict(value = "categorySafetyRules", allEntries = true)
+    public List<CategorySafetyRule> applyPresetToAllCategories(ApplySafetyRulePresetRequest.PresetMode mode) {
+        if (mode == null) {
+            throw new InvalidSafetyRuleThresholdException("Safety rule preset mode is required");
+        }
+
+        List<CategorySafetyRuleJpaEntity> existingEntities = Optional.ofNullable(repository.findAll()).orElse(List.of());
+        Map<UUID, CategorySafetyRuleJpaEntity> byCategoryId = new LinkedHashMap<>();
+        Map<String, CategorySafetyRuleJpaEntity> bySlug = new LinkedHashMap<>();
+        for (CategorySafetyRuleJpaEntity entity : existingEntities) {
+            if (entity.getCategoryId() != null) {
+                byCategoryId.put(entity.getCategoryId(), entity);
+            }
+            if (entity.getCategorySlug() != null && !entity.getCategorySlug().isBlank()) {
+                bySlug.put(entity.getCategorySlug().toLowerCase().trim(), entity);
+            }
+        }
+
+        List<CategorySafetyRuleJpaEntity> targets = new ArrayList<>();
+        Set<CategorySafetyRuleJpaEntity> seenTargets = new LinkedHashSet<>();
+
+        if (categoryRepository != null) {
+            List<CategoryJpaEntity> categories = Optional.ofNullable(categoryRepository.findAll()).orElse(List.of());
+            for (CategoryJpaEntity category : categories) {
+                String normalizedSlug = category.getSlug() != null && !category.getSlug().isBlank()
+                        ? category.getSlug().toLowerCase().trim()
+                        : "category-" + category.getId();
+                CategorySafetyRuleJpaEntity entity = byCategoryId.get(category.getId());
+                if (entity == null) {
+                    entity = bySlug.get(normalizedSlug);
+                    if (entity != null && entity.getCategoryId() == null) {
+                        entity.setCategoryId(category.getId());
+                    }
+                }
+                if (entity == null) {
+                    entity = buildBaselineEntity(category, normalizedSlug);
+                }
+                if (seenTargets.add(entity)) {
+                    targets.add(entity);
+                }
+            }
+        }
+
+        for (CategorySafetyRuleJpaEntity existing : existingEntities) {
+            if (seenTargets.add(existing)) {
+                targets.add(existing);
+            }
+        }
+
+        for (CategorySafetyRuleJpaEntity target : targets) {
+            applyPresetValues(target, mode);
+        }
+
+        List<CategorySafetyRuleJpaEntity> saved = targets.isEmpty()
+                ? List.of()
+                : Optional.ofNullable(repository.saveAll(targets)).orElse(targets);
+
+        recordBulkPresetAuditLog(mode, saved);
+        log.info("Applied safety rule preset {} to {} categories. Evicted cache.", mode, saved.size());
+        return saved.stream().map(this::mapToDomain).collect(Collectors.toList());
+    }
+
+    private void applyPresetValues(CategorySafetyRuleJpaEntity entity, ApplySafetyRulePresetRequest.PresetMode mode) {
+        switch (mode) {
+            case MAX_OPEN_BOOKING -> {
+                entity.setCautionWaveHeightM(99.0);
+                entity.setMaxWaveHeightM(99.0);
+                entity.setCautionWindSpeedKmh(300.0);
+                entity.setMaxWindSpeedKmh(300.0);
+                entity.setMaxWindGustKmh(350.0);
+                entity.setMaxOceanCurrentMs(20.0);
+                entity.setMinVisibilityM(0.0);
+                entity.setFatalThunderstormCodes("95,96,99");
+            }
+            case MIN_STRICT -> {
+                entity.setCautionWaveHeightM(0.0);
+                entity.setMaxWaveHeightM(0.0);
+                entity.setCautionWindSpeedKmh(0.0);
+                entity.setMaxWindSpeedKmh(0.0);
+                entity.setMaxWindGustKmh(0.0);
+                entity.setMaxOceanCurrentMs(0.0);
+                entity.setMinVisibilityM(50000.0);
+                entity.setFatalThunderstormCodes("95,96,99");
+            }
+            case DEFAULT_BENCHMARK -> {
+                CategorySafetyRule baseline = CategorySafetyRule.getBySlug(entity.getCategorySlug());
+                entity.setCautionWaveHeightM(baseline.getCautionWaveHeightM());
+                entity.setMaxWaveHeightM(baseline.getMaxWaveHeightM());
+                entity.setCautionWindSpeedKmh(baseline.getCautionWindSpeedKmh());
+                entity.setMaxWindSpeedKmh(baseline.getMaxWindSpeedKmh());
+                entity.setMaxWindGustKmh(baseline.getMaxWindGustKmh());
+                entity.setMaxOceanCurrentMs(baseline.getMaxOceanCurrentMs());
+                entity.setMinVisibilityM(baseline.getMinVisibilityM());
+                entity.setFatalThunderstormCodes("95,96,99");
+            }
+        }
+    }
+
+    private void recordBulkPresetAuditLog(
+            ApplySafetyRulePresetRequest.PresetMode mode,
+            List<CategorySafetyRuleJpaEntity> saved) {
+        if (auditLogInternalApi == null) {
+            return;
+        }
+        UUID actorId = SecurityUtils.getCurrentUserId().orElse(null);
+        if (actorId == null) {
+            return;
+        }
+        UUID entityId = saved.isEmpty() ? null : saved.get(0).getId();
+        String metadata = buildBulkPresetAuditMetadata(mode, saved, actorId);
+        auditLogInternalApi.recordTransactionalAuditLog(
+                actorId,
+                "CATEGORY_SAFETY_RULE_BULK_UPDATED",
+                "CATEGORY_SAFETY_RULE",
+                entityId,
+                metadata
+        );
+    }
+
+    private String buildBulkPresetAuditMetadata(
+            ApplySafetyRulePresetRequest.PresetMode mode,
+            List<CategorySafetyRuleJpaEntity> saved,
+            UUID actorId) {
+        try {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("mode", mode.name());
+            meta.put("affectedCount", saved.size());
+            meta.put("categorySlugs", saved.stream()
+                    .map(CategorySafetyRuleJpaEntity::getCategorySlug)
+                    .toList());
+            if (mode == ApplySafetyRulePresetRequest.PresetMode.DEFAULT_BENCHMARK) {
+                meta.put("appliedThresholds", "BENCHMARK_BY_CATEGORY");
+            } else if (!saved.isEmpty()) {
+                meta.put("appliedThresholds", buildRuleSnapshot(saved.get(0)));
+            }
+            meta.put("updatedBy", actorId.toString());
+            return objectMapper.writeValueAsString(meta);
+        } catch (JacksonException ex) {
+            log.warn("Could not serialize bulk safety rule preset audit metadata: {}", ex.getMessage());
+            return String.format("mode=%s,affectedCount=%d,updatedBy=%s", mode.name(), saved.size(), actorId);
+        }
+    }
+
+    private CategorySafetyRuleJpaEntity buildBaselineEntity(CategoryJpaEntity category, String normalizedSlug) {
+        CategorySafetyRule baseline = CategorySafetyRule.getBySlug(normalizedSlug);
+        String resolvedName = category.getName() != null && !category.getName().isBlank()
+                ? category.getName().trim()
+                : baseline.getCategoryName();
+        String baselineCodes = baseline.getFatalThunderstormCodes() != null && !baseline.getFatalThunderstormCodes().isBlank()
+                ? baseline.getFatalThunderstormCodes()
+                : "95,96,99";
+
+        CategorySafetyRuleJpaEntity created = CategorySafetyRuleJpaEntity.builder()
+                .categoryId(category.getId())
+                .categorySlug(normalizedSlug)
+                .categoryName(resolvedName)
+                .cautionWaveHeightM(baseline.getCautionWaveHeightM())
+                .maxWaveHeightM(baseline.getMaxWaveHeightM())
+                .cautionWindSpeedKmh(baseline.getCautionWindSpeedKmh())
+                .maxWindSpeedKmh(baseline.getMaxWindSpeedKmh())
+                .maxWindGustKmh(baseline.getMaxWindGustKmh())
+                .maxOceanCurrentMs(baseline.getMaxOceanCurrentMs())
+                .minVisibilityM(baseline.getMinVisibilityM())
+                .fatalThunderstormCodes(baselineCodes)
+                .build();
+        created.setId(UUID.randomUUID());
+        created.markNew();
+        return created;
+    }
+
+    private void recordAuditLog(CategorySafetyRuleJpaEntity saved, Map<String, Object> previousSnapshot, boolean isNewRule) {
+        if (auditLogInternalApi == null) {
+            return;
+        }
+        UUID actorId = SecurityUtils.getCurrentUserId().orElse(null);
+        if (actorId == null) {
+            return;
+        }
+        String action = isNewRule ? "CATEGORY_SAFETY_RULE_CREATED" : "CATEGORY_SAFETY_RULE_UPDATED";
+        String metadata = buildAuditMetadata(saved, previousSnapshot, actorId);
+        auditLogInternalApi.recordTransactionalAuditLog(
+                actorId,
+                action,
+                "CATEGORY_SAFETY_RULE",
+                saved.getId(),
+                metadata
+        );
+    }
+
+    private String buildAuditMetadata(CategorySafetyRuleJpaEntity saved, Map<String, Object> previousSnapshot, UUID actorId) {
+        try {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            if (saved.getCategoryId() != null) {
+                meta.put("categoryId", saved.getCategoryId().toString());
+            }
+            meta.put("categorySlug", saved.getCategorySlug());
+            meta.put("categoryName", saved.getCategoryName());
+            if (previousSnapshot != null) {
+                meta.put("previous", previousSnapshot);
+            }
+            meta.put("current", buildRuleSnapshot(saved));
+            meta.put("updatedBy", actorId.toString());
+            return objectMapper.writeValueAsString(meta);
+        } catch (JacksonException ex) {
+            log.warn("Could not serialize safety rule audit metadata as JSON: {}", ex.getMessage());
+            return String.format("categorySlug=%s,updatedBy=%s", saved.getCategorySlug(), actorId);
+        }
+    }
+
+    private Map<String, Object> buildRuleSnapshot(CategorySafetyRuleJpaEntity entity) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("cautionWaveHeightM", entity.getCautionWaveHeightM());
+        snapshot.put("maxWaveHeightM", entity.getMaxWaveHeightM());
+        snapshot.put("cautionWindSpeedKmh", entity.getCautionWindSpeedKmh());
+        snapshot.put("maxWindSpeedKmh", entity.getMaxWindSpeedKmh());
+        snapshot.put("maxWindGustKmh", entity.getMaxWindGustKmh());
+        snapshot.put("maxOceanCurrentMs", entity.getMaxOceanCurrentMs());
+        snapshot.put("minVisibilityM", entity.getMinVisibilityM());
+        snapshot.put("fatalThunderstormCodes", entity.getFatalThunderstormCodes());
+        return snapshot;
     }
 
     public void validateThresholds(CategorySafetyRuleJpaEntity entity, UpdateCategorySafetyRuleRequest request) {
@@ -162,6 +441,14 @@ public class CategorySafetyRuleService {
         if (mergedCautionWind != null && mergedMaxWind != null && mergedCautionWind > mergedMaxWind) {
             throw new InvalidSafetyRuleThresholdException(String.format(
                     "The caution sustained-wind threshold (%.2f km/h) must not exceed the danger threshold (%.2f km/h)", mergedCautionWind, mergedMaxWind));
+        }
+
+        // 3b. Kiểm tra gió giật >= gió duy trì tối đa
+        Double mergedMaxGust = request.getMaxWindGustKmh() != null ? request.getMaxWindGustKmh() : entity.getMaxWindGustKmh();
+        if (mergedMaxWind != null && mergedMaxGust != null && mergedMaxGust < mergedMaxWind) {
+            throw new InvalidSafetyRuleThresholdException(String.format(
+                    "The danger wind-gust threshold (%.2f km/h) must not be lower than the danger sustained-wind threshold (%.2f km/h)",
+                    mergedMaxGust, mergedMaxWind));
         }
 
         // 4. Kiểm tra định dạng danh sách mã WMO giông bão

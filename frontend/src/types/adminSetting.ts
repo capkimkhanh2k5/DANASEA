@@ -15,6 +15,8 @@
   updatedAt?: string;
 }
 
+export type SafetyRulePresetMode = 'MAX_OPEN_BOOKING' | 'MIN_STRICT' | 'DEFAULT_BENCHMARK';
+
 export interface UpdateCategorySafetyRuleRequest {
   cautionWaveHeightM?: number | null;
   maxWaveHeightM?: number | null;

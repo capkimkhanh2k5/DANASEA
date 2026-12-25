@@ -9,10 +9,12 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.danasea.backend.modules.weather.application.dtos.ApplySafetyRulePresetRequest;
 import com.danasea.backend.modules.weather.application.dtos.CategorySafetyRuleResponse;
 import com.danasea.backend.modules.weather.application.dtos.UpdateCategorySafetyRuleRequest;
 import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
@@ -47,5 +49,17 @@ public class AdminCategorySafetyRuleController {
         log.info("Admin request to update safety rule for categoryId: {}", categoryId);
         CategorySafetyRule updated = safetyRuleService.updateRule(categoryId, request);
         return ResponseEntity.ok(safetyRuleService.mapToResponse(updated));
+    }
+
+    @PostMapping("/preset")
+    public ResponseEntity<List<CategorySafetyRuleResponse>> applySafetyRulePreset(
+            @Valid @RequestBody ApplySafetyRulePresetRequest request) {
+        log.info("Admin request to apply safety rule preset: {}", request.getMode());
+        List<CategorySafetyRuleResponse> response = safetyRuleService
+                .applyPresetToAllCategories(request.getMode())
+                .stream()
+                .map(safetyRuleService::mapToResponse)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(response);
     }
 }

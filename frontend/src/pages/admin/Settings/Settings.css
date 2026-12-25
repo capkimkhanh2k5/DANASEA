@@ -706,3 +706,20 @@
   color: var(--admin-muted, #595959);
   margin: 2px 0 0 0;
 }
+
+.admin-safety-summary-card {
+  min-height: auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-safety-summary-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 240px;
+}

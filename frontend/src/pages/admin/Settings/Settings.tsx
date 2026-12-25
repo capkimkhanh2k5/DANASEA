@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Info,
   Pencil,
   Waves,
-  Wind,
 } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
@@ -15,11 +16,11 @@ import {
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import type { AdminCategoryDto } from '../../../types/adminCategory';
 import type {
+  CategorySafetyRuleResponse,
   CommissionRuleDto,
   SystemConfigDto,
 } from '../../../types/adminSetting';
 import {
-  DEFAULT_SETTINGS,
   formatPercentDisplay,
   getCategoryGroupMeta,
   parseSafetyRebatePercent,
@@ -36,6 +37,7 @@ export function Settings() {
   const [commissionRules, setCommissionRules] = useState<CommissionRuleDto[]>([]);
   const [systemConfigs, setSystemConfigs] = useState<SystemConfigDto[]>([]);
   const [categories, setCategories] = useState<AdminCategoryDto[]>([]);
+  const [safetyRules, setSafetyRules] = useState<CategorySafetyRuleResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -78,14 +80,16 @@ export function Settings() {
     setFetchError(null);
     try {
       const sig = signal || new AbortController().signal;
-      const [rules, configs, cats] = await Promise.all([
+      const [rules, configs, cats, safety] = await Promise.all([
         adminSettingService.getCommissionRules(sig),
         adminSettingService.getSystemConfigs(sig),
         adminCategoryService.getCategories(sig).catch(() => [] as AdminCategoryDto[]),
+        adminSettingService.getCategorySafetyRules(sig).catch(() => [] as CategorySafetyRuleResponse[]),
       ]);
       setCommissionRules(rules);
       setSystemConfigs(configs);
       setCategories(cats);
+      setSafetyRules(safety);
     } catch (err) {
       if (signal?.aborted) return;
       const { message } = getAdminSettingError(err);
@@ -661,7 +665,7 @@ export function Settings() {
             />
           </section>
 
-          {/* KHU VỰC 3 — BẢO TOÀN TÍNH NĂNG CŨ: THAM CHIẾU AN TOÀN BIỂN */}
+          {/* KHU VỰC 3 — LIÊN KẾT SANG TRANG CÀI ĐẶT AN TOÀN THỜI TIẾT */}
           <div className="admin-safety-group" role="region" aria-labelledby="heading-safety-group">
             <div className="admin-safety-group-header">
               <h2 id="heading-safety-group" className="admin-safety-group-title">
@@ -669,49 +673,24 @@ export function Settings() {
               </h2>
             </div>
 
-            <div className="admin-settings-grid-row">
-              {/* Card Tham chiếu Chiều cao sóng */}
-              <section className="admin-settings-card" aria-labelledby="heading-wave-card">
-                <div className="admin-card-header-row">
-                  <div className="admin-card-category" id="heading-wave-card">
-                    <span className="admin-card-category-icon" aria-hidden="true">
-                      <Waves size={16} />
-                    </span>
-                    <span>Chiều cao sóng tham chiếu</span>
-                  </div>
+            <section className="admin-settings-card admin-safety-summary-card" aria-labelledby="heading-safety-summary-card">
+              <div className="admin-safety-summary-content">
+                <div className="admin-card-category" id="heading-safety-summary-card">
+                  <span className="admin-card-category-icon" aria-hidden="true">
+                    <Waves size={16} />
+                  </span>
+                  <span>Quy chuẩn an toàn thời tiết theo danh mục</span>
                 </div>
-
-                <div className="admin-card-body">
-                  <span className="admin-setting-label">Ngưỡng cảnh báo an toàn</span>
-                  <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{DEFAULT_SETTINGS.maxSafeWave}</span>
-                    <span className="admin-setting-value-unit">m</span>
-                  </div>
-                  <p className="admin-setting-description">Ngưỡng tham chiếu vận hành thể thao biển.</p>
-                </div>
-              </section>
-
-              {/* Card Tham chiếu Tốc độ gió giật */}
-              <section className="admin-settings-card" aria-labelledby="heading-wind-card">
-                <div className="admin-card-header-row">
-                  <div className="admin-card-category" id="heading-wind-card">
-                    <span className="admin-card-category-icon" aria-hidden="true">
-                      <Wind size={16} />
-                    </span>
-                    <span>Tốc độ gió giật</span>
-                  </div>
-                </div>
-
-                <div className="admin-card-body">
-                  <span className="admin-setting-label">Ngưỡng tham chiếu cảnh báo</span>
-                  <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{DEFAULT_SETTINGS.maxSafeWind}</span>
-                    <span className="admin-setting-value-unit">km/h</span>
-                  </div>
-                  <p className="admin-setting-description">Ngưỡng tham chiếu cảnh báo gió giật.</p>
-                </div>
-              </section>
-            </div>
+                <p className="admin-setting-description">
+                  {safetyRules.filter(rule => Boolean(rule.id && rule.categoryId)).length}/
+                  {Math.max(categories.length, safetyRules.length) || 12} danh mục đã thiết lập ngưỡng sóng, gió, hải lưu, tầm nhìn và mã dông sét WMO (sàn bắt buộc 95, 96, 99).
+                </p>
+              </div>
+              <Link to="/admin/safety-rules" className="admin-button admin-button--primary">
+                <span>Mở trang cài đặt an toàn thời tiết</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </section>
           </div>
         </div>
       )}
