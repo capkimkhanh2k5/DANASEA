@@ -167,6 +167,8 @@ describe('settingsModel — Category Groups & Purple Ban compliance', () => {
     assert.equal(formatPercentDisplay(2), '2');
     assert.equal(formatPercentDisplay(7.5), '7.5');
     assert.equal(formatPercentDisplay(12.3), '12.3');
+    assert.equal(formatPercentDisplay(12.75), '12.75');
+    assert.equal(formatPercentDisplay(0.075), '0.075');
     assert.equal(formatPercentDisplay(NaN), '0');
   });
 });

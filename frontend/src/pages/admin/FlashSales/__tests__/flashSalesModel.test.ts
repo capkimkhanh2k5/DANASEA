@@ -961,7 +961,8 @@ test('vendor policy refuses missing configuration and preserves actual zero', ()
   assert.equal(platformRatePercent(' '), null);
   assert.equal(platformRatePercent('invalid'), null);
   assert.equal(platformRatePercent('0'), '0');
-  assert.equal(platformRatePercent('0.075'), '7.5');
+  assert.equal(platformRatePercent('0.075'), '0.075');
+  assert.equal(platformRatePercent('1'), '1');
   assert.equal(platformRatePercent('7.5'), '7.5');
   assert.equal(validatePolicyForm({ ...form, ratePercent: '0' }).payload?.rate, 0);
 });
