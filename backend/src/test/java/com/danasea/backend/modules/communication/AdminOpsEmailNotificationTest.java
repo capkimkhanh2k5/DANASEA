@@ -187,14 +187,14 @@ class AdminOpsEmailNotificationTest {
             ));
 
             RenderedEmail vi = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "vi", true, false));
-            assertThat(vi.subject()).contains("[DANASEA TÀI CHÍNH]").contains(payoutId.toString());
-            assertThat(vi.textBody()).contains(settlementId.toString()).contains("2.500.000 đ").contains("1.500.000 đ");
+            assertThat(vi.subject()).contains("[DANASEA Ops]").contains(payoutId.toString());
+            assertThat(vi.textBody()).contains(settlementId.toString()).contains("2.500.000 VND").contains("1.500.000 VND");
             assertThat(vi.textBody()).contains("https://danasea.tailfc3563.ts.net/admin/payouts");
             assertThat(vi.htmlBody()).contains("https://danasea.tailfc3563.ts.net/admin/payouts");
             assertThat(vi.htmlBody()).doesNotContain(".net//admin");
 
             RenderedEmail en = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "en", true, false));
-            assertThat(en.subject()).contains("[DANASEA FINANCE]").contains(payoutId.toString());
+            assertThat(en.subject()).contains("[DANASEA Ops]").contains(payoutId.toString());
             assertThat(en.textBody()).contains("Payout Request ID").contains("https://danasea.tailfc3563.ts.net/admin/payouts");
             assertThat(en.htmlBody()).contains("Open Admin Payouts").doesNotContain(".net//admin");
         }
@@ -209,12 +209,12 @@ class AdminOpsEmailNotificationTest {
             ));
 
             RenderedEmail vi = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "vi", true, false));
-            assertThat(vi.subject()).contains("LEDGER_MISMATCH");
-            assertThat(vi.textBody()).contains("ORDER-999").contains("500.000 đ");
+            assertThat(vi.subject()).contains("[DANASEA Ops]").contains("LEDGER_MISMATCH");
+            assertThat(vi.textBody()).contains("ORDER-999").contains("500.000 VND");
             assertThat(vi.htmlBody()).contains("https://danasea.tailfc3563.ts.net/admin/payouts").doesNotContain(".net//admin");
 
             RenderedEmail en = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "en", true, false));
-            assertThat(en.subject()).contains("[DANASEA FINANCE]").contains("LEDGER_MISMATCH");
+            assertThat(en.subject()).contains("[DANASEA Ops]").contains("LEDGER_MISMATCH");
             assertThat(en.textBody()).contains("Manual reconciliation required");
             assertThat(en.htmlBody()).contains("Open Admin Payouts");
         }
@@ -234,12 +234,12 @@ class AdminOpsEmailNotificationTest {
             ));
 
             RenderedEmail vi = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "vi", true, false));
-            assertThat(vi.subject()).contains("[DANASEA VẬN HÀNH]").contains(disputeId.toString());
+            assertThat(vi.subject()).contains("[DANASEA Ops]").contains(disputeId.toString());
             assertThat(vi.textBody()).contains(orderId.toString()).contains("SERVICE_NOT_AS_DESCRIBED").contains("Thuyen khong dung lich");
             assertThat(vi.htmlBody()).contains("https://danasea.tailfc3563.ts.net/admin/disputes").doesNotContain(".net//admin");
 
             RenderedEmail en = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "en", true, false));
-            assertThat(en.subject()).contains("[DANASEA OPS]").contains(disputeId.toString());
+            assertThat(en.subject()).contains("[DANASEA Ops]").contains(disputeId.toString());
             assertThat(en.htmlBody()).contains("Open Admin Disputes").doesNotContain(".net//admin");
         }
 
@@ -256,12 +256,12 @@ class AdminOpsEmailNotificationTest {
             ));
 
             RenderedEmail vi = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "vi", true, false));
-            assertThat(vi.subject()).contains("[DANASEA HỖ TRỢ]").contains(requestId.toString());
+            assertThat(vi.subject()).contains("[DANASEA Ops]").contains(requestId.toString());
             assertThat(vi.textBody()).contains("CHANGE_REQUEST").contains("2026-12-28").contains("Can doi gio khoi hanh");
             assertThat(vi.htmlBody()).contains("https://danasea.tailfc3563.ts.net/admin/copilot").doesNotContain(".net//admin");
 
             RenderedEmail en = renderer.render(entity, new ResolvedRecipient("ops@danasea.example", "en", true, false));
-            assertThat(en.subject()).contains("[DANASEA SUPPORT]").contains(requestId.toString());
+            assertThat(en.subject()).contains("[DANASEA Ops]").contains(requestId.toString());
             assertThat(en.htmlBody()).contains("Open Admin Support Queue").doesNotContain(".net//admin");
         }
     }

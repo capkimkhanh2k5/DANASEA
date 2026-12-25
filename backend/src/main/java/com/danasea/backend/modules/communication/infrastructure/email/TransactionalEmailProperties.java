@@ -34,13 +34,47 @@ public class TransactionalEmailProperties {
 
     private String livePilotRecipients = "";
 
-    private String publicBaseUrl = "https://danasea.vn";
+    private String publicBaseUrl = "https://danasea.tailfc3563.ts.net";
 
     private String captureSinkEmail = "capture@danasea.vn";
 
-    private String supportPhone = "1900-6868";
+    private String brandName = "DANASEA";
+
+    private String senderName = "DANASEA";
+
+    private String supportPhone = "1900 6868";
+
+    private String supportEmail = "support@danasea.vn";
+
+    private String mapApiKey = "";
 
     private Map<String, String> opsEmails = new HashMap<>();
+
+    /**
+     * Returns publicBaseUrl without trailing slashes, falling back to https://danasea.tailfc3563.ts.net.
+     */
+    public String normalizedPublicBaseUrl() {
+        if (publicBaseUrl == null || publicBaseUrl.isBlank()) {
+            return "https://danasea.tailfc3563.ts.net";
+        }
+        String trimmed = publicBaseUrl.trim();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed.isEmpty() ? "https://danasea.tailfc3563.ts.net" : trimmed;
+    }
+
+    public String effectiveBrandName() {
+        return (brandName == null || brandName.isBlank()) ? "DANASEA" : brandName.trim();
+    }
+
+    public String effectiveSenderName() {
+        return (senderName == null || senderName.isBlank()) ? effectiveBrandName() : senderName.trim();
+    }
+
+    public String effectiveSupportEmail() {
+        return (supportEmail == null || supportEmail.isBlank()) ? "support@danasea.vn" : supportEmail.trim();
+    }
 
     public String getOpsEmail(String function) {
         if (opsEmails == null || function == null || function.isBlank()) {

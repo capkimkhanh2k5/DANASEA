@@ -102,6 +102,7 @@ function App() {
             <Route path="payment/cancel" element={<PaymentResult cancelled />} />
             <Route path="profile" element={<Profile />} />
             <Route path="profile/orders" element={<Orders />} />
+            <Route path="profile/vouchers" element={<Navigate to="/explore" replace />} />
             <Route path="profile/ai-assistant" element={<Navigate to="/profile" replace />} />
             <Route path="profile/change-password" element={<ChangePassword />} />
             <Route path="profile/wishlist" element={<Wishlist />} />
@@ -154,6 +155,7 @@ function App() {
             <Route path="flash-sales" element={<AdminFlashSales />} />
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="disputes" element={<Disputes />} />
+            <Route path="weather-alerts" element={<Navigate to="/admin/orders" replace />} />
             <Route path="settings" element={<Settings />} />
             <Route path="logs" element={<Logs />} />
           </Route>

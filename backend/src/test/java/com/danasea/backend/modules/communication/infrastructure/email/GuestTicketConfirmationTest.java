@@ -122,7 +122,9 @@ class GuestTicketConfirmationTest {
         worker.processIndividualEmail(ticket.getId(), EmailDeliveryMode.CAPTURE);
         assertThat(captured).hasSize(1);
         assertThat(captured.get(0).to()).isEqualTo(email);
-        assertThat(captured.get(0).htmlBody()).contains("qa-ticket").doesNotContain("765", "profile/orders");
+        assertThat(captured.get(0).htmlBody()).contains("cid:danasea-qr", "cid:danasea-logo")
+                .doesNotContain("api.qrserver.com", "qa-ticket", "765", "profile/orders");
+        assertThat(captured.get(0).inlineAssets()).containsKey("danasea-qr");
         assertThat(captured.get(0).textBody()).doesNotContain("765", "profile/orders");
         verify(qr).execute(item.getId(), order.getCustomerId());
         verifyNoInteractions(smtp);

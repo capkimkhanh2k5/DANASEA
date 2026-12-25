@@ -431,7 +431,7 @@ class TripReminderEmailIntegrationTest extends BaseEmailIntegrationTest {
 
         ArgumentCaptor<RenderedEmail> captor = ArgumentCaptor.forClass(RenderedEmail.class);
         verify(captureSender).send(captor.capture());
-        assertTrue(captor.getValue().textBody().contains("1900-6868"), "Phải fallback về hotline Danasea");
+        assertTrue(captor.getValue().textBody().contains("1900 6868"), "Phải fallback về hotline DANASEA");
 
         // Trường hợp 2: Thiếu cả đối tác lẫn hotline Danasea (supportPhone = null)
         reset(captureSender);

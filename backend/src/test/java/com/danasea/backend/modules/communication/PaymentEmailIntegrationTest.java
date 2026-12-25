@@ -317,8 +317,8 @@ class PaymentEmailIntegrationTest extends BaseEmailIntegrationTest {
         assertTrue(captured.subject().contains("Đơn hàng được xác nhận một phần"), "Subject should indicate partial confirmation");
         assertTrue(captured.textBody().contains("Tour Bà Nà Hills - [Đã xác nhận]"));
         assertTrue(captured.textBody().contains("Tour Cù Lao Chàm - [Đã hủy · Đang xử lý hoàn tiền]"));
-        assertTrue(captured.textBody().contains("Tổng số tiền thực tế đã thu: 1.500.000 VNĐ"));
-        assertTrue(captured.textBody().contains("Số tiền đang chờ hoàn: 600.000 VNĐ"));
+        assertTrue(captured.textBody().contains("Tổng số tiền thực tế đã thu: 1.500.000 VND"));
+        assertTrue(captured.textBody().contains("Số tiền đang chờ hoàn: 600.000 VND"));
 
         var updated = emailRepository.findById(customerRecord.getId()).orElseThrow();
         assertEquals(EmailDeliveryStatus.ACCEPTED, updated.getStatus());
