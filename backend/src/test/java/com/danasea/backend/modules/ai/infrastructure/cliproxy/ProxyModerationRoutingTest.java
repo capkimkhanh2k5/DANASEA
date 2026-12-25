@@ -52,9 +52,44 @@ class ProxyModerationRoutingTest {
             assertThat(client.isSafe("Tôi muốn tìm tour kayak")).isTrue();
             assertThat(requests).hasSize(2);
             assertThat(requests.get(0).path("model").asText()).isEqualTo("primary");
+            assertThat(requests.get(0).path("reasoning_effort").asText()).isEqualTo("low");
             assertThat(requests.get(1).path("model").asText()).isEqualTo("fallback");
-            assertThat(requests.get(1).path("reasoning_effort").asText()).isEqualTo("low");
+            assertThat(requests.get(1).path("reasoning_effort").asText()).isEqualTo("high");
             assertThat(requests.get(1).path("messages")).isEqualTo(requests.get(0).path("messages"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void fallbackModerationUsesConfiguredFallbackReasoningEffort() throws Exception {
+        ObjectMapper mapper = JsonMapper.builder().build();
+        List<JsonNode> requests = new ArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            requests.add(mapper.readTree(exchange.getRequestBody()));
+            boolean primary = requests.size() == 1;
+            byte[] response = (primary ? "{}" : "{\"choices\":[{\"message\":{\"content\":\"BENIGN\"}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(primary ? 503 : 200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var props = new CliProxyProperties(
+                    true, "http://127.0.0.1:" + server.getAddress().getPort(), "gateway-key",
+                    "primary", "fallback", 65536, 1048576, 131072, 8192, "high", "");
+            var client = new CliProxyModerationClient(
+                    RestClient.builder(),
+                    props,
+                    new HttpClientProperties(Duration.ofSeconds(2), Duration.ofSeconds(2)),
+                    mapper);
+            assertThat(client.isSafe("Tôi muốn tìm tour kayak")).isTrue();
+            assertThat(requests).hasSize(2);
+            assertThat(requests.get(0).path("reasoning_effort").asText()).isEqualTo("low");
+            assertThat(requests.get(1).has("reasoning_effort")).isFalse();
         } finally {
             server.stop(0);
         }

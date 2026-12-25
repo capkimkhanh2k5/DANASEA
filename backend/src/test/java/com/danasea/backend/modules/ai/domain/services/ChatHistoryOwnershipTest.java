@@ -47,16 +47,38 @@ class ChatHistoryOwnershipTest {
     }
 
     @Test
-    void getOrCreateConversation_claimsUnownedGuestConversationForAuthenticatedUser() {
+    void getOrCreateConversationWithGuestAuth_rejectsGuestContinuationOrClaimWithoutValidToken() {
         UUID conversationId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         AiConversationJpaEntity guestConversation = conversation(conversationId, null);
+        String rawToken = ChatHistoryService.generateGuestToken();
+        guestConversation.setGuestTokenHash(ChatHistoryService.hashGuestToken(rawToken));
+        when(conversationRepository.findForUpdate(conversationId)).thenReturn(Optional.of(guestConversation));
+
+        assertThatThrownBy(() -> service.getOrCreateConversationWithGuestAuth(conversationId, null, null, null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getOrCreateConversationWithGuestAuth(conversationId, null, null, "wrong-token"))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.getOrCreateConversation(conversationId, userId))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void getOrCreateConversationWithGuestAuth_claimsGuestConversationWhenGuestTokenMatches() {
+        UUID conversationId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        AiConversationJpaEntity guestConversation = conversation(conversationId, null);
+        String rawToken = ChatHistoryService.generateGuestToken();
+        guestConversation.setGuestTokenHash(ChatHistoryService.hashGuestToken(rawToken));
         when(conversationRepository.findForUpdate(conversationId)).thenReturn(Optional.of(guestConversation));
         when(conversationRepository.save(guestConversation)).thenReturn(guestConversation);
 
-        AiConversationJpaEntity result = service.getOrCreateConversation(conversationId, userId);
+        ChatHistoryService.GuestConversationResult result = service
+                .getOrCreateConversationWithGuestAuth(conversationId, userId, null, rawToken);
 
-        assertThat(result.getUserId()).isEqualTo(userId);
+        assertThat(result.userClaimed()).isTrue();
+        assertThat(result.conversation().getUserId()).isEqualTo(userId);
+        assertThat(result.conversation().getGuestTokenHash()).isNull();
         verify(conversationRepository).save(guestConversation);
     }
 
@@ -73,18 +95,26 @@ class ChatHistoryOwnershipTest {
     }
 
     @Test
-    void claimGuestConversation_claimsGuestConversationAndIsIdempotentForOwner() {
+    void claimGuestConversation_requiresMatchingGuestTokenAndIsIdempotentForOwner() {
         UUID conversationId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
         AiConversationJpaEntity guestConversation = conversation(conversationId, null);
+        String rawToken = ChatHistoryService.generateGuestToken();
+        guestConversation.setGuestTokenHash(ChatHistoryService.hashGuestToken(rawToken));
         when(conversationRepository.findForUpdate(conversationId)).thenReturn(Optional.of(guestConversation));
         when(conversationRepository.save(guestConversation)).thenReturn(guestConversation);
 
-        Optional<AiConversationJpaEntity> claimed = service.claimGuestConversation(conversationId, ownerId);
+        assertThatThrownBy(() -> service.claimGuestConversation(conversationId, ownerId))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.claimGuestConversation(conversationId, ownerId, "invalid-token"))
+                .isInstanceOf(AccessDeniedException.class);
+
+        Optional<AiConversationJpaEntity> claimed = service.claimGuestConversation(conversationId, ownerId, rawToken);
         Optional<AiConversationJpaEntity> repeated = service.claimGuestConversation(conversationId, ownerId);
 
         assertThat(claimed).isPresent();
         assertThat(claimed.get().getUserId()).isEqualTo(ownerId);
+        assertThat(claimed.get().getGuestTokenHash()).isNull();
         assertThat(repeated).isPresent();
         assertThat(repeated.get().getUserId()).isEqualTo(ownerId);
         verify(conversationRepository).save(guestConversation);

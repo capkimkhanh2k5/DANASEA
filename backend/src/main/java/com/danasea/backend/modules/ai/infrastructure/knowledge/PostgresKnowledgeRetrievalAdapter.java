@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.infrastructure.knowledge;
 
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -11,11 +12,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort;
 import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
@@ -34,6 +40,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final AiKnowledgeProperties properties;
     private final ObjectProvider<AiKnowledgeMetrics> metricsProvider;
+    private PlatformTransactionManager transactionManager;
 
     public PostgresKnowledgeRetrievalAdapter(
             NamedParameterJdbcTemplate jdbcTemplate,
@@ -42,6 +49,11 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
         this.metricsProvider = metricsProvider;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
     }
 
     @Override
@@ -65,6 +77,17 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
             return new KnowledgeSearchResult("NO_MATCH", requestedLocale, requestedLocale, null, List.of(), latencyMs);
         }
 
+        return runWithRetrievalTimeout(() -> executeSearch(query, startNs, requestedLocale, fallbackLocale, scope, limit, tsQuery));
+    }
+
+    private KnowledgeSearchResult executeSearch(
+            KnowledgeSearchQuery query,
+            long startNs,
+            String requestedLocale,
+            String fallbackLocale,
+            KnowledgeAccessScope scope,
+            int limit,
+            String tsQuery) {
         List<RowHit> primaryRows = queryLocale(query.query(), tsQuery, requestedLocale, scope, limit, false);
         double primaryBest = primaryRows.isEmpty() ? 0.0 : primaryRows.getFirst().relevanceScore();
         String resolvedLocale = requestedLocale;
@@ -128,7 +151,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
         appendScopePredicate(sql, params, scope);
         sql.append(" ORDER BY CASE WHEN d.locale = 'vi' THEN 0 ELSE 1 END LIMIT 1");
 
-        List<DocumentHeader> headers = jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> new DocumentHeader(
+        List<DocumentHeader> headers = runWithRetrievalTimeout(() -> jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> new DocumentHeader(
                 rs.getObject("id", UUID.class),
                 rs.getString("doc_id"),
                 rs.getString("locale"),
@@ -136,14 +159,14 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 rs.getString("title"),
                 rs.getObject("effective_from", OffsetDateTime.class),
                 rs.getString("canonical_url"),
-                rs.getString("corpus_version")));
+                rs.getString("corpus_version"))));
 
         if (headers.isEmpty()) {
             return Optional.empty();
         }
         DocumentHeader header = headers.getFirst();
 
-        List<KnowledgeSectionView> sections = jdbcTemplate.query(
+        List<KnowledgeSectionView> sections = runWithRetrievalTimeout(() -> jdbcTemplate.query(
                 """
                 SELECT section_id, section_title, content
                 FROM ai_knowledge_sections
@@ -154,7 +177,7 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 (rs, rowNum) -> new KnowledgeSectionView(
                         rs.getString("section_id"),
                         rs.getString("section_title"),
-                        rs.getString("content")));
+                        rs.getString("content"))));
 
         return Optional.of(new KnowledgeDocumentView(
                 header.docId(),
@@ -165,6 +188,33 @@ public class PostgresKnowledgeRetrievalAdapter implements KnowledgeRetrievalPort
                 header.canonicalUrl(),
                 header.corpusVersion(),
                 sections));
+    }
+
+    private <T> T runWithRetrievalTimeout(Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        long timeoutMs = Math.max(1L, Math.min(properties.getRetrievalTimeoutMs(), 30_000L));
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setReadOnly(true);
+        return tx.execute(status -> {
+            applyPostgresStatementTimeout(timeoutMs);
+            return action.get();
+        });
+    }
+
+    private void applyPostgresStatementTimeout(long timeoutMs) {
+        if (jdbcTemplate.getJdbcOperations() instanceof JdbcTemplate springJdbc && springJdbc.getDataSource() != null) {
+            springJdbc.execute((Connection connection) -> {
+                String product = connection.getMetaData().getDatabaseProductName();
+                if (product != null && product.toLowerCase(Locale.ROOT).contains("postgres")) {
+                    try (var stmt = connection.createStatement()) {
+                        stmt.execute("SET LOCAL statement_timeout = " + timeoutMs);
+                    }
+                }
+                return null;
+            });
+        }
     }
 
     private List<RowHit> queryLocale(

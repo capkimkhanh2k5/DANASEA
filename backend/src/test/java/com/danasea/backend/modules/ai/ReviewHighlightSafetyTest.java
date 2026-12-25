@@ -14,7 +14,6 @@ import com.danasea.backend.modules.ai.domain.models.LlmResponse;
 import com.danasea.backend.modules.ai.infrastructure.cliproxy.CliProxyReviewHighlightAdapter;
 import com.danasea.backend.modules.operation.application.api.AiReviewReadApi.ReviewEvidence;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 class ReviewHighlightSafetyTest {
@@ -25,8 +24,9 @@ class ReviewHighlightSafetyTest {
         var response = new LlmResponse();
         response.setContent("{\"reviewIds\":[\"" + source.id() + "\"]}");
         response.setResponseStatus("PARTIAL");
-        when(llm.generateResponse(anyList(), eq(SupportedLanguage.VI))).thenReturn(response);
+        when(llm.generateText(anyList(), eq(SupportedLanguage.VI), anyString())).thenReturn(response);
         assertThat(adapter.select(List.of(source), SupportedLanguage.VI)).isEmpty();
+        verify(llm, never()).generateResponse(anyList(), any());
     }
     @Test void inventedSourceIdsAreRejectedWhileVerifiedIdsAreDeduplicated() {
         var llm = mock(LlmClientPort.class);
@@ -34,9 +34,10 @@ class ReviewHighlightSafetyTest {
         var source = new ReviewEvidence(UUID.randomUUID(), UUID.randomUUID(), 5, "Good", OffsetDateTime.now());
         var response = new LlmResponse();
         response.setContent("{\"reviewIds\":[\"" + UUID.randomUUID() + "\"]}");
-        when(llm.generateResponse(anyList(), eq(SupportedLanguage.VI))).thenReturn(response);
+        when(llm.generateText(anyList(), eq(SupportedLanguage.VI), anyString())).thenReturn(response);
         assertThat(adapter.select(List.of(source), SupportedLanguage.VI)).isEmpty();
         response.setContent("{\"reviewIds\":[\"" + source.id() + "\",\"" + source.id() + "\"]}");
         assertThat(adapter.select(List.of(source), SupportedLanguage.VI)).containsExactly(source.id());
+        verify(llm, never()).generateResponse(anyList(), any());
     }
 }

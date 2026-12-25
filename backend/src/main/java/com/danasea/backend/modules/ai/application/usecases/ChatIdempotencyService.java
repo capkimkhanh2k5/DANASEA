@@ -7,7 +7,10 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -21,6 +24,8 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class ChatIdempotencyService {
+    private static final Logger log = LoggerFactory.getLogger(ChatIdempotencyService.class);
+
     public record Claim(UUID id, UUID conversationId, Map<String, Object> response) {
         public boolean replay() { return response != null; }
     }
@@ -40,13 +45,31 @@ public class ChatIdempotencyService {
         if (actor == null) throw new IllegalArgumentException("Authenticate before using an idempotency key");
         if (key == null || !key.matches("[!-~]{1,128}")) throw new IllegalArgumentException("Invalid idempotency key");
         String fingerprint = fingerprint(requestedConversation + "\n" + language.code() + "\n" + message);
+        OffsetDateTime now = OffsetDateTime.now();
         var previous = requests.findByActorIdAndRequestKey(actor, key);
-        if (previous.isPresent()) return replay(previous.get(), fingerprint);
+        if (previous.isPresent()) {
+            AiChatRequestJpaEntity existing = previous.get();
+            boolean retryableFailed = "FAILED".equals(existing.getStatus());
+            boolean expired = existing.getExpiresAt() != null && existing.getExpiresAt().isBefore(now);
+            if (!retryableFailed && !expired) {
+                return replay(existing, fingerprint);
+            }
+            return transactions.execute(status -> {
+                AiChatRequestJpaEntity row = requests.findById(existing.getId()).orElseThrow();
+                row.setRequestFingerprint(fingerprint);
+                row.setConversationId(null);
+                row.setStatus("PROCESSING");
+                row.setResponseJson(null);
+                row.setExpiresAt(now.plusDays(1));
+                requests.saveAndFlush(row);
+                return new Claim(row.getId(), null, null);
+            });
+        }
         try {
             return transactions.execute(status -> {
                 AiChatRequestJpaEntity request = new AiChatRequestJpaEntity();
                 request.setActorId(actor); request.setRequestKey(key); request.setRequestFingerprint(fingerprint);
-                request.setStatus("PROCESSING"); request.setExpiresAt(OffsetDateTime.now().plusDays(1));
+                request.setStatus("PROCESSING"); request.setExpiresAt(now.plusDays(1));
                 requests.saveAndFlush(request);
                 return new Claim(request.getId(), null, null);
             });
@@ -79,6 +102,15 @@ public class ChatIdempotencyService {
         transactions.executeWithoutResult(status -> requests.findById(claim.id()).ifPresent(entity -> {
             entity.setStatus("FAILED"); requests.save(entity);
         }));
+    }
+
+    @Scheduled(fixedDelayString = "${ai.idempotency.cleanup-interval-ms:3600000}")
+    public void cleanupExpired() {
+        try {
+            transactions.executeWithoutResult(status -> requests.deleteByExpiresAtBefore(OffsetDateTime.now()));
+        } catch (Exception exception) {
+            log.warn("Failed to cleanup expired AI idempotency entries: {}", exception.getMessage());
+        }
     }
 
     private Claim replay(AiChatRequestJpaEntity request, String fingerprint) {

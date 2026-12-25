@@ -74,10 +74,24 @@ class QuyetDecisionAdapterTest {
             response.set(corrupt); assertThat(adapter().decide(DecisionTask.RISK, Map.of()).available()).isFalse();
         }
     }
-    @Test void busyServiceReturnsUnavailable() {
+    @Test void busyServiceReturnsBusyWithoutTriggeringGlobalCooldown() {
         status = 429;
         var client = adapter();
-        assertThat(client.decide(DecisionTask.RISK, Map.of()).unavailableReason()).isEqualTo("QUYET_UNAVAILABLE");
+        assertThat(client.decide(DecisionTask.RISK, Map.of()).unavailableReason()).isEqualTo("QUYET_BUSY");
+        assertThat(client.isInCooldown()).isFalse();
+        status = 200;
+        received.set(null);
+        var recovered = client.decide(DecisionTask.RISK, Map.of("complaint", "Recovered"));
+        assertThat(recovered.available()).isTrue();
+        assertThat(received.get()).isNotNull();
+    }
+    @Test void consecutiveServerErrorsTriggerCooldownAfterThreshold() {
+        status = 503;
+        var client = adapter();
+        for (int i = 0; i < 3; i++) {
+            assertThat(client.decide(DecisionTask.RISK, Map.of()).unavailableReason()).isEqualTo("QUYET_UNAVAILABLE");
+        }
+        assertThat(client.isInCooldown()).isTrue();
         received.set(null);
         assertThat(client.decide(DecisionTask.RISK, Map.of()).unavailableReason()).isEqualTo("QUYET_COOLDOWN");
         assertThat(received.get()).isNull();

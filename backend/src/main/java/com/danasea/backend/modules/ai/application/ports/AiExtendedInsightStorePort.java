@@ -106,6 +106,16 @@ public interface AiExtendedInsightStorePort {
 
     List<CopilotMessage> listCopilotMessages(UUID conversationId);
 
+    default List<CopilotMessage> listRecentCopilotMessages(UUID conversationId, int limit) {
+        List<CopilotMessage> all = listCopilotMessages(conversationId);
+        if (all == null || all.isEmpty()) {
+            return List.of();
+        }
+        int bounded = Math.max(1, Math.min(limit, 50));
+        int from = Math.max(0, all.size() - bounded);
+        return all.subList(from, all.size());
+    }
+
     // Vendor Insight methods
     VendorInsight saveVendorInsight(
             UUID vendorId, UUID serviceId, String insightType, String sourceFingerprint, String payloadJson, String analysisMethod);

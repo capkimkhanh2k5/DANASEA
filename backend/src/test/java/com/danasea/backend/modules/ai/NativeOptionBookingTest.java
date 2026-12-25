@@ -217,6 +217,24 @@ class NativeOptionBookingTest {
         verifyNoInteractions(holds);
     }
 
+    @Test void confirmBookingUseCaseFailsClosedWhenWeatherCheckThrows() {
+        stored();
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var opt = new Option(optionId, "Private package", "PER_PACKAGE", unitPrice, 2, new BigDecimal("1000000"), "Guide",
+                List.of(new Slot(slotId, date, LocalTime.of(9, 0), LocalTime.of(10, 0), 10)), 2);
+        when(catalog.find(eq(serviceId), any())).thenReturn(new PublishedService(
+                serviceId, null, "Kayak", "Trip", null, "Kayak", "kayak", "Da Nang", 16.1, 108.2, 60,
+                true, null, 0, List.of(opt)));
+        when(weatherPort.assess(any(), any())).thenThrow(new RuntimeException("Open-Meteo timeout"));
+        confirm.setTravelWeatherPort(weatherPort);
+
+        var result = confirm.execute("card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("weather_unverified");
+        assertThat(result.get("reason")).isEqualTo("WEATHER_UNVERIFIED");
+        verifyNoInteractions(holds);
+    }
+
     @Test void confirmationToolFallsBackToWaitingForForecastWhenWeatherThrowsBeyond16Days() throws Exception {
         TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
         var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);

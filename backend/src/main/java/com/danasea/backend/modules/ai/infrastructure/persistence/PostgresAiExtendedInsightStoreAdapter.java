@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiCopilotConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiCopilotMessageJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiDisputeSummaryJpaEntity;
@@ -83,7 +84,8 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
             throw new AccessDeniedException("Conversation does not belong to the user");
         }
         if (title != null && !title.isBlank()) {
-            conv.setTitle(title.trim().length() > 200 ? title.trim().substring(0, 200) : title.trim());
+            String safeTitle = SensitiveIdentitySanitizer.sanitizeTitle(title.trim());
+            conv.setTitle(safeTitle.length() > 200 ? safeTitle.substring(0, 200) : safeTitle);
         }
         if (pinned != null) {
             conv.setPinned(pinned);
@@ -113,7 +115,8 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
         if (id == null || firstMessage == null || firstMessage.isBlank()) return;
         conversationRepo.findById(id).ifPresent(conv -> {
             if (conv.getTitle() == null || conv.getTitle().isBlank()) {
-                String clean = firstMessage.replaceAll("[\\r\\n]+", " ").trim();
+                String sanitized = SensitiveIdentitySanitizer.sanitizeTitle(firstMessage);
+                String clean = sanitized.replaceAll("[\\r\\n]+", " ").trim();
                 String title = clean.length() > 60 ? clean.substring(0, 57) + "..." : clean;
                 conv.setTitle(title);
                 conversationRepo.save(conv);
@@ -136,13 +139,19 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
         AiCopilotMessageJpaEntity entity = new AiCopilotMessageJpaEntity();
         entity.setConversationId(conversationId);
         entity.setRole(role);
-        entity.setContent(content);
+        String storedContent = "USER".equalsIgnoreCase(role)
+                ? SensitiveIdentitySanitizer.sanitizeForStorage(content)
+                : content;
+        String safeLabel = contextLabel == null
+                ? null
+                : SensitiveIdentitySanitizer.sanitizeTitle(contextLabel);
+        entity.setContent(storedContent);
         entity.setArtifactsJson(artifactsJson);
         entity.setToolsUsed(toolsUsed);
         entity.setVerified(verified);
         entity.setContextType(contextType);
         entity.setContextId(contextId);
-        entity.setContextLabel(contextLabel != null && contextLabel.length() > 255 ? contextLabel.substring(0, 255) : contextLabel);
+        entity.setContextLabel(safeLabel != null && safeLabel.length() > 255 ? safeLabel.substring(0, 255) : safeLabel);
         var saved = messageRepo.save(entity);
         return toRecord(saved);
     }
@@ -152,6 +161,17 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
     public List<CopilotMessage> listCopilotMessages(UUID conversationId) {
         return messageRepo.findByConversationIdOrderByCreatedAtAsc(conversationId)
                 .stream().map(this::toRecord).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CopilotMessage> listRecentCopilotMessages(UUID conversationId, int limit) {
+        int bounded = Math.max(1, Math.min(limit, 50));
+        return messageRepo.findByConversationIdOrderByCreatedAtDesc(conversationId, PageRequest.of(0, bounded))
+                .stream()
+                .map(this::toRecord)
+                .toList()
+                .reversed();
     }
 
     @Override

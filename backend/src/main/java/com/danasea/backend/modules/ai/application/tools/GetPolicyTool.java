@@ -2,6 +2,7 @@ package com.danasea.backend.modules.ai.application.tools;
 
 import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
 import com.danasea.backend.modules.ai.application.ports.TravelPolicyPort;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.systemconfig.infrastructure.persistence.entities.SystemConfigJpaEntity;
 import com.danasea.backend.modules.systemconfig.infrastructure.persistence.repositories.JpaSystemConfigRepository;
 import tools.jackson.databind.JsonNode;
@@ -83,7 +84,8 @@ public class GetPolicyTool implements ToolExecutor {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to parse arguments for get_policy: {}", argumentsJson, e);
+            log.warn("Failed to parse arguments for get_policy: {}",
+                    SensitiveIdentitySanitizer.sanitizeForLog(argumentsJson), e);
         }
 
         if (canonicalPolicy != null && Set.of("CANCELLATION", "REFUND", "WEATHER_CANCELLATION")

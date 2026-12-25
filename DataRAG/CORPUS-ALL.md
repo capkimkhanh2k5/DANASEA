@@ -282,7 +282,7 @@ Thời hạn lưu giữ phụ thuộc vào loại dữ liệu, mục đích xử
 
 ##### Gửi yêu cầu về dữ liệu cá nhân
 
-Theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật hoặc tắt tùy chọn cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, chỉnh sửa, hạn chế xử lý hay xóa dữ liệu cá nhân qua email chính thức: `capkhanh246@gmail.com`.
+Theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật hoặc tắt tùy chọn cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, chỉnh sửa, hạn chế xử lý hay xóa dữ liệu cá nhân qua email chính thức: `support@danasea.vn`.
 
 Mô tả rõ yêu cầu, email tài khoản và phạm vi dữ liệu cần xử lý, sau đó thực hiện bước xác minh chính chủ của bộ phận phụ trách. Thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng, gồm Điều 5 Nghị định 356/2025/NĐ-CP. Bộ phận phụ trách hướng dẫn cách xác minh và thông báo kết quả xử lý. Hệ thống không cung cấp dữ liệu của tài khoản khác qua trợ lý AI hoặc khi thiếu thẩm quyền hợp lệ.
 
@@ -306,7 +306,7 @@ Retention depends on the data category, the processing purpose, and legal obliga
 
 ##### Submitting a personal data request
 
-Under Vietnam Law on Personal Data Protection No. 91/2025/QH15 and Decree No. 356/2025/ND-CP, you may review or update profile details, manage personalization preferences in account settings, or email `capkhanh246@gmail.com` to request access, correction, restriction, or deletion of personal data.
+Under Vietnam Law on Personal Data Protection No. 91/2025/QH15 and Decree No. 356/2025/ND-CP, you may review or update profile details, manage personalization preferences in account settings, or email `support@danasea.vn` to request access, correction, restriction, or deletion of personal data.
 
 Specify your account email, request type, and scope, then complete the team's identity verification process. Response and completion periods depend on the type of request and applicable rules, including Article 5 of Decree No. 356/2025/ND-CP. The privacy team will explain how to verify your identity and notify you of the outcome. Requests concerning another person’s account require valid authorization and cannot be handled through the AI assistant.
 

@@ -49,4 +49,7 @@ public class AiConversationJpaEntity extends BaseJpaEntity {
     private UUID processingToken;
     private OffsetDateTime processingUntil;
 
+    @Column(name = "guest_token_hash", length = 128)
+    private String guestTokenHash;
+
 }

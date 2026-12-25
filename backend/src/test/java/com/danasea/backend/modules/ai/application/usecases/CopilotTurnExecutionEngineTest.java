@@ -2,6 +2,8 @@ package com.danasea.backend.modules.ai.application.usecases;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -70,7 +72,7 @@ class CopilotTurnExecutionEngineTest {
         UUID serviceId = UUID.randomUUID();
 
         String artifactsJson = "[{\"tool\":\"admin_vendor_diagnostics\",\"period\":{\"from\":\"2026-10-01\",\"to\":\"2026-10-31\"},\"args\":{\"vendorId\":\"" + vendorId + "\"},\"data\":{\"serviceId\":\"" + serviceId + "\"}}]";
-        when(store.listCopilotMessages(convId)).thenReturn(List.of(
+        when(store.listRecentCopilotMessages(eq(convId), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), convId, "USER", "Chẩn đoán vendor", null, null, false, null),
                 new CopilotMessage(UUID.randomUUID(), convId, "ASSISTANT", "Kết quả chẩn đoán", artifactsJson, "admin_vendor_diagnostics", false, null)));
 

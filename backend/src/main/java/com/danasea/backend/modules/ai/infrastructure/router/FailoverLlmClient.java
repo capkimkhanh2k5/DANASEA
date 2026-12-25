@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Primary
@@ -45,6 +46,16 @@ public class FailoverLlmClient implements LlmClientPort {
     @Override
     public LlmResponse generateText(List<AiMessage> messages, SupportedLanguage language, String systemPrompt) {
         return requireResponse(enabledClient().generateText(messages, language, systemPrompt));
+    }
+
+    @Override
+    public LlmResponse generateWithTools(
+            List<AiMessage> messages,
+            SupportedLanguage language,
+            String systemPrompt,
+            List<Map<String, Object>> toolDefinitions
+    ) {
+        return requireResponse(enabledClient().generateWithTools(messages, language, systemPrompt, toolDefinitions));
     }
 
     private CliProxyLlmClient enabledClient() {

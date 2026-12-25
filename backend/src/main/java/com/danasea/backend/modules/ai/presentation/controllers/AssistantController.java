@@ -1,5 +1,11 @@
 package com.danasea.backend.modules.ai.presentation.controllers;
 
+import com.danasea.backend.modules.ai.presentation.dtos.ConfirmConversationRequest;
+import com.danasea.backend.modules.ai.presentation.dtos.ConversationResponse;
+import com.danasea.backend.modules.ai.presentation.dtos.MessageResponse;
+import jakarta.validation.constraints.Size;
+
+import java.time.Duration;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -8,7 +14,9 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,12 +45,15 @@ import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiMessageJpaEntity;
 import com.danasea.backend.modules.ai.presentation.dtos.ChatRequest;
+import com.danasea.backend.security.authentication.infrastructure.security.JwtProperties;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.presentation.ErrorResponse;
 
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
@@ -58,6 +69,10 @@ public class AssistantController {
     private static final String DEFAULT_CLIENT_IP = "127.0.0.1";
     private static final String DEFAULT_SESSION_PREFIX = "session-";
     public static final int GUEST_FREE_MESSAGE_LIMIT = 5;
+    public static final String GUEST_TOKEN_COOKIE_NAME = "danasea_ai_guest";
+    public static final String GUEST_TOKEN_HEADER_NAME = "X-Guest-Conversation-Token";
+    private static final String GUEST_TOKEN_COOKIE_PATH = "/api/assistant";
+    private static final Duration GUEST_TOKEN_COOKIE_TTL = Duration.ofDays(7);
 
     private final ChatHistoryService chatHistoryService;
     private final ChatUseCase chatUseCase;
@@ -68,6 +83,7 @@ public class AssistantController {
     private ChatIdempotencyService chatIdempotency;
     private ConfirmationOutcomePort confirmationOutcomePort;
     private ObjectMapper objectMapper;
+    private JwtProperties jwtProperties;
 
     @Autowired
     public void setChatIdempotencyService(ChatIdempotencyService service) { this.chatIdempotency = service; }
@@ -82,8 +98,20 @@ public class AssistantController {
         this.objectMapper = objectMapper;
     }
 
+    @Autowired(required = false)
+    public void setJwtProperties(JwtProperties jwtProperties) {
+        this.jwtProperties = jwtProperties;
+    }
+
+    public ResponseEntity<?> chat(ChatRequest request, HttpServletRequest httpRequest) {
+        return chat(request, httpRequest, null);
+    }
+
     @PostMapping("/chat")
-    public ResponseEntity<?> chat(@Valid @RequestBody ChatRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<?> chat(
+            @Valid @RequestBody ChatRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
         String clientIp = extractClientIp(httpRequest);
         Optional<UUID> currentUserIdOpt = SecurityUtils.getCurrentUserId();
         UUID userId = currentUserIdOpt.orElse(null);
@@ -103,9 +131,11 @@ public class AssistantController {
         ChatIdempotencyService.Claim claim = (userId == null || key == null || chatIdempotency == null) ? null
                 : chatIdempotency.begin(userId, key, request.conversationId(), request.message(), language);
         if (claim != null && claim.replay()) return ResponseEntity.ok(claim.response());
+        String guestToken = extractGuestToken(httpRequest);
         try {
-            AiConversationJpaEntity conversation = chatHistoryService
-                    .getOrCreateConversation(request.conversationId(), userId, language);
+            ChatHistoryService.GuestConversationResult guestResult = chatHistoryService
+                    .getOrCreateConversationWithGuestAuth(request.conversationId(), userId, language, guestToken);
+            AiConversationJpaEntity conversation = guestResult.conversation();
             SupportedLanguage turnLanguage = MessageLanguageResolver.resolve(request.message(), language);
             UUID conversationId = conversation.getId();
             long priorGuestTurns = 0;
@@ -136,6 +166,12 @@ public class AssistantController {
                 int remaining = Math.max(0, GUEST_FREE_MESSAGE_LIMIT - (int) (priorGuestTurns + 1));
                 body.put("guestRemainingTurns", remaining);
                 body.put("guestLimit", GUEST_FREE_MESSAGE_LIMIT);
+                if (guestResult.issuedGuestToken() != null) {
+                    body.put("guestToken", guestResult.issuedGuestToken());
+                    setGuestTokenCookie(httpResponse, guestResult.issuedGuestToken());
+                }
+            } else if (guestResult.userClaimed()) {
+                clearGuestTokenCookie(httpResponse);
             }
             if (chatIdempotency != null && claim != null) chatIdempotency.complete(claim, body);
             return ResponseEntity.ok(body);
@@ -143,6 +179,60 @@ public class AssistantController {
             if (chatIdempotency != null && claim != null) chatIdempotency.fail(claim);
             throw exception;
         }
+    }
+
+    private boolean isCookieSecure() {
+        return jwtProperties == null || jwtProperties.cookieSecure();
+    }
+
+    private String extractGuestToken(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String headerToken = request.getHeader(GUEST_TOKEN_HEADER_NAME);
+        if (headerToken != null && !headerToken.isBlank()) {
+            return headerToken.trim();
+        }
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie cookie : cookies) {
+                if (GUEST_TOKEN_COOKIE_NAME.equals(cookie.getName())
+                        && cookie.getValue() != null
+                        && !cookie.getValue().isBlank()) {
+                    return cookie.getValue().trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    private void setGuestTokenCookie(HttpServletResponse response, String token) {
+        if (response == null || token == null || token.isBlank()) {
+            return;
+        }
+        ResponseCookie cookie = ResponseCookie.from(GUEST_TOKEN_COOKIE_NAME, token)
+                .httpOnly(true)
+                .secure(isCookieSecure())
+                .sameSite("Lax")
+                .path(GUEST_TOKEN_COOKIE_PATH)
+                .maxAge(GUEST_TOKEN_COOKIE_TTL)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        response.setHeader(GUEST_TOKEN_HEADER_NAME, token);
+    }
+
+    private void clearGuestTokenCookie(HttpServletResponse response) {
+        if (response == null) {
+            return;
+        }
+        ResponseCookie cookie = ResponseCookie.from(GUEST_TOKEN_COOKIE_NAME, "")
+                .httpOnly(true)
+                .secure(isCookieSecure())
+                .sameSite("Lax")
+                .path(GUEST_TOKEN_COOKIE_PATH)
+                .maxAge(Duration.ZERO)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private String extractClientIp(HttpServletRequest request) {
@@ -156,8 +246,8 @@ public class AssistantController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> confirmBooking(
             @PathVariable UUID id,
-            @RequestBody Map<String, Object> request) {
-        String cardId = (String) request.get("cardId");
+            @Valid @RequestBody ConfirmConversationRequest request) {
+        String cardId = request.cardId();
 
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
         var conversationOpt = chatHistoryService.getConversationForUser(id, userId);
@@ -165,7 +255,9 @@ public class AssistantController {
             return ResponseEntity.notFound().build();
         }
 
-        String sessionId = request.getOrDefault("sessionId", DEFAULT_SESSION_PREFIX + userId).toString();
+        String sessionId = (request.sessionId() != null && !request.sessionId().isBlank())
+                ? request.sessionId()
+                : DEFAULT_SESSION_PREFIX + userId;
 
         Map<String, Object> result = confirmBookingUseCase.execute(cardId, userId, sessionId, id);
         
@@ -177,32 +269,47 @@ public class AssistantController {
         return ResponseEntity.ok(result);
     }
 
+    public ResponseEntity<ConversationResponse> claimGuestConversation(@PathVariable UUID id) {
+        return claimGuestConversation(id, null, null);
+    }
+
     @PostMapping("/conversations/{id}/claim")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<AiConversationJpaEntity> claimGuestConversation(@PathVariable UUID id) {
+    public ResponseEntity<ConversationResponse> claimGuestConversation(
+            @PathVariable UUID id,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
-        return chatHistoryService.claimGuestConversation(id, userId)
+        String guestToken = extractGuestToken(httpRequest);
+        return chatHistoryService.claimGuestConversation(id, userId, guestToken)
+                .map(conv -> {
+                    clearGuestTokenCookie(httpResponse);
+                    return ConversationResponse.from(conv);
+                })
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/conversations/{id}")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<AiConversationJpaEntity> getConversation(@PathVariable UUID id) {
+    public ResponseEntity<ConversationResponse> getConversation(@PathVariable UUID id) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
         return chatHistoryService.getConversationForUser(id, userId)
+                .map(ConversationResponse::from)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/conversations/{id}/history")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<List<AiMessageJpaEntity>> getConversationHistory(
+    public ResponseEntity<List<MessageResponse>> getConversationHistory(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "20") int limit) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
-        return chatHistoryService.getRecentMessagesForUser(id, userId, limit)
+        int clampedLimit = Math.max(1, Math.min(limit, 100));
+        return chatHistoryService.getRecentMessagesForUser(id, userId, clampedLimit)
                 .map(historyMessages -> enrichBookingConfirmationOutcomes(id, userId, historyMessages))
+                .map(enriched -> enriched.stream().map(MessageResponse::from).toList())
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -308,27 +415,32 @@ public class AssistantController {
         }
         return latest;
     }
-    public record UpdateConversationMetaRequest(String title, Boolean pinned, Boolean archived) {}
+    public record UpdateConversationMetaRequest(@Size(max = 200) String title, Boolean pinned, Boolean archived) {}
 
     @GetMapping("/conversations")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<List<AiConversationJpaEntity>> listConversations(
+    public ResponseEntity<List<ConversationResponse>> listConversations(
             @RequestParam(required = false) Boolean archived,
             @RequestParam(defaultValue = "30") int limit) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
-        return ResponseEntity.ok(chatHistoryService.listConversationsForUser(userId, archived, limit));
+        int clampedLimit = Math.max(1, Math.min(limit, 100));
+        return ResponseEntity.ok(chatHistoryService.listConversationsForUser(userId, archived, clampedLimit)
+                .stream()
+                .map(ConversationResponse::from)
+                .toList());
     }
 
     @PatchMapping("/conversations/{id}")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<AiConversationJpaEntity> updateConversationMeta(
+    public ResponseEntity<ConversationResponse> updateConversationMeta(
             @PathVariable UUID id,
-            @RequestBody UpdateConversationMetaRequest request) {
+            @Valid @RequestBody UpdateConversationMetaRequest request) {
         UUID userId = SecurityUtils.getCurrentUserId().orElseThrow(() -> new IllegalStateException("User not authenticated"));
         String title = request != null ? request.title() : null;
         Boolean pinned = request != null ? request.pinned() : null;
         Boolean archived = request != null ? request.archived() : null;
-        return ResponseEntity.ok(chatHistoryService.updateConversationMeta(id, userId, title, pinned, archived));
+        return ResponseEntity.ok(ConversationResponse.from(
+                chatHistoryService.updateConversationMeta(id, userId, title, pinned, archived)));
     }
 
     @DeleteMapping("/conversations/{id}")

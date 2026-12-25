@@ -601,6 +601,9 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] GET /api/admin/ai/copilot/conversations/{id}/history (lịch sử tin nhắn trong phiên hội thoại của admin)
 - [x] PATCH /api/admin/ai/copilot/conversations/{id} (đổi tên, ghim, lưu trữ phiên hội thoại admin)
 - [x] DELETE /api/admin/ai/copilot/conversations/{id} (xóa mềm phiên hội thoại admin)
+- [x] GET /api/admin/ai/monitor/overview (tổng quan giám sát trạng thái AI, lưu lượng, độ trễ và độ ổn định theo kỳ 7d/30d/12m)
+- [x] GET /api/admin/ai/monitor/events (nhật ký sự kiện kỹ thuật AI không chứa PII)
+- [x] POST /api/admin/ai/monitor/probe (kiểm tra kết nối trực tiếp CLI Proxy, Quyet Worker và RAG FTS có cooldown 10s)
 
 ### AI — Việc cần hoàn thiện
 - [x] Kiểm tra owner ở API đọc hội thoại và lịch sử; sai owner trả 403, UUID không tồn tại trả 404
