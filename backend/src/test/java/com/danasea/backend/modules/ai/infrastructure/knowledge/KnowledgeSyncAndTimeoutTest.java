@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.infrastructure.knowledge;
 
+import com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeSearchQuery;
 import com.danasea.backend.modules.ai.domain.models.KnowledgeAccessScope;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiKnowledgeCorpusSyncRepository;
 import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.JpaAiKnowledgeDocumentRepository;
@@ -104,7 +105,7 @@ class KnowledgeSyncAndTimeoutTest {
                 (ObjectProvider<AiKnowledgeMetrics>) mock(ObjectProvider.class));
         adapter.setTransactionManager(txManager);
 
-        var result = adapter.search(new com.danasea.backend.modules.ai.application.ports.KnowledgeRetrievalPort.KnowledgeSearchQuery(
+        var result = adapter.search(new KnowledgeSearchQuery(
                 "chính sách hoàn tiền",
                 SupportedLanguage.VI,
                 KnowledgeAccessScope.customer(null),

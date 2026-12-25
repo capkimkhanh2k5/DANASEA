@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
@@ -108,7 +109,7 @@ public class ChatUseCase {
 
     @Autowired(required = false)
     public void setPrivacyContactEmail(
-            @org.springframework.beans.factory.annotation.Value("${app.privacy.contact-email:support@danasea.vn}") String privacyContactEmail) {
+            @Value("${app.privacy.contact-email:support@danasea.vn}") String privacyContactEmail) {
         this.privacyContactEmail = (privacyContactEmail == null || privacyContactEmail.isBlank())
                 ? CustomerPolicyFastPathHandler.DEFAULT_OFFICIAL_PRIVACY_EMAIL
                 : privacyContactEmail.trim();

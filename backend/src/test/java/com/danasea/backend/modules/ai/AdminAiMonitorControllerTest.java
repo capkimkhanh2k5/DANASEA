@@ -32,6 +32,7 @@ import com.danasea.backend.security.authorization.BaseSecurityIntegrationTest;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.HttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -157,7 +158,7 @@ class AdminAiMonitorControllerTest extends BaseSecurityIntegrationTest {
         FilterChain saturatedChain = (req, res) -> {
             MockHttpServletResponse monitorRes = new MockHttpServletResponse();
             filter.doFilter(new MockHttpServletRequest("GET", "/api/admin/ai/monitor/overview"), monitorRes,
-                    (r, s) -> ((jakarta.servlet.http.HttpServletResponse) s).setStatus(200));
+                    (r, s) -> ((HttpServletResponse) s).setStatus(200));
             assertThat(monitorRes.getStatus()).isEqualTo(200);
 
             MockHttpServletResponse chatRes = new MockHttpServletResponse();

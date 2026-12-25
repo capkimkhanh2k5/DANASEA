@@ -17,6 +17,8 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.servlet.http.Cookie;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -310,7 +312,7 @@ class CustomerAiHttpIntegrationTest extends BaseSecurityIntegrationTest {
     @Test void guestConversationIsClaimedOnLoginAndRetainsFullHistoryWhileBlockingOtherUsers() throws Exception {
         when(moderation.isSafe(any())).thenReturn(true);
         String convId = null;
-        jakarta.servlet.http.Cookie guestCookie = null;
+        Cookie guestCookie = null;
         for (int turn = 1; turn <= 5; turn++) {
             String payload = convId == null
                     ? "{\"message\":\"Các phương thức thanh toán được hỗ trợ là gì?\"}"

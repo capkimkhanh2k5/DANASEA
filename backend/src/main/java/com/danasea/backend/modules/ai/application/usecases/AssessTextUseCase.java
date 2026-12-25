@@ -17,6 +17,7 @@ import com.danasea.backend.modules.ai.application.services.AiEntityReferenceReso
 import com.danasea.backend.modules.ai.domain.models.AssessmentCase;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 
 import lombok.RequiredArgsConstructor;
@@ -58,9 +59,9 @@ public class AssessTextUseCase {
         }
         if (!moderation.available()) reasons.add("MODEL_UNAVAILABLE");
         String status = reasons.isEmpty() ? "NO_RULE_SIGNAL" : "NEEDS_REVIEW";
-        String safeText = com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForStorage(text);
+        String safeText = SensitiveIdentitySanitizer.sanitizeForStorage(text);
         List<String> safeContacts = contacts.stream()
-                .map(com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer::sanitizeForStorage)
+                .map(SensitiveIdentitySanitizer::sanitizeForStorage)
                 .toList();
         AssessmentCase stored = persist ? cases.create("TEXT_MODERATION", null, actorId, status,
                 Map.of("content", safeText, "sourceType", "USER_SUPPLIED_TEXT", "contactMatches", safeContacts, "reasonCodes", reasons),

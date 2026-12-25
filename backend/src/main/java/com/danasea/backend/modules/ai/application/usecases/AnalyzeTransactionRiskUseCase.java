@@ -12,6 +12,7 @@ import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.application.ports.TransactionRiskReadPort;
 import com.danasea.backend.modules.ai.domain.models.AssessmentCase;
 import com.danasea.backend.modules.ai.domain.models.DecisionTask;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 
 import lombok.RequiredArgsConstructor;
 
@@ -38,7 +39,7 @@ public class AnalyzeTransactionRiskUseCase {
                 ? "NEEDS_REVIEW" : "NO_RULE_SIGNAL";
         String safeComplaint = complaint == null
                 ? ""
-                : com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForStorage(complaint);
+                : SensitiveIdentitySanitizer.sanitizeForStorage(complaint);
         return cases.create("TRANSACTION_RISK", orderId, adminId, status,
                 Map.of("observed", observed, "riskSignals", signals, "complaint", safeComplaint,
                         "ruleVersion", "velocity-demo-v1", "fraudConfirmed", false), Map.of("risk", decision));

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.danasea.backend.modules.ai.application.ports.AiExtendedInsightStorePort;
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiCopilotConversationJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiCopilotMessageJpaEntity;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiDisputeSummaryJpaEntity;
@@ -83,7 +84,7 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
             throw new AccessDeniedException("Conversation does not belong to the user");
         }
         if (title != null && !title.isBlank()) {
-            String safeTitle = com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeTitle(title.trim());
+            String safeTitle = SensitiveIdentitySanitizer.sanitizeTitle(title.trim());
             conv.setTitle(safeTitle.length() > 200 ? safeTitle.substring(0, 200) : safeTitle);
         }
         if (pinned != null) {
@@ -114,7 +115,7 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
         if (id == null || firstMessage == null || firstMessage.isBlank()) return;
         conversationRepo.findById(id).ifPresent(conv -> {
             if (conv.getTitle() == null || conv.getTitle().isBlank()) {
-                String sanitized = com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeTitle(firstMessage);
+                String sanitized = SensitiveIdentitySanitizer.sanitizeTitle(firstMessage);
                 String clean = sanitized.replaceAll("[\\r\\n]+", " ").trim();
                 String title = clean.length() > 60 ? clean.substring(0, 57) + "..." : clean;
                 conv.setTitle(title);
@@ -139,11 +140,11 @@ public class PostgresAiExtendedInsightStoreAdapter implements AiExtendedInsightS
         entity.setConversationId(conversationId);
         entity.setRole(role);
         String storedContent = "USER".equalsIgnoreCase(role)
-                ? com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForStorage(content)
+                ? SensitiveIdentitySanitizer.sanitizeForStorage(content)
                 : content;
         String safeLabel = contextLabel == null
                 ? null
-                : com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeTitle(contextLabel);
+                : SensitiveIdentitySanitizer.sanitizeTitle(contextLabel);
         entity.setContent(storedContent);
         entity.setArtifactsJson(artifactsJson);
         entity.setToolsUsed(toolsUsed);

@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.application.tools;
 
+import com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer;
 import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
 import tools.jackson.databind.JsonNode;
@@ -114,7 +115,7 @@ public class GetSafetyAlertTool implements ToolExecutor {
             }
         } catch (Exception e) {
             log.warn("Failed to parse get_safety_alert arguments: {}",
-                    com.danasea.backend.modules.ai.domain.services.SensitiveIdentitySanitizer.sanitizeForLog(argumentsJson), e);
+                    SensitiveIdentitySanitizer.sanitizeForLog(argumentsJson), e);
         }
 
         location = location == null ? "" : location.trim();
