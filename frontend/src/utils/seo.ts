@@ -1,4 +1,4 @@
-export const DEFAULT_SITE_ORIGIN = 'https://danasea.vn';
+export const DEFAULT_SITE_ORIGIN = 'https://danasea.tailfc3563.ts.net';
 
 /**
  * Resolves the canonical public origin dynamically from environment config or browser location.
