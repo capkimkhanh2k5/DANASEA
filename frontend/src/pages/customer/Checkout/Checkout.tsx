@@ -13,6 +13,8 @@ import { bookingService } from "../../../services/bookingService";
 import { orderService } from "../../../services/orderService";
 import { customerDiscountService } from "../../../services/customerDiscountService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import { weatherService } from "../../../services/weatherService";
+import { resolveAdvanceSafetyState, type ResolvedAdvanceSafety } from "../../../utils/weatherSafety";
 import type { DiscountCodeResponse } from "../../../types/adminDiscountCode";
 import type { PublicVendorPromotionDto } from "../../../types/service";
 import { paymentService } from "../../../services/paymentService";
@@ -25,7 +27,7 @@ import type {
 } from "../../../types/order";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { contactErrors, holdState } from "../../../utils/customerRules";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   getPendingOrder,
   savePendingOrder,
@@ -164,6 +166,84 @@ function CheckoutSession() {
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
   const submitting = useRef(false);
   const [notes, setNotes] = useState<string>("");
+  const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
+  const [isCheckingWeather, setIsCheckingWeather] = useState<boolean>(false);
+
+  const checkoutSlotEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const entries: Array<{ slotId: string; serviceName: string }> = [];
+    for (const item of items) {
+      if (!item.slotId || !VALID_UUID_REGEX.test(item.slotId) || seen.has(item.slotId)) continue;
+      seen.add(item.slotId);
+      entries.push({
+        slotId: item.slotId,
+        serviceName: item.serviceName || (isEn ? 'Selected experience' : 'Trải nghiệm đã chọn'),
+      });
+    }
+    return entries;
+  }, [items, isEn]);
+
+  const checkoutSlotKey = checkoutSlotEntries.map((e) => e.slotId).sort().join(',');
+
+  const evaluateCheckoutWeather = useCallback(
+    async (entries: Array<{ slotId: string; serviceName: string }>): Promise<Record<string, ResolvedAdvanceSafety>> => {
+      if (entries.length === 0) return {};
+      const settled = await Promise.allSettled(
+        entries.map((entry) => weatherService.checkAdvanceSafety({ slotId: entry.slotId }))
+      );
+      const next: Record<string, ResolvedAdvanceSafety> = {};
+      entries.forEach((entry, idx) => {
+        const result = settled[idx];
+        if (result.status === 'fulfilled') {
+          next[entry.slotId] = resolveAdvanceSafetyState(result.value);
+        } else {
+          next[entry.slotId] = {
+            level: 'UNKNOWN',
+            isBlocked: false,
+            reason: isEn
+              ? 'Insufficient weather safety data for this slot.'
+              : 'Chưa đủ dữ liệu an toàn thời tiết cho suất này.',
+          };
+        }
+      });
+      return next;
+    },
+    [isEn]
+  );
+
+  useEffect(() => {
+    if (checkoutSlotEntries.length === 0) {
+      setWeatherSafetyBySlot({});
+      setIsCheckingWeather(false);
+      return;
+    }
+    let active = true;
+    setIsCheckingWeather(true);
+    void evaluateCheckoutWeather(checkoutSlotEntries)
+      .then((res) => {
+        if (active) setWeatherSafetyBySlot(res);
+      })
+      .finally(() => {
+        if (active) setIsCheckingWeather(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [checkoutSlotKey, checkoutSlotEntries, evaluateCheckoutWeather]);
+
+  const redWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'RED'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const yellowWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'YELLOW'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const unknownWeatherSlots = useMemo(
+    () => checkoutSlotEntries.filter((e) => weatherSafetyBySlot[e.slotId]?.level === 'UNKNOWN'),
+    [checkoutSlotEntries, weatherSafetyBySlot]
+  );
+  const hasRedWeather = redWeatherSlots.length > 0;
 
   const pendingOrderId = pendingOrder?.id;
   const paymentStatus = pendingStatus?.orderId === pendingOrderId ? pendingStatus : undefined;
@@ -500,6 +580,25 @@ function CheckoutSession() {
 
     if (isAuthenticated) {
       try {
+        // Re-check live advance weather safety right before creating order / payment intent
+        if (checkoutSlotEntries.length > 0) {
+          const freshWeather = await evaluateCheckoutWeather(checkoutSlotEntries);
+          setWeatherSafetyBySlot(freshWeather);
+          const blockedEntry = checkoutSlotEntries.find((entry) => freshWeather[entry.slotId]?.isBlocked);
+          if (blockedEntry) {
+            const blockedReason = freshWeather[blockedEntry.slotId]?.reason;
+            setIsProcessingPayment(false);
+            setPaymentError(
+              blockedReason
+                ? `${blockedEntry.serviceName}: ${blockedReason}`
+                : isEn
+                  ? `${blockedEntry.serviceName}: Payment blocked due to unsafe marine weather.`
+                  : `${blockedEntry.serviceName}: Tạm khóa thanh toán do điều kiện thời tiết biển không an toàn.`
+            );
+            return;
+          }
+        }
+
         // Resume the same order after an uncertain payment submission or browser refresh.
         let orderRes;
         if (pendingOrder) {
@@ -1103,6 +1202,66 @@ function CheckoutSession() {
                     </p>
                   )}
 
+                  {(redWeatherSlots.length > 0 || yellowWeatherSlots.length > 0 || unknownWeatherSlots.length > 0) && (
+                    <div className="space-y-2">
+                      {redWeatherSlots.length > 0 && (
+                        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 space-y-1">
+                          <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {isEn ? 'Booking blocked due to rough sea' : 'Không thể thanh toán do biển động'}
+                            </span>
+                          </div>
+                          {redWeatherSlots.map((entry) => (
+                            <p key={entry.slotId} className="leading-relaxed">
+                              <strong>{entry.serviceName}:</strong>{' '}
+                              {weatherSafetyBySlot[entry.slotId]?.reason ||
+                                (isEn
+                                  ? 'Unsafe marine weather reported by forecast.'
+                                  : 'Điều kiện thời tiết biển không đảm bảo an toàn.')}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {yellowWeatherSlots.length > 0 && (
+                        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                            <span>
+                              {isEn ? 'Weather caution' : 'Cảnh báo thời tiết'}
+                            </span>
+                          </div>
+                          {yellowWeatherSlots.map((entry) => (
+                            <p key={entry.slotId} className="leading-relaxed">
+                              <strong>{entry.serviceName}:</strong>{' '}
+                              {weatherSafetyBySlot[entry.slotId]?.reason ||
+                                (isEn
+                                  ? 'Forecast indicates moderate sea conditions; booking remains available.'
+                                  : 'Dự báo biển có dấu hiệu thay đổi; bạn vẫn có thể tiếp tục đặt.')}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {unknownWeatherSlots.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-0.5">
+                          <p className="font-semibold">
+                            {isEn
+                              ? 'Insufficient weather safety data for selected slot(s)'
+                              : 'Chưa đủ dữ liệu an toàn thời tiết cho suất đã chọn'}
+                          </p>
+                          {unknownWeatherSlots.map((entry) => {
+                            const note = weatherSafetyBySlot[entry.slotId]?.reason;
+                            return note ? (
+                              <p key={entry.slotId} className="text-slate-600 leading-relaxed">
+                                {entry.serviceName}: {note}
+                              </p>
+                            ) : null;
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {isHoldExpired ? (
                     <button
                       onClick={() => {
@@ -1122,10 +1281,10 @@ function CheckoutSession() {
                   ) : (
                     <button 
                       onClick={handlePayment} 
-                      disabled={isProcessingPayment || !paymentProvider || !canSubmit || finalTotal <= 0}
-                      className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center cursor-pointer ${
-                        !isProcessingPayment && canSubmit && finalTotal > 0
-                          ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-95'
+                      disabled={isProcessingPayment || isCheckingWeather || hasRedWeather || !paymentProvider || !canSubmit || finalTotal <= 0}
+                      className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-xs transition-colors flex items-center justify-center ${
+                        !isProcessingPayment && !isCheckingWeather && !hasRedWeather && canSubmit && finalTotal > 0
+                          ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-95 cursor-pointer'
                           : 'bg-slate-100 text-slate-600 border border-slate-300 cursor-not-allowed'
                       }`} 
                       type="button"
@@ -1135,6 +1294,10 @@ function CheckoutSession() {
                           <Loader2 className="w-4 h-4 animate-spin" />
                           <span>{isEn ? "Connecting to payment gateway..." : "Đang kết nối cổng thanh toán..."}</span>
                         </span>
+                      ) : isCheckingWeather ? (
+                        <span>{isEn ? "Checking weather safety..." : "Đang kiểm tra thời tiết..."}</span>
+                      ) : hasRedWeather ? (
+                        <span>{isEn ? "Unavailable due to weather" : "Tạm khóa do thời tiết xấu"}</span>
                       ) : (
                         <span>
                           {paymentStatus?.activeProvider && paymentStatus.activeProvider !== paymentProvider

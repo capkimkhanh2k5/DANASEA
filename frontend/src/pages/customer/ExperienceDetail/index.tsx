@@ -44,7 +44,7 @@ import {
   serviceCatalogService,
   getOrCreateGuestSessionId,
 } from '../../../services/serviceCatalogService';
-import { AdvanceSafetyCard } from '../../../components/customer/AdvanceSafetyCard';
+import { AdvanceSafetyCard, type AdvanceSafetyState } from '../../../components/customer/AdvanceSafetyCard';
 import { apiClient } from '../../../services/apiClient';
 import type { WeatherInfoDto } from '../../../types/weather';
 import { reviewService, type ReviewResponse } from '../../../services/reviewService';
@@ -283,6 +283,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [isLoadingMoreReviews, setIsLoadingMoreReviews] = useState<boolean>(false);
   const [reviewPage, setReviewPage] = useState<number>(0);
   const [reviewsTotal, setReviewsTotal] = useState<number>(0);
+  const [slotSafety, setSlotSafety] = useState<AdvanceSafetyState>({
+    loading: false,
+    level: null,
+    isBlocked: false,
+    reason: '',
+    error: null,
+  });
+  const isWeatherBlocked = slotSafety.isBlocked;
   const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
   const [reviewSortOrder, setReviewSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [reviewVisibleCount, setReviewVisibleCount] = useState<number>(10);
@@ -737,6 +745,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     if (!service) return;
     if (!activeSlot) {
       toast.warning(language === 'en' ? 'Please select a departure time slot.' : 'Vui lòng chọn khung giờ khởi hành.');
+      return;
+    }
+    if (isWeatherBlocked) {
+      toast.error(
+        slotSafety.reason ||
+          (language === 'en'
+            ? 'Booking is temporarily unavailable due to unsafe marine weather.'
+            : 'Không thể đặt suất này do điều kiện thời tiết biển không an toàn.')
+      );
       return;
     }
     if (isSlotFullInCart) {
@@ -1870,6 +1887,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         longitude={service?.longitude}
                         categoryId={service?.categoryId}
                         language={language}
+                        onSafetyChange={setSlotSafety}
                       />
                     )}
                   </div>
@@ -2052,7 +2070,17 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div className="flex flex-col sm:flex-row items-center gap-2">
                       <button
                         type="button"
+                        disabled={isWeatherBlocked || isAdding}
                         onClick={() => {
+                          if (isWeatherBlocked) {
+                            toast.error(
+                              slotSafety.reason ||
+                                (language === 'en'
+                                  ? 'Booking is temporarily unavailable due to unsafe marine weather.'
+                                  : 'Không thể đặt suất này do điều kiện thời tiết biển không an toàn.')
+                            );
+                            return;
+                          }
                           if (!activeSlot || isSoldOut) {
                             toast.warning(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
                             return;
@@ -2063,15 +2091,19 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           }
                           handleAddToCart();
                         }}
-                        className={`flex-1 w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-all cursor-pointer shadow-xs ${
-                          isAdding
-                            ? 'bg-[#0284c7] text-white scale-98'
+                        className={`flex-1 w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-colors shadow-xs ${
+                          isWeatherBlocked
+                            ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                            : isAdding
+                            ? 'bg-[#0284c7] text-white scale-98 cursor-pointer'
                             : (!activeSlot || isSoldOut || (service.waiverRequired && !isWaiverChecked))
-                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold border border-slate-300'
-                            : 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-98'
+                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold border border-slate-300 cursor-pointer'
+                            : 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-98 cursor-pointer'
                         }`}
                       >
-                        {isAdding
+                        {isWeatherBlocked
+                          ? (language === 'en' ? 'Unavailable due to weather' : 'Tạm khóa do thời tiết xấu')
+                          : isAdding
                           ? (editingCartItem ? (language === 'en' ? 'Updating...' : 'Đang cập nhật...') : (language === 'en' ? 'Adding...' : 'Đang thêm...'))
                           : (editingCartItem 
                               ? (language === 'en' ? 'Update Cart' : 'Cập nhật giỏ hàng') 
