@@ -157,6 +157,60 @@ def database_fingerprint(postgres, database):
     return digest.hexdigest()
 
 
+def collect_container_diagnostics(project):
+    """Return non-sensitive runtime and health state for containers in this rehearsal project."""
+    try:
+        ps = subprocess.run(
+            ['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project],
+            capture_output=True, text=True, check=False,
+        )
+        if ps.returncode != 0:
+            return []
+        ids = ps.stdout.split()
+        if not ids:
+            return []
+        inspected = subprocess.run(['docker', 'inspect', *ids], capture_output=True, text=True, check=False)
+        if inspected.returncode != 0:
+            return []
+        objects = json.loads(inspected.stdout)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(objects, list):
+        return []
+    rows = []
+    for obj in objects:
+        if not isinstance(obj, dict):
+            continue
+        labels = (obj.get('Config') or {}).get('Labels') or {}
+        state = obj.get('State') or {}
+        health_state = state.get('Health') or {}
+        rows.append({
+            'service': str(labels.get('com.docker.compose.service') or 'unknown'),
+            'status': str(state.get('Status') or 'unknown'),
+            'exit_code': state.get('ExitCode'),
+            'oom_killed': bool(state.get('OOMKilled', False)),
+            'restarts': int(obj.get('RestartCount') or 0),
+            'health': str(health_state.get('Status') or 'none'),
+            'failing_streak': int(health_state.get('FailingStreak') or 0),
+        })
+    return sorted(rows, key=lambda row: row['service'])
+
+
+def format_failure_summary(phase, elapsed_seconds, error_type, containers):
+    lines = [f'Rehearsal failure summary: phase={phase} elapsed={elapsed_seconds:.2f}s error={error_type}']
+    if containers:
+        lines.append('Rehearsal container states:')
+        for row in containers:
+            lines.append(
+                f"  - {row['service']}: status={row['status']} exit_code={row['exit_code']} "
+                f"oom_killed={row['oom_killed']} restarts={row['restarts']} "
+                f"health={row['health']} failing_streak={row['failing_streak']}"
+            )
+    else:
+        lines.append('Rehearsal container states: none')
+    return '\n'.join(lines)
+
+
 def rehearse(root, model_dir, images, baseline, output):
     validate_images(images)
     if baseline:
@@ -204,16 +258,21 @@ def rehearse(root, model_dir, images, baseline, output):
             return execute(['docker', 'compose', '-p', project, '-f', str(compose_file), *args])
         def container(name):
             return compose('ps', '-q', name).decode().strip()
+        phase = 'prepare_config'
         try:
+            phase = 'start_infrastructure'
             compose('up', '-d', '--wait', '--wait-timeout', '300', 'postgres', 'redis', 'rabbitmq', 'quyet', 'cli-proxy-api')
+            phase = 'initialize_database'
             postgres = container('postgres')
             production.initialize_database(temporary, production.settings(temporary), postgres)
+            phase = 'baseline_migrate'
             if baseline:
                 config['services']['migrate']['image'] = baseline['images']['backend']
                 compose_file.write_text(json.dumps(config))
                 compose('run', '--rm', 'migrate')
             else:
                 compose('run', '--rm', 'migrate')
+            phase = 'backup_and_verify_restore'
             execute(['docker', 'exec', '-i', postgres, 'sh', '-ec',
                      'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'],
                     input=b"CREATE TABLE danasea_release_probe(id integer PRIMARY KEY, marker text); INSERT INTO danasea_release_probe VALUES(1,'preserve');")
@@ -223,9 +282,11 @@ def rehearse(root, model_dir, images, baseline, output):
                 subprocess.run(['docker', 'exec', postgres, 'sh', '-ec',
                                 'pg_dump -Fc --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"'], stdout=target, stderr=subprocess.PIPE, check=True)
             backup.verify_restore(archive, postgres)
+            phase = 'candidate_migrate'
             config['services']['migrate']['image'] = images['backend']
             compose_file.write_text(json.dumps(config))
             compose('run', '--rm', 'migrate')
+            phase = 'verify_schema_invariants'
             marker = execute(['docker', 'exec', postgres, 'sh', '-ec',
                 '''psql -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT marker FROM danasea_release_probe WHERE id=1"'''])
             if marker.strip() != b'preserve':
@@ -234,7 +295,9 @@ def rehearse(root, model_dir, images, baseline, output):
                 '''psql -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_name='services' AND column_name IN ('latitude', 'longitude') AND numeric_precision=46 AND numeric_scale=10"'''])
             if prec_check.strip() != b'2':
                 raise ValueError('V45 precision invariant not satisfied in rehearsal database')
+            phase = 'start_application'
             compose('up', '-d', '--wait', '--wait-timeout', '300', 'backend', 'frontend')
+            phase = 'verify_http_and_worker'
             address = compose('port', 'frontend', '8080').decode().strip()
             origin = 'http://' + address
             catalog = http_json(origin + '/api/services?size=1')
@@ -252,7 +315,9 @@ def rehearse(root, model_dir, images, baseline, output):
                 acceptance.validate_decision(decision)
                 if decision.get('task') != task or decision.get('revision') != '233167bba5df61b5375a522bf8a042d8d2189379':
                     raise ValueError('Worker task/revision readback mismatch')
+            phase = 'business_probe'
             business_probe(origin, postgres)
+            phase = 'recovery_restore'
             # Deliberately stop the candidate and prove recovery in a different owned database.
             assert_owned(project)
             compose('stop', 'backend', 'frontend')
@@ -270,7 +335,9 @@ def rehearse(root, model_dir, images, baseline, output):
             config['services']['migrate']['image'] = recovery_images['backend']
             config['services']['migrate']['environment']['FLYWAY_URL'] = 'jdbc:postgresql://postgres:5432/' + restored_database
             compose_file.write_text(json.dumps(config))
+            phase = 'start_recovery_application'
             compose('up', '-d', '--wait', '--wait-timeout', '300', 'backend', 'frontend')
+            phase = 'verify_recovery_http'
             restored_origin = 'http://' + compose('port', 'frontend', '8080').decode().strip()
             recovered_catalog = http_json(restored_origin + '/api/services?size=1')
             if not isinstance(recovered_catalog.get('content'), list):
@@ -286,7 +353,10 @@ def rehearse(root, model_dir, images, baseline, output):
                       'seconds': round(time.monotonic() - started, 2)}
             release.atomic_write(output, json.dumps(result, sort_keys=True) + '\n')
             print(json.dumps(result))
-        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            containers = collect_container_diagnostics(project)
+            sys.stdout.flush()
+            print(format_failure_summary(phase, time.monotonic() - started, type(error).__name__, containers), file=sys.stderr, flush=True)
             diagnostic = subprocess.run(['docker', 'compose', '-p', project, '-f', str(compose_file), 'logs', '--no-color', '--tail', '150'], capture_output=True, check=False)
             failure_log = Path(str(output) + '.failure.log')
             failure_log.write_bytes(diagnostic.stdout)
@@ -316,7 +386,7 @@ def main():
         baseline = release.read(args.baseline) if args.baseline else None
         rehearse(args.root.resolve(), args.model_dir, images, baseline, args.output)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
-        print('Disposable release rehearsal failed; application data and credentials are suppressed.', file=sys.stderr)
+        print('Disposable release rehearsal failed; application data and credentials are suppressed.', file=sys.stderr, flush=True)
         return 1
     return 0
 

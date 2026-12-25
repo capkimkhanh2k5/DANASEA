@@ -57,9 +57,9 @@ services:
     hostname: danasea-rabbitmq
     restart: unless-stopped
     logging: *logging
-    mem_limit: 256m
-    memswap_limit: 512m
-    cpus: "0.5"
+    mem_limit: 384m
+    memswap_limit: 768m
+    cpus: "0.75"
     volumes:
       - rabbitmq_v4_data:/var/lib/rabbitmq
       - ./private/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
@@ -71,9 +71,10 @@ services:
       - data
     healthcheck:
       test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_running"]
-      interval: 10s
-      timeout: 5s
+      interval: 15s
+      timeout: 15s
       retries: 5
+      start_period: 60s
 
   migrate:
     image: ${BACKEND_IMAGE:-${IMAGE_PREFIX:-ghcr.io/capkimkhanh2k5/danasea}-backend:${IMAGE_TAG:-latest}}
@@ -246,8 +247,8 @@ services:
     container_name: danasea-quyet
     restart: unless-stopped
     logging: *logging
-    mem_limit: 1280m
-    memswap_limit: 2560m
+    mem_limit: 1792m
+    memswap_limit: 3072m
     cpus: "1.5"
     environment:
       AI_QUYET_API_KEY: ${AI_QUYET_API_KEY:?Run production.py prepare}
@@ -307,7 +308,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 30s
 
   frontend:
     image: ${FRONTEND_IMAGE:-${IMAGE_PREFIX:-ghcr.io/capkimkhanh2k5/danasea}-frontend:${IMAGE_TAG:-latest}}
