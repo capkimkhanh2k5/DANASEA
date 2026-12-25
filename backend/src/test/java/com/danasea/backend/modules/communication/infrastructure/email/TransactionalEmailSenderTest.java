@@ -9,13 +9,15 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.image.BufferedImage;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
@@ -35,8 +37,13 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.danasea.backend.modules.communication.application.email.EmailInlineAsset;
 import com.danasea.backend.modules.communication.application.email.RenderedEmail;
 import com.danasea.backend.modules.communication.domain.models.EmailDeliveryStatus;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.MultiFormatReader;
+import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
 
 import jakarta.mail.Message;
 import jakarta.mail.Part;
@@ -63,18 +70,20 @@ class TransactionalEmailSenderTest {
     }
 
     @Test
-    void liveMailSendsTextAndHtmlAlternativesWithDecodableInlinePngs() throws Exception {
-        List<String> cids = List.of("danasea-logo", "danasea-icon-success", "danasea-icon-ocean",
-                "danasea-icon-warning", "danasea-icon-danger", "danasea-icon-policy", "danasea-icon-info",
-                "danasea-icon-phone", "danasea-icon-help");
-        String images = cids.stream().map(cid -> "<img src=\"cid:" + cid + "\">").collect(Collectors.joining());
-        String html = "<html><body><p>" + PLAIN_TEXT + "</p>" + images + "</body></html>";
+    void liveMailSendsTextAndHtmlAlternativesWithDecodableLogoAndZxingQrPng() throws Exception {
+        EmailInlineAsset qrAsset = EmailInlineAssetHelper.renderQrPng("danasea-qr-test-payload");
+        String html = "<html><body><p>" + PLAIN_TEXT + "</p>"
+                + "<img src=\"cid:danasea-logo\">"
+                + "<img src=\"cid:danasea-qr\">"
+                + "</body></html>";
 
-        var result = smtpSender().send(new RenderedEmail(CUSTOMER, SUBJECT, PLAIN_TEXT, html));
+        var result = smtpSender().send(new RenderedEmail(
+                CUSTOMER, SUBJECT, PLAIN_TEXT, html, Map.of(qrAsset.contentId(), qrAsset)));
 
         assertEquals(EmailDeliveryStatus.ACCEPTED, result.status());
         MimeMessage message = sentMessage();
-        assertEquals(List.of(new InternetAddress(FROM)), List.of(message.getFrom()));
+        assertEquals(List.of(new InternetAddress(FROM, "DANASEA", StandardCharsets.UTF_8.name())),
+                List.of(message.getFrom()));
         assertEquals(List.of(new InternetAddress(CUSTOMER)), List.of(message.getAllRecipients()));
         assertEquals(SUBJECT, message.getSubject());
 
@@ -99,10 +108,16 @@ class TransactionalEmailSenderTest {
             String contentId = inline.getContentID();
             assertTrue(attachedCids.add(contentId), "Duplicate inline Content-ID " + contentId);
             try (var stream = inline.getInputStream()) {
-                assertNotNull(ImageIO.read(stream), "Undecodable PNG for " + contentId);
+                BufferedImage decoded = ImageIO.read(stream);
+                assertNotNull(decoded, "Undecodable PNG for " + contentId);
+                if ("<danasea-qr>".equals(contentId)) {
+                    var qrResult = new MultiFormatReader().decode(
+                            new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(decoded))));
+                    assertEquals("danasea-qr-test-payload", qrResult.getText());
+                }
             }
         }
-        assertEquals(cids.stream().map(cid -> "<" + cid + ">").collect(Collectors.toSet()), attachedCids);
+        assertEquals(Set.of("<danasea-logo>", "<danasea-qr>"), attachedCids);
     }
 
     @Test
@@ -116,6 +131,8 @@ class TransactionalEmailSenderTest {
 
         assertEquals(EmailDeliveryStatus.ACCEPTED, result.status());
         MimeMessage message = sentMessage();
+        assertEquals(List.of(new InternetAddress(FROM, "DANASEA", StandardCharsets.UTF_8.name())),
+                List.of(message.getFrom()));
         assertEquals(List.of(new InternetAddress("capture@example.test")), List.of(message.getAllRecipients()));
         assertEquals(List.of(new InternetAddress("capture@example.test")), List.of(message.getRecipients(Message.RecipientType.TO)));
         assertEquals("[CAPTURE] " + SUBJECT, message.getSubject());

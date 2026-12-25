@@ -170,6 +170,11 @@ app:
     live-pilot-recipients: ${APP_TRANSACTIONAL_EMAIL_LIVE_PILOT_RECIPIENTS:}
     public-base-url: ${APP_TRANSACTIONAL_EMAIL_PUBLIC_BASE_URL:https://danasea.tailfc3563.ts.net/}
     capture-sink-email: ${APP_TRANSACTIONAL_EMAIL_CAPTURE_SINK_EMAIL:capture@danasea.vn}
+    brand-name: ${APP_TRANSACTIONAL_EMAIL_BRAND_NAME:DANASEA}
+    sender-name: ${APP_TRANSACTIONAL_EMAIL_SENDER_NAME:DANASEA}
+    support-phone: ${APP_TRANSACTIONAL_EMAIL_SUPPORT_PHONE:1900 6868}
+    support-email: ${APP_TRANSACTIONAL_EMAIL_SUPPORT_EMAIL:support@danasea.vn}
+    map-api-key: ${APP_TRANSACTIONAL_EMAIL_MAP_API_KEY:}
     ops-emails:
       default: ${APP_TRANSACTIONAL_EMAIL_OPS_DEFAULT:}
       operations: ${APP_TRANSACTIONAL_EMAIL_OPS_OPERATIONS:}

@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.communication.infrastructure.email.renderers;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +16,10 @@ import com.danasea.backend.modules.communication.application.email.Transactional
 import com.danasea.backend.modules.communication.domain.exceptions.SupersededEmailException;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailProperties;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailComponents.KeyValueRow;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailDesignTokens;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailDesignTokens.Tone;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailTemplates;
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
@@ -28,10 +33,9 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
-
-import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
@@ -77,15 +81,13 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
                 || type == TransactionalEmailType.TRIP_DISRUPTION_DECISION
                 || type == TransactionalEmailType.TRIP_RESCHEDULE_PROPOSED
                 || type == TransactionalEmailType.TRIP_RESCHEDULED
+                || type == TransactionalEmailType.TRIP_MEETING_CHANGED
                 || type == TransactionalEmailType.OPS_DISRUPTION_ALERT;
     }
 
     @Override
     public RenderedEmail render(TransactionalEmailDeliveryJpaEntity entity, ResolvedRecipient recipient) {
-        SupportedLanguage lang = "en".equalsIgnoreCase(recipient.locale())
-                ? SupportedLanguage.EN
-                : SupportedLanguage.VI;
-
+        SupportedLanguage lang = SupportedLanguage.fromTag(recipient.locale()).orElse(SupportedLanguage.VI);
         Map<String, Object> payload = parsePayload(entity.getPayload());
 
         return switch (entity.getType()) {
@@ -93,6 +95,7 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             case TRIP_CANCELLED -> renderTripCancelled(entity, recipient, payload, lang);
             case TRIP_RESCHEDULE_PROPOSED -> renderRescheduleProposed(entity, recipient, payload, lang);
             case TRIP_RESCHEDULED -> renderRescheduled(entity, recipient, payload, lang);
+            case TRIP_MEETING_CHANGED -> renderMeetingChanged(entity, recipient, payload, lang);
             case OPS_DISRUPTION_ALERT -> renderOpsDisruptionAlert(entity, recipient, payload, lang);
             case TRIP_DISRUPTION_DECISION -> renderDisruptionDecision(entity, recipient, payload, lang);
             default -> throw new IllegalArgumentException("Unsupported email type for TripChangeEmailRenderer: " + entity.getType());
@@ -108,7 +111,6 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
         String slotIdStr = (String) payload.get("slotId");
         UUID slotId = (slotIdStr != null) ? UUID.fromString(slotIdStr) : parseSlotIdFromBusinessKey(entity.getBusinessKey());
 
-        // Check if customer still has active (CONFIRMED) sub-orders on this slot
         UUID customerId = parseCustomerId(entity.getRecipientKey());
         if (slotId != null && customerId != null) {
             List<SubOrderJpaEntity> activeSubs = subOrderRepository.findBySlotId(slotId).stream()
@@ -122,13 +124,15 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             }
         }
 
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
-        String warning = (String) payload.getOrDefault("warning", "");
-        String date = (String) payload.getOrDefault("date", "");
-        String startTime = (String) payload.getOrDefault("startTime", "");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String warning = safeString(payload.get("warning"), "");
+        String date = safeString(payload.get("date"), "");
+        String startTime = safeString(payload.get("startTime"), "");
 
         String subject = messages.get("email.trip_red_alert.subject", lang, serviceName);
         String recipientName = resolveRecipientName(customerId, lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
 
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
@@ -140,22 +144,40 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             sb.append(messages.get("email.trip_red_alert.warning", lang, warning)).append("\n\n");
         }
         sb.append(messages.get("email.trip_red_alert.instructions", lang)).append("\n\n");
-        sb.append(messages.get("email.trip_red_alert.cta", lang, properties.getPublicBaseUrl())).append("\n\n");
+        sb.append(messages.get("email.trip_red_alert.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Red Weather Alert" : "Cảnh báo Thời tiết Đỏ",
-                TransactionalEmailHtmlLayout.Theme.DANGER,
-                body,
-                lang == SupportedLanguage.EN ? "Check Trip Status" : "Kiểm tra trạng thái chuyến đi",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = new ArrayList<>();
+        rows.add(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName));
+        if (!date.isBlank() || !startTime.isBlank()) {
+            rows.add(KeyValueRow.of(isEn ? "Scheduled departure" : "Khởi hành dự kiến", (startTime + " " + date).trim()));
+        }
+        if (!warning.isBlank()) {
+            rows.add(KeyValueRow.of(isEn ? "Weather notice" : "Cảnh báo", warning));
+        }
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Weather safety alert" : "Cảnh báo an toàn thời tiết",
+                        serviceName + (warning.isBlank() ? "" : " · " + warning),
+                        isEn ? "Red Weather Alert" : "Cảnh báo Đỏ",
+                        Tone.DANGER,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_red_alert.headline", lang, serviceName)),
+                        isEn ? "Action recommended" : "Lưu ý an toàn",
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_red_alert.instructions", lang)),
+                        Tone.DANGER,
+                        rows,
+                        isEn ? "Trip details" : "Thông tin chuyến đi",
+                        null,
+                        isEn ? "Check Trip Status" : "Kiểm tra trạng thái chuyến đi",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderTripCancelled(
@@ -164,8 +186,9 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
-        String reason = (String) payload.getOrDefault("reason", "");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String reason = safeString(payload.get("reason"), "");
         boolean isVendor = Boolean.TRUE.equals(payload.get("isVendor"));
 
         UUID customerId = parseCustomerId(entity.getRecipientKey());
@@ -173,33 +196,48 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
 
         if (isVendor) {
             String subject = messages.get("email.vendor_trip_cancelled.subject", lang, serviceName);
+            String ctaUrl = properties.normalizedPublicBaseUrl() + "/vendor/orders";
             StringBuilder sb = new StringBuilder();
             sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
             sb.append(messages.get("email.vendor_trip_cancelled.headline", lang, serviceName)).append("\n\n");
             if (!reason.isBlank()) {
                 sb.append(messages.get("email.trip_cancelled.reason", lang, reason)).append("\n\n");
             }
-            String ctaUrl = properties.getPublicBaseUrl() + "/vendor/orders";
             sb.append(messages.get("email.vendor_trip_cancelled.cta", lang, ctaUrl)).append("\n\n");
             sb.append(messages.get("email.common.signature", lang));
-            String body = sb.toString();
-            String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                    subject,
-                    lang == SupportedLanguage.EN ? "Trip Cancelled" : "Hủy chuyến",
-                    TransactionalEmailHtmlLayout.Theme.DANGER,
-                    body,
-                    lang == SupportedLanguage.EN ? "View Affected Orders" : "Xem đơn hàng bị ảnh hưởng",
-                    ctaUrl,
-                    properties.getSupportPhone(),
-                    lang
+
+            List<KeyValueRow> rows = new ArrayList<>();
+            rows.add(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName));
+            if (!reason.isBlank()) {
+                rows.add(KeyValueRow.of(isEn ? "Reason" : "Lý do hủy", reason));
+            }
+
+            String htmlBody = EmailTemplates.structuredInfo(
+                    new EmailTemplates.StructuredInfoView(
+                            isEn ? "Departure cancelled" : "Ca khởi hành đã hủy",
+                            serviceName,
+                            isEn ? "Cancelled" : "Đã hủy ca",
+                            Tone.DANGER,
+                            messages.get("email.common.greeting", lang, recipientName),
+                            EmailDesignTokens.escapeHtml(messages.get("email.vendor_trip_cancelled.headline", lang, serviceName)),
+                            null,
+                            null,
+                            null,
+                            rows,
+                            isEn ? "Cancellation details" : "Chi tiết hủy ca",
+                            null,
+                            isEn ? "View Affected Orders" : "Xem đơn hàng bị ảnh hưởng",
+                            ctaUrl,
+                            properties.getSupportPhone(),
+                            properties.effectiveSupportEmail(),
+                            lang
+                    )
             );
-            return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+            return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
         }
 
-        // Customer cancellation email
         String subject = messages.get("email.trip_cancelled.subject", lang, serviceName);
 
-        // Check refund status
         boolean hasProcessedRefund = false;
         boolean hasPendingRefund = false;
         Object subOrderIdsObj = payload.get("subOrderIds");
@@ -235,41 +273,57 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             } catch (Exception ignored) {}
         }
 
+        String refundMsgKey = hasProcessedRefund
+                ? "email.trip_cancelled.refund_processed"
+                : (hasPendingRefund ? "email.trip_cancelled.refund_processing" : "email.trip_cancelled.non_refundable");
+        String refundSummary = messages.get(refundMsgKey, lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
         sb.append(messages.get("email.trip_cancelled.headline", lang, serviceName)).append("\n\n");
-
-        // Hướng dẫn quan trọng không đến điểm hẹn
         sb.append(messages.get("email.trip_cancelled.do_not_go", lang)).append("\n\n");
-
         if (!reason.isBlank()) {
             sb.append(messages.get("email.trip_cancelled.reason", lang, reason)).append("\n\n");
         }
-
-        if (hasProcessedRefund) {
-            sb.append(messages.get("email.trip_cancelled.refund_processed", lang)).append("\n\n");
-        } else if (hasPendingRefund) {
-            sb.append(messages.get("email.trip_cancelled.refund_processing", lang)).append("\n\n");
-        } else {
-            sb.append(messages.get("email.trip_cancelled.non_refundable", lang)).append("\n\n");
-        }
-
-        sb.append(messages.get("email.trip_cancelled.cta", lang, properties.getPublicBaseUrl() + "/profile/orders")).append("\n\n");
+        sb.append(refundSummary).append("\n\n");
+        sb.append(messages.get("email.trip_cancelled.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Trip Cancelled" : "Đã hủy chuyến",
-                TransactionalEmailHtmlLayout.Theme.DANGER,
-                body,
-                lang == SupportedLanguage.EN ? "View Order & Refund Status" : "Xem chi tiết đơn & hoàn tiền",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = new ArrayList<>();
+        rows.add(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName));
+        if (!reason.isBlank()) {
+            rows.add(KeyValueRow.of(isEn ? "Reason" : "Lý do hủy", reason));
+        }
+        rows.add(KeyValueRow.of(
+                isEn ? "Refund status" : "Hoàn tiền",
+                hasProcessedRefund
+                        ? (isEn ? "Processed" : "Đã xử lý hoàn tiền")
+                        : (hasPendingRefund ? (isEn ? "Processing" : "Đang xử lý hoàn tiền") : (isEn ? "Non-refundable" : "Không áp dụng hoàn tiền"))
+        ));
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Trip cancelled" : "Thông báo hủy chuyến",
+                        serviceName + " · " + refundSummary,
+                        isEn ? "Cancelled" : "Đã hủy chuyến",
+                        Tone.DANGER,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_cancelled.headline", lang, serviceName)),
+                        isEn ? "Do not go to the meeting point" : "Không di chuyển đến điểm hẹn",
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_cancelled.do_not_go", lang)),
+                        Tone.DANGER,
+                        rows,
+                        isEn ? "Cancellation summary" : "Chi tiết thông báo",
+                        EmailDesignTokens.escapeHtml(refundSummary),
+                        isEn ? "View Order & Refund Status" : "Xem chi tiết đơn & hoàn tiền",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderRescheduleProposed(
@@ -297,15 +351,17 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             } catch (Exception ignored) {}
         }
 
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
-        String proposedDate = (String) payload.getOrDefault("proposedDate", "");
-        String proposedTime = (String) payload.getOrDefault("proposedTime", "");
-        String reason = (String) payload.getOrDefault("reason", "");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String proposedDate = safeString(payload.get("proposedDate"), "");
+        String proposedTime = safeString(payload.get("proposedTime"), "");
+        String reason = safeString(payload.get("reason"), "");
 
         UUID customerId = parseCustomerId(entity.getRecipientKey());
         String recipientName = resolveRecipientName(customerId, lang);
-
         String subject = messages.get("email.trip_reschedule_proposed.subject", lang, serviceName);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
         sb.append(messages.get("email.trip_reschedule_proposed.headline", lang, serviceName)).append("\n\n");
@@ -315,22 +371,40 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
         if (!reason.isBlank()) {
             sb.append(messages.get("email.trip_reschedule_proposed.reason", lang, reason)).append("\n\n");
         }
-        sb.append(messages.get("email.trip_reschedule_proposed.cta", lang, properties.getPublicBaseUrl() + "/profile/orders")).append("\n\n");
+        sb.append(messages.get("email.trip_reschedule_proposed.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Reschedule Proposal" : "Đề xuất đổi lịch",
-                TransactionalEmailHtmlLayout.Theme.WARNING,
-                body,
-                lang == SupportedLanguage.EN ? "Review & Confirm New Schedule" : "Xem & Xác nhận lịch mới",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = new ArrayList<>();
+        rows.add(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName));
+        if (!proposedDate.isBlank() || !proposedTime.isBlank()) {
+            rows.add(KeyValueRow.bold(isEn ? "Proposed schedule" : "Lịch đề xuất mới", (proposedTime + " " + proposedDate).trim()));
+        }
+        if (!reason.isBlank()) {
+            rows.add(KeyValueRow.of(isEn ? "Reason" : "Lý do", reason));
+        }
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Reschedule proposal" : "Đề xuất đổi lịch chuyến đi",
+                        serviceName + " · " + (proposedTime + " " + proposedDate).trim(),
+                        isEn ? "Action Required" : "Cần phản hồi",
+                        Tone.WARNING,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_reschedule_proposed.headline", lang, serviceName)),
+                        null,
+                        null,
+                        null,
+                        rows,
+                        isEn ? "Proposed change" : "Thông tin đề xuất",
+                        null,
+                        isEn ? "Review & Confirm Schedule" : "Xem & Xác nhận lịch mới",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderRescheduled(
@@ -339,36 +413,105 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
-        String newDate = (String) payload.getOrDefault("newDate", "");
-        String newTime = (String) payload.getOrDefault("newTime", "");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String newDate = safeString(payload.get("newDate"), "");
+        String newTime = safeString(payload.get("newTime"), "");
 
         UUID customerId = parseCustomerId(entity.getRecipientKey());
         String recipientName = resolveRecipientName(customerId, lang);
-
         String subject = messages.get("email.trip_rescheduled.subject", lang, serviceName);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
         sb.append(messages.get("email.trip_rescheduled.headline", lang, serviceName)).append("\n\n");
         if (!newDate.isBlank() || !newTime.isBlank()) {
             sb.append(messages.get("email.trip_rescheduled.new_time", lang, newDate, newTime)).append("\n\n");
         }
-        sb.append(messages.get("email.trip_rescheduled.cta", lang, properties.getPublicBaseUrl() + "/profile/orders")).append("\n\n");
+        sb.append(messages.get("email.trip_rescheduled.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Schedule Updated" : "Đã đổi lịch",
-                TransactionalEmailHtmlLayout.Theme.SUCCESS,
-                body,
-                lang == SupportedLanguage.EN ? "View Updated Ticket" : "Xem vé với lịch khởi hành mới",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = new ArrayList<>();
+        rows.add(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName));
+        if (!newDate.isBlank() || !newTime.isBlank()) {
+            rows.add(KeyValueRow.bold(isEn ? "New departure" : "Giờ khởi hành mới", (newTime + " " + newDate).trim()));
+        }
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Trip schedule updated" : "Xác nhận đổi lịch thành công",
+                        serviceName + " · " + (newTime + " " + newDate).trim(),
+                        isEn ? "Rescheduled" : "Đã đổi lịch",
+                        Tone.SUCCESS,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_rescheduled.headline", lang, serviceName)),
+                        null,
+                        null,
+                        null,
+                        rows,
+                        isEn ? "Updated itinerary" : "Lịch trình mới",
+                        null,
+                        isEn ? "View Updated Ticket" : "Xem vé cập nhật",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
+    }
+
+    private RenderedEmail renderMeetingChanged(
+            TransactionalEmailDeliveryJpaEntity entity,
+            ResolvedRecipient recipient,
+            Map<String, Object> payload,
+            SupportedLanguage lang
+    ) {
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String newLocation = safeString(payload.get("meetingPoint"),
+                safeString(payload.get("locationName"), safeString(payload.get("address"), isEn ? "Updated on order" : "Xem trên đơn hàng")));
+
+        UUID customerId = parseCustomerId(entity.getRecipientKey());
+        String recipientName = resolveRecipientName(customerId, lang);
+        String subject = messages.get("email.trip_meeting_changed.subject", lang, serviceName);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
+        sb.append(messages.get("email.trip_meeting_changed.headline", lang, serviceName)).append("\n\n");
+        sb.append(messages.get("email.trip_meeting_changed.location", lang, newLocation)).append("\n\n");
+        sb.append(messages.get("email.trip_meeting_changed.cta", lang, ctaUrl)).append("\n\n");
+        sb.append(messages.get("email.common.signature", lang));
+
+        List<KeyValueRow> rows = List.of(
+                KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName),
+                KeyValueRow.bold(isEn ? "New meeting point" : "Điểm tập kết mới", newLocation)
+        );
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Meeting point updated" : "Cập nhật điểm tập kết",
+                        serviceName + " · " + newLocation,
+                        isEn ? "Updated" : "Cập nhật điểm hẹn",
+                        Tone.WARNING,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_meeting_changed.headline", lang, serviceName)),
+                        null,
+                        null,
+                        null,
+                        rows,
+                        isEn ? "Meeting point" : "Thông tin điểm hẹn",
+                        null,
+                        isEn ? "View Updated Ticket" : "Xem vé & điểm hẹn mới",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
+        );
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderOpsDisruptionAlert(
@@ -377,33 +520,51 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
-        String stage = (String) payload.getOrDefault("stage", "SỰ CỐ");
-        String slotId = (String) payload.getOrDefault("slotId", "");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
+        String stage = safeString(payload.get("stage"), isEn ? "ALERT" : "SỰ CỐ");
+        String slotId = safeString(payload.get("slotId"), "N/A");
 
         String subject = messages.get("email.ops_disruption_alert.subject", lang, serviceName);
-        String ctaUrl = properties.getPublicBaseUrl() + "/admin/weather-alerts";
+        String headline = messages.get("email.ops_disruption_alert.headline", lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/admin/orders";
+
         StringBuilder sb = new StringBuilder();
-        sb.append("[DANASEA OPERATIONS ALERT]\n\n");
-        sb.append("Phát hiện sự cố ca khởi hành cần xử lý / theo dõi:\n");
-        sb.append("- Dịch vụ: ").append(serviceName).append("\n");
-        sb.append("- Mã ca (Slot ID): ").append(slotId).append("\n");
-        sb.append("- Giai đoạn / Mức độ: ").append(stage).append("\n\n");
-        sb.append("Vui lòng đăng nhập hệ thống quản trị Danasea để kiểm tra và xử lý.\n");
+        sb.append("[DANASEA Ops]\n\n");
+        sb.append(headline).append("\n");
+        sb.append(isEn ? "- Experience: " : "- Dịch vụ: ").append(serviceName).append("\n");
+        sb.append(isEn ? "- Slot ID: " : "- Mã ca (Slot ID): ").append(slotId).append("\n");
+        sb.append(isEn ? "- Stage / Severity: " : "- Giai đoạn / Mức độ: ").append(stage).append("\n\n");
         sb.append(ctaUrl).append("\n");
 
-        String body = sb.toString();
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                "OPS ALERT · " + stage,
-                TransactionalEmailHtmlLayout.Theme.DANGER,
-                body,
-                "Mở trang Quản trị Cảnh báo Thời tiết",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = List.of(
+                KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName),
+                KeyValueRow.mono(isEn ? "Slot ID" : "Mã ca (Slot)", slotId),
+                KeyValueRow.colored(isEn ? "Stage / Severity" : "Mức độ", stage, "#b42318")
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Departure disruption alert" : "Cảnh báo sự cố ca khởi hành",
+                        serviceName + " · " + stage,
+                        isEn ? "Ops · Weather" : "Vận hành · Sự cố",
+                        Tone.DANGER,
+                        null,
+                        EmailDesignTokens.escapeHtml(headline),
+                        null,
+                        null,
+                        null,
+                        rows,
+                        isEn ? "Disruption details" : "Thông tin ca khởi hành",
+                        null,
+                        isEn ? "Open Admin Orders" : "Mở Quản trị Đơn hàng & Sự cố",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
+        );
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderDisruptionDecision(
@@ -412,30 +573,41 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String serviceName = (String) payload.getOrDefault("serviceName", "Dịch vụ Danasea");
+        boolean isEn = lang == SupportedLanguage.EN;
+        String serviceName = safeString(payload.get("serviceName"), isEn ? "DANASEA Experience" : "Dịch vụ DANASEA");
         String subject = messages.get("email.trip_disruption_decision.subject", lang, serviceName);
         UUID customerId = parseCustomerId(entity.getRecipientKey());
         String recipientName = resolveRecipientName(customerId, lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
 
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
         sb.append(messages.get("email.trip_disruption_decision.headline", lang, serviceName)).append("\n\n");
-        sb.append(messages.get("email.trip_disruption_decision.cta", lang, properties.getPublicBaseUrl() + "/profile/orders")).append("\n\n");
+        sb.append(messages.get("email.trip_disruption_decision.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Trip Update" : "Cập nhật chuyến đi",
-                TransactionalEmailHtmlLayout.Theme.WARNING,
-                body,
-                lang == SupportedLanguage.EN ? "View Trip Options" : "Xem phương án xử lý chuyến đi",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Trip disruption update" : "Phương án xử lý chuyến đi",
+                        serviceName,
+                        isEn ? "Trip Update" : "Cập nhật chuyến đi",
+                        Tone.WARNING,
+                        messages.get("email.common.greeting", lang, recipientName),
+                        EmailDesignTokens.escapeHtml(messages.get("email.trip_disruption_decision.headline", lang, serviceName)),
+                        null,
+                        null,
+                        null,
+                        List.of(KeyValueRow.bold(isEn ? "Experience" : "Dịch vụ", serviceName)),
+                        null,
+                        null,
+                        isEn ? "View Trip Options" : "Xem phương án xử lý",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private Map<String, Object> parsePayload(String json) {
@@ -446,6 +618,12 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
             log.warn("Failed to parse JSON payload: {}", json, e);
             return Map.of();
         }
+    }
+
+    private static String safeString(Object value, String fallback) {
+        if (value == null) return fallback;
+        String str = value.toString().trim();
+        return str.isEmpty() ? fallback : str;
     }
 
     private UUID parseCustomerId(String recipientKey) {
@@ -480,12 +658,13 @@ public class TripChangeEmailRenderer implements TransactionalEmailRenderer {
     }
 
     private String resolveRecipientName(UUID userId, SupportedLanguage lang) {
+        String fallback = lang == SupportedLanguage.EN ? "Valued Customer" : "Quý khách";
         if (userId == null) {
-            return lang == SupportedLanguage.EN ? "Customer" : "Quý khách";
+            return fallback;
         }
         return userRepository.findById(userId)
                 .map(u -> u.getFullName())
                 .filter(name -> name != null && !name.isBlank())
-                .orElse(lang == SupportedLanguage.EN ? "Customer" : "Quý khách");
+                .orElse(fallback);
     }
 }

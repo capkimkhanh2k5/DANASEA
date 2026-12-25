@@ -1,9 +1,11 @@
 package com.danasea.backend.modules.communication.infrastructure.email;
 
+import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
@@ -16,6 +18,7 @@ import com.danasea.backend.modules.communication.application.email.RenderedEmail
 import com.danasea.backend.modules.communication.application.email.TransactionalEmailSender;
 
 import jakarta.mail.MessagingException;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,8 +30,14 @@ public class SmtpTransactionalEmailSender implements TransactionalEmailSender {
 
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.username:noreply@danasea.com}")
+    @Autowired(required = false)
+    private TransactionalEmailProperties properties;
+
+    @Value("${spring.mail.username:noreply@danasea.vn}")
     private String fromEmail;
+
+    @Value("${app.transactional-email.sender-name:DANASEA}")
+    private String defaultSenderName = "DANASEA";
 
     @Override
     public EmailSendResult send(RenderedEmail email) {
@@ -40,13 +49,13 @@ public class SmtpTransactionalEmailSender implements TransactionalEmailSender {
             boolean hasHtml = email.htmlBody() != null && !email.htmlBody().isBlank();
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, hasHtml, StandardCharsets.UTF_8.name());
-            helper.setFrom(fromEmail);
+            applyFromHeader(helper);
             helper.setTo(email.to());
             helper.setSubject(email.subject());
 
             if (hasHtml) {
                 helper.setText(email.textBody() != null ? email.textBody() : "", email.htmlBody());
-                EmailInlineAssetHelper.attachInlineAssets(helper, email.htmlBody());
+                EmailInlineAssetHelper.attachInlineAssets(helper, email.htmlBody(), email.inlineAssets());
             } else {
                 helper.setText(email.textBody() != null ? email.textBody() : "", false);
             }
@@ -62,6 +71,17 @@ public class SmtpTransactionalEmailSender implements TransactionalEmailSender {
         } catch (Exception e) {
             log.error("Unexpected error sending email");
             return EmailSendResult.unknown("UNEXPECTED_ERROR", e.getMessage());
+        }
+    }
+
+    private void applyFromHeader(MimeMessageHelper helper) throws MessagingException {
+        String address = (fromEmail == null || fromEmail.isBlank()) ? "noreply@danasea.vn" : fromEmail.trim();
+        String senderName = properties != null ? properties.effectiveSenderName()
+                : ((defaultSenderName == null || defaultSenderName.isBlank()) ? "DANASEA" : defaultSenderName.trim());
+        try {
+            helper.setFrom(new InternetAddress(address, senderName, StandardCharsets.UTF_8.name()));
+        } catch (UnsupportedEncodingException e) {
+            helper.setFrom(address);
         }
     }
 

@@ -1,9 +1,8 @@
 package com.danasea.backend.modules.communication.infrastructure.email.renderers;
 
 import java.math.BigDecimal;
-import java.text.NumberFormat;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -19,6 +18,10 @@ import com.danasea.backend.modules.communication.domain.models.EmailDeliveryStat
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailFamily;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailProperties;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailComponents.KeyValueRow;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailDesignTokens;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailDesignTokens.Tone;
+import com.danasea.backend.modules.communication.infrastructure.email.design.EmailTemplates;
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.email.repositories.JpaTransactionalEmailDeliveryRepository;
 import com.danasea.backend.modules.order.domain.models.DiscountType;
@@ -29,11 +32,12 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Component
@@ -57,9 +61,7 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
 
     @Override
     public RenderedEmail render(TransactionalEmailDeliveryJpaEntity entity, ResolvedRecipient recipient) {
-        SupportedLanguage lang = "en".equalsIgnoreCase(recipient.locale())
-                ? SupportedLanguage.EN
-                : SupportedLanguage.VI;
+        SupportedLanguage lang = SupportedLanguage.fromTag(recipient.locale()).orElse(SupportedLanguage.VI);
         Map<String, Object> payload = parsePayload(entity.getPayload());
 
         return switch (entity.getType()) {
@@ -80,9 +82,8 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
         String refundIdStr = payload.get("refundId") != null ? payload.get("refundId").toString() : null;
         UUID refundId = parseUuid(refundIdStr);
 
-        RefundJpaEntity refund = null;
         if (refundId != null) {
-            refund = refundRepository.findById(refundId).orElse(null);
+            RefundJpaEntity refund = refundRepository.findById(refundId).orElse(null);
             if (refund != null) {
                 if (refund.getStatus() == RefundStatus.PROCESSED) {
                     throw new SupersededEmailException("SUPERSEDED_BY_REFUND_PROCESSED",
@@ -143,30 +144,41 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
             }
         }
 
-        String recipientName = resolveRecipientName(entity.getRecipientKey());
-        String amountStr = formatCurrency(payload.get("amount"));
+        boolean isEn = lang == SupportedLanguage.EN;
+        String recipientName = resolveRecipientName(entity.getRecipientKey(), lang);
+        String amountStr = EmailDesignTokens.formatVnd(payload.get("amount"), lang);
+        String refDisplay = refundIdStr != null ? "#" + refundIdStr : "N/A";
 
         String subject = messages.get("email.refund_requested.subject", lang);
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
+        String headline = messages.get("email.refund_requested.headline", lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
-        sb.append(messages.get("email.refund_requested.headline", lang)).append("\n\n");
+        sb.append(headline).append("\n\n");
         sb.append(messages.get("email.refund_requested.details", lang, amountStr, refundIdStr != null ? refundIdStr : "N/A")).append("\n\n");
         sb.append(messages.get("email.refund_requested.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Refund Requested" : "Đang xử lý hoàn tiền",
-                TransactionalEmailHtmlLayout.Theme.WARNING,
-                body,
-                lang == SupportedLanguage.EN ? "Track Refund Status" : "Theo dõi trạng thái hoàn tiền",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        String htmlBody = EmailTemplates.refundStatus(
+                new EmailTemplates.RefundStatusView(
+                        subject,
+                        isEn ? "Refund Processing" : "Đang xử lý hoàn tiền",
+                        Tone.WARNING,
+                        recipientName,
+                        headline,
+                        null,
+                        amountStr,
+                        refDisplay,
+                        isEn ? "Processing" : "Đang xử lý",
+                        isEn ? "Track Refund Status" : "Theo dõi trạng thái hoàn tiền",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderRefundProcessed(
@@ -175,32 +187,44 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String recipientName = resolveRecipientName(entity.getRecipientKey());
+        boolean isEn = lang == SupportedLanguage.EN;
+        String recipientName = resolveRecipientName(entity.getRecipientKey(), lang);
         String refundIdStr = payload.get("refundId") != null ? payload.get("refundId").toString() : null;
-        String amountStr = formatCurrency(payload.get("amount"));
+        String amountStr = EmailDesignTokens.formatVnd(payload.get("amount"), lang);
+        String refDisplay = refundIdStr != null ? "#" + refundIdStr : "N/A";
 
         String subject = messages.get("email.refund_processed.subject", lang);
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/orders";
+        String headline = messages.get("email.refund_processed.headline", lang);
+        String disclaimer = messages.get("email.refund_processed.gateway_disclaimer", lang);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/orders";
+
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
-        sb.append(messages.get("email.refund_processed.headline", lang)).append("\n\n");
-        sb.append(messages.get("email.refund_processed.gateway_disclaimer", lang)).append("\n\n");
+        sb.append(headline).append("\n\n");
+        sb.append(disclaimer).append("\n\n");
         sb.append(messages.get("email.refund_processed.details", lang, amountStr, refundIdStr != null ? refundIdStr : "N/A")).append("\n\n");
         sb.append(messages.get("email.refund_processed.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                lang == SupportedLanguage.EN ? "Refund Processed" : "Hoàn tiền thành công",
-                TransactionalEmailHtmlLayout.Theme.SUCCESS,
-                body,
-                lang == SupportedLanguage.EN ? "View Refund Details" : "Xem chi tiết giao dịch hoàn",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        String htmlBody = EmailTemplates.refundStatus(
+                new EmailTemplates.RefundStatusView(
+                        subject,
+                        isEn ? "Refund Processed" : "Hoàn tiền thành công",
+                        Tone.SUCCESS,
+                        recipientName,
+                        headline,
+                        disclaimer,
+                        amountStr,
+                        refDisplay,
+                        isEn ? "Processed by payment gateway" : "Cổng thanh toán đã xử lý",
+                        isEn ? "View Refund Details" : "Xem chi tiết giao dịch hoàn",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderRefundNeedsAttention(
@@ -222,14 +246,18 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
             }
         }
 
+        boolean isEn = lang == SupportedLanguage.EN;
         String reason = payload.get("reason") != null ? payload.get("reason").toString() : "ATTENTION_REQUIRED";
         String lastError = payload.get("lastError") != null ? payload.get("lastError").toString() : "N/A";
-        String amountStr = formatCurrency(payload.get("amount"));
+        String amountStr = EmailDesignTokens.formatVnd(payload.get("amount"), lang);
+        String refDisplay = refundIdStr != null ? "#" + refundIdStr : "N/A";
 
         String subject = messages.get("email.refund_needs_attention.subject", lang, reason);
-        String ctaUrl = properties.getPublicBaseUrl() + "/admin/orders";
+        String headline = messages.get("email.refund_needs_attention.headline", lang, reason);
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/admin/orders";
+
         StringBuilder sb = new StringBuilder();
-        sb.append(messages.get("email.refund_needs_attention.headline", lang, reason)).append("\n\n");
+        sb.append(headline).append("\n\n");
         sb.append(messages.get("email.refund_needs_attention.details", lang,
                 refundIdStr != null ? refundIdStr : "N/A",
                 amountStr,
@@ -239,18 +267,34 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
         sb.append(messages.get("email.refund_needs_attention.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String htmlBody = TransactionalEmailHtmlLayout.fromPlainText(
-                subject,
-                "OPS · " + reason,
-                TransactionalEmailHtmlLayout.Theme.DANGER,
-                body,
-                lang == SupportedLanguage.EN ? "Open Admin Orders" : "Mở trang Quản trị Đơn hàng",
-                ctaUrl,
-                properties.getSupportPhone(),
-                lang
+        List<KeyValueRow> rows = new ArrayList<>();
+        rows.add(KeyValueRow.mono(isEn ? "Refund ID" : "Mã hoàn tiền", refDisplay));
+        rows.add(KeyValueRow.bold(isEn ? "Amount" : "Số tiền", amountStr));
+        rows.add(KeyValueRow.of(isEn ? "Alert reason" : "Lý do cảnh báo", reason));
+        rows.add(KeyValueRow.of(isEn ? "Error / status" : "Lỗi / Trạng thái", lastError));
+
+        String htmlBody = EmailTemplates.structuredInfo(
+                new EmailTemplates.StructuredInfoView(
+                        isEn ? "Refund requires manual attention" : "Yêu cầu hoàn tiền cần xử lý",
+                        reason + " · " + amountStr,
+                        isEn ? "Ops · Finance" : "Vận hành · Tài chính",
+                        Tone.DANGER,
+                        null,
+                        EmailDesignTokens.escapeHtml(headline),
+                        isEn ? "Manual intervention needed" : "Cần kiểm tra thủ công",
+                        EmailDesignTokens.escapeHtml(lastError),
+                        Tone.DANGER,
+                        rows,
+                        isEn ? "Refund details" : "Thông tin giao dịch",
+                        null,
+                        isEn ? "Open Admin Orders" : "Mở trang Quản trị Đơn hàng",
+                        ctaUrl,
+                        properties.getSupportPhone(),
+                        properties.effectiveSupportEmail(),
+                        lang
+                )
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
     private RenderedEmail renderPersonalVoucherIssued(
@@ -259,7 +303,8 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
             Map<String, Object> payload,
             SupportedLanguage lang
     ) {
-        String recipientName = resolveRecipientName(entity.getRecipientKey());
+        boolean isEn = lang == SupportedLanguage.EN;
+        String recipientName = resolveRecipientName(entity.getRecipientKey(), lang);
         String voucherIdStr = payload.get("voucherId") != null ? payload.get("voucherId").toString() : null;
         UUID voucherId = parseUuid(voucherIdStr);
 
@@ -275,11 +320,11 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
                 if (voucher.getDiscountType() == DiscountType.PERCENTAGE) {
                     discountValueStr = voucher.getDiscountValue() + "%";
                 } else {
-                    discountValueStr = formatCurrency(voucher.getDiscountValue());
+                    discountValueStr = EmailDesignTokens.formatVnd(voucher.getDiscountValue(), lang);
                 }
                 minOrderStr = voucher.getMinOrderAmount() != null && voucher.getMinOrderAmount().signum() > 0
-                        ? formatCurrency(voucher.getMinOrderAmount())
-                        : "0 VNĐ";
+                        ? EmailDesignTokens.formatVnd(voucher.getMinOrderAmount(), lang)
+                        : "0 VND";
                 if (voucher.getValidTo() != null) {
                     validToStr = voucher.getValidTo().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
                 }
@@ -287,17 +332,22 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
         }
 
         if (discountValueStr.isBlank()) {
-            discountValueStr = formatCurrency(payload.get("discountValue"));
+            Object rawDiscount = payload.get("discountValue");
+            if (rawDiscount != null && rawDiscount.toString().endsWith("%")) {
+                discountValueStr = rawDiscount.toString();
+            } else {
+                discountValueStr = EmailDesignTokens.formatVnd(rawDiscount, lang);
+            }
         }
         if (minOrderStr.isBlank()) {
-            minOrderStr = "0 VNĐ";
+            minOrderStr = "0 VND";
         }
         if (validToStr.isBlank()) {
-            validToStr = "30 ngày kể từ ngày nhận";
+            validToStr = isEn ? "30 days from receipt" : "30 ngày kể từ ngày nhận";
         }
 
         String subject = messages.get("email.personal_voucher.subject", lang, code);
-        String ctaUrl = properties.getPublicBaseUrl() + "/profile/vouchers";
+        String ctaUrl = properties.normalizedPublicBaseUrl() + "/profile/vouchers";
         StringBuilder sb = new StringBuilder();
         sb.append(messages.get("email.common.greeting", lang, recipientName)).append("\n\n");
         sb.append(messages.get("email.personal_voucher.headline", lang)).append("\n\n");
@@ -305,34 +355,33 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
         sb.append(messages.get("email.personal_voucher.cta", lang, ctaUrl)).append("\n\n");
         sb.append(messages.get("email.common.signature", lang));
 
-        String body = sb.toString();
-        String voucherHtml = "<p>" + TransactionalEmailHtmlLayout.escapeHtml(messages.get("email.common.greeting", lang, recipientName)) + "</p>"
-                + "<p>" + TransactionalEmailHtmlLayout.escapeHtml(messages.get("email.personal_voucher.headline", lang)) + "</p>"
-                + TransactionalEmailHtmlLayout.buildVoucherBox(code, discountValueStr, minOrderStr, validToStr, lang);
-        String htmlBody = TransactionalEmailHtmlLayout.wrapDocument(
+        String htmlBody = EmailTemplates.personalVoucher(
                 subject,
-                lang == SupportedLanguage.EN ? "Personal Voucher" : "Mã ưu đãi riêng",
-                TransactionalEmailHtmlLayout.Theme.OCEAN,
-                voucherHtml,
-                lang == SupportedLanguage.EN ? "View My Vouchers" : "Mở Kho Voucher của tôi",
+                recipientName,
+                code,
+                discountValueStr,
+                minOrderStr,
+                validToStr,
                 ctaUrl,
                 properties.getSupportPhone(),
+                properties.effectiveSupportEmail(),
                 lang
         );
-        return new RenderedEmail(recipient.email(), subject, body, htmlBody);
+        return new RenderedEmail(recipient.email(), subject, sb.toString(), htmlBody);
     }
 
-    private String resolveRecipientName(String recipientKey) {
+    private String resolveRecipientName(String recipientKey, SupportedLanguage lang) {
+        String fallback = lang == SupportedLanguage.EN ? "Valued Customer" : "Quý khách";
         if (recipientKey != null && recipientKey.startsWith("USER:")) {
             try {
                 UUID uid = UUID.fromString(recipientKey.substring(5));
                 var uOpt = userRepository.findById(uid);
-                if (uOpt.isPresent() && uOpt.get().getFullName() != null) {
+                if (uOpt.isPresent() && uOpt.get().getFullName() != null && !uOpt.get().getFullName().isBlank()) {
                     return uOpt.get().getFullName();
                 }
             } catch (Exception ignored) {}
         }
-        return "Quý khách";
+        return fallback;
     }
 
     private Map<String, Object> parsePayload(String json) {
@@ -353,17 +402,6 @@ public class RefundVoucherEmailRenderer implements TransactionalEmailRenderer {
             return UUID.fromString(str.trim());
         } catch (Exception e) {
             return null;
-        }
-    }
-
-    private String formatCurrency(Object amountObj) {
-        if (amountObj == null) return "0 VNĐ";
-        try {
-            BigDecimal bd = new BigDecimal(amountObj.toString());
-            NumberFormat nf = NumberFormat.getInstance(Locale.forLanguageTag("vi-VN"));
-            return nf.format(bd) + " VNĐ";
-        } catch (Exception e) {
-            return amountObj.toString() + " VNĐ";
         }
     }
 }
