@@ -43,8 +43,6 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
   bool _hideRegConfirmPassword = true;
   bool _isLoadingRegister = false;
 
-  // Demo state banner simulation
-  String? _statusBannerMessage;
 
   @override
   void dispose() {
@@ -210,48 +208,6 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                   // Tab switcher
                   _buildTabSwitcher(),
                   const SizedBox(height: 16),
-
-                  // Status warning banner if any
-                  if (_statusBannerMessage != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondaryContainer.withAlpha(120),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.secondary.withAlpha(80),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.info_outline,
-                            color: AppColors.secondary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: LocalizedText(
-                              _statusBannerMessage!,
-                              style: AppTypography.bodySm(
-                                color: AppColors.onSecondaryContainer,
-                              ),
-                            ),
-                          ),
-                          InkWell(
-                            onTap: () =>
-                                setState(() => _statusBannerMessage = null),
-                            child: const Icon(
-                              Icons.close,
-                              size: 18,
-                              color: AppColors.secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
 
                   // Form Container
                   if (_isLoginTab) _buildLoginForm() else _buildRegisterForm(),

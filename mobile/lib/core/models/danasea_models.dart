@@ -92,7 +92,7 @@ class VendorModel {
     this.bankName,
     this.bankAccountHolder,
     this.verificationStatus = VendorVerificationStatus.approved,
-    this.ratingAvg = 5.0,
+    this.ratingAvg = 0.0,
     this.ratingCount = 0,
     this.badgeTier = VendorBadgeTier.none,
     this.avatarUrl,
@@ -220,7 +220,7 @@ class ServiceModel {
     this.weatherSensitive = true,
     this.minWindKmh,
     this.maxWaveM,
-    this.avgRating = 5.0,
+    this.avgRating = 0.0,
     this.ratingCount = 0,
     this.viewCount = 0,
     this.imageUrls = const [],
@@ -353,6 +353,7 @@ class MasterOrderModel {
   final String? discountCode;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final DateTime? paymentDeadline;
   final List<SubOrderModel> subOrders;
 
   const MasterOrderModel({
@@ -367,6 +368,7 @@ class MasterOrderModel {
     this.discountCode,
     required this.createdAt,
     this.updatedAt,
+    this.paymentDeadline,
     required this.subOrders,
   });
 

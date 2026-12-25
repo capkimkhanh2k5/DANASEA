@@ -360,7 +360,7 @@ class _CartScreenState extends State<CartScreen> {
                     size: 20, color: AppColors.outline),
                 splashRadius: 18,
                 onPressed: () {
-                  setState(() => _items.remove(item));
+                  setState(() => CartManager.instance.removeItem(item.id));
                 },
               ),
             ],

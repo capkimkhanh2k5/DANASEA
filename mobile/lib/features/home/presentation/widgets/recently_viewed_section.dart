@@ -91,13 +91,13 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
             title: saved.name,
             location: cached != null && cached.locationName.isNotEmpty
                 ? cached.locationName
-                : 'Đà Nẵng',
-            price: cached?.price ?? 350000,
+                : '',
+            price: cached?.price,
             imageUrl:
                 saved.imageUrl ??
                 (cached != null && cached.imageUrls.isNotEmpty
                     ? cached.imageUrls.first
-                    : 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80'),
+                    : ''),
           );
         })
         .toList();
@@ -185,7 +185,7 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
                           SizedBox(
                             height: 110,
                             width: double.infinity,
-                            child: Image.network(
+                            child: item.imageUrl.isEmpty ? const ColoredBox(color: AppColors.surfaceContainerHighest) : Image.network(
                               item.imageUrl,
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) =>
@@ -194,7 +194,7 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
                                   ),
                             ),
                           ),
-                          Positioned(
+                          if (item.location.isNotEmpty) Positioned(
                             bottom: 8,
                             left: 8,
                             child: Container(
@@ -238,8 +238,8 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          LocalizedText(
-                            _formatPrice(item.price),
+                          if (item.price != null) LocalizedText(
+                            _formatPrice(item.price!),
                             style: AppTypography.labelMd(
                               color: AppColors.primary,
                               fontWeight: FontWeight.w700,

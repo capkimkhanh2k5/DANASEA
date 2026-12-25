@@ -158,7 +158,7 @@ class _SearchScreenState extends State<SearchScreen> {
       final candidates = res['candidates'];
       final distMap = <String, double>{};
       final quoteMap = <String, int>{};
-      final nearbyIds = <String>[];
+      final nearbyIds = <String>{};
       final aiServices = <ServiceModel>[];
 
       if (candidates is List) {
@@ -169,51 +169,29 @@ class _SearchScreenState extends State<SearchScreen> {
               : <String, dynamic>{};
           final srvId = srvMap['id']?.toString() ?? '';
           if (srvId.isEmpty) continue;
-          nearbyIds.add(srvId);
+          if (!nearbyIds.add(srvId)) continue;
           final dist = (map['distanceKm'] as num?)?.toDouble();
           if (dist != null) distMap[srvId] = dist;
           final minTotal = (map['minimumPartyTotal'] as num?)?.toInt();
           if (minTotal != null) quoteMap[srvId] = minTotal;
 
-          final existing = _items.where((s) => s.id == srvId).firstOrNull;
-          if (existing != null) {
-            aiServices.add(existing);
-          } else {
-            aiServices.add(
-              ServiceModel(
-                id: srvId,
-                vendorId: srvMap['vendorId']?.toString() ?? '',
-                vendorName: 'DanaSea Partner',
-                categoryId: srvMap['categoryId']?.toString() ?? '',
-                categoryName: srvMap['categoryName']?.toString() ?? '',
-                name: srvMap['name']?.toString() ?? 'Trải nghiệm biển',
-                slug: srvId,
-                description: srvMap['description']?.toString() ?? '',
-                price: minTotal ?? 0,
-                durationMinutes:
-                    (srvMap['durationMinutes'] as num?)?.toInt() ?? 60,
-                capacityPerSlot: 10,
-                locationName: srvMap['address']?.toString() ?? 'Đà Nẵng',
-                address: srvMap['address']?.toString() ?? 'Đà Nẵng',
-                latitude: (srvMap['latitude'] as num?)?.toDouble() ?? lat,
-                longitude: (srvMap['longitude'] as num?)?.toDouble() ?? lng,
-                waiverContent: '',
-                weatherSensitive: srvMap['weatherSensitive'] == true,
-                avgRating:
-                    (srvMap['averageRating'] as num?)?.toDouble() ?? 5.0,
-                ratingCount: (srvMap['reviewCount'] as num?)?.toInt() ?? 0,
-              ),
-            );
-          }
         }
+        final services = await Future.wait(nearbyIds.map((id) async {
+          final existing = _items.where((s) => s.id == id).firstOrNull;
+          if (existing != null) return existing;
+          try {
+            return await _repository.summary(id);
+          } on AuthFailure {
+            return null;
+          }
+        }));
+        aiServices.addAll(services.whereType<ServiceModel>());
       }
-
+      if (!mounted) return;
       setState(() {
         _aiDistanceByServiceId = distMap;
         _aiQuoteByServiceId = quoteMap;
-        if (aiServices.isNotEmpty) {
-          _items = aiServices;
-        }
+        _items = aiServices;
       });
     } on AuthFailure catch (e) {
       if (mounted) {
@@ -276,6 +254,7 @@ class _SearchScreenState extends State<SearchScreen> {
           : 'So sánh dịch vụ biển phù hợp nhất';
       final result = await AssistantRepository.instance.compareServices(
         serviceIds: _compareServiceIds.toList(),
+        partySize: _guests,
         query: queryText,
         latitude: lat,
         longitude: lng,
@@ -1439,6 +1418,8 @@ class _SearchScreenState extends State<SearchScreen> {
             context,
             MaterialPageRoute(
               builder: (_) => CatalogDetailScreen(
+                initialDate: _date,
+                initialGuests: _guests,
                 serviceId: srv.id,
                 repository: _repository,
               ),
@@ -1699,7 +1680,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               ? srv.locationName.trim()
                               : (srv.address.trim().isNotEmpty
                                   ? srv.address.trim()
-                                  : 'Bãi biển Đà Nẵng'),
+                                  : 'Chưa có địa điểm'),
                           style: AppTypography.bodySm(
                             color: AppColors.onSurfaceVariant,
                           ),
@@ -1828,6 +1809,8 @@ class _SearchScreenState extends State<SearchScreen> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => CatalogDetailScreen(
+                                initialDate: _date,
+                                initialGuests: _guests,
                                 serviceId: srv.id,
                                 repository: _repository,
                               ),
@@ -2096,7 +2079,17 @@ class _SearchScreenState extends State<SearchScreen> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    field,
+                                    tr(context, switch (field) {
+                                      'partyTotal' => 'Tổng giá cho nhóm',
+                                      'distanceKm' => 'Khoảng cách',
+                                      'reviewCount' => 'Số đánh giá',
+                                      'averageRating' => 'Điểm đánh giá',
+                                      'durationMinutes' => 'Thời lượng',
+                                      'bookableSlots' => 'Khung giờ có thể đặt',
+                                      'pricingUnit' => 'Đơn vị tính',
+                                      'benefits' => 'Quyền lợi',
+                                      _ => field,
+                                    }),
                                     style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
@@ -2119,7 +2112,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildEmptyState() {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppShapes.gutterMobile),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,

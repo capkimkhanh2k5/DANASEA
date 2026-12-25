@@ -428,6 +428,7 @@ class OrderRepository {
       discountAmount: ((json['discountAmount'] as num?) ?? 0).round(),
       createdAt: createdAt,
       updatedAt: updatedAt,
+      paymentDeadline: DateTime.tryParse(json['paymentDeadline']?.toString() ?? ''),
       subOrders: subOrders,
     );
   }

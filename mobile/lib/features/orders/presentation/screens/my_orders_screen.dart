@@ -519,9 +519,16 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                             const SizedBox(width: 4),
                             Flexible(
                               child: LocalizedText(
-                                isConfirmed
-                                    ? 'Đã xác nhận'
-                                    : 'Chờ đối tác duyệt',
+                                order.status == MasterOrderStatus.cancelled
+                                    ? 'Đã hủy'
+                                    : switch (sub.status) {
+                                        SubOrderStatus.confirmed => 'Đã xác nhận',
+                                        SubOrderStatus.completed => 'Đã hoàn thành',
+                                        SubOrderStatus.rejected => 'Đã từ chối',
+                                        SubOrderStatus.cancelled => 'Đã hủy',
+                                        SubOrderStatus.refunded => 'Đã hoàn tiền',
+                                        SubOrderStatus.pending => 'Chờ đối tác duyệt',
+                                      },
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.labelSm(

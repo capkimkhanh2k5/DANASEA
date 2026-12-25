@@ -29,7 +29,6 @@ abstract class IVendorProfileRepository {
     String? address,
     String? avatarUrl,
     String? fullName,
-    String? phone,
   });
   Future<VendorModel> updateBankProfile({
     required String bankName,
@@ -124,53 +123,11 @@ abstract class IVendorSlotRepository {
   Future<void> removeScheduleException(String serviceId, String exceptionId);
 }
 
-enum TicketLookupResultType {
-  valid,
-  used,
-  pending,
-  cancelled,
-  refunded,
-  invalid;
-
-  String get message {
-    switch (this) {
-      case TicketLookupResultType.valid:
-        return 'Vé hợp lệ. Có thể xác nhận check-in.';
-      case TicketLookupResultType.used:
-        return 'Vé đã check-in trước đó. Không thể sử dụng lại.';
-      case TicketLookupResultType.pending:
-        return 'Đơn chưa được xác nhận. Chưa thể check-in.';
-      case TicketLookupResultType.cancelled:
-        return 'Đơn đã hủy. Không thể check-in.';
-      case TicketLookupResultType.refunded:
-        return 'Đơn đã hoàn tiền. Không thể check-in.';
-      case TicketLookupResultType.invalid:
-        return 'Mã vé không hợp lệ hoặc không thuộc nhà cung cấp này.';
-    }
-  }
-}
-
-class TicketLookupResult {
-  final TicketLookupResultType type;
-  final SubOrderModel? subOrder;
-  final String message;
-
-  const TicketLookupResult({
-    required this.type,
-    this.subOrder,
-    required this.message,
-  });
-}
-
 abstract class IVendorOrderRepository {
   Future<List<SubOrderModel>> getSubOrders({SubOrderStatus? filterStatus});
   Future<List<SubOrderModel>> getBookings({String? status, int page = 0, int size = 20});
   Future<SubOrderModel?> getSubOrderById(String subOrderId);
-  Future<SubOrderModel> confirmSubOrder(String subOrderId);
-  Future<SubOrderModel> rejectSubOrder(String subOrderId);
-  Future<SubOrderModel> checkInSubOrder(String subOrderId);
-  Future<SubOrderModel> completeSubOrder(String subOrderId);
-  Future<TicketLookupResult> lookupTicket(String ticketCode);
+  Future<void> rejectSubOrder(String subOrderId, String reason);
   Future<Map<String, dynamic>> createRescheduleProposal({
     required String subOrderId,
     required String proposedSlotId,
@@ -196,7 +153,6 @@ abstract class IVendorVoucherRepository {
 abstract class IVendorSettlementRepository {
   Future<List<SettlementModel>> getSettlements({SettlementStatus? status});
   Future<SettlementModel?> getSettlementById(String id);
-  Future<double> getEligiblePayoutAmount({bool combined = false});
   Future<PayoutRequestModel> requestPayout({
     String? settlementId,
     required double amount,
@@ -218,13 +174,15 @@ abstract class IVendorRefundRepository {
 }
 
 abstract class IVendorChatRepository {
+  Future<String> openForOrder(String masterOrderId);
   Future<List<ConversationModel>> getConversations();
   Future<List<MessageModel>> getMessages(String conversationId);
-  Future<MessageModel> sendMessage(String conversationId, String content);
+  Future<MessageModel> sendMessage(String conversationId, String content, {String? attachmentUrl});
 }
 
 abstract class IVendorNotificationRepository {
   Future<List<NotificationModel>> getNotifications();
+  Future<void> markRead({String? notificationId});
   Future<WeatherCacheModel> getWeatherInfo({double? lat, double? lng});
   Future<AdvanceSafetyCheckModel> checkAdvanceSafety({
     String? slotId,

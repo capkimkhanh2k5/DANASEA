@@ -674,7 +674,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                       ),
                                       const SizedBox(height: 3),
                                       Text(
-                                        'Đã hủy lúc ${masterOrder.createdAt.hour.toString().padLeft(2, '0')}:${masterOrder.createdAt.minute.toString().padLeft(2, '0')} • ${_formatDate(masterOrder.createdAt)}',
+                                        'Đặt lúc ${masterOrder.createdAt.hour.toString().padLeft(2, '0')}:${masterOrder.createdAt.minute.toString().padLeft(2, '0')} • ${_formatDate(masterOrder.createdAt)}',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppColors.onSurfaceVariant,
@@ -1343,6 +1343,38 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     );
   }
 
+  Widget _cancelButton(SubOrderModel sub) => OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          side: const BorderSide(color: Color(0xFFE0E0E0)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+        ),
+        onPressed: () async {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CancelBookingScreen(subOrder: sub),
+            ),
+          );
+          if (mounted) _loadDetail();
+        },
+        icon: const Icon(
+          Icons.close_rounded,
+          size: 15,
+          color: Color(0xFF757575),
+        ),
+        label: const Text(
+          'Hủy đặt chỗ',
+          style: TextStyle(
+            color: Color(0xFF616161),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+
   Widget _buildSubOrderDetailCard(
     BuildContext context,
     MasterOrderModel masterOrder,
@@ -1647,37 +1679,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                   ] else ...[
                     const SizedBox(width: 8),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFE0E0E0)),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push<void>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => CancelBookingScreen(subOrder: sub),
-                            ),
-                          );
-                          if (mounted) _loadDetail();
-                        },
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          size: 15,
-                          color: Color(0xFF757575),
-                        ),
-                        label: const Text(
-                          'Hủy đặt chỗ',
-                          style: TextStyle(
-                            color: Color(0xFF616161),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+                      child: _cancelButton(sub),
                     ),
                   ],
                 ] else if (isConfirmed) ...[
@@ -1806,6 +1808,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
               ],
             ),
           ),
+          if (sub.status == SubOrderStatus.confirmed &&
+              (sub.rawStatus == null || sub.rawStatus == 'CONFIRMED') &&
+              sub.checkedInAt == null &&
+              (masterOrder.status == MasterOrderStatus.paid ||
+                  masterOrder.status == MasterOrderStatus.partiallyCompleted) &&
+              !_refunds.any((r) => r.subOrderId == sub.id && r.status != RefundStatus.failed))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: _cancelButton(sub),
+            ),
         ],
       ),
     );

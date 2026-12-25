@@ -215,16 +215,12 @@ class AssistantRepository {
     final respStatus = _asString(map['responseStatus']) ?? 'OK';
     final cardsRaw = map['cards'];
     final cards = <AssistantCardModel>[];
-    ServiceModel? firstRecommended;
 
     if (cardsRaw is List) {
       for (final raw in cardsRaw.whereType<Map>()) {
         final cardMap = Map<String, dynamic>.from(raw);
         final card = _mapCard(cardMap);
         cards.add(card);
-        if (firstRecommended == null && card.serviceId != null) {
-          firstRecommended = _cardToServiceModel(card);
-        }
       }
     }
 
@@ -243,7 +239,6 @@ class AssistantRepository {
       responseStatus: respStatus,
       cards: cards,
       requiredInputs: reqInputs,
-      recommendedService: firstRecommended,
     );
   }
 
@@ -377,14 +372,10 @@ class AssistantRepository {
       }
       final cardsRaw = historyCards(map);
       final cards = <AssistantCardModel>[];
-      ServiceModel? firstRecommended;
       if (cardsRaw.isNotEmpty) {
         for (final cardRaw in cardsRaw.whereType<Map>()) {
           final card = _mapCard(Map<String, dynamic>.from(cardRaw));
           cards.add(card);
-          if (firstRecommended == null && card.serviceId != null) {
-            firstRecommended = _cardToServiceModel(card);
-          }
         }
       }
       final content = _asString(map['content']) ?? '';
@@ -399,7 +390,6 @@ class AssistantRepository {
           role: role,
           content: content,
           cards: cards,
-          recommendedService: firstRecommended,
           createdAt: _parseDateTime(map['createdAt']) ?? DateTime.now(),
         ),
       );
@@ -908,17 +898,21 @@ class AssistantRepository {
   }
 
   AssistantCardModel _mapCard(Map<String, dynamic> map) {
+    if (map['data'] is Map) {
+      map = {...Map<String, dynamic>.from(map['data'] as Map), ...map};
+    }
     final id = _asString(map['id']) ?? _asString(map['cardId']) ?? '';
     final type = _asString(map['type']) ?? 'SERVICE';
     final title =
         _asString(map['title']) ??
         _asString(map['serviceName']) ??
-        'Gợi ý trải nghiệm DanaSea';
+        _asString(map['name']) ??
+        '';
     final subtitle =
         _asString(map['subtitle']) ??
         _asString(map['summary']) ??
         _asString(map['vendorName']) ??
-        'Đà Nẵng';
+        '';
     final serviceId =
         _asString(map['serviceId']) ??
         (map['data'] is Map
@@ -942,28 +936,6 @@ class AssistantRepository {
       price: price,
       imageUrl: imageUrl,
       raw: map,
-    );
-  }
-
-  ServiceModel _cardToServiceModel(AssistantCardModel card) {
-    return ServiceModel(
-      id: card.serviceId ?? card.id,
-      vendorId: '',
-      vendorName: card.subtitle,
-      categoryId: '',
-      categoryName: 'Thể thao biển',
-      name: card.title,
-      slug: card.serviceId ?? card.id,
-      description: card.subtitle,
-      price: card.price ?? 350000,
-      durationMinutes: 120,
-      capacityPerSlot: 10,
-      locationName: 'Bãi biển Đà Nẵng',
-      address: 'Đà Nẵng',
-      latitude: 16.0598,
-      longitude: 108.2469,
-      waiverContent: 'Cam kết an toàn thể thao biển Đà Nẵng.',
-      imageUrls: card.imageUrl != null ? [card.imageUrl!] : const [],
     );
   }
 

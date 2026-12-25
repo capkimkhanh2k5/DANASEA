@@ -127,10 +127,10 @@ class AdvanceBookingSafetyModel {
 }
 
 class WeatherRepository {
-  WeatherRepository._();
-  static final WeatherRepository instance = WeatherRepository._();
+  WeatherRepository(this._session);
+  static final WeatherRepository instance = WeatherRepository(AuthSession.instance);
 
-  final AuthSession _session = AuthSession.instance;
+  final AuthSession _session;
 
   /// GET /api/weather/current
   Future<WeatherSnapshotModel> getCurrentWeather({
@@ -271,12 +271,13 @@ class WeatherRepository {
     final alertLevel =
         (_asString(map['alertLevel']) ??
                 _asString(map['safetyStatus']) ??
-                'GREEN')
+                'UNKNOWN')
             .toUpperCase();
-    final isSafe =
-        map['isSafe'] == true ||
-        map['safe'] == true ||
-        (map['isSafe'] == null && alertLevel != 'RED');
+    final isSafe = alertLevel != 'RED' &&
+        map['safetyStatus']?.toString().toUpperCase() != 'RED' &&
+        map['safe'] != false && map['isSafe'] != false &&
+        (map['safe'] == true || map['isSafe'] == true ||
+            alertLevel == 'GREEN' || alertLevel == 'YELLOW');
     final rawDetails =
         map['details'] ?? map['advisoryDetails'] ?? map['advisoryNotes'];
     final details = <String>[];

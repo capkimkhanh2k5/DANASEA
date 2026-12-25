@@ -106,7 +106,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
     final int totalReviews = allReviews.length;
     final double avgRating = totalReviews > 0
         ? (allReviews.fold<double>(0.0, (acc, r) => acc + r.rating) / totalReviews)
-        : 5.0;
+        : 0.0;
 
     final double pct5 = totalReviews > 0 ? count5 / totalReviews : 0.0;
     final double pct4 = totalReviews > 0 ? count4 / totalReviews : 0.0;
@@ -226,7 +226,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                         child: Column(
                           children: [
                             Text(
-                              avgRating.toStringAsFixed(1),
+                              totalReviews > 0 ? avgRating.toStringAsFixed(1) : '—',
                               style: const TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w800,

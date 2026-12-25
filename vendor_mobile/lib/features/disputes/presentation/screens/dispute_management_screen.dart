@@ -129,12 +129,18 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                   ToastNotification.show(context, message: 'Vui lòng nhập nội dung giải trình.', type: ToastType.error);
                   return;
                 }
-                await _disputeRepo.submitDisputeEvidence(
-                  dispute.id,
-                  pickedFilePath ?? '',
-                  message: note,
-                );
-                if (!mounted) return;
+                try {
+                  await _disputeRepo.submitDisputeEvidence(
+                    dispute.id,
+                    pickedFilePath ?? '',
+                    message: note,
+                  );
+                } catch (_) {
+                  if (!mounted) return;
+                  ToastNotification.show(context, message: 'Không thể xác nhận gửi giải trình. Vui lòng kiểm tra lại.', type: ToastType.error);
+                  return;
+                }
+                if (!mounted || !ctx.mounted) return;
                 Navigator.pop(ctx);
                 ToastNotification.show(
                   context,

@@ -246,7 +246,6 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
     try {
       await _profileRepo.updateVendorProfile(
         fullName: fullName,
-        phone: _phoneController.text.trim(),
         avatarUrl: _avatarUrl,
       );
 
@@ -396,11 +395,11 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                   const SizedBox(height: 16),
 
                   // Phone
-                  LocalizedText('Số điện thoại liên hệ', style: AppTypography.labelMd.copyWith(color: AppColors.tertiary)),
+                  LocalizedText('Số điện thoại liên hệ (chỉ đọc)', style: AppTypography.labelMd.copyWith(color: AppColors.tertiary)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _phoneController,
-                    keyboardType: TextInputType.phone,
+                    readOnly: true,
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.phone_android, color: AppColors.tertiary),
                       filled: true,

@@ -26,6 +26,67 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
   final _db = VendorStore.instance;
   late SubOrderModel _order;
   bool _isLoading = false;
+  bool _rejecting = false;
+
+  bool get _canChangeBooking =>
+      _order.pendingCheckin && _order.paymentStatus == 'PAID';
+
+  Future<void> _openConversation() async {
+    final order = _order;
+    try {
+      final id = await VendorChatRepository().openForOrder(order.masterOrderId);
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ChatConversationScreen(
+          conversationId: id,
+          customerName: order.customerName,
+          subOrderCode: order.subOrderCode,
+          subOrderId: order.id,
+        ),
+      ));
+    } catch (_) {
+      if (mounted) ToastNotification.showError(context, 'Không thể mở cuộc trò chuyện cho đơn này.');
+    }
+  }
+
+  Future<void> _rejectOrder() async {
+    if (_rejecting) return;
+    if (!_canChangeBooking || (_order.bookingItemId?.isEmpty ?? true)) return;
+    String reason = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Từ chối đơn hàng'),
+        content: TextField(
+          maxLength: 500,
+          decoration: const InputDecoration(labelText: 'Lý do từ chối'),
+          onChanged: (value) => reason = value.trim(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
+          TextButton(onPressed: () {
+            if (reason.isEmpty) {
+              ToastNotification.showError(ctx, 'Vui lòng nhập lý do từ chối.');
+              return;
+            }
+            Navigator.pop(ctx, true);
+          }, child: const Text('Gửi')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() => _rejecting = true);
+    try {
+      await VendorOrderRepository().rejectSubOrder(_order.subOrderId, reason);
+      if (!mounted) return;
+      ToastNotification.showInfo(context, 'Máy chủ đã ghi nhận yêu cầu từ chối.');
+      await _loadFreshDetail();
+    } catch (_) {
+      if (mounted) ToastNotification.showError(context, 'Không thể xác nhận từ chối đơn hàng.');
+    } finally {
+      if (mounted) setState(() => _rejecting = false);
+    }
+  }
 
   @override
   void initState() {
@@ -548,15 +609,9 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     );
     final hasRefund = refund != null;
 
-    final double effRate = _order.commissionRate > 0
-        ? (_order.commissionRate > 1 ? _order.commissionRate : _order.commissionRate * 100)
-        : 10.0;
-    final double effCommissionAmount = _order.commissionAmount > 0
-        ? _order.commissionAmount
-        : (_order.subtotalAmount * effRate / 100);
-    final double effPayoutAmount = _order.payoutAmount > 0 && _order.payoutAmount < _order.subtotalAmount
-        ? _order.payoutAmount
-        : (_order.subtotalAmount - effCommissionAmount);
+    final effRate = _order.commissionRate;
+    final effCommissionAmount = _order.commissionAmount;
+    final effPayoutAmount = _order.payoutAmount;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -698,24 +753,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                       children: [
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () {
-                              final matchedConv = _db.conversations.where(
-                                (c) => c.subOrderId == _order.subOrderId || c.masterOrderId == _order.masterOrderId || c.customerName == _order.customerName,
-                              );
-                              final convId = matchedConv.isNotEmpty
-                                  ? matchedConv.first.id
-                                  : (_db.conversations.isNotEmpty ? _db.conversations.first.id : _order.subOrderId);
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => ChatConversationScreen(
-                                    conversationId: convId,
-                                    customerName: _order.customerName,
-                                    subOrderCode: _order.subOrderCode,
-                                    subOrderId: _order.id,
-                                  ),
-                                ),
-                              );
-                            },
+                            onPressed: _order.masterOrderId.isEmpty ? null : _openConversation,
                             icon: const Icon(Icons.chat_bubble_outline, size: 15),
                             label: const LocalizedText('Nhắn tin khách', style: TextStyle(fontSize: 12)),
                             style: ElevatedButton.styleFrom(
@@ -843,7 +881,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                                 ? (_db.vendor.businessName.contains('(')
                                     ? _db.vendor.businessName.split('(').first.trim()
                                     : _db.vendor.businessName)
-                                : 'Danabeach Club',
+                                : 'Nhà cung cấp',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -916,14 +954,14 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                       children: [
                         Expanded(
                           child: LocalizedText(
-                            'Hoa hồng sàn DANASEA (${effRate.toStringAsFixed(0)}%)',
+                            effRate == null ? 'Hoa hồng sàn DANASEA' : 'Hoa hồng sàn DANASEA (${effRate.toStringAsFixed(0)}%)',
                             style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),
                         LocalizedText(
-                          '-${effCommissionAmount.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')} đ',
+                          effCommissionAmount == null ? '—' : '-${effCommissionAmount.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')} đ',
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.error),
                         ),
                       ],
@@ -949,7 +987,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                           ),
                           const SizedBox(width: 8),
                           LocalizedText(
-                            '${effPayoutAmount.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')} đ',
+                            effPayoutAmount == null ? '—' : '${effPayoutAmount.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')} đ',
                             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primary),
                           ),
                         ],
@@ -1148,47 +1186,23 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
               ),
               const SizedBox(height: 14),
 
-              // State Actions
-              if (_order.status == SubOrderStatus.confirmed && _order.checkedInAt != null) ...[
-                VendorButton(
-                  text: 'Hoàn thành chuyến đi',
-                  icon: Icons.check_circle,
-                  onPressed: () {
-                    _db.completeSubOrder(_order.subOrderId);
-                    ToastNotification.showSuccess(context, 'Đã cập nhật chuyến đi hoàn thành');
-                  },
-                ),
+              if (_order.status == SubOrderStatus.pending) ...[
+                const LocalizedText('Đơn được tự động xác nhận sau khi thanh toán thành công.'),
                 const SizedBox(height: 10),
-              ] else if (_order.status == SubOrderStatus.pending) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: VendorButton(
-                        text: 'Xác nhận đơn',
-                        icon: Icons.check,
-                        onPressed: () {
-                          _db.confirmSubOrder(_order.subOrderId);
-                          ToastNotification.showSuccess(context, 'Đã xác nhận đơn hàng');
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: VendorButton(
-                        text: 'Từ chối',
-                        variant: VendorButtonVariant.secondary,
-                        onPressed: () {
-                          _db.rejectSubOrder(_order.subOrderId);
-                          ToastNotification.showInfo(context, 'Đã từ chối đơn hàng');
-                        },
-                      ),
-                    ),
-                  ],
+              ] else if (_order.status == SubOrderStatus.confirmed && _order.isCheckedIn) ...[
+                const LocalizedText('Đã check-in. Hệ thống sẽ tự động hoàn tất đơn sau chuyến đi.'),
+                const SizedBox(height: 10),
+              ],
+              if (_canChangeBooking && (_order.bookingItemId?.isNotEmpty ?? false)) ...[
+                VendorButton(
+                  text: 'Từ chối',
+                  variant: VendorButtonVariant.secondary,
+                  isLoading: _rejecting,
+                  onPressed: _rejectOrder,
                 ),
                 const SizedBox(height: 10),
               ],
-
-              if (_order.status == SubOrderStatus.pending || _order.status == SubOrderStatus.confirmed) ...[
+              if (_canChangeBooking) ...[
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(

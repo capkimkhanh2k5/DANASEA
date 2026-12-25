@@ -411,8 +411,8 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                                 size: 16,
                               ),
                               SizedBox(width: 5),
-                              Text(
-                                'ƯU ĐÃI ĐỘC QUYỀN HÔM NAY',
+                              LocalizedText(
+                                'ƯU ĐÃI ĐỘC QUYỀN',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 11,

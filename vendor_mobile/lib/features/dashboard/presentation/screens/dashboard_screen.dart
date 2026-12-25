@@ -71,7 +71,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   String _cleanVendorName(String raw) {
-    if (raw.isEmpty) return 'Danabeach Club';
+    if (raw.trim().isEmpty) return 'Nhà cung cấp';
     return raw.contains('(') ? raw.split('(').first.trim() : raw;
   }
 
@@ -196,8 +196,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final subOrders = _db.subOrders;
     final slots = _db.slots;
 
-    final confirmedCount = subOrders.where((o) => o.status == SubOrderStatus.confirmed).length;
-    final pendingCount = subOrders.where((o) => o.status == SubOrderStatus.pending).length;
+    final paid = _db.settlements.where((s) => s.status == SettlementStatus.paid)
+        .fold<double>(0, (sum, s) => sum + s.netPayableAmount);
+    final pendingPayout = _db.settlements.where((s) => s.status == SettlementStatus.pending)
+        .fold<double>(0, (sum, s) => sum + s.netPayableAmount);
+    final confirmedCount = subOrders.where((o) => o.pendingCheckin).length;
+
     final cancelledCount = subOrders.where((o) => o.status == SubOrderStatus.cancelled || o.status == SubOrderStatus.refunded).length;
     final reviewCount = _db.reviews.length;
 
@@ -233,7 +237,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                vendor.businessName.isNotEmpty ? _cleanVendorName(vendor.businessName) : 'Danabeach Club',
+                _cleanVendorName(vendor.businessName),
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -396,7 +400,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                       // Main Balance
                       Text(
-                        _isBalanceVisible ? _formatVnd(_metrics.totalRevenue) : '••••••••',
+                        _isBalanceVisible ? _formatVnd(paid) : '••••••••',
                         style: const TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
@@ -419,7 +423,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                _isBalanceVisible ? '${tr(context, 'Đã TT')}: ${_formatCompactVnd(_metrics.netPayout)}' : '${tr(context, 'Đã TT')}: ••••',
+                                _isBalanceVisible ? '${tr(context, 'Đã TT')}: ${_formatCompactVnd(paid)}' : '${tr(context, 'Đã TT')}: ••••',
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   color: Color(0xFFE2E8F0),
@@ -436,7 +440,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             Expanded(
                               child: Text(
                                 _isBalanceVisible
-                                    ? '${tr(context, 'Chờ soát')}: ${_formatCompactVnd((_metrics.totalRevenue - _metrics.netPayout) > 0 ? (_metrics.totalRevenue - _metrics.netPayout) : 0.0)}'
+                                    ? '${tr(context, 'Chờ soát')}: ${_formatCompactVnd(pendingPayout)}'
                                     : '${tr(context, 'Chờ soát')}: ••••',
                                 style: const TextStyle(
                                   fontSize: 11.5,
@@ -533,7 +537,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Container(width: 1, height: 26, color: const Color(0xFFE2E8F0)),
                           Expanded(
                             child: _buildToDoItem(
-                              count: '${_metrics.newOrders > 0 ? _metrics.newOrders : pendingCount}',
+                              count: _metrics.newOrders?.toString() ?? '—',
                               label: 'Đơn mới',
                               countColor: const Color(0xFF004D56),
                               onTap: () => _openOrders(filter: 'PENDING'),

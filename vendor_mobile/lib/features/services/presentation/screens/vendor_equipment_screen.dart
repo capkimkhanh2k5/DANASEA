@@ -16,6 +16,7 @@ class VendorEquipmentScreen extends StatefulWidget {
 class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
   final _repo = VendorEquipmentRepository();
   bool _isLoading = true;
+  bool _loadFailed = false;
   List<VendorEquipmentModel> _equipmentList = [];
   final Map<String, EquipmentMaintenanceResultModel> _latestMaintenance = {};
 
@@ -49,16 +50,24 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
 
   Future<void> _loadEquipment() async {
     setState(() => _isLoading = true);
-    final items = await _repo.listEquipment();
-    if (mounted) {
+    try {
+      final items = await _repo.listEquipment();
+      if (!mounted) return;
       setState(() {
         _equipmentList = items;
+        _loadFailed = false;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadFailed = true;
         _isLoading = false;
       });
     }
   }
 
-  Widget _buildTopMetricsSummary(int total, int ready, int maintenance) {
+  Widget _buildTopMetricsSummary(int total) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: Row(
@@ -70,26 +79,6 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
               color: AppColors.secondary,
               icon: Icons.directions_boat_outlined,
               bg: const Color(0xFFE0F2FE),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildMetricTile(
-              label: 'Sẵn sàng chạy',
-              value: '$ready',
-              color: const Color(0xFF059669),
-              icon: Icons.check_circle_outline,
-              bg: const Color(0xFFDCFCE7),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildMetricTile(
-              label: 'Đang bảo trì',
-              value: '$maintenance',
-              color: const Color(0xFFD97706),
-              icon: Icons.build_circle_outlined,
-              bg: const Color(0xFFFEF3C7),
             ),
           ),
         ],
@@ -505,24 +494,14 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
       body: SafeArea(
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
+            : _loadFailed
+            ? Center(child: TextButton(
+                onPressed: _loadEquipment,
+                child: const LocalizedText('Không tải được thiết bị. Thử lại'),
+              ))
             : Column(
                 children: [
-                  Builder(
-                    builder: (context) {
-                      final totalEquipment = _equipmentList.length;
-                      final inMaintenance = _equipmentList
-                          .where((eq) => _latestMaintenance[eq.id] != null)
-                          .length;
-                      final readyToRun = (totalEquipment - inMaintenance) > 0
-                          ? (totalEquipment - inMaintenance)
-                          : 0;
-                      return _buildTopMetricsSummary(
-                        totalEquipment,
-                        readyToRun,
-                        inMaintenance,
-                      );
-                    },
-                  ),
+                  _buildTopMetricsSummary(_equipmentList.length),
                   const SizedBox(height: 4),
                   Expanded(
                     child: _equipmentList.isEmpty
@@ -603,7 +582,10 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                '${_formatGroup(eq.compatibilityGroup)} • Sức chứa: ${eq.capacity} khách',
+                                                [
+                                                  if (eq.compatibilityGroup.isNotEmpty) _formatGroup(eq.compatibilityGroup),
+                                                  eq.capacity > 0 ? 'Sức chứa: ${eq.capacity} khách' : 'Chưa rõ sức chứa',
+                                                ].join(' • '),
                                                 style: const TextStyle(
                                                     fontSize: 12,
                                                     color: AppColors.tertiary),

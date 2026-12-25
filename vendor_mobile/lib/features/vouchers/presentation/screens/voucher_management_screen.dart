@@ -132,8 +132,8 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
   }
 
   void _showEditVoucherModal(DiscountCodeModel voucher) {
-    final maxUsesCtrl = TextEditingController(text: voucher.maxUses.toString());
-    DateTime editValidTo = voucher.validTo;
+    final maxUsesCtrl = TextEditingController(text: voucher.maxUses > 0 ? voucher.maxUses.toString() : '');
+    DateTime editValidTo = voucher.validTo!;
 
     showModalBottomSheet(
       context: context,
@@ -196,7 +196,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: editValidTo,
-                    firstDate: voucher.validFrom,
+                    firstDate: voucher.validFrom!,
                     lastDate: DateTime(2028),
                   );
                   if (picked != null) {
@@ -218,7 +218,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                 child: ElevatedButton(
                   onPressed: () async {
                     final newMax = int.tryParse(maxUsesCtrl.text.trim()) ?? voucher.maxUses;
-                    if (newMax < voucher.usedCount) {
+                    if (newMax <= 0 || newMax < voucher.usedCount) {
                       ToastNotification.show(
                         context,
                         message: 'Số lượt tối đa không được nhỏ hơn ${voucher.usedCount}.',
@@ -439,7 +439,9 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
             itemBuilder: (context, index) {
               final v = vouchers[index];
               final progress = v.maxUses > 0 ? (v.usedCount / v.maxUses).clamp(0.0, 1.0) : 0.0;
-              final isExpired = v.validTo.isBefore(DateTime.now());
+              final from = v.validFrom;
+              final to = v.validTo;
+              final isExpired = to?.isBefore(DateTime.now()) ?? false;
               final discountLabel = v.discountType == DiscountType.percentage
                   ? '-${v.discountValue.toInt()}%'
                   : '-${(v.discountValue >= 1000 ? "${(v.discountValue / 1000).toStringAsFixed(0)}K" : "${v.discountValue.toInt()}đ")}';
@@ -542,7 +544,9 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                         const Icon(Icons.access_time_rounded, size: 11, color: AppColors.tertiary),
                                         const SizedBox(width: 4),
                                         Text(
-                                          'Hạn: ${v.validFrom.day}/${v.validFrom.month} - ${v.validTo.day}/${v.validTo.month}/${v.validTo.year}',
+                                          from == null || to == null
+                                              ? 'Chưa có đủ thông tin thời hạn'
+                                              : 'Hạn: ${from.day}/${from.month} - ${to.day}/${to.month}/${to.year}',
                                           style: const TextStyle(fontSize: 10.5, color: AppColors.tertiary),
                                         ),
                                       ],
@@ -554,11 +558,11 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
                                         Text(
-                                          'Đã dùng: ${v.usedCount}/${v.maxUses}',
+                                          v.maxUses > 0 ? 'Đã dùng: ${v.usedCount}/${v.maxUses}' : 'Đã dùng: ${v.usedCount}',
                                           style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant),
                                         ),
                                         Text(
-                                          '${(progress * 100).toInt()}%',
+                                          v.maxUses > 0 ? '${(progress * 100).toInt()}%' : '',
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.bold,
@@ -568,7 +572,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    ClipRRect(
+                                    if (v.maxUses > 0) ClipRRect(
                                       borderRadius: BorderRadius.circular(4),
                                       child: LinearProgressIndicator(
                                         value: progress,
@@ -584,7 +588,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
                                         InkWell(
-                                          onTap: () => _showEditVoucherModal(v),
+                                          onTap: from == null || to == null ? null : () => _showEditVoucherModal(v),
                                           borderRadius: BorderRadius.circular(6),
                                           child: const Padding(
                                             padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),

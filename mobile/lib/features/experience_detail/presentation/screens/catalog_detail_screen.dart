@@ -13,9 +13,13 @@ class CatalogDetailScreen extends StatefulWidget {
   const CatalogDetailScreen({
     super.key,
     required this.serviceId,
+    this.initialDate,
+    this.initialGuests,
     this.repository,
     this.library,
   });
+  final DateTime? initialDate;
+  final int? initialGuests;
   final String serviceId;
   final CatalogRepository? repository;
   final LibraryStore? library;
@@ -96,6 +100,8 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
     final service = _service;
     if (!_loading && _error == null && service != null) {
       return ExperienceDetailScreen(
+        initialDate: widget.initialDate,
+        initialGuests: widget.initialGuests,
         service: service.copyWith(isFavorite: _library.contains(service.id)),
         onToggleFavorite: _toggle,
         favoriteBusy: _library.busy(service.id),

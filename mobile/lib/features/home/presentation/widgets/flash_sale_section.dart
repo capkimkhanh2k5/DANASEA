@@ -337,7 +337,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                                     width: 0.8,
                                   ),
                                 ),
-                                child: const Text(
+                                child: const LocalizedText(
                                   'GIỜ VÀNG',
                                   style: TextStyle(
                                     color: Color(0xFFD32F2F),
