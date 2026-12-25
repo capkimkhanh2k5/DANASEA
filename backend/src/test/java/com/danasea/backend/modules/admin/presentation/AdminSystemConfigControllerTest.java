@@ -94,10 +94,10 @@ class AdminSystemConfigControllerTest {
 
         ResponseEntity<ConfigDto> response = controller.updateConfig(
                 "PLATFORM_COMMISSION_RATE",
-                new UpdateConfigRequest("12.5", "Updated rate"));
+                new UpdateConfigRequest("12", "Updated rate"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody().value()).isEqualTo("12.5");
+        assertThat(response.getBody().value()).isEqualTo("12");
         assertThat(response.getBody().description()).isEqualTo("Updated rate");
         verify(repository).save(entity);
 
@@ -108,7 +108,7 @@ class AdminSystemConfigControllerTest {
                 eq(entity.getId()),
                 argThat(meta -> meta.contains("\"key\":\"PLATFORM_COMMISSION_RATE\"")
                         && meta.contains("\"previousValue\":\"10.0\"")
-                        && meta.contains("\"newValue\":\"12.5\"")
+                        && meta.contains("\"newValue\":\"12\"")
                         && !meta.contains("description")
                         && !meta.contains("Updated rate"))
         );
@@ -187,6 +187,40 @@ class AdminSystemConfigControllerTest {
     }
 
     @Test
+    @DisplayName("Admin updating PLATFORM_COMMISSION_RATE with fractional percentage throws IllegalArgumentException")
+    void updateCommissionRateDecimalThrows() {
+        for (String decimal : List.of("12.25", "12.5", "0.5")) {
+            assertThatThrownBy(() -> controller.updateConfig(
+                    "PLATFORM_COMMISSION_RATE",
+                    new UpdateConfigRequest(decimal, "Invalid decimal")))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("integer percentage");
+        }
+
+        verify(auditLogInternalApi, never()).recordTransactionalAuditLog(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Admin updating SAFETY_REBATE_RATE still accepts P0-1 decimal fraction payload")
+    void updateSafetyRebateRateAllowsDecimalFractionPayload() {
+        SystemConfigJpaEntity entity = new SystemConfigJpaEntity();
+        entity.setId(UUID.randomUUID());
+        entity.setKey("SAFETY_REBATE_RATE");
+        entity.setValue("2.0");
+
+        when(repository.findByKey("SAFETY_REBATE_RATE")).thenReturn(Optional.of(entity));
+        when(repository.save(any(SystemConfigJpaEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ResponseEntity<ConfigDto> response = controller.updateConfig(
+                "SAFETY_REBATE_RATE",
+                new UpdateConfigRequest("0.02", "Safety rebate 2%"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().value()).isEqualTo("0.02");
+        verify(repository).save(entity);
+    }
+
+    @Test
     @DisplayName("Admin can retrieve all dynamic commission rules")
     void getCommissionRulesReturnsOrderedList() {
         CommissionRuleJpaEntity rule = new CommissionRuleJpaEntity();
@@ -227,12 +261,12 @@ class AdminSystemConfigControllerTest {
 
         ResponseEntity<CommissionRuleDto> response = controller.updateCommissionRule(
                 ruleId,
-                new UpdateCommissionRuleRequest(new BigDecimal("8.5"), null, false, "Điều chỉnh phí mùa cao điểm")
+                new UpdateCommissionRuleRequest(new BigDecimal("8"), null, false, "Điều chỉnh phí mùa cao điểm")
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody().commissionRate()).isEqualByComparingTo("0.0850");
-        assertThat(response.getBody().commissionRatePercent()).isEqualByComparingTo("8.5");
+        assertThat(response.getBody().commissionRate()).isEqualByComparingTo("0.0800");
+        assertThat(response.getBody().commissionRatePercent()).isEqualByComparingTo("8");
         assertThat(response.getBody().isActive()).isFalse();
         assertThat(response.getBody().description()).isEqualTo("Điều chỉnh phí mùa cao điểm");
 
@@ -243,7 +277,7 @@ class AdminSystemConfigControllerTest {
                 eq(ruleId),
                 argThat(meta -> meta.contains("\"ruleCode\":\"CATEGORY_THUE_SUP\"")
                         && meta.contains("\"previousRate\":7")
-                        && meta.contains("\"newRate\":8.5")
+                        && meta.contains("\"newRate\":8")
                         && meta.contains("\"isActive\":false")
                         && !meta.contains("description")
                         && !meta.contains("Điều chỉnh phí mùa cao điểm"))
@@ -264,6 +298,27 @@ class AdminSystemConfigControllerTest {
                 ruleId,
                 new UpdateCommissionRuleRequest(new BigDecimal("150"), null, true, "Invalid")
         )).isInstanceOf(IllegalArgumentException.class);
+
+        verify(auditLogInternalApi, never()).recordTransactionalAuditLog(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Admin updating commission rule with fractional percentage throws and does not record audit log")
+    void updateCommissionRuleDecimalRateThrows() {
+        UUID ruleId = UUID.randomUUID();
+        CommissionRuleJpaEntity rule = new CommissionRuleJpaEntity();
+        rule.setId(ruleId);
+        rule.setCommissionRate(new BigDecimal("0.0500"));
+
+        when(commissionRuleRepository.findByIdForUpdate(ruleId)).thenReturn(Optional.of(rule));
+
+        for (BigDecimal decimal : List.of(new BigDecimal("8.5"), new BigDecimal("12.25"))) {
+            assertThatThrownBy(() -> controller.updateCommissionRule(
+                    ruleId,
+                    new UpdateCommissionRuleRequest(decimal, null, true, "Invalid decimal")
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("integer");
+        }
 
         verify(auditLogInternalApi, never()).recordTransactionalAuditLog(any(), any(), any(), any(), any());
     }

@@ -18,8 +18,11 @@ import com.danasea.backend.modules.service.presentation.dtos.ServiceOptionRespon
 import com.danasea.backend.modules.service.presentation.dtos.StructuredSlotResponse;
 import com.danasea.backend.modules.vendor.domain.models.BadgeTier;
 import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.format.DateTimeFormatter;
@@ -29,10 +32,16 @@ import java.util.UUID;
 @Component
 public class GetPublicServiceDetailUseCase {
     private ServiceDiscoveryAvailability discoveryAvailability;
+    private LocalizedMessageService localizedMessageService;
 
     @Autowired
     public void setDiscoveryAvailability(ServiceDiscoveryAvailability discoveryAvailability) {
         this.discoveryAvailability = discoveryAvailability;
+    }
+
+    @Autowired(required = false)
+    public void setLocalizedMessageService(LocalizedMessageService localizedMessageService) {
+        this.localizedMessageService = localizedMessageService;
     }
 
     private final ServiceRepositoryPort serviceRepositoryPort;
@@ -177,38 +186,28 @@ public class GetPublicServiceDetailUseCase {
         Boolean waiverFallbackUsed = waiverSelection.fallbackUsed();
 
         // Refund, cancellation and safety policies
-        String language = org.springframework.context.i18n.LocaleContextHolder.getLocale().getLanguage();
-        String refundPolicy = refundPolicyEngine != null ? refundPolicyEngine.getLocalizedRefundPolicySummary(language)
-                : "vi".equalsIgnoreCase(language)
-                        ? "Hoàn 100% nếu hủy trước giờ khởi hành hơn 24 giờ; hoàn 0% nếu hủy trong vòng 24 giờ"
-                                + " hoặc không đến. Thời tiết nguy hiểm đã xác minh, lỗi nhà cung cấp hoặc hệ thống"
-                                + " được hoàn 100%."
-                        : "Refund policy: 100% for cancellations more than 24 hours before departure and 0% within"
-                                + " 24 hours or for no-shows. Verified weather, vendor and system faults receive a full refund.";
-        String cancellationPolicy = refundPolicyEngine != null ? refundPolicyEngine.getCancellationPolicySummary(language)
-                : "vi".equalsIgnoreCase(language)
-                        ? "Có thể hủy miễn phí trước giờ khởi hành hơn 24 giờ. Hủy trong vòng 24 giờ hoặc không đến"
-                                + " không đủ điều kiện hoàn tiền theo chính sách."
-                        : "Free cancellation is available more than 24 hours before departure. Cancellations within"
-                                + " 24 hours and no-shows are not eligible for a refund.";
+        SupportedLanguage activeLanguage = LocaleContextHolder.getLocaleContext() == null
+                ? SupportedLanguage.DEFAULT
+                : SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                        .orElse(SupportedLanguage.DEFAULT);
+        LocalizedMessageService messageService = localizedMessageService != null
+                ? localizedMessageService
+                : LocalizedMessageService.standalone();
+        String refundPolicy = refundPolicyEngine != null
+                ? refundPolicyEngine.getRefundPolicySummary(activeLanguage)
+                : messageService.get("policy.summary.refund", activeLanguage);
+        String cancellationPolicy = refundPolicyEngine != null
+                ? refundPolicyEngine.getCancellationPolicySummary(activeLanguage)
+                : messageService.get("policy.summary.cancellation", activeLanguage);
 
         String safetyRules;
         if (Boolean.TRUE.equals(service.getWeatherSensitive())) {
-            safetyRules = "vi".equalsIgnoreCase(language)
-                    ? "Hoạt động phụ thuộc thời tiết. Sóng tối đa: "
-                            + (service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : "không có thông tin")
-                            + ", tốc độ gió tối đa: "
-                            + (service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : "không có thông tin")
-                            + ". Áp dụng quy định an toàn hàng hải và yêu cầu mặc áo phao."
-                    : "Weather-sensitive activity. Maximum wave height: "
-                            + (service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : "not specified")
-                            + ", maximum wind speed: "
-                            + (service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : "not specified")
-                            + ". Standard marine safety regulations and life jacket requirements apply.";
+            String notSpecified = messageService.get("policy.safety.not_specified", activeLanguage);
+            String waveText = service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : notSpecified;
+            String windText = service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : notSpecified;
+            safetyRules = messageService.get("policy.safety.weather_sensitive", activeLanguage, waveText, windText);
         } else {
-            safetyRules = "vi".equalsIgnoreCase(language)
-                    ? "Áp dụng quy định an toàn hàng hải tiêu chuẩn. Phải mặc áo phao trong suốt hoạt động."
-                    : "Standard marine safety rules apply. Life jackets must be worn at all times.";
+            safetyRules = messageService.get("policy.safety.standard", activeLanguage);
         }
 
         List<StructuredSlotResponse> structuredSlots = discoveryAvailability == null

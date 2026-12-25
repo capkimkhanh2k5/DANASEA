@@ -1,21 +1,36 @@
 package com.danasea.backend.modules.service.infrastructure.persistence.repositories;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.danasea.backend.modules.booking.domain.models.Booking;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-@RequiredArgsConstructor
 public class EquipmentStore {
 
+    public static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    public static final String STATUS_OPERATIONAL = "OPERATIONAL";
+    public static final String STATUS_MAINTENANCE = "MAINTENANCE";
+
     private final JdbcTemplate jdbc;
+    private final Clock clock;
+
+    @Autowired
+    public EquipmentStore(JdbcTemplate jdbc) {
+        this(jdbc, Clock.system(VIETNAM_ZONE));
+    }
+
+    EquipmentStore(JdbcTemplate jdbc, Clock clock) {
+        this.jdbc = jdbc;
+        this.clock = clock == null ? Clock.system(VIETNAM_ZONE) : clock;
+    }
 
     public record Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity,
                             String status) {
@@ -52,11 +67,11 @@ public class EquipmentStore {
                 VALUES (?,?,?,?,?,?)
                 RETURNING equipment_code
                 """, String.class, id, baseCode, vendorId, name, compatibilityGroup, capacity);
-        return new Equipment(id, savedCode != null ? savedCode : baseCode, name, compatibilityGroup, capacity);
+        return new Equipment(id, savedCode != null ? savedCode : baseCode, name, compatibilityGroup, capacity, STATUS_OPERATIONAL);
     }
 
     public List<Equipment> list(UUID vendorId) {
-        return listAt(vendorId, LocalDateTime.now(Booking.VIETNAM_ZONE));
+        return listAt(vendorId, LocalDateTime.now(clock));
     }
 
     List<Equipment> listAt(UUID vendorId, LocalDateTime now) {

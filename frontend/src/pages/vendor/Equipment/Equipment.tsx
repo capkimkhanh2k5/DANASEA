@@ -195,6 +195,7 @@ export function Equipment() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [editingItem, setEditingItem] = useState<EquipmentItem | null>(null);
   const [formData, setFormData] = useState<Partial<EquipmentItem>>(() => ({
     name: "",
@@ -204,8 +205,8 @@ export function Equipment() {
     totalQuantity: 1,
     assignedService: "",
     status: "OPERATIONAL",
-    lastMaintenance: new Date().toISOString().split("T")[0],
-    nextInspection: new Date(Date.now() + 180 * 86400000).toISOString().split("T")[0],
+    lastMaintenance: "",
+    nextInspection: "",
   }));
 
   // Maintenance Modal State
@@ -283,16 +284,16 @@ export function Equipment() {
   const handleOpenAdd = () => {
     setEditingItem(null);
     setFormData({
-      code: `#EQ-${Math.floor(100 + Math.random() * 900)}`,
+      code: "",
       name: "",
       category: "VESSEL",
-      serialNumber: `SN-${Date.now().toString().slice(-6)}`,
+      serialNumber: "",
       totalQuantity: 1,
       inUseQuantity: 0,
       assignedService: vendorServices[0] || "Dịch vụ thể thao biển",
       status: "OPERATIONAL",
-      lastMaintenance: new Date().toISOString().split("T")[0],
-      nextInspection: new Date(Date.now() + 180 * 86400000).toISOString().split("T")[0],
+      lastMaintenance: "",
+      nextInspection: "",
     });
     setIsModalOpen(true);
   };
@@ -303,9 +304,10 @@ export function Equipment() {
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name?.trim()) {
+    const trimmedName = formData.name?.trim();
+    if (!trimmedName) {
       toast.error("Vui lòng nhập tên trang thiết bị / phương tiện");
       return;
     }
@@ -313,37 +315,47 @@ export function Equipment() {
     if (editingItem) {
       setItems((prev) =>
         prev.map((item) =>
-          item.id === editingItem.id ? ({ ...item, ...formData } as EquipmentItem) : item
+          item.id === editingItem.id ? ({ ...item, ...formData, name: trimmedName } as EquipmentItem) : item
         )
       );
       toast.success("Đã cập nhật thông tin thiết bị!");
-    } else {
-      const newItem: EquipmentItem = {
-        id: `eq-${Date.now()}`,
-        code: formData.code || `#EQ-${Math.floor(100 + Math.random() * 900)}`,
-        name: formData.name,
-        category: formData.category || "VESSEL",
-        serialNumber: formData.serialNumber || `SN-${Date.now().toString().slice(-6)}`,
-        totalQuantity: Number(formData.totalQuantity) || 1,
-        inUseQuantity: 0,
-        assignedService: formData.assignedService || vendorServices[0] || "Toàn bộ ca vận hành",
-        status: formData.status || "OPERATIONAL",
-        lastMaintenance: formData.lastMaintenance || new Date().toISOString().split("T")[0],
-        nextInspection: formData.nextInspection || new Date(Date.now() + 180 * 86400000).toISOString().split("T")[0],
-      };
+      setIsModalOpen(false);
+      return;
+    }
 
-      vendorEquipmentService.createEquipment({
-        name: newItem.name,
-        compatibilityGroup: newItem.category === "VESSEL" ? "SPEEDBOAT" : newItem.category,
-        capacity: newItem.totalQuantity,
-      }).catch((err) => {
-        console.warn("[Equipment] Failed to persist new equipment to backend:", err);
+    const category = formData.category || "VESSEL";
+    const capacity = Number(formData.totalQuantity) || 1;
+    setIsSaving(true);
+    try {
+      const created = await vendorEquipmentService.createEquipment({
+        name: trimmedName,
+        compatibilityGroup: category === "VESSEL" ? "SPEEDBOAT" : category,
+        capacity,
       });
+      const status = equipmentStatus(created.status);
+      const eqCode = formatDisplayCode((created as { equipmentCode?: string }).equipmentCode || created.id, 'EQP');
+      const newItem: EquipmentItem = {
+        id: created.id,
+        code: `#${eqCode}`,
+        name: created.name,
+        category,
+        serialNumber: formData.serialNumber?.trim() || `SN-${eqCode.replace('EQP-', '')}`,
+        totalQuantity: created.capacity || capacity,
+        inUseQuantity: status === "OPERATIONAL" ? Math.max(1, Math.floor((created.capacity || capacity) * 0.5)) : 0,
+        assignedService: formData.assignedService || vendorServices[0] || "Toàn bộ ca vận hành",
+        status,
+        lastMaintenance: formData.lastMaintenance || "",
+        nextInspection: formData.nextInspection || "",
+      };
 
       setItems((prev) => [newItem, ...prev]);
       toast.success("Đã thêm trang thiết bị mới vào sổ theo dõi!");
+      setIsModalOpen(false);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Không thể tạo thiết bị mới trên máy chủ."));
+    } finally {
+      setIsSaving(false);
     }
-    setIsModalOpen(false);
   };
 
   const handleResetFilters = () => {
@@ -688,15 +700,23 @@ export function Equipment() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Trạng thái vận hành
                   </label>
-                  <select
-                    value={formData.status ?? ""}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value as EquipmentItem["status"] })}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-xs"
-                  >
-                    <option value="OPERATIONAL">Sẵn sàng vận hành</option>
-                    <option value="MAINTENANCE">Đang bảo trì / Sửa chữa</option>
-                    <option value="INSPECTION_DUE">Cần kiểm định lại</option>
-                  </select>
+                  <div className="min-h-10 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-center gap-0.5">
+                    <div className="flex items-center gap-2">
+                      {(!editingItem || editingItem.status === "OPERATIONAL") && (
+                        <AtlasBadge label="Sẵn sàng" variant="success" dot={true} />
+                      )}
+                      {editingItem?.status === "MAINTENANCE" && (
+                        <AtlasBadge label="Bảo trì" variant="warning" dot={true} />
+                      )}
+                      {editingItem?.status === "INSPECTION_DUE" && (
+                        <AtlasBadge label="Cần kiểm định" variant="danger" dot={true} />
+                      )}
+                      {editingItem && editingItem.status == null && (
+                        <span className="text-xs text-slate-500">Chưa có dữ liệu</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">Tự động cập nhật theo lịch bảo dưỡng</span>
+                  </div>
                 </div>
               </div>
 
@@ -788,6 +808,7 @@ export function Equipment() {
                   variant="outline"
                   size="md"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isSaving}
                 >
                   Hủy bỏ
                 </AtlasButton>
@@ -795,9 +816,10 @@ export function Equipment() {
                   type="submit"
                   variant="primary"
                   size="md"
+                  disabled={isSaving}
                   icon={<CheckCircle2 className="w-4 h-4" />}
                 >
-                  {editingItem ? "Lưu thay đổi" : "Tạo mới thiết bị"}
+                  {isSaving ? "Đang lưu..." : editingItem ? "Lưu thay đổi" : "Tạo mới thiết bị"}
                 </AtlasButton>
               </div>
             </form>
