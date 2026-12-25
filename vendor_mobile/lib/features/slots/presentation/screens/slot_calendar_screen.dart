@@ -42,9 +42,15 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
     _loadSlots();
   }
 
-  void _loadSlots() {
-    if (_selectedServiceId.isNotEmpty) {
-      _slotRepo.getSlotsForService(_selectedServiceId, _selectedDate);
+  bool _slotsFailed = false;
+  Future<void> _loadSlots() async {
+    final id = _selectedServiceId;
+    if (id.isEmpty) return;
+    try {
+      await _slotRepo.getSlotsForService(id, _selectedDate);
+      if (mounted && id == _selectedServiceId) setState(() => _slotsFailed = false);
+    } catch (_) {
+      if (mounted && id == _selectedServiceId) setState(() => _slotsFailed = true);
     }
   }
 
@@ -306,7 +312,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                     _selectedServiceId = s.serviceId;
                                     _isServiceDropdownExpanded = false;
                                   });
-                                  _slotRepo.getSlotsForService(s.serviceId, _selectedDate);
+                                  _loadSlots();
                                 },
                                 borderRadius: BorderRadius.circular(12),
                                 child: Container(
@@ -462,7 +468,9 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
               const SizedBox(height: 10),
 
               // Slot Cards List
-              if (slotsForDay.isEmpty)
+              if (_slotsFailed)
+                TextButton(onPressed: _loadSlots, child: const Text('Không tải được lịch ca. Thử lại'))
+              else if (slotsForDay.isEmpty)
                 Container(
                   padding: const EdgeInsets.all(32),
                   width: double.infinity,
@@ -835,7 +843,13 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
         onSelectSlot: (rec) async {
           final serviceId = _selectedServiceId;
           Navigator.pop(ctx);
-          final slots = await _slotRepo.getSlotsForService(serviceId, DateTime.tryParse(rec.date) ?? _selectedDate);
+          final List<ServiceSlotModel> slots;
+          try {
+            slots = await _slotRepo.getSlotsForService(serviceId, DateTime.tryParse(rec.date) ?? _selectedDate);
+          } catch (_) {
+            if (mounted) ToastNotification.showError(context, 'Không tải được lịch ca.');
+            return;
+          }
           if (!mounted) return;
           final slot = slots.where((s) => s.slotId == rec.slotId && s.serviceId == serviceId).firstOrNull;
           if (slot == null) {
@@ -996,27 +1010,37 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
     _loadSchedule();
   }
 
+  bool _scheduleFailed = false;
+
   Future<void> _loadSchedule() async {
     setState(() => _isLoading = true);
-    final results = await Future.wait([
-      _slotRepo.getOperatingSchedule(widget.serviceId),
-      _slotRepo.listScheduleExceptions(widget.serviceId),
-    ]);
-    final data = results[0] as Map<String, dynamic>?;
-    final exList = results[1] as List<OperatingScheduleExceptionModel>;
-    if (mounted) {
-      if (data != null) {
-        _active = data['active'] == true;
-        _startsOn = data['startsOn']?.toString() ?? '';
-        _endsOn = data['endsOn']?.toString() ?? '';
-        _rules = data['rules'] as List<dynamic>? ?? [];
-      } else {
-        final now = DateTime.now();
-        _startsOn = now.toIso8601String().split('T').first;
-        _endsOn = now.add(const Duration(days: 90)).toIso8601String().split('T').first;
+    try {
+      _scheduleFailed = false;
+      final results = await Future.wait([
+        _slotRepo.getOperatingSchedule(widget.serviceId),
+        _slotRepo.listScheduleExceptions(widget.serviceId),
+      ]);
+      final data = results[0] as Map<String, dynamic>?;
+      final exList = results[1] as List<OperatingScheduleExceptionModel>;
+      if (mounted) {
+        if (data != null) {
+          _active = data['active'] == true;
+          _startsOn = data['startsOn']?.toString() ?? '';
+          _endsOn = data['endsOn']?.toString() ?? '';
+          _rules = data['rules'] as List<dynamic>? ?? [];
+        } else {
+          final now = DateTime.now();
+          _startsOn = now.toIso8601String().split('T').first;
+          _endsOn = now.add(const Duration(days: 90)).toIso8601String().split('T').first;
+        }
+        _exceptions = exList;
+        setState(() => _isLoading = false);
       }
-      _exceptions = exList;
-      setState(() => _isLoading = false);
+    } catch (_) {
+      if (mounted) setState(() {
+        _scheduleFailed = true;
+        _isLoading = false;
+      });
     }
   }
 
@@ -1154,6 +1178,8 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
       ),
       child: _isLoading
           ? const Center(heightFactor: 4, child: CircularProgressIndicator())
+          : _scheduleFailed
+          ? TextButton(onPressed: _loadSchedule, child: const Text('Không tải được lịch và ngoại lệ. Thử lại'))
           : SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

@@ -147,7 +147,8 @@ public class DiscoverServicesUseCase {
             }
             PublishedService snapshot = new PublishedService(service.id(), service.vendorId(), service.name(), service.description(),
                     service.categoryId(), service.categoryName(), service.categorySlug(), service.address(), service.latitude(),
-                    service.longitude(), service.durationMinutes(), service.weatherSensitive(), service.averageRating(), service.reviewCount(), validOptions);
+                    service.longitude(), service.durationMinutes(), service.weatherSensitive(), service.averageRating(), service.reviewCount(), validOptions,
+                    service.primaryImageUrl());
             List<String> reasons = new ArrayList<>(List.of("PUBLISHED", "CURRENT_BOOKABLE_OPTION", "PARTY_QUOTE"));
             if (budget != null) reasons.add("WITHIN_TOTAL_BUDGET");
             if (distance != null) reasons.add("DISTANCE_KNOWN");

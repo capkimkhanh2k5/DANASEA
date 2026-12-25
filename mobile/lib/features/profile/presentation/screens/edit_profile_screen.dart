@@ -148,7 +148,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 16),
             _buildFieldGroup(
-              label: 'Email (Đã xác minh)',
+              label: 'Email',
               controller: _emailController,
               icon: Icons.mail_outline,
               readOnly: true,

@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import '../../../../core/models/danasea_models.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -57,19 +58,21 @@ class ExperienceCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    item.imageUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        color: AppColors.surfaceContainerHighest,
-                        child: const Center(
-                          child: Icon(Icons.broken_image, color: AppColors.outline),
-                        ),
-                      );
-                    },
-                  ),
-                  // Badge (top-left): Hide when none, Verified (emerald), Top Rated (amber)
+                  if (item.imageUrl.trim().isEmpty)
+                    const MissingServiceImage()
+                  else
+                    Image.network(
+                      item.imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          color: AppColors.surfaceContainerHighest,
+                          child: const Center(
+                            child: Icon(Icons.broken_image, color: AppColors.outline),
+                          ),
+                        );
+                      },
+                    ),                  // Badge (top-left): Hide when none, Verified (emerald), Top Rated (amber)
                   if (item.vendorBadge != VendorBadgeTier.none)
                     Positioned(
                       top: 12,
