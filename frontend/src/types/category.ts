@@ -5,6 +5,7 @@ export interface CategoryDto {
   slug: string;
   parentId?: string | null;
   iconUrl?: string;
+  requiresSafetyCert?: boolean;
   isActive?: boolean;
   children?: CategoryDto[];
 }

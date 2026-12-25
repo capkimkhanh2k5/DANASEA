@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MapPin, Navigation, Loader2 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { toast } from '../../store/useToastStore';
 
 interface GeoapifyResult {
   formatted: string;
@@ -25,8 +26,7 @@ interface LocationPickerProps {
 }
 
 const GEOAPIFY_API_KEY =
-  (import.meta as { env?: Record<string, string> }).env?.VITE_GEOAPIFY_API_KEY ||
-  'aead48572c3b41e0be3cefd3920c8b9d';
+  (import.meta as { env?: Record<string, string> }).env?.VITE_GEOAPIFY_API_KEY || '';
 
 // Custom SVG Pin Icon for Leaflet
 const createCustomPinIcon = () =>
@@ -54,6 +54,10 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
   const [suggestions, setSuggestions] = useState<GeoapifyResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const locationNameRef = useRef(locationName);
+  useEffect(() => {
+    locationNameRef.current = locationName;
+  }, [locationName]);
   const [isLocating, setIsLocating] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,6 +81,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
   // Reverse geocode via Geoapify to update address when pin is moved on map
   const reverseGeocode = useCallback(
     async (lat: number, lon: number) => {
+      if (!GEOAPIFY_API_KEY) return;
       try {
         const res = await fetch(
           `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lon}&format=json&apiKey=${GEOAPIFY_API_KEY}`
@@ -88,7 +93,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
             if (first.formatted) {
               onAddressChange(first.formatted);
             }
-            if (!locationName.trim() && (first.name || first.street)) {
+            if (!locationNameRef.current.trim() && (first.name || first.street)) {
               onLocationNameChange(first.name || first.street);
             }
           }
@@ -97,7 +102,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
         console.warn('[LocationPicker] Reverse geocode error:', err);
       }
     },
-    [locationName, onAddressChange, onLocationNameChange]
+    [onAddressChange, onLocationNameChange]
   );
 
   // Initialize Leaflet Map
@@ -178,7 +183,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
     }
 
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    if (trimmed.length < 2 || !GEOAPIFY_API_KEY) {
       setSuggestions([]);
       setIsDropdownOpen(false);
       setIsSearching(false);
@@ -247,7 +252,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
   // GPS Current Location
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
-      alert('Trình duyệt của bạn không hỗ trợ định vị GPS.');
+      toast.error('Trình duyệt của bạn không hỗ trợ định vị GPS.');
       return;
     }
 
@@ -269,7 +274,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
       },
       (err) => {
         console.warn('[LocationPicker] Geolocation error:', err);
-        alert('Không thể lấy toạ độ vị trí hiện tại. Vui lòng cấp quyền truy cập vị trí trên trình duyệt.');
+        toast.error('Không thể lấy toạ độ vị trí hiện tại. Vui lòng cấp quyền truy cập vị trí trên trình duyệt.');
         setIsLocating(false);
       },
       { timeout: 10000, enableHighAccuracy: true }
@@ -300,6 +305,11 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
         </div>
 
         <div className="relative">
+          {!GEOAPIFY_API_KEY && (
+            <p className="mb-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              Chưa cấu hình VITE_GEOAPIFY_API_KEY: tính năng gợi ý địa chỉ tự động tạm tắt. Bạn vẫn có thể nhập tay hoặc kéo ghim trên bản đồ.
+            </p>
+          )}
           <input
             type="text"
             value={address}

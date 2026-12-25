@@ -57,12 +57,12 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
   });
 
   describe('formatPercent', () => {
-    it('handles decimal ratios and whole percentages correctly', () => {
-      assert.equal(formatPercent(0.125), '12.5%');
+    it('preserves percentage units and missing values', () => {
+      assert.equal(formatPercent(0.125), '0.125%');
       assert.equal(formatPercent(15), '15.0%');
       assert.equal(formatPercent(0), '0%');
-      assert.equal(formatPercent(null), '0%');
-      assert.equal(formatPercent(undefined), '0%');
+      assert.equal(formatPercent(null), '—');
+      assert.equal(formatPercent(undefined), '—');
     });
   });
 
@@ -248,7 +248,7 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
       assert.equal(res[0].businessName, 'Đối tác chưa đặt tên');
       assert.equal(res[0].severity, 'HEALTHY');
       assert.equal(res[0].gmv, 0);
-      assert.equal(res[0].cancellationRate, 0);
+      assert.equal(res[0].cancellationRate, null);
     });
 
     it('extracts order risk assessment and content moderation artifacts safely', () => {
@@ -256,12 +256,15 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
         orderId: 'order-123',
         caseId: null,
         status: 'NEEDS_REVIEW',
-        ruleVersion: 'velocity-demo-v1',
+        limitations: 'Thiếu dữ liệu',
         riskSignals: ['HIGH_VELOCITY'],
         fraudConfirmed: false,
         newCaseCreated: false,
       });
       assert.ok(risk);
+      assert.equal(risk.ruleVersion, '');
+      assert.deepEqual(risk.limitations, ['Thiếu dữ liệu']);
+      assert.deepEqual(extractOrderRiskAssessmentData({ orderId: 'x', limitations: ['a', 'b'] })?.limitations, ['a', 'b']);
       assert.equal(risk.fraudConfirmed, false);
       assert.equal(risk.newCaseCreated, false);
       assert.deepEqual(risk.riskSignals, ['HIGH_VELOCITY']);

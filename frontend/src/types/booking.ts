@@ -31,6 +31,7 @@ export interface BookingHoldResponse {
   expiresAt?: string;
   holdExpiresAt?: string;
   items: BookingHoldItemResponse[];
+  createdAt?: string;
 }
 
 export interface BookingDetailResponse {

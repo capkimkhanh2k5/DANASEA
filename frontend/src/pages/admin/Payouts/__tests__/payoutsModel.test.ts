@@ -1,6 +1,7 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  allowedActions, validEvidence, commissionLabel,
   formatDisplayCode,
   calculatePayoutMetrics,
   filterPayouts,
@@ -118,4 +119,31 @@ describe('payoutsModel — calculatePayoutMetrics & filterPayouts', () => {
     assert.equal(paid.length, 1);
     assert.equal(paid[0].status, 'PAID');
   });
+});
+
+test('actions depend on both record kind and state', () => {
+  for (const state of ['PENDING', 'DRAFT']) {
+    assert.deepEqual(allowedActions('settlement', state), ['finalize']);
+    assert.deepEqual(allowedActions('payout', state), []);
+  }
+  assert.deepEqual(allowedActions('settlement', 'FINALIZED'), []);
+  assert.deepEqual(allowedActions('settlement', 'APPROVED'), []);
+  assert.deepEqual(allowedActions('payout', 'REQUESTED'), ['approve', 'reject']);
+  assert.deepEqual(allowedActions('payout', 'APPROVED'), ['paid', 'reject']);
+  for (const state of ['PAID', 'REJECTED', 'FINALIZED']) assert.deepEqual(allowedActions('payout', state), []);
+});
+
+test('bank reference and rejection reason require nonblank bounded text', () => {
+  for (const action of ['paid', 'reject'] as const) {
+    const limit = action === 'paid' ? 100 : 500;
+    assert.equal(validEvidence(action, '  '), false);
+    assert.equal(validEvidence(action, 'a'.repeat(limit)), true);
+    assert.equal(validEvidence(action, 'a'.repeat(limit + 1)), false);
+  }
+});
+
+test('commission keeps fractional percentages and real zero', () => {
+  assert.equal(commissionLabel(0.065), '6,5%');
+  assert.equal(commissionLabel(0), '0%');
+  assert.equal(commissionLabel(Number.NaN), '—');
 });

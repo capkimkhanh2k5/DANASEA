@@ -127,6 +127,7 @@ export function BusinessReportDashboard() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
@@ -166,8 +167,17 @@ export function BusinessReportDashboard() {
 
       if (dashRes.status === "rejected" && revRes.status === "rejected") {
         setLoadError("Không thể tải dữ liệu báo cáo kinh doanh. Vui lòng thử lại.");
+        setPartialErrors([]);
       } else {
         setLoadError(null);
+        const failedSections: string[] = [];
+        if (dashRes.status === "rejected") failedSections.push("tổng quan KPI");
+        if (revRes.status === "rejected") failedSections.push("doanh thu");
+        if (bookRes.status === "rejected") failedSections.push("đơn hàng");
+        if (breakdownRes.status === "rejected") failedSections.push("phân tích dịch vụ");
+        if (settleRes.status === "rejected") failedSections.push("đối soát");
+        if (reviewsRes.status === "rejected") failedSections.push("đánh giá");
+        setPartialErrors(failedSections);
       }
 
       if (dashRes.status === "fulfilled" && dashRes.value) {
@@ -210,6 +220,11 @@ export function BusinessReportDashboard() {
   };
 
   const handleCustomRangeChange = (nextRange: IsoDateRange) => {
+    const span = diffDaysInclusive(nextRange.from, nextRange.to);
+    if (span > 3660) {
+      toast.error("Khoảng thời gian báo cáo tối đa là 10 năm (3.660 ngày).");
+      return;
+    }
     setIsLoading(true);
     setPreset("custom");
     setRange(nextRange);
@@ -223,8 +238,9 @@ export function BusinessReportDashboard() {
   const handleExportReport = async (type: "revenue" | "bookings") => {
     setExportMenuOpen(false);
     setIsExporting(true);
+    const activeGroupBy = diffDaysInclusive(range.from, range.to) > 90 ? "month" : "day";
     try {
-      const blob = await vendorReportService.exportReport(type, range.from, range.to, "day");
+      const blob = await vendorReportService.exportReport(type, range.from, range.to, activeGroupBy);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       try {
@@ -474,16 +490,25 @@ export function BusinessReportDashboard() {
     [serviceRevenueBreakdown],
   );
 
+  // Filter reviews to match the selected reporting date range
+  const periodReviews = useMemo(() => {
+    return reviews.filter((r) => {
+      if (!r.createdAt) return false;
+      const dateIso = r.createdAt.slice(0, 10);
+      return dateIso >= range.from && dateIso <= range.to;
+    });
+  }, [reviews, range.from, range.to]);
+
   // Rating 5★ -> 1★ Horizontal Bar data
   const ratingBuckets = useMemo(
-    () => buildRatingDistribution5To1(reviews.map((r) => r.rating)),
-    [reviews],
+    () => buildRatingDistribution5To1(periodReviews.map((r) => r.rating)),
+    [periodReviews],
   );
 
   const avgReviewScore = useMemo(() => {
-    if (reviews.length === 0) return 0;
-    return Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10;
-  }, [reviews]);
+    if (periodReviews.length === 0) return 0;
+    return Math.round((periodReviews.reduce((sum, r) => sum + r.rating, 0) / periodReviews.length) * 10) / 10;
+  }, [periodReviews]);
 
   // Combo Trend Chart Option:
   // - revenue mode: Thực thu (Bar) + Thực nhận Net (Line)
@@ -987,6 +1012,18 @@ export function BusinessReportDashboard() {
         </div>
       )}
 
+      {!loadError && partialErrors.length > 0 && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>Không tải được dữ liệu: {partialErrors.join(", ")}. Số liệu liên quan có thể chưa đầy đủ.</span>
+          </div>
+          <AtlasButton variant="outline" size="sm" onClick={handleRetry}>
+            Tải lại
+          </AtlasButton>
+        </div>
+      )}
+
       {/* 2. Tier 1: 5 Core KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <AtlasMetricCard
@@ -1396,17 +1433,17 @@ export function BusinessReportDashboard() {
         </div>
       </div>
 
-      {/* 5. Tier 4: Ratings 5★ -> 1★ Horizontal Bar + Cancellation Breakdown */}
+      {/* 5. Tier 4: Ratings 5 -> 1 Horizontal Bar + Cancellation Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
         <div className="bg-white rounded-xl border border-slate-200/80 p-5 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-4">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Phân bố đánh giá sao (5★ → 1★)
+                  Phân bố đánh giá (5 sao → 1 sao)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  Trung bình {avgReviewScore} / 5.0 sao · {reviews.length} đánh giá
+                  Trung bình {avgReviewScore} / 5.0 sao · {periodReviews.length} đánh giá
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1430,9 +1467,9 @@ export function BusinessReportDashboard() {
 
             {isLoading ? (
               <div className="h-44 rounded-xl bg-slate-100 animate-pulse" />
-            ) : reviews.length === 0 ? (
+            ) : periodReviews.length === 0 ? (
               <div className="py-12 text-center text-slate-600 text-xs">
-                Chưa có đánh giá nào từ khách hàng
+                Chưa có đánh giá nào trong khoảng thời gian này
               </div>
             ) : (
               <EChartBox

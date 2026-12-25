@@ -13,25 +13,26 @@ import {
 } from 'lucide-react';
 import { vendorAiService } from '../../../services/vendorAiService';
 import type { CoachingResult, PillarEvaluation } from '../../../types/vendorAi';
+import { getBadgeTierLabel, normalizeBadgeTier } from '../../../utils/badgeTier';
 
 const PILLAR_CONFIG: Record<string, { label: string; icon: React.ReactNode; desc: string }> = {
   GUIDE: {
-    label: 'Hướng dẫn viên (Guide)',
+    label: 'Hướng dẫn viên',
     icon: <Compass className="w-4 h-4 text-slate-700" />,
-    desc: 'Thái độ, chuyên môn và hỗ trợ của HDV 1:1',
+    desc: 'Thái độ, chuyên môn và hỗ trợ của hướng dẫn viên',
   },
   SAFETY: {
-    label: 'An toàn hàng hải (Safety)',
+    label: 'An toàn hàng hải',
     icon: <ShieldCheck className="w-4 h-4 text-emerald-700" />,
-    desc: 'Trang bị áo phao SOLAS và quy chuẩn xuất bến',
+    desc: 'Trang bị an toàn và quy chuẩn xuất bến',
   },
   PUNCTUALITY: {
-    label: 'Đúng giờ & Bến bãi (Punctuality)',
+    label: 'Đúng giờ & Bến bãi',
     icon: <Clock className="w-4 h-4 text-amber-700" />,
     desc: 'Thời gian đón khách và thủ tục check-in',
   },
   VALUE: {
-    label: 'Giá trị trải nghiệm (Value)',
+    label: 'Giá trị trải nghiệm',
     icon: <Coins className="w-4 h-4 text-sky-700" />,
     desc: 'Mức độ hài lòng so với chi phí chi trả',
   },
@@ -60,7 +61,7 @@ export const ReviewCoachingView: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  const renderSentimentBadge = (sentiment: PillarEvaluation['sentiment']) => {
+  const renderSentimentBadge = (sentiment: PillarEvaluation['sentiment'] | string) => {
     switch (sentiment) {
       case 'POSITIVE':
         return (
@@ -72,6 +73,12 @@ export const ReviewCoachingView: React.FC = () => {
         return (
           <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">
             Cần cải thiện
+          </span>
+        );
+      case 'NO_DATA':
+        return (
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+            Chưa đủ dữ liệu
           </span>
         );
       default:
@@ -163,8 +170,8 @@ export const ReviewCoachingView: React.FC = () => {
           <span className="text-xs font-medium text-slate-500">Huy hiệu vận hành bến bãi</span>
           <div className="flex items-center gap-2 mt-2">
             <Award className="w-6 h-6 text-amber-500" />
-            <span className="text-xl font-bold text-slate-900 font-mono">
-              {coachingData.badgeProgression?.currentTier || 'VERIFIED'}
+            <span className="text-xl font-bold text-slate-900">
+              {getBadgeTierLabel(normalizeBadgeTier(coachingData.badgeProgression?.currentTier || 'NONE'))}
             </span>
           </div>
           <p className="text-xs text-slate-600 font-mono tabular-nums mt-1.5">

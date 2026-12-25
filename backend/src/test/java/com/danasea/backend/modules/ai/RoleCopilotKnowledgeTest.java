@@ -153,7 +153,7 @@ class RoleCopilotKnowledgeTest {
         when(insightStore.getCopilotConversation(adminConvId)).thenReturn(Optional.of(
                 new CopilotConversation(adminConvId, adminUserId, "ADMIN", null, "vi", null,
                         false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now())));
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
     }
 
     @AfterEach

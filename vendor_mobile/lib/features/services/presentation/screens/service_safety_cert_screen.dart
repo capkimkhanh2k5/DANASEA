@@ -68,13 +68,19 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
     _waiverController = TextEditingController(text: widget.service.waiverContent);
     if (widget.service.serviceId.isNotEmpty) {
-      _serviceRepo.getServiceSafetyDocuments(widget.service.serviceId).then((_) {
-        if (mounted) setState(() {});
-      });
+      _loadSafetyDocs();
     }
   }
 
-
+  bool _docsFailed = false;
+  Future<void> _loadSafetyDocs() async {
+    try {
+      await _serviceRepo.getServiceSafetyDocuments(widget.service.serviceId);
+      if (mounted) setState(() => _docsFailed = false);
+    } catch (_) {
+      if (mounted) setState(() => _docsFailed = true);
+    }
+  }
 
   @override
 
@@ -142,7 +148,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
       );
       if (!mounted) return;
       setState(() {});
-      ToastNotification.showSuccess(context, 'Đã tải chứng chỉ lên Cloudinary (Đang chờ duyệt)');
+      ToastNotification.showSuccess(context, 'Đã tải chứng chỉ lên thành công');
     } catch (e) {
       if (!mounted) return;
       ToastNotification.showError(context, 'Lỗi tải chứng chỉ lên Cloud: $e');
@@ -229,7 +235,9 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
       ),
 
-      body: SafeArea(
+      body: _docsFailed
+          ? Center(child: TextButton(onPressed: _loadSafetyDocs, child: const Text('Không tải được chứng chỉ. Thử lại')))
+          : SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 40.0),
 
@@ -890,6 +898,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                             ...standardDocs.map((item) {
                               ServiceSafetyDocumentModel? foundDoc;
                               for (final doc in safetyDocs) {
+                                if (matchedDocIds.contains(doc.docId)) continue;
                                 final nameLower = doc.documentName.toLowerCase();
                                 if (nameLower.contains(item.keyword) ||
                                     nameLower.contains(item.title.toLowerCase().substring(0, 8))) {
@@ -898,17 +907,6 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                   break;
                                 }
                               }
-                              // Also assign if there's any unassigned doc sequentially
-                              if (foundDoc == null && safetyDocs.isNotEmpty) {
-                                for (final doc in safetyDocs) {
-                                  if (!matchedDocIds.contains(doc.docId)) {
-                                    foundDoc = doc;
-                                    matchedDocIds.add(doc.docId);
-                                    break;
-                                  }
-                                }
-                              }
-
                               final isUploaded = foundDoc != null;
 
                               return Container(
@@ -1015,7 +1013,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              'Tệp: ${foundDoc.documentName} • ${foundDoc.uploadedAt.day}/${foundDoc.uploadedAt.month}',
+                                              foundDoc.uploadedAt == null ? foundDoc.documentName : 'Tệp: ${foundDoc.documentName} • ${foundDoc.uploadedAt!.day}/${foundDoc.uploadedAt!.month}',
                                               style: const TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w500,

@@ -3,6 +3,7 @@ package com.danasea.backend.modules.service.application.api;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.util.UUID;
 
@@ -14,7 +15,9 @@ import com.danasea.backend.modules.service.domain.exceptions.ServiceNotFoundExce
 import com.danasea.backend.modules.service.domain.models.OptionStatus;
 import com.danasea.backend.modules.service.domain.models.PricingUnit;
 import com.danasea.backend.modules.service.domain.models.Service;
+import com.danasea.backend.modules.service.domain.models.ServiceImage;
 import com.danasea.backend.modules.service.domain.ports.CategoryRepositoryPort;
+import com.danasea.backend.modules.service.domain.ports.ServiceImageRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceOptionRepositoryPort;
 import com.danasea.backend.modules.service.domain.ports.ServiceRepositoryPort;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -33,9 +36,13 @@ public class AiCatalogReader implements AiCatalogReadApi {
     private final GetServiceSlotsAvailabilityUseCase availability;
 
     private AiCatalogCandidateReadApi candidateReader;
+    private ServiceImageRepositoryPort serviceImages;
 
     @Autowired
     public void setCandidateReader(AiCatalogCandidateReadApi candidateReader) { this.candidateReader = candidateReader; }
+
+    @Autowired(required = false)
+    public void setServiceImages(ServiceImageRepositoryPort serviceImages) { this.serviceImages = serviceImages; }
 
     @Override
     @Transactional(readOnly = true)
@@ -64,34 +71,35 @@ public class AiCatalogReader implements AiCatalogReadApi {
             for (Service service : batch) {
                 if (System.nanoTime() >= deadline) break;
                 rawOffset++; inspected++;
-                PublishedService snapshot = snapshot(service, query, true);
+                PublishedService snapshot = snapshot(service, query, true, false);
                 if (snapshot.options().stream().noneMatch(option -> !option.slots().isEmpty())) continue;
                 selected.add(snapshot);
                 if (selected.size() >= limit) break;
             }
             if (batch.size() < 15 && selected.size() < limit && System.nanoTime() < deadline) { exhausted = true; break; }
         }
+        List<PublishedService> hydrated = attachPrimaryImages(selected);
         List<String> limitations = new ArrayList<>();
         if (System.nanoTime() >= deadline || rawOffset >= 10000) limitations.add("CATALOG_SCAN_PARTIAL_COVERAGE");
         if (candidateReader == null) limitations.add("LEGACY_RETRIEVAL_COVERAGE_UNKNOWN");
-        return new SearchPage(List.copyOf(selected), exhausted || rawOffset >= 10000 ? null : rawOffset, exhausted, inspected, List.copyOf(limitations));
+        return new SearchPage(hydrated, exhausted || rawOffset >= 10000 ? null : rawOffset, exhausted, inspected, List.copyOf(limitations));
     }
 
     @Override
     @Transactional(readOnly = true)
     public PublishedService find(UUID id, Query query) {
         return snapshot(services.findPublishedById(id)
-                .orElseThrow(() -> new ServiceNotFoundException("Published service not found: " + id)), query, true);
+                .orElseThrow(() -> new ServiceNotFoundException("Published service not found: " + id)), query, true, true);
     }
 
     @Override
     @Transactional(readOnly = true)
     public PublishedService metadata(UUID id, SupportedLanguage language) {
         return snapshot(services.findPublishedById(id).orElseThrow(() -> new ServiceNotFoundException("Published service not found: " + id)),
-                new Query(null, null, null, null, 1, null, null, null, 1, language), false);
+                new Query(null, null, null, null, 1, null, null, null, 1, language), false, true);
     }
 
-    private PublishedService snapshot(Service service, Query query, boolean withSlots) {
+    private PublishedService snapshot(Service service, Query query, boolean withSlots, boolean loadPrimaryImage) {
         var category = service.getCategoryId() == null ? null : categories.findById(service.getCategoryId()).orElse(null);
         List<Option> quotedOptions = options.findByServiceIdAndStatus(service.getId(), OptionStatus.ACTIVE).stream()
                 .filter(option -> option.getPrice() != null && option.getPrice().signum() >= 0 && option.getPricingUnit() != null)
@@ -123,7 +131,31 @@ public class AiCatalogReader implements AiCatalogReadApi {
                 category == null ? null : category.getSlug(), service.getAddress(),
                 number(service.getLatitude()), number(service.getLongitude()), service.getDurationMinutes(),
                 Boolean.TRUE.equals(service.getWeatherSensitive()), service.getAvgRating(),
-                service.getRatingCount() == null ? 0 : service.getRatingCount(), quotedOptions);
+                service.getRatingCount() == null ? 0 : service.getRatingCount(), quotedOptions,
+                loadPrimaryImage ? primaryImageUrl(service.getId()) : null);
+    }
+
+    private List<PublishedService> attachPrimaryImages(List<PublishedService> items) {
+        if (items.isEmpty() || serviceImages == null) {
+            return List.copyOf(items);
+        }
+        Map<UUID, String> primaryImages = serviceImages.findPrimaryImageUrlsByServiceIds(
+                items.stream().map(PublishedService::id).toList());
+        return items.stream()
+                .map(s -> new PublishedService(s.id(), s.vendorId(), s.name(), s.description(), s.categoryId(),
+                        s.categoryName(), s.categorySlug(), s.address(), s.latitude(), s.longitude(),
+                        s.durationMinutes(), s.weatherSensitive(), s.averageRating(), s.reviewCount(),
+                        s.options(), primaryImages.get(s.id())))
+                .toList();
+    }
+
+    private String primaryImageUrl(UUID serviceId) {
+        if (serviceImages == null || serviceId == null) return null;
+        return serviceImages.findByServiceId(serviceId).stream()
+                .map(ServiceImage::getUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     private String localize(String vietnamese, String english, boolean useEnglish) {

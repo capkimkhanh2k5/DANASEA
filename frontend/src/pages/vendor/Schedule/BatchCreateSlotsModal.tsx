@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Sparkles,
   Check,
+  Loader2,
 } from 'lucide-react';
 import { vendorService } from '../../../services/vendorService';
 import { AtlasDatePicker } from '../../../components/common/AtlasDatePicker';
@@ -354,7 +355,7 @@ export function BatchCreateSlotsModal({
 
     // Validation 1: Templates
     if (serviceStatus && serviceStatus !== 'PUBLISHED') {
-      setErrorMessage(`Dịch vụ hiện ở trạng thái "${serviceStatus}". Chỉ dịch vụ đang mở bán (PUBLISHED) mới có thể tạo ca.`);
+      setErrorMessage(`Dịch vụ hiện ở trạng thái "${serviceStatus}". Chỉ dịch vụ đang mở bán mới có thể tạo ca.`);
       return;
     }
 
@@ -484,7 +485,7 @@ export function BatchCreateSlotsModal({
 
         if (!linkedPersisted) {
           toast.warning(
-            `Đã tạo ${res.totalCreated} ca nhưng Backend đang chạy (V61) chưa lưu thiết bị liên kết trong Tạo hàng loạt. Vui lòng gắn thiết bị ở mục Sửa ca hoặc nâng cấp Backend.`
+            `Đã tạo ${res.totalCreated} ca nhưng hệ thống chưa hỗ trợ lưu thiết bị liên kết trong Tạo hàng loạt. Vui lòng gắn thiết bị ở mục Sửa ca.`
           );
         } else {
           toast.success(`Đã tạo thành công ${res.totalCreated} ca khởi hành!`);
@@ -1139,7 +1140,7 @@ export function BatchCreateSlotsModal({
             >
               {isSubmitting ? (
                 <>
-                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>Đang xử lý...</span>
                 </>
               ) : applyMode === 'ONE_TIME' ? (

@@ -19,6 +19,7 @@ interface VendorOperationalChartsProps {
   totalChartRevenue: number;
   totalBooked: number;
   totalOrders: number;
+  isHourlyMode?: boolean;
 }
 
 export function VendorOperationalCharts({
@@ -31,14 +32,15 @@ export function VendorOperationalCharts({
   totalChartRevenue,
   totalBooked,
   totalOrders,
+  isHourlyMode = true,
 }: VendorOperationalChartsProps) {
   const navigate = useNavigate();
   const [trendMode, setTrendMode] = useState<"REVENUE" | "VOLUME">("REVENUE");
   const [rightMode, setRightMode] = useState<"HOURLY" | "REVIEWS">("HOURLY");
 
   const trendOption = useMemo(
-    () => buildVendorTrendChartOption(trendMode, revenueTrendData, volumeTrendData),
-    [trendMode, revenueTrendData, volumeTrendData],
+    () => buildVendorTrendChartOption(trendMode, revenueTrendData, volumeTrendData, isHourlyMode),
+    [trendMode, revenueTrendData, volumeTrendData, isHourlyMode],
   );
 
   const rightOption = useMemo(
@@ -79,7 +81,9 @@ export function VendorOperationalCharts({
             <span className="text-xs font-mono font-bold text-slate-800 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-lg tabular-nums">
               {trendMode === "REVENUE"
                 ? `${totalChartRevenue.toLocaleString("vi-VN")} đ`
-                : `${totalBooked} khách · ${totalOrders} đơn`}
+                : isHourlyMode || totalBooked > 0
+                  ? `${totalBooked} khách · ${totalOrders} đơn`
+                  : `${totalOrders} đơn`}
             </span>
           </div>
 
@@ -121,7 +125,7 @@ export function VendorOperationalCharts({
                 }`}
               >
                 <Star className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Đánh giá 5★–1★</span>
+                <span>Đánh giá 5-1 sao</span>
               </button>
             </div>
 
@@ -133,7 +137,7 @@ export function VendorOperationalCharts({
               {rightMode === "HOURLY" ? (
                 <>
                   <Anchor className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{fleetStats.operational}/{fleetStats.total} phương tiện</span>
+                  <span>{fleetStats.operational == null ? "Chưa có dữ liệu" : `${fleetStats.operational}/${fleetStats.total} phương tiện`}</span>
                 </>
               ) : (
                 <>

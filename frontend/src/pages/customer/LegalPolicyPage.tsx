@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useLanguageStore } from '../../store/useLanguageStore';
 
 export type PolicyTab =
@@ -109,6 +109,27 @@ export function LegalPolicyPage() {
     <div className="min-h-screen bg-white pt-16 text-slate-800 sm:pt-[68px]">
       <main lang={isEn ? 'en' : 'vi'} className="mx-auto max-w-[848px] px-5 pt-9 pb-16 sm:px-8 sm:py-14 lg:py-16">
         <article className="mx-auto min-w-0 max-w-[784px] [overflow-wrap:anywhere]">
+          <nav
+            aria-label={isEn ? 'Policy sections' : 'Danh mục chính sách'}
+            className="mb-6 flex flex-wrap gap-1.5 border-b border-slate-200 pb-4"
+          >
+            {POLICY_NAV.map((item) => {
+              const isActive = item.id === activeTab;
+              return (
+                <Link
+                  key={item.id}
+                  to={`/policy/${item.id}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {isEn ? item.labelEn : item.labelVi}
+                </Link>
+              );
+            })}
+          </nav>
           <h1 className="mb-6 text-[28px] leading-[1.25] font-bold tracking-tight text-balance text-slate-900 sm:mb-8 sm:text-[36px] lg:text-[40px]">
             {isEn ? currentMeta.titleEn : currentMeta.titleVi}
           </h1>
@@ -300,8 +321,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
           <h2 className={headingStyle}>3. Exercising Data Subject Rights</h2>
           <p>
             3.1 Under applicable Vietnamese data protection law, you may inspect or update profile details in your account, manage personalization preferences, or submit a request to access, restrict, or delete personal data by emailing{' '}
-            <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
-              capkhanh246@gmail.com
+            <a href="mailto:support@danasea.vn" className="font-semibold text-sky-700 underline">
+              support@danasea.vn
             </a>
             . The privacy team will explain the verification process. Response and completion periods depend on the request and applicable rules, including Article 5 of Decree No. 356/2025/ND-CP.
           </p>
@@ -346,8 +367,8 @@ function PrivacyDocument({ isEn }: { isEn: boolean }) {
         <h2 className={headingStyle}>3. Gửi yêu cầu về dữ liệu cá nhân</h2>
         <p>
           3.1 Theo quy định pháp luật về bảo vệ dữ liệu cá nhân, bạn có thể xem hoặc cập nhật hồ sơ cá nhân, bật/tắt cá nhân hóa gợi ý trong cài đặt tài khoản, hoặc gửi yêu cầu truy cập, hạn chế xử lý hay xóa dữ liệu tới{' '}
-          <a href="mailto:capkhanh246@gmail.com" className="font-semibold text-sky-700 underline">
-            capkhanh246@gmail.com
+          <a href="mailto:support@danasea.vn" className="font-semibold text-sky-700 underline">
+            support@danasea.vn
           </a>
           . Bộ phận phụ trách sẽ hướng dẫn xác minh chính chủ. Thời hạn phản hồi và xử lý phụ thuộc vào loại yêu cầu và quy định áp dụng, gồm Điều 5 Nghị định 356/2025/NĐ-CP.
         </p>
@@ -657,7 +678,7 @@ function BookingGuideDocument({ isEn }: { isEn: boolean }) {
             1.1 Check the activity, service option, guest count, date, departure time, and meeting point. Review the operator, participation requirements, inclusions, price, and cancellation terms before paying.
           </p>
           <p>
-            1.2 Places are held until the expiration time (`expiresAt`) displayed during your active booking session. If the hold expires before payment confirmation, check your order status and slot availability before paying again or selecting a new departure.
+            1.2 Places are held until the expiration time displayed during your active booking session. If the hold expires before payment confirmation, check your order status and slot availability before paying again or selecting a new departure.
           </p>
         </section>
 

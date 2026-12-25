@@ -455,21 +455,34 @@ export type AiMessageRole = 'USER' | 'SYSTEM' | 'ASSISTANT';
 
 export const DisputeStatus = {
   OPEN: 'OPEN',
+  UNDER_REVIEW: 'UNDER_REVIEW',
+  RESOLVED_REFUND: 'RESOLVED_REFUND',
+  RESOLVED_REJECTED: 'RESOLVED_REJECTED',
+  RESOLVED_PARTIAL: 'RESOLVED_PARTIAL',
+  // Legacy compat for AdminDisputes (out of scope)
   IN_PROGRESS: 'IN_PROGRESS',
   RESOLVED: 'RESOLVED',
-  CLOSED: 'CLOSED'
+  CLOSED: 'CLOSED',
 } as const;
-export type DisputeStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type DisputeStatus =
+  | 'OPEN'
+  | 'UNDER_REVIEW'
+  | 'RESOLVED_REFUND'
+  | 'RESOLVED_REJECTED'
+  | 'RESOLVED_PARTIAL'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'CLOSED';
 
-export type NotificationChannel = 'EMAIL' | 'SMS' | 'PUSH' | 'IN_APP';
+export type NotificationChannel = 'EMAIL' | 'SMS' | 'TELEGRAM' | 'IN_APP';
 
-export type NotificationStatus = 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
+export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED';
 
 export type PayoutRequestStatus = 'REQUESTED' | 'APPROVED' | 'PAID' | 'REJECTED';
 
-export type SettlementStatus = 'PENDING' | 'COMPLETED' | 'FAILED';
+export type SettlementStatus = 'DRAFT' | 'FINALIZED' | 'PAID' | 'PENDING';
 
-export type DiscountScope = 'GLOBAL' | 'VENDOR' | 'CATEGORY' | 'SERVICE';
+export type DiscountScope = 'PLATFORM' | 'VENDOR' | 'GLOBAL' | 'CATEGORY' | 'SERVICE';
 
 export type DiscountType = 'PERCENTAGE' | 'FIXED';
 
@@ -527,13 +540,12 @@ export const ServiceStatus = {
 export type ServiceStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'ACTIVE' | 'REJECTED' | 'HIDDEN' | 'PAUSED';
 
 export const SlotStatus = {
-  ACTIVE: 'OPEN',
   OPEN: 'OPEN',
-  FULL: 'FULL',
+  CLOSED: 'CLOSED',
+  BLOCKED: 'BLOCKED',
   CANCELLED: 'CANCELLED',
-  COMPLETED: 'COMPLETED'
 } as const;
-export type SlotStatus = 'OPEN' | 'FULL' | 'CANCELLED' | 'COMPLETED';
+export type SlotStatus = 'OPEN' | 'CLOSED' | 'BLOCKED' | 'CANCELLED';
 
 export const VerificationStatus = {
   PENDING: 'PENDING',

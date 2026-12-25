@@ -1,7 +1,6 @@
 export type ServiceStatus =
   | 'DRAFT'
   | 'PENDING_REVIEW'
-  | 'APPROVED'
   | 'REJECTED'
   | 'PUBLISHED'
   | 'PAUSED';
@@ -18,7 +17,7 @@ export interface ServiceImageDto {
   serviceId: string;
   url: string;
   sortOrder: number;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export interface ServiceVideoDto {
@@ -63,6 +62,7 @@ export interface VendorServiceDto {
   weatherSensitive: boolean;
   minWindKmh: number | null;
   maxWaveM: number | null;
+  operationType?: string;
   avgRating: number | null;
   ratingCount: number;
   viewCount: number;
@@ -91,6 +91,7 @@ export interface CreateServiceRequest {
   weatherSensitive?: boolean;
   minWindKmh?: number;
   maxWaveM?: number;
+  operationType?: string;
 }
 
 export interface UpdateServiceRequest {
@@ -112,6 +113,7 @@ export interface UpdateServiceRequest {
   weatherSensitive?: boolean;
   minWindKmh?: number;
   maxWaveM?: number;
+  operationType?: string;
 }
 
 export interface VendorServiceOptionDto {
@@ -184,6 +186,7 @@ export interface CreateSlotUnitRequest {
 
 export interface VendorServiceSlotDto {
   id: string;
+  slotCode?: string;
   serviceId: string;
   date: string;
   startTime: string;

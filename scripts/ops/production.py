@@ -20,6 +20,7 @@ SECRETS = ['APP_JWT_SECRET', 'APP_CHECKIN_QR_SECRET', 'APP_PAYMENT_WEBHOOK_SECRE
 DEFAULTS = {'POSTGRES_APP_USER': 'danasea_app', 'SPRING_RABBITMQ_USERNAME': 'danasea_app',
             'SPRING_RABBITMQ_VIRTUAL_HOST': '/danasea', 'RABBITMQ_ADMIN_USER': 'danasea_admin'}
 KEYS = SECRETS + list(DEFAULTS) + ['POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'CLIPROXY_UID', 'CLIPROXY_GID', 'QUYET_MODEL_DIR']
+REQUIRED_RESOURCE_LIMITED_SERVICES = ('postgres', 'redis', 'rabbitmq', 'backend', 'quyet', 'cli-proxy-api', 'frontend')
 
 
 def command(args, **kwargs):
@@ -164,6 +165,31 @@ def validate_frontend_config(path):
         raise ValueError('Public Nginx config must be readable by its container user and not group/other writable (use chmod 644).')
 
 
+def validate_compose_resource_limits(config):
+    services = config.get('services')
+    if not isinstance(services, dict):
+        raise ValueError('Rendered Compose configuration must declare services.')
+    missing = [name for name in REQUIRED_RESOURCE_LIMITED_SERVICES if name not in services]
+    if missing:
+        raise ValueError('Production Compose configuration missing required services: ' + ', '.join(missing))
+    for name, service in services.items():
+        if not isinstance(service, dict):
+            raise ValueError('Invalid service definition in Compose configuration: ' + name)
+        mem_limit_raw = service.get('mem_limit')
+        memswap_raw = service.get('memswap_limit')
+        cpus_raw = service.get('cpus')
+        try:
+            mem_limit = int(mem_limit_raw) if mem_limit_raw is not None else 0
+            memswap_limit = int(memswap_raw) if memswap_raw is not None else 0
+            cpus = float(cpus_raw) if cpus_raw is not None else 0.0
+        except (TypeError, ValueError) as error:
+            raise ValueError(f'Service {name} has invalid resource limit values.') from error
+        if mem_limit <= 0 or cpus <= 0:
+            raise ValueError(f'Service {name} must define positive mem_limit and cpus resource limits.')
+        if memswap_limit < mem_limit:
+            raise ValueError(f'Service {name} must define memswap_limit >= mem_limit.')
+
+
 QUYET_MANIFEST_SHA256 = '9ef88d40e9fe14003195b15d181e3bd7bb2802ba5100998c198338b7a640a457'
 
 
@@ -254,7 +280,8 @@ def check(root, values):
     if not auth.is_dir() or auth.stat().st_uid != uid or any(p.stat().st_uid != uid for p in auth.glob('*')):
         raise ValueError('OAuth directory/files must belong to the configured proxy UID. Preserve tokens when fixing ownership.')
     validate_quyet_model(values['QUYET_MODEL_DIR'])
-    command(['docker', 'compose', '--env-file', str(root / '.env'), '-f', str(root / 'docker-compose.prod.yml'), 'config', '--quiet'])
+    rendered = json.loads(command(['docker', 'compose', '--env-file', str(root / '.env'), '-f', str(root / 'docker-compose.prod.yml'), 'config', '--format', 'json']))
+    validate_compose_resource_limits(rendered)
     ids = command(['docker', 'network', 'ls', '-q']).split()
     networks = json.loads(command(['docker', 'network', 'inspect', *ids])) if ids else []
     routes = json.loads(command(['ip', '-j', 'route', 'show'])) if sys.platform.startswith('linux') else []

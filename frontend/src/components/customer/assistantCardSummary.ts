@@ -16,6 +16,13 @@ const object = (value: unknown): Record<string, unknown> =>
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
 const numeric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+const safeImageUrl = (raw: unknown): string | undefined => {
+  const url = string(raw)?.trim();
+  if (!url) return undefined;
+  return /^(?:https?:\/\/|\/(?!\/))/.test(url) ? url : undefined;
+};
+const firstSafeImageUrl = (value: unknown) =>
+  list(value).map(safeImageUrl).find((item): item is string => Boolean(item));
 const safePolicyHref = (rawUrl: unknown, rawSectionId?: unknown): string | undefined => {
   const url = string(rawUrl)?.trim();
   if (!url) return undefined;
@@ -440,6 +447,105 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
     default:
       return null;
   }
+}
+
+export interface ServiceCardItem {
+  id: string;
+  name: string;
+  href?: string;
+  imageUrl?: string;
+  priceText?: string;
+  priceSuffix?: string;
+  durationText?: string;
+  ratingText?: string;
+}
+
+export function extractServiceCards(card: AssistantCard, language: 'vi' | 'en'): ServiceCardItem[] {
+  if (card.status === 'UNAVAILABLE') return [];
+
+  const facts = object(card.facts);
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const vnd = (amount: number) =>
+    new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en', {
+      style: 'currency',
+      currency: 'VND',
+    }).format(amount);
+
+  if (card.type === 'SERVICE_DETAIL') {
+    const name = string(facts.name);
+    if (!name) return [];
+    const id = string(facts.serviceId) ?? '';
+    const href = id && /^[a-f0-9-]{36}$/i.test(id) ? `/tour/${id}` : undefined;
+    const imageUrl = safeImageUrl(facts.primaryImageUrl ?? facts.imageUrl) ?? firstSafeImageUrl(facts.imageUrls);
+    const prices = list(facts.options)
+      .map(object)
+      .filter((option) => list(option.slots).length > 0)
+      .map((option) => numeric(option.partyTotal))
+      .filter((value): value is number => value !== undefined);
+    const hasPartyLowest = prices.length > 0 && facts.priceBasis === 'ACTIVE_OPTION_PARTY_TOTAL';
+    const price = hasPartyLowest ? Math.min(...prices) : numeric(facts.price);
+    const minutes = numeric(facts.durationMinutes);
+    const rating = numeric(facts.averageRating);
+
+    return [
+      {
+        id: id || name,
+        name,
+        href,
+        imageUrl,
+        priceText: price !== undefined ? vnd(price) : undefined,
+        priceSuffix: hasPartyLowest ? copy('cả nhóm', 'for the group') : undefined,
+        durationText: minutes !== undefined ? `${minutes}${copy(' phút', ' min')}` : undefined,
+        ratingText: rating !== undefined && rating > 0 ? String(rating) : undefined,
+      },
+    ];
+  }
+
+  if (card.type !== 'SERVICE_LIST' && card.type !== 'COMPARISON') {
+    return [];
+  }
+
+  const serviceImageById = new Map<string, string>();
+  for (const rawSvc of list(facts.services)) {
+    const svc = object(rawSvc);
+    const svcId = string(svc.id ?? svc.serviceId);
+    const svcImg = safeImageUrl(svc.primaryImageUrl ?? svc.imageUrl) ?? firstSafeImageUrl(svc.imageUrls);
+    if (svcId && svcImg) {
+      serviceImageById.set(svcId, svcImg);
+    }
+  }
+
+  const items: ServiceCardItem[] = [];
+  const entries = list(facts.candidates ?? facts.results ?? facts.matrix ?? facts.services).slice(0, 5);
+  for (const value of entries) {
+    const entry = object(value);
+    const service = object(entry.service ?? value);
+    const name = string(service.name) ?? string(service.title) ?? string(entry.serviceName);
+    if (!name) continue;
+    const id = string(service.id ?? entry.serviceId) ?? '';
+    const href = id && /^[a-f0-9-]{36}$/i.test(id) ? `/tour/${id}` : undefined;
+    const imageUrl =
+      safeImageUrl(service.primaryImageUrl ?? entry.primaryImageUrl ?? service.imageUrl ?? entry.imageUrl) ??
+      firstSafeImageUrl(service.imageUrls) ??
+      firstSafeImageUrl(entry.imageUrls) ??
+      (id ? serviceImageById.get(id) : undefined);
+    const price = numeric(entry.minimumPartyTotal ?? entry.partyTotal ?? entry.price);
+    const minutes = numeric(service.durationMinutes ?? entry.durationMinutes);
+    const rating = numeric(service.averageRating ?? entry.rating ?? entry.avgRating);
+
+    items.push({
+      id: id || `${name}-${items.length}`,
+      name,
+      href,
+      imageUrl,
+      priceText: price !== undefined ? vnd(price) : undefined,
+      priceSuffix: price !== undefined ? copy('cả nhóm', 'for the group') : undefined,
+      durationText: minutes !== undefined ? `${minutes}${copy(' phút', ' min')}` : undefined,
+      ratingText: rating !== undefined && rating > 0 ? String(rating) : undefined,
+    });
+  }
+
+  return items;
 }
 
 export interface CustomerKnowledgeGroup {

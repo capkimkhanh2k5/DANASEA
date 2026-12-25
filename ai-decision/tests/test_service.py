@@ -126,7 +126,14 @@ class ServiceTest(unittest.TestCase):
                 return super().predict(state, questions, strict)
 
         with (
-            TestClient(create_app(BlockingModel(), KEY)) as client,
+            TestClient(
+                create_app(
+                    BlockingModel(),
+                    KEY,
+                    max_queue_depth=1,
+                    queue_wait_seconds=0.05,
+                )
+            ) as client,
             ThreadPoolExecutor(max_workers=1) as pool,
         ):
             first = pool.submit(
@@ -141,9 +148,55 @@ class ServiceTest(unittest.TestCase):
                     "/v1/decisions", headers=AUTH, json={"task": "risk", "state": {}}
                 )
                 self.assertEqual(second.status_code, 429)
+                self.assertEqual(second.headers.get("retry-after"), "1")
             finally:
                 release.set()
             self.assertEqual(first.result(timeout=3).status_code, 200)
+
+    def test_concurrent_request_waits_briefly_and_succeeds(self) -> None:
+        started, release = threading.Event(), threading.Event()
+
+        class ShortBlockingModel(FakeModel):
+            def predict(self, state: dict, questions: dict, strict: bool) -> dict:
+                if not started.is_set():
+                    started.set()
+                    release.wait(timeout=1.5)
+                return super().predict(state, questions, strict)
+
+        with (
+            TestClient(
+                create_app(
+                    ShortBlockingModel(),
+                    KEY,
+                    max_queue_depth=4,
+                    queue_wait_seconds=1.5,
+                )
+            ) as client,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(
+                client.post,
+                "/v1/decisions",
+                headers=AUTH,
+                json={"task": "risk", "state": {}},
+            )
+            self.assertTrue(started.wait(timeout=3))
+            second = pool.submit(
+                client.post,
+                "/v1/decisions",
+                headers=AUTH,
+                json={"task": "risk", "state": {}},
+            )
+            release.set()
+            self.assertEqual(first.result(timeout=3).status_code, 200)
+            self.assertEqual(second.result(timeout=3).status_code, 200)
+
+    def test_health_returns_503_when_model_unloaded(self) -> None:
+        app = create_app(FakeModel(), KEY)
+        with TestClient(app) as client:
+            app.state.model = None
+            health = client.get("/health")
+            self.assertEqual(health.status_code, 503)
 
 
 if __name__ == "__main__":

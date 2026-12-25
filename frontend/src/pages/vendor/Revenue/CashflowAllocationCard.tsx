@@ -147,13 +147,20 @@ export function CashflowAllocationCard({
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             Kỳ lọc {from} → {to} · GMV gốc{' '}
             <strong className="text-slate-800">{model.gmv.toLocaleString('vi-VN')} đ</strong> → Thực nhận Net{' '}
-            <strong className="text-emerald-700">{model.netPayout.toLocaleString('vi-VN')} đ</strong>
+            <strong className={model.netPayout < 0 ? 'text-rose-700' : 'text-emerald-700'}>
+              {formatSignedVnd(model.netPayout)}
+            </strong>
           </p>
         </div>
 
-        {model.gmv > 0 && (
+        {model.gmv > 0 && model.netPayout >= 0 && (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 tabular-nums">
             Giữ lại {model.netRetentionRate.toLocaleString('vi-VN')}% GMV
+          </span>
+        )}
+        {model.netPayout < 0 && (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200/80 tabular-nums">
+            Âm ròng {formatSignedVnd(model.netPayout)}
           </span>
         )}
       </div>
@@ -174,7 +181,7 @@ export function CashflowAllocationCard({
                 {' = '}Thực thu <strong className="text-slate-700">{model.collectedCash.toLocaleString('vi-VN')} đ</strong>
                 {' − '}Hoàn <strong className="text-rose-600">{model.refunds.toLocaleString('vi-VN')} đ</strong>
                 {' − '}Hoa hồng <strong className="text-amber-700">{model.commission.toLocaleString('vi-VN')} đ</strong>
-                {' = '}Thực nhận <strong className="text-emerald-700">{model.netPayout.toLocaleString('vi-VN')} đ</strong>
+                {' = '}Thực nhận <strong className={model.netPayout < 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatSignedVnd(model.netPayout)}</strong>
               </div>
             </div>
 
@@ -233,7 +240,7 @@ export function CashflowAllocationCard({
               </span>
               <span className="text-xs text-slate-500">
                 {model.available > 0
-                  ? 'Số dư khả dụng tính trên toàn tài khoản từ các kỳ đã chốt · Nhấn vào từng trạng thái để lọc bảng sao kê'
+                  ? 'Lưu ý: Số dư khả dụng là tổng ví đã chốt (toàn thời gian), tách biệt với dòng tiền trong kỳ lọc'
                   : 'Nhấn vào từng trạng thái để lọc bảng sao kê bên dưới'}
               </span>
             </div>

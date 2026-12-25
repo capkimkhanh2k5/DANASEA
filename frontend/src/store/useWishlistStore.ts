@@ -38,11 +38,19 @@ export const useWishlistStore = create<WishlistState>()(
         const { isAuthenticated } = useAuthStore.getState();
         if (!isAuthenticated) return;
 
+        const localGuestUuids = get().wishlistIds.filter((id) => UUID_REGEX.test(id));
         set({ isLoading: true });
         try {
-          const items = await wishlistService.getWishlists();
+          let items = await wishlistService.getWishlists();
+          const serverIdSet = new Set(items.map((i) => i.serviceId).filter(Boolean));
+          const pendingGuestIds = localGuestUuids.filter((id) => !serverIdSet.has(id));
+          if (pendingGuestIds.length > 0) {
+            await Promise.allSettled(
+              pendingGuestIds.map((serviceId) => wishlistService.addToWishlist(serviceId))
+            );
+            items = await wishlistService.getWishlists();
+          }
           const serverIds = items.map((i) => i.serviceId).filter(Boolean);
-          // Grounding to actual server database items (avoid stale local cache ghost counts)
           set({
             serverItems: items,
             wishlistIds: serverIds,
@@ -72,6 +80,7 @@ export const useWishlistStore = create<WishlistState>()(
         const isUuid = UUID_REGEX.test(serviceId);
 
         if (exists) {
+          const removedServerItem = get().serverItems.find((item) => item.serviceId === serviceId);
           // Optimistic remove
           set({
             wishlistIds: current.filter((id) => id !== serviceId),
@@ -82,10 +91,23 @@ export const useWishlistStore = create<WishlistState>()(
             toastTimestamp: Date.now(),
           });
 
-          // Sync with server in background
+          // Sync with server in background and rollback only this serviceId on failure
           if (isAuthenticated && isUuid) {
             wishlistService.removeFromWishlist(serviceId).catch((err) => {
               console.warn('[useWishlistStore] Lỗi đồng bộ xóa wishlist:', err);
+              set((state) => ({
+                wishlistIds: state.wishlistIds.includes(serviceId)
+                  ? state.wishlistIds
+                  : [...state.wishlistIds, serviceId],
+                serverItems:
+                  removedServerItem && !state.serverItems.some((item) => item.serviceId === serviceId)
+                    ? [...state.serverItems, removedServerItem]
+                    : state.serverItems,
+                toastMessage: isEn
+                  ? 'Could not sync wishlist. Please try again.'
+                  : 'Không thể đồng bộ danh sách yêu thích. Vui lòng thử lại.',
+                toastTimestamp: Date.now(),
+              }));
             });
           }
           return false;
@@ -99,10 +121,18 @@ export const useWishlistStore = create<WishlistState>()(
             toastTimestamp: Date.now(),
           });
 
-          // Sync with server in background
+          // Sync with server in background and rollback only this serviceId on failure
           if (isAuthenticated && isUuid) {
             wishlistService.addToWishlist(serviceId).catch((err) => {
               console.warn('[useWishlistStore] Lỗi đồng bộ thêm wishlist:', err);
+              set((state) => ({
+                wishlistIds: state.wishlistIds.filter((id) => id !== serviceId),
+                serverItems: state.serverItems.filter((item) => item.serviceId !== serviceId),
+                toastMessage: isEn
+                  ? 'Could not sync wishlist. Please try again.'
+                  : 'Không thể đồng bộ danh sách yêu thích. Vui lòng thử lại.',
+                toastTimestamp: Date.now(),
+              }));
             });
           }
           return true;
@@ -111,6 +141,7 @@ export const useWishlistStore = create<WishlistState>()(
 
       removeFromWishlist: (serviceId: string, serviceName?: string) => {
         const current = get().wishlistIds;
+        const removedServerItem = get().serverItems.find((item) => item.serviceId === serviceId);
         const { isAuthenticated } = useAuthStore.getState();
         const isEn = useLanguageStore.getState().language === 'en';
         const isUuid = UUID_REGEX.test(serviceId);
@@ -127,6 +158,19 @@ export const useWishlistStore = create<WishlistState>()(
         if (isAuthenticated && isUuid) {
           wishlistService.removeFromWishlist(serviceId).catch((err) => {
             console.warn('[useWishlistStore] Lỗi đồng bộ xóa wishlist:', err);
+            set((state) => ({
+              wishlistIds: state.wishlistIds.includes(serviceId)
+                ? state.wishlistIds
+                : [...state.wishlistIds, serviceId],
+              serverItems:
+                removedServerItem && !state.serverItems.some((item) => item.serviceId === serviceId)
+                  ? [...state.serverItems, removedServerItem]
+                  : state.serverItems,
+              toastMessage: isEn
+                ? 'Could not sync wishlist. Please try again.'
+                : 'Không thể đồng bộ danh sách yêu thích. Vui lòng thử lại.',
+              toastTimestamp: Date.now(),
+            }));
           });
         }
       },
@@ -146,3 +190,9 @@ useAuthStore.subscribe((state, prevState) => {
     useWishlistStore.getState().resetWishlist();
   }
 });
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('danasea:auth-logout', () => {
+    useWishlistStore.getState().resetWishlist();
+  });
+}

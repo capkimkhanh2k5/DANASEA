@@ -260,6 +260,9 @@ public class AdminSystemConfigController {
             if (percent.compareTo(BigDecimal.ZERO) < 0 || percent.compareTo(new BigDecimal("100")) > 0) {
                 throw new IllegalArgumentException("Commission rate percent must be between 0 and 100");
             }
+            if (percent.stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("Commission rate percent must be an integer between 0 and 100");
+            }
             entity.setCommissionRate(percent.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
         }
 
@@ -386,7 +389,8 @@ public class AdminSystemConfigController {
 
     private boolean validateKnownConfig(String key, String value) {
         switch (key.toUpperCase(Locale.ROOT)) {
-            case "PLATFORM_COMMISSION_RATE", "SAFETY_REBATE_RATE" -> validateCommissionRate(value);
+            case "PLATFORM_COMMISSION_RATE" -> validateCommissionRate(value);
+            case "SAFETY_REBATE_RATE" -> validateSafetyRebateRate(value);
             case "FLASH_SALE_MAX_SUBSIDY_RATIO" -> validateRatio(value);
             case "FLASH_SALE_ESTIMATED_UNIT_COST", "FLASH_SALE_MINIMUM_UNIT_MARGIN" -> validateMoney(value);
             case "SAFETY_REBATE_ENABLED" -> validateBoolean(value);
@@ -413,8 +417,25 @@ public class AdminSystemConfigController {
             if (rate.compareTo(BigDecimal.ZERO) < 0 || rate.compareTo(new BigDecimal("100")) > 0) {
                 throw new IllegalArgumentException("PLATFORM_COMMISSION_RATE must be between 0% and 100%");
             }
+            if (rate.stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("PLATFORM_COMMISSION_RATE must be an integer percentage between 0% and 100%");
+            }
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid commission rate format");
+        }
+    }
+
+    private void validateSafetyRebateRate(String val) {
+        if (val == null || val.isBlank()) {
+            throw new IllegalArgumentException("SAFETY_REBATE_RATE cannot be empty");
+        }
+        try {
+            BigDecimal rate = new BigDecimal(val.trim());
+            if (rate.compareTo(BigDecimal.ZERO) < 0 || rate.compareTo(new BigDecimal("100")) > 0) {
+                throw new IllegalArgumentException("SAFETY_REBATE_RATE must be between 0% and 100%");
+            }
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid safety rebate rate format");
         }
     }
 

@@ -1,4 +1,5 @@
 import { bookingService } from "../../../services/bookingService";
+import { QrCodeImage } from "../../../components/common/QrCodeImage";
 import { activeDispute, disputeBlock } from "../../../utils/customerRules";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -27,8 +28,10 @@ import {
   Info,
   Loader2,
   ArrowLeft,
+  MessageSquare,
 } from "lucide-react";
 import { orderService } from "../../../services/orderService";
+import { communicationService } from "../../../services/communicationService";
 import { ContinuePaymentDialog } from "./ContinuePaymentDialog";
 import { MarineBriefingModal } from "./MarineBriefingModal";
 import { reviewService, type ReviewResponse } from "../../../services/reviewService";
@@ -41,6 +44,7 @@ import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { toast } from "../../../store/useToastStore";
+import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import type {
   OrderResponse,
   SubOrderResponse,
@@ -52,6 +56,7 @@ import type {
 } from "../../../types/order";
 import type { ServiceDetailDto } from "../../../types/service";
 import { formatDisplayCode, matchesDisplayCodeOrId } from "../../../utils/displayCode";
+import { extractErrorMessage } from "../../../utils/errorHandler";
 
 import { formatDeparture } from "../../../utils/orderDeparture";
 
@@ -97,7 +102,7 @@ export function Orders() {
     if (order.createdAt) {
       const created = Date.parse(order.createdAt);
       if (!isNaN(created)) {
-        return (created + 15 * 60 * 1000) <= paymentClock;
+        return (created + 5 * 60 * 1000) <= paymentClock;
       }
     }
     return false;
@@ -117,6 +122,8 @@ export function Orders() {
   // Reschedule state
   const [rescheduleMap, setRescheduleMap] = useState<Record<string, RescheduleOptionsSummaryResponse>>({});
   const [confirmingRescheduleId, setConfirmingRescheduleId] = useState<string | null>(null);
+  const [requestingDisruptionRefundId, setRequestingDisruptionRefundId] = useState<string | null>(null);
+  const [cancellingBookingId, setCancellingBookingId] = useState<string | null>(null);
 
   // QR Modal state
   const [selectedSubOrder, setSelectedSubOrder] = useState<SubOrderResponse | null>(null);
@@ -150,14 +157,7 @@ export function Orders() {
   const [reviewComment, setReviewComment] = useState("");
   const [reviewImagesInput, setReviewImagesInput] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>(() => {
-    try {
-      const saved = localStorage.getItem("danasea_customer_reviews");
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>({});
 
   // Dispute Modal state
   const [disputingSubOrder, setDisputingSubOrder] = useState<SubOrderResponse | null>(null);
@@ -175,14 +175,26 @@ export function Orders() {
   const fetchOrders = useCallback(() => {
     if (!isAuthenticated || !accessToken) return;
 
-    return orderService.getMyOrders(0, 100).then((res) => {
+    return orderService.getMyOrders(0, 100).then(async (res) => {
       setError(null);
-      setOrders(res.content || []);
+      const allOrders = [...(res.content || [])];
+      if ((res.totalPages || 1) > 1) {
+        const extraPages = Math.min(res.totalPages - 1, 4);
+        const pageResults = await Promise.allSettled(
+          Array.from({ length: extraPages }, (_, idx) => orderService.getMyOrders(idx + 1, 100))
+        );
+        pageResults.forEach((p) => {
+          if (p.status === 'fulfilled' && p.value?.content) {
+            allOrders.push(...p.value.content);
+          }
+        });
+      }
+      setOrders(allOrders);
 
       // Extract unique service IDs to fetch service details and fetch refund history
       const serviceIds = new Set<string>();
       const activeSubOrderIds = new Set<string>();
-      (res.content || []).forEach((ord) => {
+      allOrders.forEach((ord) => {
         // isPaidMaster verified
         const items = ord.items || ord.subOrders || [];
         items.forEach((item) => {
@@ -227,9 +239,10 @@ export function Orders() {
         }
       }).catch(() => {});
 
-      (res.content || []).forEach((ord) => {
-
-        // Query refund history for each order
+      allOrders.forEach((ord) => {
+        const st = (ord.status || "").toUpperCase();
+        if (st === "PENDING_PAYMENT" || st === "UNPAID" || st === "EXPIRED") return;
+        // Query refund history only for orders that can actually have refunds
         orderService.getOrderRefunds(ord.id).then((refunds) => {
           if (refunds && refunds.length > 0) {
             setOrderRefunds((prev) => ({ ...prev, [ord.id]: refunds }));
@@ -266,15 +279,7 @@ export function Orders() {
           pageRes.content.forEach((r) => {
             if (r.subOrderId) map[r.subOrderId] = r;
           });
-          setReviewsMap((prev) => {
-            const next = { ...prev, ...map };
-            try {
-              localStorage.setItem("danasea_customer_reviews", JSON.stringify(next));
-            } catch {
-              // ignore
-            }
-            return next;
-          });
+          setReviewsMap(map);
         }
       }).catch(() => {
         // Non-critical, ignore
@@ -516,6 +521,53 @@ export function Orders() {
     }
   };
 
+  // Verified disruption full refund handler (POST /api/sub-orders/{id}/disruption-refund)
+  const handleDisruptionRefund = async (subOrderId: string) => {
+    setRequestingDisruptionRefundId(subOrderId);
+    try {
+      await orderService.requestDisruptionRefund(subOrderId);
+      toast.success(
+        isEn
+          ? "Full refund request for verified disruption submitted."
+          : "Đã gửi yêu cầu hoàn tiền 100% do sự cố đã xác minh."
+      );
+      setRescheduleMap((prev) => {
+        const next = { ...prev };
+        delete next[subOrderId];
+        return next;
+      });
+      fetchOrders();
+    } catch (err: unknown) {
+      toast.error(
+        extractErrorMessage(
+          err,
+          isEn ? "Could not request disruption refund." : "Không thể gửi yêu cầu hoàn tiền sự cố."
+        )
+      );
+    } finally {
+      setRequestingDisruptionRefundId(null);
+    }
+  };
+
+  // Cancel unpaid held booking (PATCH /api/bookings/{id}/cancel)
+  const handleCancelUnpaidBooking = async (bookingId: string) => {
+    setCancellingBookingId(bookingId);
+    try {
+      await bookingService.cancelBooking(bookingId, "Khách hủy đơn chưa thanh toán");
+      toast.success(isEn ? "Booking hold cancelled." : "Đã hủy giữ chỗ đơn hàng.");
+      fetchOrders();
+    } catch (err: unknown) {
+      toast.error(
+        extractErrorMessage(
+          err,
+          isEn ? "Could not cancel booking hold." : "Không thể hủy giữ chỗ đơn hàng."
+        )
+      );
+    } finally {
+      setCancellingBookingId(null);
+    }
+  };
+
   // Check-in QR Generation handler
   const handleOpenQrModal = async (subOrder: SubOrderResponse) => {
     setSelectedSubOrder(subOrder);
@@ -576,7 +628,7 @@ export function Orders() {
       window.URL.revokeObjectURL(url);
     } catch (err: unknown) {
       console.error("[Orders] Lỗi khi tải vé/hóa đơn PDF:", err);
-      alert(isEn ? "Could not download receipt PDF. Please check order status." : "Không thể tải hóa đơn PDF. Vui lòng kiểm tra lại trạng thái đơn hàng.");
+      toast.error(isEn ? "Could not download receipt PDF. Please check order status." : "Không thể tải hóa đơn PDF. Vui lòng kiểm tra lại trạng thái đơn hàng.");
     } finally {
       setDownloadingPdfId(null);
     }
@@ -611,7 +663,10 @@ export function Orders() {
     try {
       setCancellationSubmitting(true);
       setCancellationError(null);
-      await orderService.requestRefund(cancellationOrder.id, "CUSTOMER_REQUEST");
+      await orderService.requestRefund(
+        cancellationOrder.id,
+        cancellationReason === "CANCEL" ? "CUSTOMER_CANCEL" : "CUSTOMER_REQUEST"
+      );
       setCancellationSuccess(
         isEn
           ? "Cancellation and refund request submitted successfully!"
@@ -668,12 +723,13 @@ export function Orders() {
     const images = reviewImagesInput
       .split("\n")
       .map((s) => s.trim())
-      .filter((s) => s.startsWith("http"));
+      .filter((s) => s.startsWith("http"))
+      .slice(0, 5);
 
     try {
       setIsSubmittingReview(true);
       let result: ReviewResponse;
-      if (existingReview?.id && !existingReview.id.startsWith("rev-")) {
+      if (existingReview?.id) {
         result = await reviewService.updateReviewBySubOrder(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
@@ -688,41 +744,13 @@ export function Orders() {
         });
         toast.success(isEn ? "Review submitted successfully!" : "Gửi đánh giá trải nghiệm thành công!");
       }
-      setReviewsMap((prev) => {
-        const next = { ...prev, [reviewingSubOrder.id]: result };
-        try {
-          localStorage.setItem("danasea_customer_reviews", JSON.stringify(next));
-        } catch {
-          // Storage can be unavailable; keep the review in component state.
-        }
-        return next;
-      });
+      setReviewsMap((prev) => ({ ...prev, [reviewingSubOrder.id]: result }));
       setReviewingSubOrder(null);
     } catch (err: unknown) {
-      console.warn("[Orders] Gửi review lên máy chủ thất bại, lưu trữ cục bộ:", err);
-      const fallbackReview: ReviewResponse = {
-        id: existingReview?.id || `rev-${Date.now()}`,
-        subOrderId: reviewingSubOrder.id,
-        customerId: user?.id || "cust-1",
-        customerName: user?.fullName || "Nguyễn Văn Khách",
-        serviceId: reviewingSubOrder.serviceId,
-        rating: ratingStars,
-        comment: reviewComment.trim(),
-        images: images.length > 0 ? images : undefined,
-        createdAt: existingReview?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setReviewsMap((prev) => {
-        const next = { ...prev, [reviewingSubOrder.id]: fallbackReview };
-        try {
-          localStorage.setItem("danasea_customer_reviews", JSON.stringify(next));
-        } catch {
-          // Storage can be unavailable; keep the review in component state.
-        }
-        return next;
-      });
-      toast.success(isEn ? "Experience review recorded!" : "Đã ghi nhận đánh giá trải nghiệm!");
-      setReviewingSubOrder(null);
+      const apiMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(
+        apiMsg || (isEn ? "Failed to submit review. Please try again." : "Không thể gửi đánh giá lên máy chủ. Vui lòng thử lại.")
+      );
     } finally {
       setIsSubmittingReview(false);
     }
@@ -731,7 +759,7 @@ export function Orders() {
   const sendingDispute = useRef(false);
   const [disputeClock, setDisputeClock] = useState(Date.now);
   useEffect(() => {
-    const timer = window.setInterval(() => setDisputeClock(Date.now()), 1000);
+    const timer = window.setInterval(() => setDisputeClock(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -1175,7 +1203,10 @@ export function Orders() {
                   return st === "CANCELLED" || st === "REFUNDED";
                 });
                 const masterStatus = allSubCancelled ? "CANCELLED" : (masterOrder.status || "").toUpperCase();
-                const canDownloadPdf = masterStatus === "PAID" || masterStatus === "COMPLETED";
+                const canDownloadPdf =
+                  masterStatus === "PAID" ||
+                  masterStatus === "COMPLETED" ||
+                  masterStatus === "PARTIALLY_COMPLETED";
                 const refunds = orderRefunds[masterOrder.id] || [];
                 const hasRefund = refunds.length > 0;
                 const latestRefund = hasRefund ? refunds[0] : null;
@@ -1314,6 +1345,31 @@ export function Orders() {
                             </button>
                           )}
 
+                          {subOrders.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const conv = await communicationService.createOrGetConversation(
+                                    masterOrder.id,
+                                    subOrders[0]?.vendorId
+                                  );
+                                  navigate(`/inbox?tab=messages&convId=${encodeURIComponent(conv.id)}`);
+                                } catch {
+                                  toast.error(
+                                    isEn
+                                      ? "Could not open chat with partner."
+                                      : "Không thể mở hội thoại với đối tác."
+                                  );
+                                }
+                              }}
+                              className="px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 text-slate-600" />
+                              <span>{isEn ? "Message Partner" : "Nhắn tin đối tác"}</span>
+                            </button>
+                          )}
+
                           {canCancelOrder && (
                             <button
                               onClick={() => handleOpenCancellationModal(masterOrder)}
@@ -1323,7 +1379,7 @@ export function Orders() {
                             </button>
                           )}
 
-                          {hasRefund && (latestRefund?.status === "COMPLETED" || latestRefund?.status === "PROCESSED") && (
+                          {hasRefund && (
                             <button
                               type="button"
                               onClick={() => setViewingRefundOrder({ order: masterOrder, refunds })}
@@ -1331,6 +1387,19 @@ export function Orders() {
                               title={isEn ? "View refund transaction receipt" : "Xem chi tiết biên nhận hoàn tiền"}
                             >
                               {isEn ? "Refund Details" : "Chi tiết hoàn tiền"}
+                            </button>
+                          )}
+
+                          {masterStatus === "PENDING_PAYMENT" && masterOrder.bookingId && !canCancelOrder && !isOrderPaymentExpired(masterOrder) && (
+                            <button
+                              type="button"
+                              disabled={cancellingBookingId === masterOrder.bookingId}
+                              onClick={() => handleCancelUnpaidBooking(masterOrder.bookingId!)}
+                              className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {cancellingBookingId === masterOrder.bookingId
+                                ? (isEn ? "Cancelling..." : "Đang hủy...")
+                                : (isEn ? "Cancel Hold" : "Hủy giữ chỗ")}
                             </button>
                           )}
 
@@ -1382,7 +1451,7 @@ export function Orders() {
                           const serviceName = (language === 'en' && serviceDetail?.nameEn)
                             ? serviceDetail.nameEn
                             : (serviceDetail?.name || subOrder.serviceName || `Dịch vụ #${formatDisplayCode(subOrder.serviceId, 'SRV')}`);
-                          const serviceImage = serviceDetail?.imageUrls?.[0] || subOrder.serviceThumbnail || "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80";
+                          const serviceImage = serviceDetail?.imageUrls?.[0] || subOrder.serviceThumbnail || FALLBACK_CARD_IMAGE;
                           const displaySlotTime = formatDeparture(subOrder, isEn);
                           const blocked = disputeMessage(subOrder, disputeClock);
                           const subOrderStatus = (subOrder.status || "").toUpperCase();
@@ -1405,7 +1474,7 @@ export function Orders() {
                                   alt={serviceName}
                                   className="w-full h-full object-cover"
                                   onError={(e) => {
-                                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80";
+                                    (e.target as HTMLImageElement).src = FALLBACK_CARD_IMAGE;
                                   }}
                                 />
                                 {displaySlotTime && (
@@ -1694,11 +1763,16 @@ export function Orders() {
                                         {summary.fullRefundAvailable && (
                                           <button
                                             type="button"
-                                            onClick={() => handleOpenCancellationModal(masterOrder)}
-                                            className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
+                                            disabled={requestingDisruptionRefundId === subOrder.id}
+                                            onClick={() => handleDisruptionRefund(subOrder.id)}
+                                            className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                                           >
                                             <XCircle className="w-4 h-4 text-rose-600" />
-                                            <span>Từ chối & Hoàn tiền</span>
+                                            <span>
+                                              {requestingDisruptionRefundId === subOrder.id
+                                                ? (isEn ? "Submitting..." : "Đang gửi...")
+                                                : (isEn ? "Request 100% Refund" : "Nhận hoàn tiền 100%")}
+                                            </span>
                                           </button>
                                         )}
                                         <button
@@ -1804,10 +1878,9 @@ export function Orders() {
                   )}
 
                   {!qrLoading && !qrError && qrData && (
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(
-                        qrData.qrToken
-                      )}`}
+                    <QrCodeImage
+                      value={qrData.qrToken}
+                      size={320}
                       alt="QR Check-in Toàn Đơn"
                       className="w-56 h-56 object-contain"
                     />
@@ -1994,10 +2067,9 @@ export function Orders() {
                   )}
 
                   {!qrLoading && !qrError && qrData && (
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(
-                        qrData.qrToken
-                      )}`}
+                    <QrCodeImage
+                      value={qrData.qrToken}
+                      size={320}
                       alt="QR Check-in"
                       className="w-56 h-56 object-contain"
                     />
@@ -2095,11 +2167,11 @@ export function Orders() {
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-scale-in">
             <div className="bg-white rounded-2xl p-6 sm:p-8 max-w-lg w-full shadow-2xl relative border border-slate-100 space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
-                <h3 className="text-lg font-bold text-slate-900">Yêu cầu hủy đơn &amp; Hoàn tiền</h3>
+                <h3 className="text-lg font-bold text-slate-900">{isEn ? "Cancellation & Refund Request" : "Yêu cầu hủy đơn & Hoàn tiền"}</h3>
                 <button
                   onClick={() => setCancellationOrder(null)}
                   className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Đóng"
+                  aria-label={isEn ? "Close" : "Đóng"}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2108,7 +2180,7 @@ export function Orders() {
               {cancellationLoading && (
                 <div className="py-8 flex flex-col items-center justify-center space-y-2">
                   <Loader2 className="w-8 h-8 text-cyan-600 animate-spin" />
-                  <p className="text-xs text-slate-500">Đang tra cứu chính sách hoàn tiền theo thời điểm...</p>
+                  <p className="text-xs text-slate-500">{isEn ? "Checking applicable refund policy..." : "Đang tra cứu chính sách hoàn tiền theo thời điểm..."}</p>
                 </div>
               )}
 
@@ -2145,13 +2217,13 @@ export function Orders() {
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-slate-500">Tỷ lệ hoàn tiền:</span>
+                      <span className="text-slate-500">{isEn ? "Refund rate:" : "Tỷ lệ hoàn tiền:"}</span>
                       <span className="font-extrabold text-blue-600 tabular-nums">
                         {cancellationPreview.refundPercentage}%
                       </span>
                     </div>
                     <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-sm">
-                      <span className="font-bold text-slate-900">Tiền hoàn dự kiến:</span>
+                      <span className="font-bold text-slate-900">{isEn ? "Estimated refund:" : "Tiền hoàn dự kiến:"}</span>
                       <span className="font-extrabold text-rose-600 tabular-nums">
                         {formatVnd(cancellationPreview.refundAmount)}
                       </span>
@@ -2163,14 +2235,16 @@ export function Orders() {
                     <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-start gap-2">
                       <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <span>
-                        Đơn hàng có giờ khởi hành trong vòng 24 giờ tới nên không đủ điều kiện hoàn tiền theo chính sách dịch vụ.
+                        {isEn
+                          ? "This booking departs within 24 hours and is not eligible for a refund under the service policy."
+                          : "Đơn hàng có giờ khởi hành trong vòng 24 giờ tới nên không đủ điều kiện hoàn tiền theo chính sách dịch vụ."}
                       </span>
                     </div>
                   )}
 
-                  {/* Reason selector */}
+                  {/* Reason selector (aligned strictly with BE-supported customer reasons) */}
                   <div>
-                    <label className="text-xs font-bold text-slate-800 block mb-2">Lý do hủy đơn</label>
+                    <label className="text-xs font-bold text-slate-800 block mb-2">{isEn ? "Cancellation reason" : "Lý do hủy đơn"}</label>
                     <div className="space-y-2">
                       <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
                         <input
@@ -2179,29 +2253,24 @@ export function Orders() {
                           checked={cancellationReason === "PERSONAL"}
                           onChange={() => setCancellationReason("PERSONAL")}
                         />
-                        <span>Thay đổi lịch trình / Lý do cá nhân</span>
+                        <span>{isEn ? "Schedule change / Refund request" : "Thay đổi lịch trình / Yêu cầu hoàn tiền"}</span>
                       </label>
 
                       <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
                         <input
                           type="radio"
                           name="refundReason"
-                          checked={cancellationReason === "WEATHER"}
-                          onChange={() => setCancellationReason("WEATHER")}
+                          checked={cancellationReason === "CANCEL"}
+                          onChange={() => setCancellationReason("CANCEL")}
                         />
-                        <span>Thời tiết biển xấu / Sự cố bất khả kháng</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
-                        <input
-                          type="radio"
-                          name="refundReason"
-                          checked={cancellationReason === "VENDOR"}
-                          onChange={() => setCancellationReason("VENDOR")}
-                        />
-                        <span>Nhà cung cấp yêu cầu dời/hủy ca</span>
+                        <span>{isEn ? "Cancel order (customer request)" : "Hủy đơn theo yêu cầu khách hàng"}</span>
                       </label>
                     </div>
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      {isEn
+                        ? "For weather disruptions or operator faults, please open a dispute from the activity card."
+                        : "Với trường hợp thời tiết xấu hoặc lỗi từ nhà cung cấp, vui lòng gửi khiếu nại trực tiếp tại mục trải nghiệm."}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -2210,7 +2279,7 @@ export function Orders() {
                       onClick={() => setCancellationOrder(null)}
                       className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-bold cursor-pointer"
                     >
-                      Hủy bỏ
+                      {isEn ? "Cancel" : "Hủy bỏ"}
                     </button>
                     <button
                       type="button"
@@ -2219,10 +2288,10 @@ export function Orders() {
                       className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {cancellationSubmitting
-                        ? "Đang xử lý..."
+                        ? (isEn ? "Processing..." : "Đang xử lý...")
                         : cancellationPreview.refundAmount <= 0
-                        ? "Không đủ điều kiện hoàn tiền"
-                        : "Xác nhận hủy & Hoàn tiền"}
+                        ? (isEn ? "Not eligible for refund" : "Không đủ điều kiện hoàn tiền")
+                        : (isEn ? "Confirm cancellation & refund" : "Xác nhận hủy & Hoàn tiền")}
                     </button>
                   </div>
                 </div>
@@ -2241,13 +2310,13 @@ export function Orders() {
             <div className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl relative space-y-4 border border-slate-100">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Đánh giá trải nghiệm</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Tiêu chuẩn an toàn &amp; Chất lượng dịch vụ</p>
+                  <h3 className="text-base font-bold text-slate-900">{isEn ? "Rate your experience" : "Đánh giá trải nghiệm"}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{isEn ? "Safety standards & service quality" : "Tiêu chuẩn an toàn & Chất lượng dịch vụ"}</p>
                 </div>
                 <button
                   onClick={() => setReviewingSubOrder(null)}
                   className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-                  aria-label="Đóng"
+                  aria-label={isEn ? "Close" : "Đóng"}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2324,7 +2393,7 @@ export function Orders() {
                   rows={2}
                   value={reviewImagesInput}
                   onChange={(e) => setReviewImagesInput(e.target.value)}
-                  placeholder="https://images.unsplash.com/..."
+                  placeholder="https://..."
                   className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none font-mono"
                 />
                 {reviewImagesInput.split('\n').filter((s) => s.trim().startsWith('http')).length > 0 && (
@@ -2382,11 +2451,11 @@ export function Orders() {
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-scale-in">
             <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl relative space-y-4 border border-slate-100">
               <div className="flex items-center justify-between border-b pb-3">
-                <h3 className="text-base font-bold text-slate-900">Gửi khiếu nại &amp; Hỗ trợ dịch vụ</h3>
+                <h3 className="text-base font-bold text-slate-900">{isEn ? "Submit dispute & service support" : "Gửi khiếu nại & Hỗ trợ dịch vụ"}</h3>
                 <button
                   onClick={() => setDisputingSubOrder(null)}
                   className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-                  aria-label="Đóng"
+                  aria-label={isEn ? "Close" : "Đóng"}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2553,7 +2622,7 @@ export function Orders() {
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500 font-medium">{isEn ? "Refund Gateway:" : "Cổng nhận hoàn:"}</span>
                         <span className="font-semibold text-slate-800">
-                          {ref.provider || "VNPAY"} {isEn ? "(to original card/account)" : "(về thẻ/tài khoản gốc)"}
+                          {ref.provider || (isEn ? "Not updated" : "Chưa cập nhật")} {isEn ? "(to original card/account)" : "(về thẻ/tài khoản gốc)"}
                         </span>
                       </div>
 

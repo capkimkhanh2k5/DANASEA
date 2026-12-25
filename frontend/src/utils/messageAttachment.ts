@@ -25,10 +25,17 @@ export function resolveAttachmentDetailUrl(attachment: {
   type: 'SERVICE' | 'ORDER';
   id?: string;
 }): string | undefined {
+  const rawId = (attachment.id || '').trim().replace(/^#/, '');
   if (attachment.type === 'ORDER') {
+    if (isValidUuid(rawId)) {
+      return `/profile/orders?orderId=${encodeURIComponent(rawId)}`;
+    }
+    const reconstructedOrder = resolveDisplayCodeToUuid(rawId);
+    if (isValidUuid(reconstructedOrder)) {
+      return `/profile/orders?orderId=${encodeURIComponent(reconstructedOrder)}`;
+    }
     return '/profile/orders';
   }
-  const rawId = (attachment.id || '').trim().replace(/^#/, '');
   if (!rawId) return undefined;
   if (isValidUuid(rawId)) {
     return `/tour/${rawId}`;

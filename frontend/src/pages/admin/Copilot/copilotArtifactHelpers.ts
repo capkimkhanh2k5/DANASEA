@@ -50,15 +50,17 @@ export function formatNumber(value: number | null | undefined): string {
 }
 
 /**
- * Format rates/percentages (supports both 0.155 and 15.5 input formats).
+ * Backend rates are already percentages.
  */
 export function formatPercent(rate: number | null | undefined): string {
-  if (rate === null || rate === undefined || !Number.isFinite(rate)) return '0%';
+  if (rate == null || !Number.isFinite(rate)) return '—';
   if (rate === 0) return '0%';
-  if (rate <= 1 && rate >= -1) {
-    return `${(rate * 100).toFixed(1)}%`;
-  }
-  return `${rate.toFixed(1)}%`;
+  return rate.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 4 }) + '%';
+}
+
+function readRate(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
 /**
@@ -197,8 +199,8 @@ export function extractVendorDiagnosticsData(data: unknown): VendorDiagnosticIte
       businessName: String(item.businessName || 'Đối tác chưa đặt tên'),
       gmv: Number(item.gmv ?? 0) || 0,
       totalBookings: Number(item.totalBookings ?? 0) || 0,
-      cancellationRate: Number(item.cancellationRate ?? 0) || 0,
-      slotOccupancyRate: Number(item.slotOccupancyRate ?? 0) || 0,
+      cancellationRate: readRate(item.cancellationRate),
+      slotOccupancyRate: readRate(item.slotOccupancyRate),
       ratingAvg: Number(item.ratingAvg ?? 0) || 0,
       ratingCount: Number(item.ratingCount ?? 0) || 0,
       severity: String(item.severity || 'HEALTHY').toUpperCase(),
@@ -334,9 +336,9 @@ export function extractOrderRiskAssessmentData(data: unknown): OrderRiskAssessme
     orderId: obj.orderId ? String(obj.orderId) : '—',
     caseId: obj.caseId ? String(obj.caseId) : null,
     status: obj.status ? String(obj.status) : 'NEEDS_REVIEW',
-    ruleVersion: obj.ruleVersion ? String(obj.ruleVersion) : 'velocity-demo-v1',
+    ruleVersion: obj.ruleVersion ? String(obj.ruleVersion) : '',
     riskSignals: Array.isArray(obj.riskSignals) ? obj.riskSignals.map(String) : [],
-    limitations: Array.isArray(obj.limitations) ? obj.limitations.map(String) : [],
+    limitations: [obj.limitations].flat().filter((v): v is string => typeof v === 'string' && !!v.trim()),
     fraudConfirmed: Boolean(obj.fraudConfirmed),
     newCaseCreated: Boolean(obj.newCaseCreated),
     observed: obj.observed && typeof obj.observed === 'object' ? (obj.observed as Record<string, unknown>) : null,

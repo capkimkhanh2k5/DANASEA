@@ -2,7 +2,7 @@ export const DEFAULT_SITE_ORIGIN = 'https://danasea.tailfc3563.ts.net';
 
 /**
  * Resolves the canonical public origin dynamically from environment config or browser location,
- * falling back to the production Tailscale HTTPS domain.
+ * falling back to the production Tailscale HTTPS domain when running on localhost.
  */
 export function getSiteOrigin(): string {
   const envOrigin = import.meta.env.VITE_PUBLIC_ORIGIN;

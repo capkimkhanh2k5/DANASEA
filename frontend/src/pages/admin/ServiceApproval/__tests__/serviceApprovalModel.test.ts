@@ -1,3 +1,4 @@
+import { canReviewService, serviceCoordinates, serviceRating } from '../serviceApprovalModel.ts';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -63,4 +64,19 @@ describe('serviceApprovalModel — DRAFT exclusion & filtering', () => {
     assert.equal(filterServices(sample, '', 'all', 'cat-tour').length, 2);
     assert.equal(filterServices(sample, '', 'PENDING_APPROVAL', 'all').length, 1);
   });
+});
+
+test('only pending review permits a service decision', () => {
+  assert.equal(canReviewService('PENDING_REVIEW'), true);
+  for (const status of ['PUBLISHED', 'REJECTED', 'PAUSED', 'DRAFT', 'PENDING_APPROVAL', undefined]) {
+    assert.equal(canReviewService(status), false);
+  }
+});
+
+test('no fabricated rating or coordinates', () => {
+  assert.equal(serviceRating(0, 0), 'Chưa có đánh giá');
+  assert.equal(serviceRating(0, 2), '0 / 5 (2 đánh giá)');
+  assert.equal(serviceRating(undefined, 2), '—');
+  assert.equal(serviceCoordinates(0, 0), '0° N, 0° E');
+  assert.equal(serviceCoordinates(undefined, 1), '—');
 });

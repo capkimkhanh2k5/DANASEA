@@ -127,13 +127,12 @@ export const GuestGalleryMarquee: React.FC = () => {
             const reviews = result.value.data?.data?.content || result.value.data?.content || [];
             if (!Array.isArray(reviews)) return;
             for (const r of reviews) {
-              const rating = r.rating || 5;
-              // Bắt buộc chỉ nhận đánh giá chất lượng cao 4 sao hoặc 5 sao
-              if (r.isVisible !== false && r.comment && r.comment.trim() && rating >= 4) {
+              const rating = Number(r.rating) || 0;
+              if (r.isVisible !== false && r.comment && r.comment.trim() && rating > 0) {
                 cards.push({
                   customerAvatar: r.customerAvatar?.trim() || undefined,
-                  guestName: r.customerName || (language === 'en' ? 'Verified Guest' : 'Du khách DANASEA'),
-                  guestLocation: language === 'en' ? 'Verified Experience' : 'Đã trải nghiệm',
+                  guestName: r.customerName || 'Du khách DANASEA',
+                  guestLocation: 'Đã trải nghiệm',
                   activity: s.name,
                   activityEn: s.nameEn || s.name,
                   quote: r.comment,
@@ -189,7 +188,7 @@ export const GuestGalleryMarquee: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [language, shouldFetch]);
+  }, [shouldFetch]);
 
   if (!shouldFetch || (isLoading && row1.length === 0) || (row1.length === 0 && row2.length === 0)) {
     return <div ref={containerRef} className="min-h-px" aria-hidden="true" />;
@@ -225,13 +224,6 @@ export const GuestGalleryMarquee: React.FC = () => {
         .danasea-track-right:hover {
           animation-play-state: paused;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .danasea-track-left,
-          .danasea-track-right {
-            animation: none;
-            transform: none;
-          }
-        }
       `}</style>
 
       {/* Row 1: Left */}
@@ -250,7 +242,7 @@ export const GuestGalleryMarquee: React.FC = () => {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-slate-900 truncate">{card.guestName}</p>
                   <p className="text-xs text-slate-500 truncate">
-                    {language === 'en' ? (card.activityEn || card.guestLocation) : (card.activity || card.guestLocation)}
+                    {language === 'en' ? (card.activityEn || 'Verified Experience') : (card.activity || card.guestLocation)}
                   </p>
                 </div>
                 <div className="flex items-center gap-0.5 text-amber-500 font-bold text-xs">
@@ -282,7 +274,7 @@ export const GuestGalleryMarquee: React.FC = () => {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-slate-900 truncate">{card.guestName}</p>
                   <p className="text-xs text-slate-500 truncate">
-                    {language === 'en' ? (card.activityEn || card.guestLocation) : (card.activity || card.guestLocation)}
+                    {language === 'en' ? (card.activityEn || 'Verified Experience') : (card.activity || card.guestLocation)}
                   </p>
                 </div>
                 <div className="flex items-center gap-0.5 text-amber-500 font-bold text-xs">

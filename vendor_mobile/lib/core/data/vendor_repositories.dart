@@ -26,7 +26,7 @@ class VendorAuthRepository implements IVendorAuthRepository {
           role: UserRole.vendor,
           avatarUrl:
               profile['avatarUrl']?.toString() ?? _db.currentUser.avatarUrl,
-          isEmailVerified: profile['isEmailVerified'] != false,
+          isEmailVerified: profile['isEmailVerified'] == true,
           isLocked: profile['isLocked'] == true,
           locale: profile['locale']?.toString() ?? 'vi',
           createdAt: profile['createdAt'] != null
@@ -104,7 +104,10 @@ class VendorAuthRepository implements IVendorAuthRepository {
 // =========================================================================
 class VendorProfileRepository implements IVendorProfileRepository {
   final VendorStore _db = VendorStore.instance;
-  final AuthSession _session = AuthSession.instance;
+  final AuthSession _session;
+
+  VendorProfileRepository({AuthSession? session})
+      : _session = session ?? AuthSession.instance;
 
   @override
   Future<VendorModel> getVendorProfile() async {
@@ -139,9 +142,11 @@ class VendorProfileRepository implements IVendorProfileRepository {
             : _db.currentVendor.createdAt,
       );
       _db.currentVendor = vendor;
+      _db.markRead('Hồ sơ', failed: false);
       _db.notifyStoreChanged();
       return vendor;
     } catch (_) {
+      _db.markRead('Hồ sơ', failed: true);
       return _db.currentVendor;
     }
   }
@@ -194,18 +199,20 @@ class VendorProfileRepository implements IVendorProfileRepository {
     required String bankAccountNumber,
     required String bankAccountHolder,
   }) async {
-    try {
-      await _session.request(
-        '/api/vendor/profile',
-        method: 'PATCH',
-        data: {
-          'bankName': bankName,
-          'bankAccountNumber': bankAccountNumber,
-          'bankAccountHolder': bankAccountHolder,
-        },
-      );
-    } catch (_) {
-      rethrow;
+    final data = {
+      'bankName': bankName,
+      'bankAccountNumber': bankAccountNumber,
+      'bankAccountHolder': bankAccountHolder,
+    };
+    final saved = await _session.request(
+      '/api/vendor/profile',
+      method: 'PATCH',
+      data: data,
+    );
+    if (saved['id'] == null ||
+        (_db.currentVendor.id.isNotEmpty && saved['id'] != _db.currentVendor.id) ||
+        data.keys.any((key) => saved[key] != data[key])) {
+      throw AuthFailure('Chưa xác nhận thay đổi tài khoản ngân hàng.');
     }
 
     _db.currentVendor = _db.currentVendor.copyWith(
@@ -221,6 +228,26 @@ class VendorProfileRepository implements IVendorProfileRepository {
 // =========================================================================
 // 3. DOCUMENT REPOSITORY
 // =========================================================================
+DocumentReviewStatus _documentStatus(Map<String, dynamic> data) {
+  return switch (data['status']?.toString().toUpperCase()) {
+    'APPROVED' => DocumentReviewStatus.approved,
+    'PENDING' => DocumentReviewStatus.pending,
+    'REJECTED' => DocumentReviewStatus.rejected,
+    _ => throw AuthFailure('Trạng thái tài liệu không hợp lệ.'),
+  };
+}
+
+DateTime? _documentDate(Map<String, dynamic> data) =>
+    DateTime.tryParse((data['uploadedAt'] ?? data['createdAt'])?.toString() ?? '')?.toLocal();
+
+String _documentUrl(Map<String, dynamic> data) {
+  final url = (data['fileUrl'] ?? data['documentUrl'] ?? data['url'] ?? '').toString().trim();
+  if ((data['id']?.toString().trim() ?? '').isEmpty || url.isEmpty) {
+    throw AuthFailure('Thiếu thông tin tài liệu.');
+  }
+  return url;
+}
+
 class VendorDocumentRepository implements IVendorDocumentRepository {
   final VendorStore _db = VendorStore.instance;
   final AuthSession _session = AuthSession.instance;
@@ -229,49 +256,43 @@ class VendorDocumentRepository implements IVendorDocumentRepository {
   Future<List<VendorDocumentModel>> getVendorDocuments() async {
     try {
       final json = await _session.requestJson('/api/vendor/documents');
-      if (json is List) {
-        final docs = <VendorDocumentModel>[];
-        for (final item in json.whereType<Map<String, dynamic>>()) {
-          final docTypeStr = (item['documentType'] ?? item['docType'] ?? '')
-              .toString()
-              .toUpperCase();
-          final docType = docTypeStr.contains('SAFETY')
-              ? VendorDocType.safetyCert
-              : VendorDocType.businessLicense;
-          final statusStr = (item['status'] ?? '').toString().toUpperCase();
-          final status = statusStr == 'APPROVED'
-              ? DocumentReviewStatus.approved
-              : statusStr == 'REJECTED'
-              ? DocumentReviewStatus.rejected
-              : DocumentReviewStatus.pending;
+      if (json is! List) throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
+      final docs = <VendorDocumentModel>[];
+      for (final item in json.whereType<Map<String, dynamic>>()) {
+        final docTypeStr = (item['documentType'] ?? item['docType'] ?? '')
+            .toString()
+            .toUpperCase();
+        if (const {'WITHDRAWN', 'SUPERSEDED'}.contains(item['status'])) {
+          continue;
+        }
+        final docType = VendorDocType.values.where((type) => type.dbValue == docTypeStr).firstOrNull;
+        if (docType == null) continue;
+        final status = _documentStatus(item);
 
-          docs.add(
-            VendorDocumentModel(
-              id: item['id']?.toString() ?? '',
-              vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
-              docType: docType,
-              fileUrl:
-                  item['fileUrl']?.toString() ??
-                  item['documentUrl']?.toString() ??
-                  '',
-              status: status,
-              fileName: item['fileName']?.toString() ?? 'Tài liệu xác minh',
-              fileSize: item['fileSize']?.toString() ?? 'Chưa có thông tin',
-              uploadedAt: item['uploadedAt'] != null
-                  ? DateTime.tryParse(item['uploadedAt'].toString()) ??
-                        DateTime.now()
-                  : DateTime.now(),
-            ),
-          );
-        }
-        if (docs.isNotEmpty) {
-          _db.vendorDocuments.clear();
-          _db.vendorDocuments.addAll(docs);
-          _db.notifyStoreChanged();
-          return docs;
-        }
+        docs.add(
+          VendorDocumentModel(
+            id: item['id']?.toString() ?? '',
+            vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
+            docType: docType,
+            fileUrl:
+                item['fileUrl']?.toString() ??
+                item['documentUrl']?.toString() ??
+                '',
+            status: status,
+            fileName: item['fileName']?.toString() ?? 'Tài liệu xác minh',
+            fileSize: item['fileSize']?.toString() ?? 'Chưa có thông tin',
+            uploadedAt: _documentDate(item),
+          ),
+        );
       }
-    } catch (_) {}
+      _db.vendorDocuments.clear();
+      _db.vendorDocuments.addAll(docs);
+      _db.markRead('Giấy tờ', failed: false);
+      _db.notifyStoreChanged();
+      return docs;
+    } catch (_) {
+      _db.markRead('Giấy tờ', failed: true);
+    }
     return List.unmodifiable(_db.vendorDocuments);
   }
 
@@ -288,26 +309,16 @@ class VendorDocumentRepository implements IVendorDocumentRepository {
       filePath: targetPath,
       fields: {'doc_type': docType.dbValue},
     );
-    final statusStr = (res['status'] ?? 'PENDING').toString().toUpperCase();
-    final status = statusStr == 'APPROVED'
-        ? DocumentReviewStatus.approved
-        : statusStr == 'REJECTED'
-        ? DocumentReviewStatus.rejected
-        : DocumentReviewStatus.pending;
+    final status = _documentStatus(res);
     final uploaded = VendorDocumentModel(
-      id:
-          res['id']?.toString() ??
-          'vdoc-${DateTime.now().millisecondsSinceEpoch}',
+      id: res['id'].toString(),
       vendorId: res['vendorId']?.toString() ?? _db.currentVendor.id,
       docType: docType,
-      fileUrl:
-          res['fileUrl']?.toString() ?? res['documentUrl']?.toString() ?? '',
+      fileUrl: _documentUrl(res),
       status: status,
       fileName: res['fileName']?.toString() ?? fileName,
       fileSize: fileSize,
-      uploadedAt: res['uploadedAt'] != null
-          ? DateTime.tryParse(res['uploadedAt'].toString()) ?? DateTime.now()
-          : DateTime.now(),
+      uploadedAt: _documentDate(res),
     );
     _db.vendorDocuments.removeWhere((d) => d.docType == docType);
     _db.vendorDocuments.add(uploaded);
@@ -321,7 +332,10 @@ class VendorDocumentRepository implements IVendorDocumentRepository {
 // =========================================================================
 class VendorServiceRepository implements IVendorServiceRepository {
   final VendorStore _db = VendorStore.instance;
-  final AuthSession _session = AuthSession.instance;
+  final AuthSession _session;
+
+  VendorServiceRepository({AuthSession? session})
+      : _session = session ?? AuthSession.instance;
 
   static ServiceModel parseService(Map<String, dynamic> json) {
     ServiceStatus status = ServiceStatus.draft;
@@ -386,30 +400,30 @@ class VendorServiceRepository implements IVendorServiceRepository {
 
   @override
   Future<List<CategoryModel>> getCategories() async {
-    try {
-      final json = await _session.requestJson('/api/catalog/categories');
-      if (json is List) {
-        final items = json
-            .whereType<Map<String, dynamic>>()
-            .map((item) {
-              return CategoryModel(
-                id: item['id']?.toString() ?? '',
-                name: item['name']?.toString() ?? '',
-                nameEn: item['nameEn']?.toString() ?? '',
-                slug: item['slug']?.toString() ?? '',
-                iconUrl: item['iconUrl']?.toString() ?? 'sailing',
-              );
-            })
-            .where((c) => c.id.isNotEmpty)
-            .toList();
-        if (items.isNotEmpty) {
-          _db.categories.clear();
-          _db.categories.addAll(items);
-          _db.notifyStoreChanged();
-          return items;
-        }
+    final json = await _session.requestJson('/api/categories');
+    if (json is! List) throw AuthFailure('Danh mục không hợp lệ.');
+    final items = <String, CategoryModel>{};
+    void visit(List nodes) {
+      for (final node in nodes.cast<Map<String, dynamic>>()) {
+        if (node['isActive'] == false) continue;
+        final id = node['id'] as String;
+        items[id] = CategoryModel(
+          id: id,
+          name: node['name'] as String,
+          nameEn: node['nameEn'] as String? ?? '',
+          slug: node['slug'] as String? ?? '',
+          parentId: node['parentId'] as String?,
+          iconUrl: node['iconUrl'] as String?,
+        );
+        visit(node['children'] as List? ?? const []);
       }
-    } catch (_) {}
+    }
+
+    visit(json);
+    _db.categories
+      ..clear()
+      ..addAll(items.values);
+    _db.notifyStoreChanged();
     return List.unmodifiable(_db.categories);
   }
 
@@ -417,17 +431,19 @@ class VendorServiceRepository implements IVendorServiceRepository {
   Future<List<ServiceModel>> getServices() async {
     try {
       final json = await _session.requestJson('/api/vendor/services');
-      if (json is List) {
-        final items = json
-            .whereType<Map<String, dynamic>>()
-            .map(parseService)
-            .toList();
-        _db.services.clear();
-        _db.services.addAll(items);
-        _db.notifyStoreChanged();
-        return items;
-      }
-    } catch (_) {}
+      if (json is! List) throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
+      final items = json
+          .whereType<Map<String, dynamic>>()
+          .map(parseService)
+          .toList();
+      _db.services.clear();
+      _db.services.addAll(items);
+      _db.markRead('Dịch vụ', failed: false);
+      _db.notifyStoreChanged();
+      return items;
+    } catch (_) {
+      _db.markRead('Dịch vụ', failed: true);
+    }
     return List.unmodifiable(_db.services);
   }
 
@@ -444,12 +460,9 @@ class VendorServiceRepository implements IVendorServiceRepository {
       }
       _db.notifyStoreChanged();
       return s;
-    } catch (_) {
-      try {
-        return _db.services.firstWhere((s) => s.id == id);
-      } catch (_) {
-        return null;
-      }
+    } on AuthFailure catch (error) {
+      if (error.status == 404) return null;
+      rethrow;
     }
   }
 
@@ -483,6 +496,9 @@ class VendorServiceRepository implements IVendorServiceRepository {
         },
       );
       final created = parseService(res);
+      if (created.id.isEmpty || created.categoryId != service.categoryId) {
+        throw AuthFailure('Máy chủ chưa xác nhận dịch vụ và danh mục đã chọn.');
+      }
       _db.services.add(created);
       _db.notifyStoreChanged();
       return created;
@@ -521,6 +537,10 @@ class VendorServiceRepository implements IVendorServiceRepository {
         },
       );
       final updated = parseService(res);
+      if (updated.id != service.id || updated.id.isEmpty ||
+          (service.categoryId.isNotEmpty && updated.categoryId != service.categoryId)) {
+        throw AuthFailure('Máy chủ chưa xác nhận cập nhật dịch vụ và danh mục.');
+      }
       final index = _db.services.indexWhere((s) => s.id == service.id);
       if (index != -1) _db.services[index] = updated;
       _db.notifyStoreChanged();
@@ -535,35 +555,22 @@ class VendorServiceRepository implements IVendorServiceRepository {
     String serviceId,
     ServiceStatus status,
   ) async {
-    try {
-      if (status == ServiceStatus.pendingReview) {
-        await _session.request(
-          '/api/vendor/services/$serviceId/submit',
-          method: 'POST',
-        );
-      } else if (status == ServiceStatus.paused) {
-        await _session.request(
-          '/api/vendor/services/$serviceId/pause',
-          method: 'PATCH',
-        );
-      } else if (status == ServiceStatus.published) {
-        await _session.request(
-          '/api/vendor/services/$serviceId/resume',
-          method: 'PATCH',
-        );
-      }
-    } catch (_) {
-      rethrow;
+    final (action, method) = switch (status) {
+      ServiceStatus.pendingReview => ('submit', 'POST'),
+      ServiceStatus.paused => ('pause', 'PATCH'),
+      ServiceStatus.published => ('resume', 'PATCH'),
+      _ => throw AuthFailure('Không thể chuyển sang trạng thái này.'),
+    };
+    final json = await _session.request(
+      '/api/vendor/services/$serviceId/$action',
+      method: method,
+    );
+    final updated = parseService(json);
+    if (updated.id != serviceId || updated.status != status) {
+      throw AuthFailure('Máy chủ chưa xác nhận trạng thái dịch vụ.');
     }
-
-    final index = _db.services.indexWhere((s) => s.id == serviceId);
-    if (index != -1) {
-      final updated = _db.services[index].copyWith(status: status);
-      _db.services[index] = updated;
-      _db.notifyStoreChanged();
-      return updated;
-    }
-    throw Exception('Dịch vụ không tồn tại.');
+    _db.saveService(updated);
+    return updated;
   }
 
   @override
@@ -616,43 +623,29 @@ class VendorServiceRepository implements IVendorServiceRepository {
   Future<List<ServiceSafetyDocumentModel>> getServiceSafetyDocuments(
     String serviceId,
   ) async {
-    try {
-      final json = await _session.requestJson(
-        '/api/vendor/services/$serviceId/safety-documents',
+    final json = await _session.requestJson(
+      '/api/vendor/services/$serviceId/safety-documents',
+    );
+    if (json is! List) throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
+    final docs = <ServiceSafetyDocumentModel>[];
+    for (final item in json.cast<Map<String, dynamic>>()) {
+      final status = _documentStatus(item);
+      final url = (item['fileUrl'] ?? item['url'] ?? '').toString();
+      docs.add(
+        ServiceSafetyDocumentModel(
+          id: item['id']?.toString() ?? '',
+          serviceId: serviceId,
+          fileUrl: url,
+          status: status,
+          fileName: item['fileName']?.toString() ?? url.split('/').last,
+          uploadedAt: _documentDate(item),
+        ),
       );
-      if (json is List) {
-        final docs = <ServiceSafetyDocumentModel>[];
-        for (final item in json.whereType<Map<String, dynamic>>()) {
-          final stStr = (item['status'] ?? 'PENDING').toString().toUpperCase();
-          final status = stStr == 'APPROVED'
-              ? DocumentReviewStatus.approved
-              : stStr == 'REJECTED'
-              ? DocumentReviewStatus.rejected
-              : DocumentReviewStatus.pending;
-          final url = (item['fileUrl'] ?? item['url'] ?? '').toString();
-          docs.add(
-            ServiceSafetyDocumentModel(
-              id: item['id']?.toString() ?? '',
-              serviceId: serviceId,
-              fileUrl: url,
-              status: status,
-              fileName: item['fileName']?.toString() ?? url.split('/').last,
-              uploadedAt: item['uploadedAt'] != null
-                  ? DateTime.tryParse(item['uploadedAt'].toString()) ??
-                        DateTime.now()
-                  : DateTime.now(),
-            ),
-          );
-        }
-        _db.serviceSafetyDocs.removeWhere((d) => d.serviceId == serviceId);
-        _db.serviceSafetyDocs.addAll(docs);
-        _db.notifyStoreChanged();
-        return docs;
-      }
-    } catch (_) {}
-    return _db.serviceSafetyDocs
-        .where((d) => d.serviceId == serviceId)
-        .toList();
+    }
+    _db.serviceSafetyDocs.removeWhere((d) => d.serviceId == serviceId);
+    _db.serviceSafetyDocs.addAll(docs);
+    _db.notifyStoreChanged();
+    return docs;
   }
 
   @override
@@ -666,24 +659,15 @@ class VendorServiceRepository implements IVendorServiceRepository {
       '/api/vendor/services/$serviceId/safety-documents',
       filePath: targetPath,
     );
-    final stStr = (res['status'] ?? 'PENDING').toString().toUpperCase();
-    final status = stStr == 'APPROVED'
-        ? DocumentReviewStatus.approved
-        : stStr == 'REJECTED'
-        ? DocumentReviewStatus.rejected
-        : DocumentReviewStatus.pending;
-    final url = (res['fileUrl'] ?? res['url'] ?? fileName).toString();
+    final status = _documentStatus(res);
+    final url = _documentUrl(res);
     final doc = ServiceSafetyDocumentModel(
-      id:
-          res['id']?.toString() ??
-          'sdoc-${DateTime.now().millisecondsSinceEpoch}',
+      id: res['id'].toString(),
       serviceId: serviceId,
       fileUrl: url,
       status: status,
       fileName: res['fileName']?.toString() ?? fileName,
-      uploadedAt: res['uploadedAt'] != null
-          ? DateTime.tryParse(res['uploadedAt'].toString()) ?? DateTime.now()
-          : DateTime.now(),
+      uploadedAt: _documentDate(res),
     );
     _db.serviceSafetyDocs.add(doc);
     _db.notifyStoreChanged();
@@ -858,28 +842,23 @@ class VendorSlotRepository implements IVendorSlotRepository {
     String serviceId,
     DateTime date,
   ) async {
-    try {
-      final json = await _session.requestJson(
-        '/api/vendor/services/$serviceId/slots',
-      );
-      if (json is List) {
-        final parsed = json
-            .whereType<Map<String, dynamic>>()
-            .map(parseSlot)
-            .toList();
-        _db.slots.removeWhere((s) => s.serviceId == serviceId);
-        _db.slots.addAll(parsed);
-        _db.notifyStoreChanged();
-        return parsed;
-      }
-    } catch (_) {}
-
-    return _db.slots.where((s) {
-      return s.serviceId == serviceId &&
-          s.date.year == date.year &&
-          s.date.month == date.month &&
-          s.date.day == date.day;
-    }).toList();
+    final json = await _session.requestJson(
+      '/api/vendor/services/$serviceId/slots',
+    );
+    if (json is! List) throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
+    final parsed = json
+        .cast<Map<String, dynamic>>()
+        .map((row) {
+          if (DateTime.tryParse(row['date']?.toString() ?? '') == null) {
+            throw AuthFailure('Ngày khởi hành không hợp lệ.');
+          }
+          return parseSlot(row);
+        })
+        .toList();
+    _db.slots.removeWhere((s) => s.serviceId == serviceId);
+    _db.slots.addAll(parsed);
+    _db.notifyStoreChanged();
+    return parsed;
   }
 
   @override
@@ -1002,33 +981,27 @@ class VendorSlotRepository implements IVendorSlotRepository {
     String slotId,
     int newCapacity,
   ) async {
-    try {
-      final slot = await getSlotById(slotId);
-      if (slot != null) {
-        await _session.request(
-          '/api/vendor/services/${slot.serviceId}/slots/$slotId',
-          method: 'PATCH',
-          data: {'capacity': newCapacity},
-        );
-      }
-    } catch (_) {
-      rethrow;
+    final slot = await getSlotById(slotId);
+    if (slot == null) throw AuthFailure('Khung giờ không tồn tại.');
+    if (newCapacity < slot.bookedCount) {
+      throw AuthFailure('Sức chứa không được nhỏ hơn số khách đã đặt (${slot.bookedCount}).');
     }
-
+    final json = await _session.request(
+      '/api/vendor/services/${slot.serviceId}/slots/$slotId',
+      method: 'PATCH',
+      data: {'capacity': newCapacity},
+    );
+    final saved = parseSlot(json);
+    if (saved.id != slotId || saved.serviceId != slot.serviceId ||
+        json['capacity'] != newCapacity) {
+      throw AuthFailure('Máy chủ chưa xác nhận sức chứa.');
+    }
     final index = _db.slots.indexWhere((s) => s.id == slotId);
-    if (index != -1) {
-      final current = _db.slots[index];
-      if (newCapacity < current.bookedCount) {
-        throw Exception(
-          'Sức chứa không được nhỏ hơn số khách đã đặt (${current.bookedCount}).',
-        );
-      }
-      final updated = current.copyWith(capacity: newCapacity);
-      _db.slots[index] = updated;
+    if (index >= 0) {
+      _db.slots[index] = saved;
       _db.notifyStoreChanged();
-      return updated;
     }
-    throw Exception('Khung giờ không tồn tại.');
+    return saved;
   }
 
   @override
@@ -1067,6 +1040,10 @@ class VendorSlotRepository implements IVendorSlotRepository {
       method: 'POST',
       data: {'reason': reason},
     );
+    if (res['slotId'] != slotId ||
+        DateTime.tryParse(res['cancelledAt']?.toString() ?? '') == null) {
+      throw AuthFailure('Máy chủ chưa xác nhận hủy ca.');
+    }
     final idx = _db.slots.indexWhere(
       (s) => s.id == slotId || s.slotId == slotId,
     );
@@ -1083,8 +1060,9 @@ class VendorSlotRepository implements IVendorSlotRepository {
       return await _session.request(
         '/api/vendor/services/$serviceId/operating-schedule',
       );
-    } catch (_) {
-      return null;
+    } on AuthFailure catch (error) {
+      if (error.status == 404) return null;
+      rethrow;
     }
   }
 
@@ -1104,18 +1082,12 @@ class VendorSlotRepository implements IVendorSlotRepository {
   Future<List<OperatingScheduleExceptionModel>> listScheduleExceptions(
     String serviceId,
   ) async {
-    try {
-      final json = await _session.requestJson(
-        '/api/vendor/services/$serviceId/operating-schedule/exceptions',
-      );
-      if (json is List) {
-        return json
-            .whereType<Map<String, dynamic>>()
-            .map(OperatingScheduleExceptionModel.fromJson)
-            .toList();
-      }
-    } catch (_) {}
-    return [];
+    final json = await _session.requestJson(
+      '/api/vendor/services/$serviceId/operating-schedule/exceptions',
+    );
+    if (json is! List) throw AuthFailure('Dữ liệu ngoại lệ không hợp lệ.');
+    return json.cast<Map<String, dynamic>>()
+        .map(OperatingScheduleExceptionModel.fromJson).toList();
   }
 
   @override
@@ -1273,27 +1245,13 @@ class VendorOrderRepository implements IVendorOrderRepository {
     int page = 0,
     int size = 20,
   }) async {
-    try {
-      final query =
-          '?page=$page&size=$size${status != null ? '&status=$status' : ''}';
-      final json = await _session.requestJson('/api/vendor/bookings$query');
-      List rawList = [];
-      if (json is Map && json['content'] is List) {
-        rawList = json['content'] as List;
-      } else if (json is List) {
-        rawList = json;
-      }
-      final parsed = rawList
-          .whereType<Map<String, dynamic>>()
-          .map(parseSubOrder)
-          .toList();
-      _db.subOrders.clear();
-      _db.subOrders.addAll(parsed);
-      _db.notifyStoreChanged();
-      return parsed;
-    } catch (_) {
-      return List.unmodifiable(_db.subOrders);
-    }
+    final query =
+        '?page=$page&size=$size${status != null ? '&status=$status' : ''}';
+    final json = await _session.requestJson('/api/vendor/bookings$query');
+    final rows = json is Map ? json['content'] : json;
+    if (rows is! List) throw AuthFailure('Danh sách đặt chỗ không hợp lệ.');
+    // A filtered booking page cannot replace the merged order list.
+    return rows.cast<Map<String, dynamic>>().map(parseSubOrder).toList();
   }
 
   Future<List<Map<String, dynamic>>> _vendorPages(String resource) async {
@@ -1302,7 +1260,7 @@ class VendorOrderRepository implements IVendorOrderRepository {
       final data = await _session.requestJson('/api/vendor/$resource?page=$page&size=100');
       final items = data is Map ? data['content'] : data;
       if (items is! List) throw AuthFailure('Dữ liệu đơn hàng không hợp lệ.');
-      rows.addAll(items.whereType<Map<String, dynamic>>());
+      rows.addAll(items.cast<Map<String, dynamic>>());
       if (items.isEmpty || data is! Map || page + 1 >= (data['totalPages'] ?? 1)) {
         return rows;
       }
@@ -1338,7 +1296,7 @@ class VendorOrderRepository implements IVendorOrderRepository {
             (rows) => rows, onError: (_) => null,
           ),
       ]);
-      if (pages.every((page) => page == null)) {
+      if (pages.any((page) => page == null)) {
         throw AuthFailure('Không tải được danh sách đơn hàng.');
       }
       final orders = pages.first ?? <Map<String, dynamic>>[];
@@ -1362,8 +1320,11 @@ class VendorOrderRepository implements IVendorOrderRepository {
       final parsed = mergeVendorOrders(orders, pages.last ?? const []);
       _db.subOrders.clear();
       _db.subOrders.addAll(parsed);
+      _db.markRead('Đơn hàng', failed: false);
       _db.notifyStoreChanged();
-    } catch (_) {}
+    } catch (_) {
+      _db.markRead('Đơn hàng', failed: true);
+    }
 
     if (filterStatus == null) {
       return List.unmodifiable(_db.subOrders);
@@ -1472,6 +1433,8 @@ class VendorReviewRepository implements IVendorReviewRepository {
         rawList = json['content'] as List;
       } else if (json is List) {
         rawList = json;
+      } else {
+        throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
       }
 
       if (json is List || (json is Map && json['content'] is List)) {
@@ -1482,9 +1445,12 @@ class VendorReviewRepository implements IVendorReviewRepository {
             .toList();
         _db.reviews.clear();
         _db.reviews.addAll(parsed);
+        _db.markRead('Đánh giá', failed: false);
         _db.notifyStoreChanged();
       }
-    } catch (_) {}
+    } catch (_) {
+      _db.markRead('Đánh giá', failed: true);
+    }
 
     if (filter == 'pending') {
       return _db.reviews.where((r) => r.vendorReply == null).toList();
@@ -1529,7 +1495,10 @@ class VendorReviewRepository implements IVendorReviewRepository {
 // =========================================================================
 class VendorVoucherRepository implements IVendorVoucherRepository {
   final VendorStore _db = VendorStore.instance;
-  final AuthSession _session = AuthSession.instance;
+  final AuthSession _session;
+
+  VendorVoucherRepository({AuthSession? session})
+      : _session = session ?? AuthSession.instance;
 
   static DiscountCodeModel parseVoucher(Map<String, dynamic> json) {
     final discountType =
@@ -1556,29 +1525,40 @@ class VendorVoucherRepository implements IVendorVoucherRepository {
 
   @override
   Future<List<DiscountCodeModel>> getVouchers() async {
+    final revision = ++_db.voucherRevision;
+    final items = <String, DiscountCodeModel>{};
     try {
-      final json = await _session.requestJson(
-        '/api/vendor/discount-codes?size=30',
-      );
-      List rawList = [];
-      if (json is Map && json['content'] is List) {
-        rawList = json['content'] as List;
-      } else if (json is List) {
-        rawList = json;
+      for (var page = 0; ; page++) {
+        final response = await _session.requestJson(
+          '/api/vendor/discount-codes?page=$page&size=30',
+        );
+        if (response is! Map || response['content'] is! List ||
+            response['number'] != page || response['totalPages'] is! int) {
+          throw AuthFailure('Trang mã giảm giá không hợp lệ.');
+        }
+        final rows = response['content'] as List;
+        for (final row in rows.cast<Map<String, dynamic>>()) {
+          final voucher = parseVoucher(row);
+          if (voucher.id.isEmpty || voucher.code.isEmpty || row['usedCount'] is! int ||
+              row['isActive'] is! bool) {
+            throw AuthFailure('Thiếu thông tin sử dụng mã giảm giá.');
+          }
+          items[voucher.id] = voucher;
+        }
+        if (revision != _db.voucherRevision) return List.unmodifiable(_db.vouchers);
+        if (page + 1 >= (response['totalPages'] as int)) break;
+        if (rows.isEmpty) throw AuthFailure('Thiếu trang mã giảm giá.');
       }
-
-      if (json is List || (json is Map && json['content'] is List)) {
-        final parsed = rawList
-            .whereType<Map<String, dynamic>>()
-            .map(parseVoucher)
-            .toList();
-        _db.vouchers.clear();
-        _db.vouchers.addAll(parsed);
-        _db.notifyStoreChanged();
-      }
-    } catch (_) {}
-
-    return List.unmodifiable(_db.vouchers);
+      _db.vouchers
+        ..clear()
+        ..addAll(items.values);
+      _db.markRead('Mã giảm giá', failed: false);
+      _db.notifyStoreChanged();
+      return List.unmodifiable(_db.vouchers);
+    } catch (_) {
+      if (revision == _db.voucherRevision) _db.markRead('Mã giảm giá', failed: true);
+      rethrow;
+    }
   }
 
   @override
@@ -1597,6 +1577,7 @@ class VendorVoucherRepository implements IVendorVoucherRepository {
         },
       );
       final created = parseVoucher(res);
+      _db.voucherRevision++;
       _db.vouchers.insert(0, created);
       _db.notifyStoreChanged();
       return created;
@@ -1619,6 +1600,7 @@ class VendorVoucherRepository implements IVendorVoucherRepository {
         },
       );
       final updated = parseVoucher(res);
+      _db.voucherRevision++;
       final index = _db.vouchers.indexWhere((v) => v.id == voucher.id);
       if (index != -1) _db.vouchers[index] = updated;
       _db.notifyStoreChanged();
@@ -1633,31 +1615,22 @@ class VendorVoucherRepository implements IVendorVoucherRepository {
     String voucherId,
     bool isActive,
   ) async {
-    try {
-      await _session.request(
-        '/api/vendor/discount-codes/$voucherId',
-        method: 'PATCH',
-        data: {'isActive': isActive},
-      );
-    } catch (_) {
-      rethrow;
+    final saved = await _session.request(
+      '/api/vendor/discount-codes/$voucherId',
+      method: 'PATCH',
+      data: {'isActive': isActive},
+    );
+    if (saved['id'] != voucherId || saved['isActive'] != isActive) {
+      throw AuthFailure('Chưa xác nhận trạng thái mã giảm giá.');
     }
-
+    final updated = parseVoucher(saved);
+    _db.voucherRevision++;
     final index = _db.vouchers.indexWhere((v) => v.id == voucherId);
-    if (index != -1) {
-      final updated = _db.vouchers[index].copyWith(isActive: isActive);
+    if (index >= 0) {
       _db.vouchers[index] = updated;
       _db.notifyStoreChanged();
-      return updated;
     }
-    throw Exception('Mã không tồn tại.');
-  }
-
-  @override
-  Future<List<DiscountRedemptionModel>> getRedemptionsForVoucher(
-    String voucherId,
-  ) async {
-    return _db.redemptions.where((r) => r.discountCodeId == voucherId).toList();
+    return updated;
   }
 }
 
@@ -1799,6 +1772,8 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
         rawList = json['content'] as List;
       } else if (json is List) {
         rawList = json;
+      } else {
+        throw AuthFailure('Dữ liệu đối soát không hợp lệ.');
       }
 
       final parsed = rawList
@@ -1807,8 +1782,11 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
           .toList();
       _db.settlements.clear();
       _db.settlements.addAll(parsed);
+      _db.markRead('Đối soát', failed: false);
       _db.notifyStoreChanged();
-    } catch (_) {}
+    } catch (_) {
+      _db.markRead('Đối soát', failed: true);
+    }
 
     if (status == null) {
       return List.unmodifiable(_db.settlements);
@@ -1821,12 +1799,9 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
     try {
       final json = await _session.request('/api/vendor/settlements/$id');
       return parseSettlement(json);
-    } catch (_) {
-      try {
-        return _db.settlements.firstWhere((s) => s.id == id);
-      } catch (_) {
-        return null;
-      }
+    } on AuthFailure catch (error) {
+      if (error.status == 404) return null;
+      rethrow;
     }
   }
 
@@ -1868,6 +1843,8 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
         rawList = json['content'] as List;
       } else if (json is List) {
         rawList = json;
+      } else {
+        throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
       }
 
       final parsed = rawList
@@ -1876,23 +1853,22 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
           .toList();
       _db.payoutRequests.clear();
       _db.payoutRequests.addAll(parsed);
+      _db.markRead('Yêu cầu chi', failed: false);
       _db.notifyStoreChanged();
       return parsed;
-    } catch (_) {}
+    } catch (_) {
+      _db.markRead('Yêu cầu chi', failed: true);
+    }
     return List.unmodifiable(_db.payoutRequests);
   }
 
   @override
   Future<List<Map<String, dynamic>>> getEligibleSettlements() async {
-    try {
-      final json = await _session.requestJson(
-        '/api/vendor/payout-requests/eligible-settlements',
-      );
-      if (json is List) {
-        return json.whereType<Map<String, dynamic>>().toList();
-      }
-    } catch (_) {}
-    return [];
+    final json = await _session.requestJson(
+      '/api/vendor/payout-requests/eligible-settlements',
+    );
+    if (json is! List) throw AuthFailure('Dữ liệu đối soát không hợp lệ.');
+    return json.cast<Map<String, dynamic>>().toList();
   }
 }
 
@@ -1959,6 +1935,8 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
         rawList = json['content'] as List;
       } else if (json is List) {
         rawList = json;
+      } else {
+        throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
       }
 
       if (json is List || (json is Map && json['content'] is List)) {
@@ -1968,9 +1946,12 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
             .toList();
         _db.disputes.clear();
         _db.disputes.addAll(parsed);
+        _db.markRead('Khiếu nại', failed: false);
         _db.notifyStoreChanged();
       }
-    } catch (_) {}
+    } catch (_) {
+      _db.markRead('Khiếu nại', failed: true);
+    }
 
     if (status == null) {
       return List.unmodifiable(_db.disputes);
@@ -1983,12 +1964,9 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
     try {
       final json = await _session.request('/api/vendor/disputes/$id');
       return parseDispute(json);
-    } catch (_) {
-      try {
-        return _db.disputes.firstWhere((d) => d.id == id);
-      } catch (_) {
-        return null;
-      }
+    } on AuthFailure catch (error) {
+      if (error.status == 404) return null;
+      rethrow;
     }
   }
 
@@ -2032,20 +2010,39 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
 // 11. REFUND REPOSITORY
 // =========================================================================
 class VendorRefundRepository implements IVendorRefundRepository {
-  final VendorStore _db = VendorStore.instance;
+  static const historyLimit = 100;
+  final AuthSession _session;
+
+  VendorRefundRepository({AuthSession? session})
+      : _session = session ?? AuthSession.instance;
 
   @override
   Future<List<RefundModel>> getRefunds() async {
-    return List.unmodifiable(_db.refunds);
+    final rows = await _session.requestJson('/api/vendor/ai/copilot/refunds?limit=$historyLimit');
+    if (rows is! List) throw AuthFailure('Dữ liệu hoàn tiền không hợp lệ.');
+    return rows.cast<Map<String, dynamic>>().map((row) {
+      final id = row['id'] as String;
+      final subOrderId = row['subOrderId'] as String;
+      if (id.isEmpty || subOrderId.isEmpty) {
+        throw AuthFailure('Thiếu mã hoàn tiền hoặc mã đơn.');
+      }
+      return RefundModel(
+        id: id,
+        subOrderId: subOrderId,
+        amount: (row['amount'] as num).toDouble(),
+        refundPercentage: (row['refundPercentage'] as num?)?.toDouble(),
+        reason: RefundReason.values.firstWhere((r) => r.dbValue == row['reason']),
+        status: RefundStatus.values.firstWhere((s) => s.dbValue == row['status']),
+        serviceName: row['serviceTitle'] as String?,
+        createdAt: DateTime.tryParse(row['createdAt']?.toString() ?? ''),
+        processedAt: DateTime.tryParse(row['processedAt']?.toString() ?? ''),
+      );
+    }).toList();
   }
 
   @override
   Future<RefundModel?> getRefundById(String id) async {
-    try {
-      return _db.refunds.firstWhere((r) => r.id == id);
-    } catch (_) {
-      return null;
-    }
+    return (await getRefunds()).where((r) => r.id == id).firstOrNull;
   }
 }
 
@@ -2079,48 +2076,50 @@ class VendorChatRepository implements IVendorChatRepository {
     try {
       final page = await _session.requestJson('/api/conversations');
       final json = page is Map ? page['content'] : page;
-      if (json is List) {
-        final list = <ConversationModel>[];
-        for (final item in json.whereType<Map<String, dynamic>>()) {
-          final last = item['lastMessage'];
-          final time = DateTime.tryParse(
-            ((last is Map ? last['createdAt'] : null) ?? item['updatedAt'] ?? item['createdAt'] ?? '').toString(),
-          );
-          if (time == null || (item['id'] ?? '').toString().isEmpty) continue;
-          final orders = _db.subOrders.where((o) => o.masterOrderId == item['masterOrderId']);
-          final linked = orders.length == 1 ? orders.single : null;
-          list.add(
-            ConversationModel(
-              id: item['id']?.toString() ?? '',
-              customerId: item['customerId']?.toString() ?? '',
-              customerCode: item['customerCode']?.toString(),
-              customerName:
-                  item['customerName']?.toString() ??
-                  item['partnerName']?.toString() ??
-                  linked?.customerName ?? 'Khách hàng',
-              customerAvatar:
-                  item['customerAvatar']?.toString() ??
-                  item['partnerAvatar']?.toString() ??
-                  '',
-              vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
-              masterOrderId: item['masterOrderId']?.toString(),
-              subOrderId: item['subOrderId']?.toString() ?? linked?.id,
-              serverSubOrderCode: item['subOrderCode']?.toString(),
-              serverMasterOrderCode:
-                  (item['masterOrderCode'] ?? item['orderCode'])?.toString(),
-              serviceNameValue: item['serviceName']?.toString(),
-              lastMessage: (last is Map ? last['content'] : last)?.toString() ?? '',
-              lastMessageTime: time.toLocal(),
-              unreadCount: (item['unreadCount'] as num?)?.toInt() ?? 0,
-            ),
-          );
-        }
-        _db.conversations.clear();
-        _db.conversations.addAll(list);
-        _db.notifyStoreChanged();
-        return list;
+      if (json is! List) throw AuthFailure('Dữ liệu danh sách không hợp lệ.');
+      final list = <ConversationModel>[];
+      for (final item in json.whereType<Map<String, dynamic>>()) {
+        final last = item['lastMessage'];
+        final time = DateTime.tryParse(
+          ((last is Map ? last['createdAt'] : null) ?? item['updatedAt'] ?? item['createdAt'] ?? '').toString(),
+        );
+        if (time == null || (item['id'] ?? '').toString().isEmpty) continue;
+        final orders = _db.subOrders.where((o) => o.masterOrderId == item['masterOrderId']);
+        final linked = orders.length == 1 ? orders.single : null;
+        list.add(
+          ConversationModel(
+            id: item['id']?.toString() ?? '',
+            customerId: item['customerId']?.toString() ?? '',
+            customerCode: item['customerCode']?.toString(),
+            customerName:
+                item['customerName']?.toString() ??
+                item['partnerName']?.toString() ??
+                linked?.customerName ?? 'Khách hàng',
+            customerAvatar:
+                item['customerAvatar']?.toString() ??
+                item['partnerAvatar']?.toString() ??
+                '',
+            vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
+            masterOrderId: item['masterOrderId']?.toString(),
+            subOrderId: item['subOrderId']?.toString() ?? linked?.id,
+            serverSubOrderCode: item['subOrderCode']?.toString(),
+            serverMasterOrderCode:
+                (item['masterOrderCode'] ?? item['orderCode'])?.toString(),
+            serviceNameValue: item['serviceName']?.toString(),
+            lastMessage: (last is Map ? last['content'] : last)?.toString() ?? '',
+            lastMessageTime: time.toLocal(),
+            unreadCount: (item['unreadCount'] as num?)?.toInt() ?? 0,
+          ),
+        );
       }
-    } catch (_) {}
+      _db.conversations.clear();
+      _db.conversations.addAll(list);
+      _db.markRead('Tin nhắn', failed: false);
+      _db.notifyStoreChanged();
+      return list;
+    } catch (_) {
+      _db.markRead('Tin nhắn', failed: true);
+    }
     return List.unmodifiable(_db.conversations);
   }
 
@@ -2212,6 +2211,9 @@ class VendorNotificationRepository implements IVendorNotificationRepository {
       items = json['content'];
     }
 
+    if (json is! List && (json is! Map || json['content'] is! List)) {
+      throw AuthFailure('Danh sách thông báo không hợp lệ.');
+    }
     final list = <NotificationModel>[];
     for (final item in items.whereType<Map<String, dynamic>>()) {
       list.add(
@@ -2251,7 +2253,10 @@ class VendorNotificationRepository implements IVendorNotificationRepository {
     if (wind is! num || waves is! num || json['stale'] == true) {
       throw const FormatException('Thiếu số liệu gió hoặc sóng hiện tại');
     }
-    final now = DateTime.tryParse(json['fetchedAt']?.toString() ?? '')?.toLocal() ?? DateTime.now();
+    final now = DateTime.tryParse(json['fetchedAt']?.toString() ?? '')?.toLocal();
+    if (now == null) {
+      throw const FormatException('Thiếu thời điểm quan trắc.');
+    }
     _db.weatherCache = WeatherCacheModel(
       id: json['id']?.toString() ?? 'wth-live',
       locationKey: json['locationKey']?.toString() ?? 'da-nang',
@@ -2488,7 +2493,8 @@ class VendorEquipmentRepository implements IVendorEquipmentRepository {
 // 16. AI REPOSITORY
 // =========================================================================
 class VendorAiRepository implements IVendorAiRepository {
-  final AuthSession _session = AuthSession.instance;
+  final AuthSession _session;
+  VendorAiRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
 
   @override
   Future<CopilotMessageModel> chatWithCopilot({
@@ -2557,15 +2563,13 @@ class VendorAiRepository implements IVendorAiRepository {
     final res = await _session.requestJson(
       '/api/vendor/ai/copilot/refunds?limit=$limit',
     );
-    if (res is! List) return const [];
-    return res
-        .whereType<Map>()
-        .map(
-          (m) => VendorCopilotRefundModel.fromJson(
-            Map<String, dynamic>.from(m),
-          ),
-        )
-        .toList();
+    if (res is! List) throw AuthFailure('Dữ liệu hoàn tiền không hợp lệ.');
+    return res.cast<Map<String, dynamic>>().map((row) {
+      if (row['amount'] is! num || (row['id'] ?? '').toString().isEmpty) {
+        throw AuthFailure('Thiếu mã hoặc số tiền hoàn.');
+      }
+      return VendorCopilotRefundModel.fromJson(row);
+    }).toList();
   }
 
   @override

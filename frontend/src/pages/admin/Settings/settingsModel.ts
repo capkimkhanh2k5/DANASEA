@@ -8,7 +8,7 @@ export interface DisplayCategoryRule {
   categoryId?: string | null;
   categoryName: string;
   categorySlug: string;
-  commissionRatePercent: number;
+  commissionRatePercent: number | null;
   isActive: boolean;
   isCustom: boolean;
   originalRule?: CommissionRuleDto;
@@ -235,6 +235,9 @@ export function validateCommissionRatePercent(value: string | number): string | 
   if (num < 0 || num > 100) {
     return 'Tỷ lệ hoa hồng phải từ 0% đến 100%.';
   }
+  if (!Number.isInteger(num)) {
+    return 'Tỷ lệ hoa hồng phải là số nguyên từ 0% đến 100%.';
+  }
   return null;
 }
 
@@ -258,7 +261,7 @@ export function validateDurationDays(value: string | number): string | null {
 
 export function formatPercentDisplay(val: number): string {
   if (isNaN(val)) return '0';
-  return Number.isInteger(val) ? val.toFixed(0) : val.toFixed(1);
+  return String(val);
 }
 
 // ============================================================================
@@ -272,3 +275,21 @@ export const SYSTEM_DEFAULTS = {
   safetyRebateRate: 2.0,
   safetyRebateEnabled: true,
 };
+
+export function safetyPatch(
+  rule: Pick<import('../../../types/adminSetting').CategorySafetyRuleResponse, 'maxWaveHeightM' | 'maxWindGustKmh' | 'cautionWaveHeightM'>,
+  wave?: string,
+  gust?: string,
+) {
+  const patch: { maxWaveHeightM?: number; maxWindGustKmh?: number } = {};
+  for (const [key, raw] of [['maxWaveHeightM', wave], ['maxWindGustKmh', gust]] as const) {
+    if (raw === undefined) continue;
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isFinite(value) || value < 0) return 'Nhập ngưỡng hợp lệ từ 0 trở lên.';
+    if (key === 'maxWaveHeightM' && rule.cautionWaveHeightM != null && value < rule.cautionWaveHeightM) {
+      return 'Chiều cao sóng tối đa không được thấp hơn ngưỡng cảnh báo.';
+    }
+    if (value !== rule[key]) patch[key] = value;
+  }
+  return Object.keys(patch).length ? patch : 'Ngưỡng an toàn chưa thay đổi.';
+}

@@ -25,7 +25,6 @@ export type BookingStatus =
   | 'HOLD'
   | 'PENDING_PAYMENT'
   | 'CONFIRMED'
-  | 'CHECKED_IN'
   | 'CANCELLED'
   | 'REJECTED';
 
@@ -54,8 +53,15 @@ export interface VendorSubOrderDto {
   waiverRequired?: boolean;
   waiverAccepted?: boolean;
   waiverAcceptedAt?: string | null;
+  checkedIn?: boolean;
   checkedInAt?: string | null;
+  rescheduledAt?: string | null;
+  originalSlotId?: string | null;
+  cancellationReason?: string | null;
+  optionId?: string | null;
+  customerId?: string | null;
   createdAt?: string | null;
+  updatedAt?: string | null;
   serviceTitle?: string;
   serviceName?: string;
   optionName?: string;
@@ -120,6 +126,20 @@ export interface GetVendorBookingsParams {
 // Request xác thực check-in mã QR
 export interface VerifyCheckinRequest {
   qrToken: string;
+  allowLateOverride?: boolean;
+  overrideReason?: string;
+  selectedSubOrderId?: string;
+}
+
+export interface EligibleSubOrderCandidate {
+  subOrderId: string;
+  serviceId?: string;
+  serviceName?: string;
+  quantity?: number;
+  status?: SubOrderStatus;
+  slotId?: string | null;
+  bookingDate?: string;
+  bookingTime?: string;
 }
 
 // Gợi ý điều phối ca sớm (FIFO Early Dispatch)
@@ -147,6 +167,7 @@ export interface VerifyCheckinResponse {
   lateReason?: string;
   earlyDispatchSuggestion?: EarlyDispatchSuggestion | null;
   availableEarlySlots?: EarlyDispatchSuggestion[];
+  eligibleCandidates?: EligibleSubOrderCandidate[];
 }
 
 // Request từ chối lượt đặt

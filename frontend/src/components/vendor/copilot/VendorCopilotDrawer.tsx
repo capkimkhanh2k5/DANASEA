@@ -2,14 +2,16 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   Sparkles, 
   X, 
-  Minus, 
   RotateCcw, 
   Clock, 
   Pin, 
   Trash2, 
   MoreVertical,
   Plus,
-  FileText
+  FileText,
+  AlertCircle,
+  Pencil,
+  Archive,
 } from 'lucide-react';
 import { useVendorCopilotStore } from '../../../store/useVendorCopilotStore';
 import { CopilotArtifactCard } from './CopilotArtifactCard';
@@ -34,13 +36,14 @@ export const VendorCopilotDrawer: React.FC = () => {
     messages,
     isLoading,
     isSessionsLoading,
-    attachedContext,
-    clearAttachedContext,
+    error,
     selectConversation,
     startNewConversation,
     sendMessage,
     deleteConversation,
     togglePinConversation,
+    renameConversation,
+    archiveConversation,
   } = useVendorCopilotStore();
 
   const [showSessions, setShowSessions] = useState(false);
@@ -110,14 +113,6 @@ export const VendorCopilotDrawer: React.FC = () => {
             className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={closeCopilot}
-            title="Thu nhỏ"
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <Minus className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -205,6 +200,31 @@ export const VendorCopilotDrawer: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
+                          const nextTitle = window.prompt('Nhập tên mới cho hội thoại:', c.title || '');
+                          if (nextTitle && nextTitle.trim()) {
+                            void renameConversation(c.id, nextTitle.trim());
+                          }
+                          setActiveMenuId(null);
+                        }}
+                        className="w-full px-2.5 py-1.5 text-left flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer text-[11px] font-normal"
+                      >
+                        <Pencil className="w-3 h-3 text-slate-400" />
+                        <span>Đổi tên</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void archiveConversation(c.id);
+                          setActiveMenuId(null);
+                        }}
+                        className="w-full px-2.5 py-1.5 text-left flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer text-[11px] font-normal"
+                      >
+                        <Archive className="w-3 h-3 text-slate-400" />
+                        <span>Lưu trữ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           deleteConversation(c.id);
                           setActiveMenuId(null);
                         }}
@@ -222,16 +242,11 @@ export const VendorCopilotDrawer: React.FC = () => {
         </div>
       )}
 
-      {/* Attached Context Strip */}
-      {attachedContext && (
-        <div className="px-3 py-1.5 bg-sky-50/80 border-b border-sky-100 flex items-center justify-between text-[11px] text-sky-900 shrink-0">
-          <span className="font-medium truncate">Đang ghim: <strong>{attachedContext.label}</strong></span>
-          <button
-            onClick={clearAttachedContext}
-            className="p-0.5 text-sky-600 hover:text-sky-900 rounded cursor-pointer"
-          >
-            <X className="w-3 h-3" />
-          </button>
+      {/* Error Banner */}
+      {error && (
+        <div role="alert" className="px-3.5 py-2 bg-rose-50 border-b border-rose-200 text-rose-700 text-[11px] flex items-center gap-2 shrink-0">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{error}</span>
         </div>
       )}
 
@@ -304,9 +319,9 @@ export const VendorCopilotDrawer: React.FC = () => {
 
         {isLoading && (
           <div className="flex items-start animate-in fade-in duration-100">
-            <div className="bg-white border border-slate-200/90 rounded-xl px-3 py-2 text-xs text-slate-500 shadow-xs flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
-              <span>Đang tổng hợp số liệu vận hành...</span>
+            <div className="bg-white border border-slate-200/90 rounded-xl px-3 py-2 text-xs text-slate-500 shadow-xs space-y-1.5 min-w-[180px]">
+              <div className="h-2.5 w-32 rounded bg-slate-200 animate-pulse" />
+              <div className="h-2.5 w-24 rounded bg-slate-100 animate-pulse" />
             </div>
           </div>
         )}

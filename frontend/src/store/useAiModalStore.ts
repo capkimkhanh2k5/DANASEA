@@ -45,6 +45,9 @@ interface AiModalState {
   syncAfterLogin: () => Promise<void>;
   resetForLogout: () => void;
   clearHistory: () => void;
+  selectConversation: (conversationId: string) => Promise<void>;
+  renameConversation: (conversationId: string, title: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<void>;
 }
 
 const INITIAL_AI_MESSAGE: AiChatMessage = {
@@ -100,8 +103,10 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
 
     if (guestConvId) {
       let hydratedMessages: AiChatMessage[] = [];
+      let claimSucceeded = false;
       try {
         await aiService.claimConversation(guestConvId);
+        claimSucceeded = true;
         const history = await aiService.getConversationHistory(guestConvId, 40);
         hydratedMessages = mapHistoryMessagesToChatMessages(history) as AiChatMessage[];
       } catch (err) {
@@ -114,7 +119,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       clearGuestAiThread();
       resetGuestChatCount();
       set({
-        conversationId: guestConvId,
+        conversationId: claimSucceeded ? guestConvId : undefined,
         conversationWasGuest: false,
         userClearedThread: false,
         messages: hydratedMessages.length > 0 ? hydratedMessages : fallbackMessages,
@@ -206,7 +211,7 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       ? 'Please sign in to continue chatting.'
       : 'Vui lòng đăng nhập để tiếp tục trò chuyện.';
 
-    if (isGuest && getGuestChatCount() >= GUEST_FREE_CHAT_LIMIT && !activeConversationId) {
+    if (isGuest && getGuestChatCount() >= GUEST_FREE_CHAT_LIMIT) {
       const limitNotice: AiChatMessage = {
         id: `ai-err-${Date.now()}`,
         role: 'ai',
@@ -235,7 +240,9 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
 
     try {
       const effectivePrompt = context
-        ? `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
+        ? isEn
+          ? `[About ${context.type === 'ORDER' ? 'Order' : 'Service'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
+          : `[Về ${context.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${context.title || context.label} (ID: ${context.id})]\n${prompt.trim()}`
         : prompt.trim();
       const response = await aiService.chat(
         effectivePrompt,
@@ -284,8 +291,11 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       const apiError = err as { response?: { status?: number; data?: { message?: string; code?: string } } };
       const code = apiError.response?.data?.code;
       const limitHit = isGuest && (code === 'GUEST_CHAT_LIMIT_REACHED' || apiError.response?.status === 401);
+      const staleGuestSession = isGuest && apiError.response?.status === 403 && Boolean(activeConversationId);
       if (limitHit) {
         setGuestChatCount(GUEST_FREE_CHAT_LIMIT);
+      } else if (staleGuestSession) {
+        clearGuestAiThread();
       } else {
         console.error('[AI Chat] API request failed:', err);
       }
@@ -304,10 +314,12 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
       };
       set((state) => {
         const nextMessages = [...state.messages, systemErrorMessage];
-        if (isGuest) {
-          saveGuestAiThread({ conversationId: state.conversationId, messages: nextMessages });
+        const nextConversationId = staleGuestSession ? undefined : state.conversationId;
+        if (isGuest && !staleGuestSession) {
+          saveGuestAiThread({ conversationId: nextConversationId, messages: nextMessages });
         }
         return {
+          conversationId: nextConversationId,
           messages: nextMessages,
           guestRemainingTurns: limitHit ? 0 : state.guestRemainingTurns,
           isGenerating: false,
@@ -335,5 +347,28 @@ export const useAiModalStore = create<AiModalState>((set, get) => ({
         },
       ],
     });
+  },
+
+  selectConversation: async (conversationId: string) => {
+    const history = await aiService.getConversationHistory(conversationId, 40);
+    const mapped = mapHistoryMessagesToChatMessages(history) as AiChatMessage[];
+    set({
+      conversationId,
+      conversationWasGuest: false,
+      userClearedThread: false,
+      cardOutcomes: {},
+      messages: mapped.length > 0 ? mapped : [INITIAL_AI_MESSAGE],
+    });
+  },
+
+  renameConversation: async (conversationId: string, title: string) => {
+    await aiService.updateConversationMeta(conversationId, { title: title.trim() });
+  },
+
+  deleteConversation: async (conversationId: string) => {
+    await aiService.deleteConversation(conversationId);
+    if (get().conversationId === conversationId) {
+      get().clearHistory();
+    }
   },
 }));

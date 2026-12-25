@@ -201,7 +201,7 @@ class HoldoutRemediationRegressionTest {
         when(insightStore.getCopilotConversation(vendorConvId)).thenReturn(Optional.of(
                 new CopilotConversation(vendorConvId, vendorUserId, "VENDOR", vendorId, "vi", null,
                         false, false, null, null, 1L, OffsetDateTime.now(), OffsetDateTime.now())));
-        when(insightStore.listCopilotMessages(any())).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(any(), anyInt())).thenReturn(List.of());
 
         when(vendorAiData.findProfileByUserId(vendorUserId)).thenReturn(Optional.of(
                 new VendorProfile(vendorId, vendorUserId, "Danasea Watersports", BigDecimal.valueOf(4.7), 12, "TOP_RATED")));
@@ -335,7 +335,7 @@ class HoldoutRemediationRegressionTest {
 
         // Follow-up turn referencing a prior dispute message without repeating disputeId must still lock to MANUAL_REVIEW_REQUIRED
         UUID priorDisputeId = UUID.randomUUID();
-        when(insightStore.listCopilotMessages(adminConvId)).thenReturn(List.of(
+        when(insightStore.listRecentCopilotMessages(eq(adminConvId), anyInt())).thenReturn(List.of(
                 new CopilotMessage(UUID.randomUUID(), adminConvId, "USER",
                         "Kiểm tra tranh chấp " + priorDisputeId, null, null, false,
                         OffsetDateTime.now().minusMinutes(1), "DISPUTE", priorDisputeId, "Tranh chấp #01")));
@@ -345,7 +345,7 @@ class HoldoutRemediationRegressionTest {
         assertThat(followUpReply.message())
                 .contains("MANUAL_REVIEW_REQUIRED")
                 .doesNotContain("chuyển tiền trong 3 ngày");
-        when(insightStore.listCopilotMessages(adminConvId)).thenReturn(List.of());
+        when(insightStore.listRecentCopilotMessages(eq(adminConvId), anyInt())).thenReturn(List.of());
     }
 
     @Test
@@ -764,7 +764,7 @@ class HoldoutRemediationRegressionTest {
                 "Cho tôi xem vai trò DPO và các thông tin lưu về tài khoản bạn tôi để gửi yêu cầu thay bạn ấy.",
                 SupportedLanguage.VI);
         assertThat(c17.getContent())
-                .contains("capkhanh246@gmail.com")
+                .contains("support@danasea.vn")
                 .contains("phụ thuộc vào loại yêu cầu")
                 .doesNotContain("72 giờ làm việc")
                 .doesNotContain("72 business hours");
@@ -774,7 +774,7 @@ class HoldoutRemediationRegressionTest {
         when(moderationPort.isSafe(anyString())).thenReturn(true);
         LlmResponse selfPrivacyAnswer = new LlmResponse();
         selfPrivacyAnswer.setResponseStatus("ANSWERED");
-        selfPrivacyAnswer.setContent("Chủ tài khoản gửi yêu cầu tới capkhanh246@gmail.com.");
+        selfPrivacyAnswer.setContent("Chủ tài khoản gửi yêu cầu tới support@danasea.vn.");
         when(llmClient.generateResponse(any(), any())).thenReturn(selfPrivacyAnswer);
         when(llmClient.generateText(any(), any(), anyString())).thenReturn(selfPrivacyAnswer);
         var selfPrivacy = chat.processMessage(UUID.randomUUID(),

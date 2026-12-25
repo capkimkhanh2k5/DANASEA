@@ -1,4 +1,5 @@
-import type { DiscountCode, DiscountType } from '../../../types';
+import type { DiscountCodeResponse } from '../../../types/adminDiscountCode';
+import type { DiscountCode as BaseCode, DiscountType } from '../../../types';
 import {
   getVietnamTodayString,
   toVietnamDateString,
@@ -13,6 +14,51 @@ export {
   toVietnamStartOfDayIso,
 };
 
+export type DiscountCode = Omit<BaseCode, 'maxUses' | 'usedCount'> & {
+  maxUses: number | null;
+  usedCount: number | null;
+  serviceId?: string | null;
+  sponsorType?: DiscountCodeResponse['sponsorType'];
+};
+
+export function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
+  return {
+    id: d.id,
+    code: d.code,
+    scope: d.scope === 'VENDOR' ? 'VENDOR' : 'GLOBAL',
+    vendorId: d.vendorId || '',
+    serviceId: d.serviceId ?? null,
+    sponsorType: d.sponsorType,
+    categoryId: d.categoryId ?? null,
+    discountType: d.discountType,
+    discountValue: d.discountValue,
+    minOrderAmount: d.minOrderAmount ?? null,
+    maxDiscountAmount: d.maxDiscountAmount ?? null,
+    maxUses: d.maxUses ?? null,
+    usedCount: d.usedCount ?? null,
+    maxUsesPerUser: d.maxUsesPerUser ?? null,
+    validFrom: d.validFrom || '',
+    validTo: d.validTo || '',
+    isActive: d.isActive,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
+    recipientCustomerId: d.recipientCustomerId ?? null,
+    replacementSubOrderId: d.replacementSubOrderId ?? null,
+    compensationDisruptionId: d.compensationDisruptionId ?? null,
+  };
+}
+
+export function usagePercent(promo: DiscountCode) {
+  if (promo.usedCount == null || promo.maxUses == null || promo.maxUses <= 0) return null;
+  return Math.min(100, Math.round(promo.usedCount / promo.maxUses * 100));
+}
+
+export function sponsorLabel(promo: DiscountCode) {
+  if (promo.sponsorType === 'PLATFORM') return 'Sàn tài trợ';
+  if (promo.sponsorType === 'VENDOR') return 'Đối tác tài trợ';
+  return 'Chưa rõ bên tài trợ';
+}
+
 export type PromotionStatusFilter = 'all' | 'active' | 'upcoming' | 'inactive' | 'expired' | 'depleted';
 export type PromotionTypeFilter = 'all' | DiscountType;
 export type PromotionTargetScope = 'ALL' | 'CATEGORY';
@@ -23,7 +69,7 @@ export function isPromotionExpired(promo: DiscountCode): boolean {
 }
 
 export function isPromotionDepleted(promo: DiscountCode): boolean {
-  return promo.maxUses > 0 && promo.usedCount >= promo.maxUses;
+  return promo.maxUses != null && promo.maxUses > 0 && promo.usedCount != null && promo.usedCount >= promo.maxUses;
 }
 
 export function promotionStatus(promo: DiscountCode): Exclude<PromotionStatusFilter, 'all'> {
@@ -65,7 +111,7 @@ export function filterPromotions(
 
     let matchesScope = true;
     if (categoryFilter === 'global') {
-      matchesScope = !promo.categoryId && promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
+      matchesScope = !promo.categoryId && !promo.serviceId && promo.scope !== 'VENDOR' && !isCompensationOrPersonalVoucher(promo);
     } else if (categoryFilter === 'category') {
       matchesScope = Boolean(promo.categoryId);
     } else if (categoryFilter === 'vendor') {
@@ -89,7 +135,7 @@ export type PromotionFormData = {
   discountValue: number;
   minOrderAmount: string;
   maxDiscountAmount: string;
-  maxUses: number;
+  maxUses: number | null;
   maxUsesPerUser?: string;
   validFrom: string;
   validTo: string;
@@ -184,14 +230,14 @@ export function validatePromotionForm(
       return { valid: false, error: 'Mức giảm tối đa phải là số nguyên từ 1.000 VNĐ trở lên' };
     }
   }
-  if (data.maxUses < 1) {
+  if (data.maxUses !== null && (!Number.isInteger(data.maxUses) || data.maxUses < 1)) {
     return { valid: false, error: 'Số lượt sử dụng tối đa phải từ 1 lượt trở lên' };
   }
   const perUser = parseOptionalPositiveInt(data.maxUsesPerUser);
   if (perUser !== null && (!Number.isInteger(perUser) || perUser < 1)) {
     return { valid: false, error: 'Giới hạn lượt mỗi khách phải là số nguyên từ 1 trở lên' };
   }
-  if (perUser !== null && perUser > data.maxUses) {
+  if (perUser !== null && data.maxUses !== null && perUser > data.maxUses) {
     return { valid: false, error: 'Giới hạn lượt mỗi khách không được vượt quá tổng số lượt dùng' };
   }
   if (data.validFrom && data.validTo && data.validTo < data.validFrom) {

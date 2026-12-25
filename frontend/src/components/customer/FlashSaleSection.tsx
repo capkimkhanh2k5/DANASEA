@@ -27,22 +27,7 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
   const { language, t } = useLanguageStore();
 
   const sectionRef = useRef<HTMLDivElement>(null);
-  const [isRevealed, setIsRevealed] = useState(true);
   const [hoveredCardId, setHoveredCardId] = useState<string | number | null>(null);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsRevealed(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.1 }
-    );
-    if (sectionRef.current) observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
 
   const parsedEndTimes = useMemo(
     () =>
@@ -226,7 +211,7 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
               onMouseEnter={() => setHoveredCardId(item.id)}
               onMouseLeave={() => setHoveredCardId(null)}
               style={{
-                transitionDelay: isRevealed ? `${idx * 70}ms` : '0ms',
+                transitionDelay: `${idx * 70}ms`,
               }}
               className={`group bg-white rounded-2xl overflow-hidden border transition-all duration-300 ease-out flex flex-col cursor-pointer ${
                 isThisHovered
@@ -279,17 +264,19 @@ export function FlashSaleSection({ experiences = [], onExpired }: FlashSaleSecti
                 </button>
 
                 {/* Duration Tag */}
-                <div className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-md bg-black/70 text-white text-[13px] font-medium flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-white" />
-                  <span>{duration}</span>
-                </div>
+                {duration && (
+                  <div className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-md bg-black/70 text-white text-[13px] font-medium flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-white" />
+                    <span>{duration}</span>
+                  </div>
+                )}
               </div>
 
               {/* Content Body */}
               <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
                 <div>
-                  <div className="flex items-center justify-between text-[13px] text-slate-500 mb-1">
-                    <span className="font-semibold text-cyan-700">{category}</span>
+                  <div className="flex items-center justify-between text-[13px] text-slate-500 mb-1 gap-2">
+                    <span className="font-semibold text-cyan-700 truncate">{category}</span>
                     {item.reviewCount > 0 ? (
                       <span className="flex items-center gap-1 text-slate-700 font-medium">
                         <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />

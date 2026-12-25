@@ -50,8 +50,9 @@ class GetPublicServiceDetailUseCaseTest {
     @InjectMocks
     private GetPublicServiceDetailUseCase getServiceDetailUseCase;
 
-    @Test
-    void execute_ShouldReturnDetailAndIncrementViewCount() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"vi", "en"})
+    void execute_ShouldReturnDetailAndIncrementViewCount(String language) {
         UUID serviceId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         String sessionId = "session123";
@@ -60,6 +61,7 @@ class GetPublicServiceDetailUseCaseTest {
         service.setId(serviceId);
         service.setName("Detail Service");
         service.setViewCount(5);
+        service.setWeatherSensitive(true);
         UUID categoryId = UUID.randomUUID();
         service.setCategoryId(categoryId);
 
@@ -76,7 +78,19 @@ class GetPublicServiceDetailUseCaseTest {
         when(serviceOptionRepositoryPort.findByServiceIdAndStatus(serviceId, OptionStatus.ACTIVE))
                 .thenReturn(List.of());
 
-        ServiceDetailResult result = getServiceDetailUseCase.execute(serviceId, userId, sessionId);
+        var previous = org.springframework.context.i18n.LocaleContextHolder.getLocaleContext();
+        ServiceDetailResult result;
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag(language));
+            result = getServiceDetailUseCase.execute(serviceId, userId, sessionId);
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.setLocaleContext(previous);
+        }
+        boolean vi = language.equals("vi");
+        assertThat(result.getSafetyRules()).contains(vi ? "tốc độ gió tối đa" : "maximum wind speed");
+        assertThat(result.getRefundPolicy()).contains(vi ? "Hoàn 100%" : "100% more than 24 hours");
+        assertThat(result.getRefundPolicy()).doesNotStartWith("Refund policy:");
+        assertThat(result.getCancellationPolicy()).contains(vi ? "hủy miễn phí" : "Free cancellation");
 
         assertThat(result.getName()).isEqualTo("Detail Service");
         assertThat(result.getViewCount()).isEqualTo(6); // Incremented logic in mapping
@@ -86,6 +100,88 @@ class GetPublicServiceDetailUseCaseTest {
         
         verify(serviceRepositoryPort, times(1)).incrementViewCount(serviceId, ServiceStatus.PUBLISHED);
         verify(recordRecentlyViewedUseCase, times(1)).execute(serviceId, userId, sessionId);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"vi", "en"})
+    void execute_WithRefundPolicyEngine_UsesLocalizedSummaryWithoutPrefix(String language) {
+        UUID serviceId = UUID.randomUUID();
+        Service service = new Service();
+        service.setId(serviceId);
+        service.setName("Engine Service");
+        service.setWeatherSensitive(false);
+        when(serviceRepositoryPort.findPublishedById(serviceId)).thenReturn(Optional.of(service));
+        when(serviceImageRepositoryPort.findByServiceId(serviceId)).thenReturn(List.of());
+        when(serviceAvailabilityPort.findAvailableSlots(serviceId)).thenReturn(List.of());
+        when(serviceOptionRepositoryPort.findByServiceIdAndStatus(serviceId, OptionStatus.ACTIVE)).thenReturn(List.of());
+
+        var useCase = new GetPublicServiceDetailUseCase(
+                serviceRepositoryPort,
+                recordRecentlyViewedUseCase,
+                categoryRepositoryPort,
+                serviceImageRepositoryPort,
+                serviceAvailabilityPort,
+                null,
+                serviceOptionRepositoryPort,
+                null,
+                null,
+                new com.danasea.backend.modules.order.domain.services.RefundPolicyEngine()
+        );
+        useCase.setLocalizedMessageService(com.danasea.backend.shared.i18n.LocalizedMessageService.standalone());
+
+        var previous = org.springframework.context.i18n.LocaleContextHolder.getLocaleContext();
+        ServiceDetailResult result;
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag(language));
+            result = useCase.execute(serviceId, null, null);
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.setLocaleContext(previous);
+        }
+
+        boolean vi = language.equals("vi");
+        assertThat(result.getSafetyRules()).contains(vi ? "áo phao trong suốt hoạt động" : "worn at all times");
+        assertThat(result.getRefundPolicy()).contains(vi ? "Hoàn 100%" : "100% more than 24 hours");
+        assertThat(result.getRefundPolicy()).doesNotStartWith("Refund policy:");
+        assertThat(result.getCancellationPolicy()).contains(vi ? "hủy miễn phí" : "Free cancellation");
+    }
+
+    @Test
+    void execute_WithoutLocaleContext_DefaultsToVietnamese() {
+        UUID serviceId = UUID.randomUUID();
+        Service service = new Service();
+        service.setId(serviceId);
+        service.setName("Default Locale Service");
+        service.setWeatherSensitive(true);
+        when(serviceRepositoryPort.findPublishedById(serviceId)).thenReturn(Optional.of(service));
+        when(serviceImageRepositoryPort.findByServiceId(serviceId)).thenReturn(List.of());
+        when(serviceAvailabilityPort.findAvailableSlots(serviceId)).thenReturn(List.of());
+        when(serviceOptionRepositoryPort.findByServiceIdAndStatus(serviceId, OptionStatus.ACTIVE)).thenReturn(List.of());
+
+        var useCase = new GetPublicServiceDetailUseCase(
+                serviceRepositoryPort,
+                recordRecentlyViewedUseCase,
+                categoryRepositoryPort,
+                serviceImageRepositoryPort,
+                serviceAvailabilityPort,
+                null,
+                serviceOptionRepositoryPort,
+                null,
+                null,
+                new com.danasea.backend.modules.order.domain.services.RefundPolicyEngine()
+        );
+
+        var previous = org.springframework.context.i18n.LocaleContextHolder.getLocaleContext();
+        ServiceDetailResult result;
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+            result = useCase.execute(serviceId, null, null);
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.setLocaleContext(previous);
+        }
+
+        assertThat(result.getRefundPolicy()).contains("Hoàn 100%");
+        assertThat(result.getCancellationPolicy()).contains("hủy miễn phí");
+        assertThat(result.getSafetyRules()).contains("tốc độ gió tối đa", "không có thông tin");
     }
 
     @Test

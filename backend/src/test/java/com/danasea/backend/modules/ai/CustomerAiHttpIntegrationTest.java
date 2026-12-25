@@ -17,6 +17,8 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.servlet.http.Cookie;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -253,19 +255,40 @@ class CustomerAiHttpIntegrationTest extends BaseSecurityIntegrationTest {
     @Test void guestCanChatFiveTurnsThenHitsLimitAndCannotAccessSignedInConversation() throws Exception {
         when(moderation.isSafe(any())).thenReturn(true);
         String convId = null;
+        String guestToken = null;
         for (int turn = 1; turn <= 5; turn++) {
             String payload = convId == null
                     ? "{\"message\":\"Các phương thức thanh toán được hỗ trợ là gì?\"}"
                     : "{\"conversationId\":\"" + convId + "\",\"message\":\"Các phương thức thanh toán được hỗ trợ là gì?\"}";
-            var res = mvc.perform(post("/api/assistant/chat")
-                            .contentType(MediaType.APPLICATION_JSON).content(payload))
+            var req = post("/api/assistant/chat")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload);
+            if (guestToken != null) {
+                req.header("X-Guest-Conversation-Token", guestToken);
+            }
+            var res = mvc.perform(req)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.guestLimit").value(5))
                     .andExpect(jsonPath("$.guestRemainingTurns").value(5 - turn))
                     .andReturn();
-            convId = mapper.readTree(res.getResponse().getContentAsString()).path("conversationId").asText();
+            var tree = mapper.readTree(res.getResponse().getContentAsString());
+            convId = tree.path("conversationId").asText();
+            if (turn == 1) {
+                guestToken = tree.path("guestToken").asText();
+                assertThat(guestToken).isNotBlank();
+                assertThat(res.getResponse().getHeader("Set-Cookie")).contains("danasea_ai_guest=");
+            }
         }
         mvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"conversationId\":\"" + convId + "\",\"message\":\"Hỏi ké không có token\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/assistant/chat")
+                        .header("X-Guest-Conversation-Token", "wrong-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"conversationId\":\"" + convId + "\",\"message\":\"Hỏi ké sai token\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/assistant/chat")
+                        .header("X-Guest-Conversation-Token", guestToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"conversationId\":\"" + convId + "\",\"message\":\"Hỏi thêm lần thứ 6\"}"))
                 .andExpect(status().isUnauthorized())
@@ -289,26 +312,47 @@ class CustomerAiHttpIntegrationTest extends BaseSecurityIntegrationTest {
     @Test void guestConversationIsClaimedOnLoginAndRetainsFullHistoryWhileBlockingOtherUsers() throws Exception {
         when(moderation.isSafe(any())).thenReturn(true);
         String convId = null;
+        Cookie guestCookie = null;
         for (int turn = 1; turn <= 5; turn++) {
             String payload = convId == null
                     ? "{\"message\":\"Các phương thức thanh toán được hỗ trợ là gì?\"}"
                     : "{\"conversationId\":\"" + convId + "\",\"message\":\"Các phương thức thanh toán được hỗ trợ là gì?\"}";
-            var res = mvc.perform(post("/api/assistant/chat")
-                            .contentType(MediaType.APPLICATION_JSON).content(payload))
+            var req = post("/api/assistant/chat")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload);
+            if (guestCookie != null) {
+                req.cookie(guestCookie);
+            }
+            var res = mvc.perform(req)
                     .andExpect(status().isOk())
                     .andReturn();
             convId = mapper.readTree(res.getResponse().getContentAsString()).path("conversationId").asText();
+            if (turn == 1) {
+                guestCookie = res.getResponse().getCookie("danasea_ai_guest");
+                assertThat(guestCookie).isNotNull();
+            }
         }
         mvc.perform(post("/api/assistant/chat")
+                        .cookie(guestCookie)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"conversationId\":\"" + convId + "\",\"message\":\"Hỏi thêm lượt 6\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("GUEST_CHAT_LIMIT_REACHED"));
 
         mvc.perform(post("/api/assistant/conversations/" + convId + "/claim")
+                        .with(user(other.toString()).roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/assistant/conversations/" + convId + "/claim")
+                        .with(user(owner.toString()).roles("CUSTOMER"))
+                        .header("X-Guest-Conversation-Token", "wrong-token"))
+                .andExpect(status().isForbidden());
+
+        var claimRes = mvc.perform(post("/api/assistant/conversations/" + convId + "/claim")
+                        .cookie(guestCookie)
                         .with(user(owner.toString()).roles("CUSTOMER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.userId").value(owner.toString()));
+                .andExpect(jsonPath("$.userId").value(owner.toString()))
+                .andReturn();
+        assertThat(claimRes.getResponse().getHeader("Set-Cookie")).contains("Max-Age=0");
 
         mvc.perform(get("/api/assistant/conversations").with(user(owner.toString()).roles("CUSTOMER")))
                 .andExpect(status().isOk())

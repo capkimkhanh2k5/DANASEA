@@ -39,7 +39,7 @@ import {
   validateCampaignName,
   validateFlashSaleForm,
   validateGlobalSubsidyPolicyForm,
-  validatePolicyForm,
+  validatePolicyForm, platformRatePercent, draftTerms, sumUsage,
   vnDateTimeLocalToIso,
   type BulkOptionPreviewResult,
   type FlashSaleDisplayItem,
@@ -330,7 +330,7 @@ describe('flashSalesModel — form grouping, validation & no invented defaults',
 
     const withoutOptional = validatePolicyForm({
       vendorId: 'ven-1',
-      ratePercent: '',
+      ratePercent: '0',
       maxRatioPercent: '75',
       unitCost: '',
       minimumMargin: '',
@@ -725,6 +725,16 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
     assert.equal(bulkValid.items[1].payload.unitSubsidy, 100000);
     assert.equal(bulkValid.items[1].payload.budget, 1000000);
 
+    const mixed = buildBulkFlashSalePayloads({
+      selectedOptions: enriched,
+      previewsByKey: new Map([...previewMap, [enriched[0].optionKey, overlapPreview]]),
+      discountMode: 'PERCENT', discountValue: '10', quotaRaw: '10',
+      startsAtLocal: '2026-12-01T08:00', endsAtLocal: '2026-12-05T17:00',
+      nowMs: Date.parse('2026-11-29T12:00:00Z'),
+    });
+    assert.equal(mixed.items.length, 1);
+    assert.equal(mixed.items[0].option.optionKey, enriched[1].optionKey);
+
     const singleOverride = buildBulkFlashSalePayloads({
       selectedOptions: [enriched[0]],
       previewsByKey: previewMap,
@@ -943,4 +953,32 @@ describe('adminFlashSaleService — plain Vietnamese errors without code leak', 
     });
     assert.equal(fractionalBulkBudget.valid, false);
   });
+});
+
+test('vendor policy refuses missing configuration and preserves actual zero', () => {
+  const form = { ...buildEmptyPolicyForm('ven-1'), maxRatioPercent: '60', provenance: 'Phê duyệt' };
+  assert.equal(validatePolicyForm(form).valid, false);
+  assert.equal(platformRatePercent(' '), null);
+  assert.equal(platformRatePercent('invalid'), null);
+  assert.equal(platformRatePercent('0'), '0');
+  assert.equal(platformRatePercent('0.075'), '0.075');
+  assert.equal(platformRatePercent('1'), '1');
+  assert.equal(platformRatePercent('7.5'), '7.5');
+  assert.equal(validatePolicyForm({ ...form, ratePercent: '0' }).payload?.rate, 0);
+});
+
+test('campaign edit preserves original timestamps and IDs, standalone draft is editable', () => {
+  const sale = { ...makeDetail().flashSale, startsAt: '2026-12-01T08:00:12.456Z', campaignId: 'campaign' };
+  const input = { ...sale, optionId: 'changed', serviceId: 'changed', startsAt: 'changed', endsAt: 'changed', quota: 22 };
+  const result = draftTerms(sale, input);
+  assert.deepEqual(result, { ...sale, quota: 22 });
+  assert.equal(draftTerms({ ...sale, campaignId: null }, input), input);
+});
+
+test('reservation and consumption remain separate and both reduce remaining budget', () => {
+  const d = makeDetail({ budget: 500000 });
+  const row = { ...d, usage: { ...d.usage, budget: 70000, reservedBudget: 20000, consumedBudget: 50000 } };
+  assert.equal(sumUsage([row], 'consumedBudget'), 50000);
+  assert.equal(sumUsage([row], 'reservedBudget'), 20000);
+  assert.equal(getSafeRemainingBudget(row), 430000);
 });

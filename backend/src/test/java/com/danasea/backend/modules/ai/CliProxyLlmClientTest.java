@@ -245,4 +245,37 @@ public class CliProxyLlmClientTest {
         assertFalse(thrown.getMessage().contains(sensitive));
         assertFalse(output.getAll().contains(sensitive));
     }
+
+    @Test
+    @DisplayName("Non-retryable 401 client error does not trigger fallback call")
+    void clientError401DoesNotTriggerFallback() {
+        RestClientResponseException unauthorized = new RestClientResponseException(
+                "Unauthorized", HttpStatusCode.valueOf(401), "401", null, null, null
+        );
+        when(responseSpec.body(eq(CliProxyDto.ChatResponse.class))).thenThrow(unauthorized);
+
+        AiMessage userMsg = new AiMessage();
+        userMsg.setRole(AiMessageRole.USER);
+        userMsg.setContent("Test 401 no fallback");
+
+        assertThrows(CliProxyException.class, () -> cliProxyLlmClient.generateResponse(List.of(userMsg)));
+        verify(restClient, times(1)).post();
+    }
+
+    @Test
+    @DisplayName("Identical primary and fallback model skips duplicate fallback call")
+    void identicalFallbackModelSkipsDuplicateCall() {
+        var singleModelClient = new CliProxyLlmClient(restClient, aiToolRegistry, apiKey, defaultModel, defaultModel);
+        RestClientResponseException server503 = new RestClientResponseException(
+                "Unavailable", HttpStatusCode.valueOf(503), "503", null, null, null
+        );
+        when(responseSpec.body(eq(CliProxyDto.ChatResponse.class))).thenThrow(server503);
+
+        AiMessage userMsg = new AiMessage();
+        userMsg.setRole(AiMessageRole.USER);
+        userMsg.setContent("Test identical fallback");
+
+        assertThrows(CliProxyException.class, () -> singleModelClient.generateResponse(List.of(userMsg)));
+        verify(restClient, times(1)).post();
+    }
 }

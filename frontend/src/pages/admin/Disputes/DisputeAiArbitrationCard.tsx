@@ -17,7 +17,7 @@ import { AdminButton } from '../../../components/admin/AdminWorkspace';
 
 interface DisputeAiArbitrationCardProps {
   disputeId: string;
-  onApplyDraftNote: (draftNote: string, suggestedRefundPercent?: number | null) => void;
+  onApplyDraftNote: (draftNote: string, suggestedRefundPercent?: number | null, action?: string) => void;
 }
 
 export const DisputeAiArbitrationCard: React.FC<DisputeAiArbitrationCardProps> = ({
@@ -55,7 +55,7 @@ export const DisputeAiArbitrationCard: React.FC<DisputeAiArbitrationCardProps> =
 
   const handleApply = () => {
     if (!result?.draftAdminNote) return;
-    onApplyDraftNote(result.draftAdminNote, result.recommendedRefundPercent);
+    onApplyDraftNote(result.draftAdminNote, result.recommendedRefundPercent, result.recommendedResolution);
     setApplied(true);
   };
 

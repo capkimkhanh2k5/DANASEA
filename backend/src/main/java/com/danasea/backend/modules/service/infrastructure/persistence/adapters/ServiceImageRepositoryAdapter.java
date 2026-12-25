@@ -1,6 +1,9 @@
 package com.danasea.backend.modules.service.infrastructure.persistence.adapters;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
@@ -23,6 +26,24 @@ public class ServiceImageRepositoryAdapter implements ServiceImageRepositoryPort
     public List<ServiceImage> findByServiceId(UUID serviceId) {
         List<ServiceImageJpaEntity> entities = jpaServiceImageRepository.findByServiceIdOrderBySortOrderAsc(serviceId);
         return serviceImageMapper.toDomainList(entities);
+    }
+
+    @Override
+    public Map<UUID, String> findPrimaryImageUrlsByServiceIds(Collection<UUID> serviceIds) {
+        Map<UUID, String> result = new LinkedHashMap<>();
+        if (serviceIds == null || serviceIds.isEmpty()) {
+            return result;
+        }
+        List<ServiceImageJpaEntity> entities = jpaServiceImageRepository
+                .findByServiceIdInOrderByServiceIdAscSortOrderAsc(serviceIds);
+        for (ServiceImageJpaEntity entity : entities) {
+            if (entity.getServiceId() == null || result.containsKey(entity.getServiceId())) continue;
+            String url = entity.getUrl();
+            if (url != null && !url.isBlank()) {
+                result.put(entity.getServiceId(), url);
+            }
+        }
+        return result;
     }
 
     @Override

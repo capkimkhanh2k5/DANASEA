@@ -20,7 +20,7 @@ WORKER_CASES = {
 }
 PROXY_CASES = {
     "reasoning-gemini-3.5-flash-lite",
-    "reasoning-gpt-oss-120b-medium",
+    "reasoning-gemini-4-hydrogen-medium",
     "compaction",
 }
 

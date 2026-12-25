@@ -1,3 +1,6 @@
+import '../../../../core/auth/auth_session.dart';
+import '../../../../core/data/vendor_repositories.dart';
+import '../../../../core/data/vendor_repository_interfaces.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -9,7 +12,9 @@ import '../../../../core/widgets/toast_notification.dart';
 import '../../../auth/presentation/screens/forgot_password_screen.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
-  const ChangePasswordScreen({super.key});
+  const ChangePasswordScreen({super.key, this.repository});
+
+  final IVendorAuthRepository? repository;
 
   @override
   State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
@@ -44,15 +49,18 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     return score;
   }
 
-  void _submit() {
+  bool _submitting = false;
+
+  Future<void> _submit() async {
+    if (_submitting) return;
     setState(() {
       _errorMessage = null;
       _showSuccess = false;
     });
 
-    final current = _currentPassController.text.trim();
-    final newPass = _newPassController.text.trim();
-    final confirm = _confirmPassController.text.trim();
+    final current = _currentPassController.text;
+    final newPass = _newPassController.text;
+    final confirm = _confirmPassController.text;
 
     if (current.isEmpty) {
       setState(() {
@@ -75,6 +83,25 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       return;
     }
 
+    setState(() => _submitting = true);
+    try {
+      await (widget.repository ?? VendorAuthRepository()).changePassword(
+        currentPassword: current,
+        newPassword: newPass,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = error is AuthFailure
+              ? error.message
+              : 'Không thể cập nhật mật khẩu. Vui lòng thử lại.';
+        });
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+    if (!mounted) return;
     setState(() {
       _showSuccess = true;
       _currentPassController.clear();
@@ -433,6 +460,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     VendorButton(
                       text: 'Cập nhật mật khẩu',
                       icon: Icons.check,
+                      isLoading: _submitting,
                       onPressed: _submit,
                     ),
                   ],

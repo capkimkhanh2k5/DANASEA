@@ -25,7 +25,6 @@ class VendorStore extends ChangeNotifier {
   final List<SubOrderModel> subOrders = [];
   final List<RefundModel> refunds = [];
   final List<DiscountCodeModel> vouchers = [];
-  final List<DiscountRedemptionModel> redemptions = [];
   final List<ReviewModel> reviews = [];
   final List<SettlementModel> settlements = [];
   final List<PayoutRequestModel> payoutRequests = [];
@@ -36,6 +35,9 @@ class VendorStore extends ChangeNotifier {
   late WeatherCacheModel weatherCache;
 
   void resetStore() {
+    staleSources.clear();
+    lastSyncedAt = null;
+    voucherRevision++;
     categories.clear();
     vendorDocuments.clear();
     services.clear();
@@ -44,7 +46,6 @@ class VendorStore extends ChangeNotifier {
     subOrders.clear();
     refunds.clear();
     vouchers.clear();
-    redemptions.clear();
     reviews.clear();
     settlements.clear();
     payoutRequests.clear();
@@ -64,7 +65,7 @@ class VendorStore extends ChangeNotifier {
       phone: '',
       fullName: '',
       role: UserRole.vendor,
-      isEmailVerified: true,
+      isEmailVerified: false,
       isLocked: false,
       locale: 'vi',
       createdAt: now,
@@ -96,6 +97,14 @@ class VendorStore extends ChangeNotifier {
   VendorModel get vendor => currentVendor;
   WeatherCacheModel get weather => weatherCache;
 
+  final Set<String> staleSources = {};
+  int voucherRevision = 0;
+
+  void markRead(String source, {required bool failed}) {
+    final changed = failed ? staleSources.add(source) : staleSources.remove(source);
+    if (changed) notifyStoreChanged();
+  }
+
   bool isSyncing = false;
   DateTime? lastSyncedAt;
 
@@ -104,25 +113,38 @@ class VendorStore extends ChangeNotifier {
     isSyncing = true;
     try {
       if (AuthSession.instance.isAuthenticated) {
+        Future<void> read(String source, Future<dynamic> request) async {
+          try {
+            await request;
+            // Repositories with a cache report their own fallback state.
+            if (const {'Danh mục', 'Thông báo', 'Thời tiết'}.contains(source)) {
+              markRead(source, failed: false);
+            }
+          } catch (_) {
+            markRead(source, failed: true);
+          }
+        }
         await Future.wait([
-          VendorProfileRepository().getVendorProfile().catchError((_) => currentVendor),
-          VendorServiceRepository().getCategories().catchError((_) => categories),
-          VendorServiceRepository().getServices().catchError((_) => services),
-          VendorOrderRepository().getSubOrders().catchError((_) => subOrders),
-          VendorReviewRepository().getReviews().catchError((_) => reviews),
-          VendorVoucherRepository().getVouchers().catchError((_) => vouchers),
-          VendorSettlementRepository().getSettlements().catchError((_) => settlements),
-          VendorSettlementRepository().getPayoutRequests().catchError((_) => payoutRequests),
-          VendorDisputeRepository().getDisputes().catchError((_) => disputes),
-          VendorChatRepository().getConversations().catchError((_) => conversations),
-          VendorNotificationRepository().getNotifications().catchError((_) => notifications),
-          VendorNotificationRepository().getWeatherInfo().catchError((_) => weatherCache),
+          if (staleSources.contains('Giấy tờ'))
+            read('Giấy tờ', VendorDocumentRepository().getVendorDocuments()),
+          read('Hồ sơ', VendorProfileRepository().getVendorProfile()),
+          read('Danh mục', VendorServiceRepository().getCategories()),
+          read('Dịch vụ', VendorServiceRepository().getServices()),
+          read('Đơn hàng', VendorOrderRepository().getSubOrders()),
+          read('Đánh giá', VendorReviewRepository().getReviews()),
+          read('Mã giảm giá', VendorVoucherRepository().getVouchers()),
+          read('Đối soát', VendorSettlementRepository().getSettlements()),
+          read('Yêu cầu chi', VendorSettlementRepository().getPayoutRequests()),
+          read('Khiếu nại', VendorDisputeRepository().getDisputes()),
+          read('Tin nhắn', VendorChatRepository().getConversations()),
+          read('Thông báo', VendorNotificationRepository().getNotifications()),
+          read('Thời tiết', VendorNotificationRepository().getWeatherInfo()),
         ]);
-        lastSyncedAt = DateTime.now();
-        notifyStoreChanged();
+        if (staleSources.isEmpty) lastSyncedAt = DateTime.now();
       }
     } finally {
       isSyncing = false;
+      notifyStoreChanged();
     }
   }
 

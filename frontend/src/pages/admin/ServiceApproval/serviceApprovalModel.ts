@@ -2,6 +2,8 @@ import type { Service } from '../../../types';
 import { matchesDisplayCodeOrId } from '../../../utils/displayCode';
 
 export type ServiceRecord = Service & {
+  reviewStatus?: string;
+  videoUrl?: string | null;
   vendorName?: string;
   categoryName?: string;
   thumbnailUrl?: string;
@@ -46,4 +48,19 @@ export function filterServices(
 
     return matchesSearch && matchesStatus && matchesCategory;
   });
+}
+
+export function canReviewService(status?: string) {
+  return status === 'PENDING_REVIEW';
+}
+
+export function serviceRating(avg?: number, count?: number) {
+  if (count === 0) return 'Chưa có đánh giá';
+  if (count == null || avg == null) return '—';
+  return `${avg} / 5 (${count} đánh giá)`;
+}
+
+export function serviceCoordinates(lat?: number, lon?: number) {
+  if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return '—';
+  return `${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon)}° ${lon < 0 ? 'W' : 'E'}`;
 }

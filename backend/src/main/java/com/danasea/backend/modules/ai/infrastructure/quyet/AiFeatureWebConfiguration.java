@@ -37,6 +37,7 @@ public class AiFeatureWebConfiguration implements WebMvcConfigurer {
                 mapper.getObject().writeValue(response.getWriter(), new ErrorResponse("AI_RATE_LIMIT_EXCEEDED", messages.getObject().get("error.ai_rate_limit_exceeded")));
                 return false;
             }
-        }).addPathPatterns("/api/ai/**", "/api/vendor/ai/**", "/api/admin/ai/**");
+        }).addPathPatterns("/api/ai/**", "/api/vendor/ai/**", "/api/admin/ai/**")
+                .excludePathPatterns("/api/admin/ai/monitor/**");
     }
 }

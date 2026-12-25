@@ -198,7 +198,7 @@
 - [x] GET /api/vendor/services/{id}/operating-schedule/exceptions (Liệt kê ngoại lệ)
 - [x] POST /api/vendor/services/{id}/operating-schedule/exceptions (Đóng bán theo khoảng ngày hoặc giờ)
 - [x] DELETE /api/vendor/services/{id}/operating-schedule/exceptions/{exceptionId} (Bỏ ngoại lệ)
-- [x] GET /api/vendor/equipment (Danh mục thiết bị)
+- [x] GET /api/vendor/equipment (status: OPERATIONAL | MAINTENANCE, [starts_at, ends_at) UTC+7; Danh mục thiết bị)
 - [x] POST /api/vendor/equipment (Đăng ký thiết bị)
 - [x] PUT /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gán thiết bị vào ca)
 - [x] DELETE /api/vendor/equipment/{equipmentId}/slots/{slotId}/units/{unitNumber} (Gỡ liên kết thiết bị khỏi đơn vị ca)
@@ -601,6 +601,9 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] GET /api/admin/ai/copilot/conversations/{id}/history (lịch sử tin nhắn trong phiên hội thoại của admin)
 - [x] PATCH /api/admin/ai/copilot/conversations/{id} (đổi tên, ghim, lưu trữ phiên hội thoại admin)
 - [x] DELETE /api/admin/ai/copilot/conversations/{id} (xóa mềm phiên hội thoại admin)
+- [x] GET /api/admin/ai/monitor/overview (tổng quan giám sát trạng thái AI, lưu lượng, độ trễ và độ ổn định theo kỳ 7d/30d/12m)
+- [x] GET /api/admin/ai/monitor/events (nhật ký sự kiện kỹ thuật AI không chứa PII)
+- [x] POST /api/admin/ai/monitor/probe (kiểm tra kết nối trực tiếp CLI Proxy, Quyet Worker và RAG FTS có cooldown 10s)
 
 ### AI — Việc cần hoàn thiện
 - [x] Kiểm tra owner ở API đọc hội thoại và lịch sử; sai owner trả 403, UUID không tồn tại trả 404

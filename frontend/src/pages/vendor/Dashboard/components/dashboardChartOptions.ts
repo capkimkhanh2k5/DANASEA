@@ -14,6 +14,7 @@ export function buildVendorTrendChartOption(
   trendMode: "REVENUE" | "VOLUME",
   revenueTrendData: readonly { label: string; amount: number; net: number }[],
   volumeTrendData: readonly { label: string; guestCount: number; orderCount: number }[],
+  isHourlyMode = true,
 ): EChartsOption {
   if (trendMode === "REVENUE") {
     return {
@@ -82,7 +83,9 @@ export function buildVendorTrendChartOption(
         const first = list[0] as { dataIndex?: number } | undefined;
         const d = volumeTrendData[first?.dataIndex ?? 0];
         if (!d) return "";
-        return `<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div>Khách: <b>${d.guestCount}</b> · Đơn: <b>${d.orderCount}</b></div>`;
+        return isHourlyMode
+          ? `<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div>Khách: <b>${d.guestCount}</b> · Đơn: <b>${d.orderCount}</b></div>`
+          : `<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div>Đơn đã thanh toán: <b>${d.guestCount}</b> · Tổng đơn: <b>${d.orderCount}</b></div>`;
       },
     },
     grid: { top: 24, right: 16, bottom: 26, left: 40 },
@@ -100,7 +103,7 @@ export function buildVendorTrendChartOption(
     },
     series: [
       {
-        name: "Lượt khách",
+        name: isHourlyMode ? "Lượt khách" : "Đơn đã thanh toán",
         type: "bar",
         barMaxWidth: 28,
         data: volumeTrendData.map((d) => d.guestCount),

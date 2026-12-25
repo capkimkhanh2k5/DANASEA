@@ -5,8 +5,18 @@ import {
   Pin, 
   Trash2, 
   MoreVertical,
-  FileText
+  FileText,
+  AlertCircle,
+  Pencil,
+  Archive,
 } from 'lucide-react';
+
+const QUICK_SUGGESTIONS = [
+  'Doanh thu & đơn hôm nay?',
+  'Phân tích đánh giá review?',
+  'Ca tour vắng khách 7 ngày tới?',
+  'Tối ưu bài đăng dịch vụ?',
+];
 import { useVendorCopilotStore } from '../../../store/useVendorCopilotStore';
 import { CopilotArtifactCard } from '../../../components/vendor/copilot/CopilotArtifactCard';
 import { ContextPreviewCard } from '../../../components/vendor/copilot/ContextPreviewCard';
@@ -21,11 +31,15 @@ export function VendorCopilotPage() {
     messages,
     isLoading,
     isSessionsLoading,
+    error,
     loadConversations,
     selectConversation,
     startNewConversation,
+    sendMessage,
     deleteConversation,
     togglePinConversation,
+    renameConversation,
+    archiveConversation,
   } = useVendorCopilotStore();
 
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
@@ -137,6 +151,31 @@ export function VendorCopilotPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          const nextTitle = window.prompt('Nhập tên mới cho hội thoại:', c.title || '');
+                          if (nextTitle && nextTitle.trim()) {
+                            void renameConversation(c.id, nextTitle.trim());
+                          }
+                          setActiveMenuId(null);
+                        }}
+                        className="w-full px-3 py-2 text-left flex items-center gap-2 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer font-normal"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Đổi tên</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void archiveConversation(c.id);
+                          setActiveMenuId(null);
+                        }}
+                        className="w-full px-3 py-2 text-left flex items-center gap-2 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer font-normal"
+                      >
+                        <Archive className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Lưu trữ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           deleteConversation(c.id);
                           setActiveMenuId(null);
                         }}
@@ -163,6 +202,14 @@ export function VendorCopilotPage() {
           </div>
         </div>
 
+        {/* Error Banner */}
+        {error && (
+          <div role="alert" className="px-6 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {/* Message Thread - Full Width Scroll Container with Flush Scrollbar */}
         <div className="flex-1 overflow-y-auto min-h-0 w-full overscroll-contain">
           <div className="w-full p-6 flex flex-col gap-5 min-h-full">
@@ -173,8 +220,21 @@ export function VendorCopilotPage() {
               </div>
               <h3 className="font-bold text-base text-slate-800 tracking-tight">DANASEA Copilot</h3>
               <p className="text-xs text-slate-400 mt-1 max-w-sm leading-relaxed">
-                Trợ lý vận hành và đối soát dữ liệu gian hàng. Nhập câu hỏi bên dưới để bắt đầu hội thoại.
+                Trợ lý vận hành và đối soát dữ liệu gian hàng. Chọn câu hỏi nhanh hoặc nhập yêu cầu bên dưới.
               </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-lg">
+                {QUICK_SUGGESTIONS.map((suggestion, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => void sendMessage(suggestion)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-medium text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             messages.map((m) => {
@@ -246,10 +306,7 @@ export function VendorCopilotPage() {
           {isLoading && (
             <div className="flex flex-col items-start gap-1">
               <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl rounded-tl-xs max-w-sm flex flex-col gap-2 shadow-2xs">
-                <div className="flex items-center gap-2 text-xs text-sky-700 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
-                  <span>Copilot đang tổng hợp dữ liệu đối tác...</span>
-                </div>
+                <span className="text-xs text-sky-700 font-medium">Copilot đang tổng hợp dữ liệu đối tác...</span>
                 <div className="h-2.5 bg-slate-200 rounded animate-pulse w-48" />
                 <div className="h-2.5 bg-slate-200 rounded animate-pulse w-32" />
               </div>

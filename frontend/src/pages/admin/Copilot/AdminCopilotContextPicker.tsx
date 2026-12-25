@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ShoppingBag,
   Scale,
@@ -15,7 +15,9 @@ import {
   Clock,
   Layers,
 } from 'lucide-react';
-import { formatDisplayCode, resolveDisplayCodeToUuid } from '../../../utils/displayCode';
+import { formatDisplayCode } from '../../../utils/displayCode';
+import { getOrderStatusMeta, getOrderPaymentMeta } from '../Orders/ordersModel';
+import { contextPage, contextQuery } from './contextSearch';
 import { formatVND } from './copilotArtifactHelpers';
 import { adminOrderService } from '../../../services/adminOrderService';
 import { adminDisputeService } from '../../../services/adminDisputeService';
@@ -51,82 +53,47 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Orders State
   const [orders, setOrders] = useState<AdminOrderSummaryResponse[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [ordersPage, setOrdersPage] = useState(0);
-  const [ordersTotalPages, setOrdersTotalPages] = useState(1);
-
-  // Disputes State
   const [disputes, setDisputes] = useState<DisputeResponse[]>([]);
-  const [disputesLoading, setDisputesLoading] = useState(false);
-  const [disputesError, setDisputesError] = useState<string | null>(null);
-  const [disputesPage, setDisputesPage] = useState(0);
-  const [disputesTotalPages, setDisputesTotalPages] = useState(1);
-
-  // Selected object state
-  const [selectedItem, setSelectedItem] = useState<{
-    type: 'ORDER' | 'DISPUTE';
-    id: string;
-    displayCode: string;
-    order?: AdminOrderSummaryResponse;
-    dispute?: DisputeResponse;
-  } | null>(() => {
-    if (currentContextId && currentContextType) {
-      return {
-        type: currentContextType,
-        id: currentContextId,
-        displayCode: formatDisplayCode(currentContextId, currentContextType === 'DISPUTE' ? 'DISP' : 'ORD'),
-      };
-    }
-    return null;
-  });
-
-  // Manual UUID input state
-  const [manualId, setManualId] = useState('');
-  const [showManualInput, setShowManualInput] = useState(false);
-
-  // Fetch Orders via real API
-  const fetchOrders = useCallback(async (page: number) => {
-    setOrdersLoading(true);
-    setOrdersError(null);
-    try {
-      const res = await adminOrderService.getOrders({ page, size: 8 });
-      setOrders(res.content || []);
-      setOrdersTotalPages(res.totalPages || 1);
-    } catch {
-      setOrdersError('Không thể tải danh sách đơn hàng từ máy chủ.');
-      setOrders([]);
-    } finally {
-      setOrdersLoading(false);
-    }
-  }, []);
-
-  // Fetch Disputes via real API
-  const fetchDisputes = useCallback(async (page: number) => {
-    setDisputesLoading(true);
-    setDisputesError(null);
-    try {
-      const res = await adminDisputeService.getDisputes({ page, size: 8 });
-      setDisputes(res.content || []);
-      setDisputesTotalPages(res.totalPages || 1);
-    } catch {
-      setDisputesError('Không thể tải danh sách khiếu nại từ máy chủ.');
-      setDisputes([]);
-    } finally {
-      setDisputesLoading(false);
-    }
-  }, []);
+  const [page, setPage] = useState(0);
+  const [serverPages, setServerPages] = useState(1);
+  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedId, setSelectedId] = useState(currentContextId);
+  const query = contextQuery(searchQuery);
+  const searching = Boolean(query);
+  const requestPage = searching ? 0 : page;
 
   useEffect(() => {
     if (!open) return;
-    if (activeTab === 'ORDER') {
-      fetchOrders(ordersPage);
-    } else {
-      fetchDisputes(disputesPage);
+    let active = true;
+    setLoading(true);
+    setError('');
+    async function load() {
+      if (activeTab === 'ORDER') {
+        const result = await contextPage(params => adminOrderService.getOrders(params), requestPage, searching, () => active);
+        if (!active) return;
+        setOrders(result.content);
+        setServerPages(result.totalPages);
+      } else {
+        const result = await contextPage(params => adminDisputeService.getDisputes(params), requestPage, searching, () => active);
+        if (!active) return;
+        setDisputes(result.content);
+        setServerPages(result.totalPages);
+      }
     }
-  }, [open, activeTab, ordersPage, disputesPage, fetchOrders, fetchDisputes]);
+    load().catch(() => {
+      if (active) setError('Không thể tải danh sách từ máy chủ.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [open, activeTab, requestPage, searching, retry]);
+
+  function changeQuery(value: string) {
+    setSearchQuery(value);
+    setPage(0);
+    setSelectedId(null);
+  }
 
   // Copy helper
   const handleCopyCode = (code: string, e: React.MouseEvent) => {
@@ -140,9 +107,9 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
   };
 
   // Filtered Orders
-  const filteredOrders = useMemo(() => {
-    if (!searchQuery.trim()) return orders;
-    const q = searchQuery.trim().toLowerCase();
+  const matchingOrders = useMemo(() => {
+    if (!query) return orders;
+    const q = query;
     return orders.filter((o) => {
       const displayCode = formatDisplayCode(o.orderCode || o.id, 'ORD').toLowerCase();
       const rawId = (o.id || '').toLowerCase();
@@ -151,16 +118,16 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         displayCode.includes(q) ||
         rawId.includes(q) ||
         customerId.includes(q) ||
-        o.status.toLowerCase().includes(q) ||
-        o.paymentStatus.toLowerCase().includes(q)
+        o.status?.toLowerCase().includes(q) ||
+        o.paymentStatus?.toLowerCase().includes(q)
       );
     });
-  }, [orders, searchQuery]);
+  }, [orders, query]);
 
   // Filtered Disputes
-  const filteredDisputes = useMemo(() => {
-    if (!searchQuery.trim()) return disputes;
-    const q = searchQuery.trim().toLowerCase();
+  const matchingDisputes = useMemo(() => {
+    if (!query) return disputes;
+    const q = query;
     return disputes.filter((d) => {
       const displayCode = formatDisplayCode(d.disputeCode || d.id, 'DISP').toLowerCase();
       const rawId = (d.id || '').toLowerCase();
@@ -175,25 +142,23 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         desc.includes(q)
       );
     });
-  }, [disputes, searchQuery]);
+  }, [disputes, query]);
 
-  // Apply context
+  const start = searching ? page * 8 : 0;
+  const filteredOrders = matchingOrders.slice(start, start + 8);
+  const filteredDisputes = matchingDisputes.slice(start, start + 8);
+  const totalPages = Math.max(1, searching
+    ? Math.ceil((activeTab === 'ORDER' ? matchingOrders.length : matchingDisputes.length) / 8)
+    : serverPages);
+  const order = activeTab === 'ORDER' && filteredOrders.find(o => o.id === selectedId);
+  const dispute = activeTab === 'DISPUTE' && filteredDisputes.find(d => d.id === selectedId);
+  const selectedItem = !selectedId || loading || error ? null
+    : order ? { type: 'ORDER' as const, order, id: order.id, displayCode: formatDisplayCode(order.orderCode || order.id, 'ORD') }
+    : dispute ? { type: 'DISPUTE' as const, dispute, id: dispute.id, displayCode: formatDisplayCode(dispute.disputeCode || dispute.id, 'DISP') }
+    : null;
+
   const handleApply = () => {
-    if (showManualInput && manualId.trim()) {
-      const resolvedUuid = resolveDisplayCodeToUuid(manualId.trim());
-      const dispCode = formatDisplayCode(resolvedUuid, activeTab === 'DISPUTE' ? 'DISP' : 'ORD');
-      onSelectContext(activeTab, resolvedUuid, {
-        type: activeTab,
-        id: resolvedUuid,
-        displayCode: dispCode,
-        title: `${activeTab === 'DISPUTE' ? 'Khiếu nại' : 'Đơn hàng'} #${dispCode}`,
-      });
-      onClose();
-      return;
-    }
-
     if (!selectedItem) return;
-
     let summary: ContextSummary;
     if (selectedItem.type === 'ORDER' && selectedItem.order) {
       const o = selectedItem.order;
@@ -204,9 +169,9 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         title: `Đơn hàng #${selectedItem.displayCode}`,
         status: o.status,
         amount: o.totalAmount,
-        subtitle: `TT: ${o.paymentStatus} • ${formatVND(o.totalAmount)}`,
+        subtitle: `TT: ${getOrderPaymentMeta(o.paymentStatus).label} • ${formatVND(o.totalAmount)}`,
       };
-    } else if (selectedItem.type === 'DISPUTE' && selectedItem.dispute) {
+    } else {
       const d = selectedItem.dispute;
       summary = {
         type: 'DISPUTE',
@@ -215,13 +180,6 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         title: `Khiếu nại #${selectedItem.displayCode}`,
         status: d.status,
         subtitle: `Đơn #${formatDisplayCode(d.orderId, 'ORD')} • ${d.reason || 'Tranh chấp'}`,
-      };
-    } else {
-      summary = {
-        type: selectedItem.type,
-        id: selectedItem.id,
-        displayCode: selectedItem.displayCode,
-        title: `${selectedItem.type === 'DISPUTE' ? 'Khiếu nại' : 'Đơn hàng'} #${selectedItem.displayCode}`,
       };
     }
 
@@ -274,7 +232,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             }`}
             onClick={() => {
               setActiveTab('ORDER');
-              setSearchQuery('');
+              changeQuery('');
             }}
           >
             <ShoppingBag size={14} />
@@ -289,7 +247,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             }`}
             onClick={() => {
               setActiveTab('DISPUTE');
-              setSearchQuery('');
+              changeQuery('');
             }}
           >
             <Scale size={14} />
@@ -304,18 +262,18 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => changeQuery(e.target.value)}
               placeholder={
                 activeTab === 'ORDER'
-                  ? 'Tìm theo mã (#ORD-..., UUID), trạng thái...'
-                  : 'Tìm theo mã (#DISP-..., UUID), lý do...'
+                  ? 'Tìm theo mã (#ORD-...), trạng thái...'
+                  : 'Tìm theo mã (#DISP-...), lý do...'
               }
               className="copilot-context-picker__search-input"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => changeQuery('')}
                 className="copilot-context-picker__search-clear"
                 title="Xóa tìm kiếm"
               >
@@ -328,18 +286,18 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         {/* Scrollable Results List */}
         <div className="copilot-context-picker__list-container">
           {activeTab === 'ORDER' ? (
-            ordersLoading ? (
+            loading ? (
               <div className="copilot-context-picker__feedback">
                 <Loader2 size={18} className="copilot-context-picker__spin" />
                 <span>Đang tải danh sách đơn hàng...</span>
               </div>
-            ) : ordersError ? (
+            ) : error ? (
               <div className="copilot-context-picker__feedback copilot-context-picker__feedback--error">
                 <AlertCircle size={18} />
-                <span>{ordersError}</span>
+                <span>{error}</span>
                 <button
                   type="button"
-                  onClick={() => fetchOrders(ordersPage)}
+                  onClick={() => setRetry(n => n + 1)}
                   className="copilot-context-picker__retry-btn"
                 >
                   Thử lại
@@ -352,6 +310,8 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             ) : (
               <div className="copilot-context-picker__grid">
                 {filteredOrders.map((order) => {
+                  const orderMeta = getOrderStatusMeta(order.status || 'Không xác định');
+                  const paymentMeta = getOrderPaymentMeta(order.paymentStatus);
                   const dispCode = formatDisplayCode(order.orderCode || order.id, 'ORD');
                   const isSelected = selectedItem?.id === order.id && selectedItem.type === 'ORDER';
                   const isCopied = copiedCode === `#${dispCode}`;
@@ -363,12 +323,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                         isSelected ? 'copilot-context-item--selected' : ''
                       }`}
                       onClick={() =>
-                        setSelectedItem({
-                          type: 'ORDER',
-                          id: order.id,
-                          displayCode: dispCode,
-                          order,
-                        })
+                        setSelectedId(order.id)
                       }
                     >
                       <div className="copilot-context-item__top">
@@ -384,19 +339,11 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                           </button>
                         </div>
                         <div className="copilot-context-item__badges">
-                          <span
-                            className={`copilot-context-badge copilot-context-badge--${order.status.toLowerCase()}`}
-                          >
-                            {order.status === 'CONFIRMED'
-                              ? 'Đã xác nhận'
-                              : order.status === 'PENDING'
-                              ? 'Chờ xử lý'
-                              : 'Đã hủy'}
+                          <span title="Trạng thái đơn hàng" className={`copilot-context-badge admin-badge--${orderMeta.tone}`}>
+                            {orderMeta.label}
                           </span>
-                          <span
-                            className={`copilot-context-badge copilot-context-badge--${order.paymentStatus.toLowerCase()}`}
-                          >
-                            {order.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
+                          <span title="Trạng thái thanh toán" className={`copilot-context-badge admin-badge--${paymentMeta.tone}`}>
+                            {paymentMeta.label}
                           </span>
                         </div>
                       </div>
@@ -422,18 +369,18 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
               </div>
             )
           ) : (
-            disputesLoading ? (
+            loading ? (
               <div className="copilot-context-picker__feedback">
                 <Loader2 size={18} className="copilot-context-picker__spin" />
                 <span>Đang tải danh sách khiếu nại...</span>
               </div>
-            ) : disputesError ? (
+            ) : error ? (
               <div className="copilot-context-picker__feedback copilot-context-picker__feedback--error">
                 <AlertCircle size={18} />
-                <span>{disputesError}</span>
+                <span>{error}</span>
                 <button
                   type="button"
-                  onClick={() => fetchDisputes(disputesPage)}
+                  onClick={() => setRetry(n => n + 1)}
                   className="copilot-context-picker__retry-btn"
                 >
                   Thử lại
@@ -458,12 +405,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                         isSelected ? 'copilot-context-item--selected' : ''
                       }`}
                       onClick={() =>
-                        setSelectedItem({
-                          type: 'DISPUTE',
-                          id: dispute.id,
-                          displayCode: dispCode,
-                          dispute,
-                        })
+                        setSelectedId(dispute.id)
                       }
                     >
                       <div className="copilot-context-item__top">
@@ -515,16 +457,15 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
         {/* Pagination Bar */}
         <div className="copilot-context-picker__pagination">
           <span className="copilot-context-picker__page-info">
-            Trang {(activeTab === 'ORDER' ? ordersPage : disputesPage) + 1} /{' '}
-            {activeTab === 'ORDER' ? ordersTotalPages : disputesTotalPages}
+            Trang {page + 1} / {totalPages}
           </span>
           <div className="copilot-context-picker__page-btns">
             <button
               type="button"
-              disabled={activeTab === 'ORDER' ? ordersPage === 0 : disputesPage === 0}
+              disabled={loading || !!error || page === 0}
               onClick={() => {
-                if (activeTab === 'ORDER') setOrdersPage((p) => Math.max(0, p - 1));
-                else setDisputesPage((p) => Math.max(0, p - 1));
+                setSelectedId(null);
+                setPage((p) => Math.max(0, p - 1));
               }}
               className="copilot-context-picker__page-btn"
             >
@@ -533,14 +474,10 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
             </button>
             <button
               type="button"
-              disabled={
-                activeTab === 'ORDER'
-                  ? ordersPage >= ordersTotalPages - 1
-                  : disputesPage >= disputesTotalPages - 1
-              }
+              disabled={loading || !!error || page >= totalPages - 1}
               onClick={() => {
-                if (activeTab === 'ORDER') setOrdersPage((p) => p + 1);
-                else setDisputesPage((p) => p + 1);
+                setSelectedId(null);
+                setPage((p) => p + 1);
               }}
               className="copilot-context-picker__page-btn"
             >
@@ -579,33 +516,8 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
                 )}
               </button>
             </div>
-            <div className="copilot-context-preview__uuid">
-              <span>UUID nội bộ: {selectedItem.id}</span>
-            </div>
           </div>
         )}
-
-        {/* Collapsible Manual UUID input for edge cases */}
-        <div className="copilot-context-manual">
-          <button
-            type="button"
-            className="copilot-context-manual__toggle"
-            onClick={() => setShowManualInput(!showManualInput)}
-          >
-            <span>{showManualInput ? '− Thu gọn nhập UUID thủ công' : '+ Hoặc nhập UUID thủ công'}</span>
-          </button>
-          {showManualInput && (
-            <div className="copilot-context-manual__body">
-              <input
-                type="text"
-                value={manualId}
-                onChange={(e) => setManualId(e.target.value)}
-                placeholder="Nhập UUID (VD: 00010000-0000-0000-0000-000000000040) hoặc #ORD-..."
-                className="copilot-context-manual__input"
-              />
-            </div>
-          )}
-        </div>
 
         {/* Modal Footer Actions */}
         <div className="copilot-context-picker__footer">
@@ -619,7 +531,7 @@ export const AdminCopilotContextPicker: React.FC<AdminCopilotContextPickerProps>
           <button
             type="button"
             className="copilot-context-picker__pin-btn"
-            disabled={!selectedItem && (!showManualInput || !manualId.trim())}
+            disabled={!selectedItem}
             onClick={handleApply}
           >
             <Pin size={13} />

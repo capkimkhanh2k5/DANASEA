@@ -29,7 +29,7 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     titleEn: 'Natural Coral Sanctuary at Hon Sup',
     description: 'Rạn san hô tự nhiên tại Hòn Sụp với làn nước trong sáng sớm và hướng dẫn viên lặn kèm sát 1:1.',
     descriptionEn: 'Natural coral reefs at Hon Sup with crystal morning water and 1:1 certified dive guide.',
-    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920812/danasea/home/spotlights/son-tra-ocean.mp4',
+    videoUrl: '/videos/danasea_ocean_10s_720p.mp4',
     fallbackVideoUrl: '/videos/danasea_ocean_10s_720p.mp4',
     fallbackPosterUrl: '/images/hero/01-lan-ngam-san-ho-sontra.webp',
     ctaText: 'Khám phá tour lặn biển Sơn Trà',
@@ -44,7 +44,7 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     titleEn: 'High-Speed Speedboat & Parasailing',
     description: 'Ngắm trọn vịnh biển từ độ cao 80m trên dù bay và trải nghiệm cano cao tốc lướt sóng Mỹ Khê.',
     descriptionEn: 'Panoramic coastal views from 80m parasail and high-speed wave riding at My Khe.',
-    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920817/danasea/home/spotlights/my-khe-sunset.mp4',
+    videoUrl: '/videos/danasea_sunset_10s_720p.mp4',
     fallbackVideoUrl: '/videos/danasea_sunset_10s_720p.mp4',
     fallbackPosterUrl: '/images/hero/03-du-bay-cano-vinh-da-nang.webp',
     ctaText: 'Xem lịch cano & dù bay Mỹ Khê',
@@ -59,12 +59,12 @@ const SPOTLIGHT_ITEMS: SpotlightItemData[] = [
     titleEn: 'Epic Banana Boat Ride & Surf Waves',
     description: 'Trải nghiệm thuyền chuối siêu tốc lướt trên từng ngọn sóng cùng đội cano cứu hộ theo sát.',
     descriptionEn: 'High-speed banana boat rides across coastal swells with safety escort patrol.',
-    videoUrl: 'https://res.cloudinary.com/xmxguqpi/video/upload/v1797920822/danasea/home/spotlights/bai-rang-banana-boat.mp4',
+    videoUrl: '/videos/danasea_banana_boat_10s_720p.mp4',
     fallbackVideoUrl: '/videos/danasea_banana_boat_10s_720p.mp4',
     fallbackPosterUrl: '/images/hero/09-phao-chuoi-cam-giac-manh.webp',
-    ctaText: 'Khám phá thuyền chuối & kayak',
-    ctaTextEn: 'Explore Banana Boat & Kayak',
-    link: '/search?location=B%C3%A3i%20R%E1%BA%A1ng&category=cheo-sup-kayak',
+    ctaText: 'Khám phá phao chuối Bãi Rạng',
+    ctaTextEn: 'Explore Banana Boat Rides',
+    link: '/search?location=B%C3%A3i%20R%E1%BA%A1ng&category=truot-phao-chuoi',
   },
 ];
 
@@ -139,7 +139,7 @@ const SpotlightBlock: React.FC<{
               to={item.link}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-900 border border-slate-900 font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-xs group hover:-translate-y-0.5"
             >
-              <span>{language === 'en' ? 'Explore' : 'Khám phá'}</span>
+              <span>{language === 'en' ? item.ctaTextEn : item.ctaText}</span>
               <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </Link>
           </div>

@@ -8,7 +8,7 @@ import {
   MarkLineComponent,
   GraphicComponent,
 } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
+import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 import type { ComposeOption } from "echarts/core";
 import type {
   BarSeriesOption,
@@ -33,6 +33,7 @@ echarts.use([
   MarkLineComponent,
   GraphicComponent,
   CanvasRenderer,
+  SVGRenderer,
 ]);
 
 export type EChartsOption = ComposeOption<
@@ -48,6 +49,7 @@ export type EChartsOption = ComposeOption<
 
 export interface EChartBoxProps {
   option: EChartsOption;
+  renderer?: "canvas" | "svg";
   className?: string;
   ariaLabel?: string;
   onChartClick?: (params: unknown) => void;
@@ -61,11 +63,12 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Shared ECharts Canvas container with ResizeObserver, reduced-motion support,
+ * Shared ECharts container with ResizeObserver, reduced-motion support,
  * accessible role/label attributes, and safe lifecycle cleanup.
  */
 export function EChartBox({
   option,
+  renderer = "canvas",
   className = "w-full h-64",
   ariaLabel = "Biểu đồ thống kê",
   onChartClick,
@@ -93,7 +96,7 @@ export function EChartBox({
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = echarts.init(el, undefined, { renderer: "canvas" });
+    const chart = echarts.init(el, undefined, { renderer });
     chartRef.current = chart;
 
     const handleClick = (params: unknown) => {
@@ -117,12 +120,12 @@ export function EChartBox({
       chart.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [renderer]);
 
   useEffect(() => {
     if (!chartRef.current) return;
     chartRef.current.setOption(resolvedOption, { notMerge: true });
-  }, [resolvedOption]);
+  }, [resolvedOption, renderer]);
 
   return (
     <div

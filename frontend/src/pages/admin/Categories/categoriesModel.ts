@@ -84,7 +84,7 @@ export function saveCategory(
       nameEn: data.nameEn.trim(),
       slug: data.slug.trim(),
       parentId: data.parentId !== undefined ? (data.parentId || '') : existing.parentId,
-      iconUrl: data.iconUrl !== undefined ? (data.iconUrl || 'surfing') : existing.iconUrl,
+      iconUrl: data.iconUrl !== undefined ? data.iconUrl : existing.iconUrl,
       isActive: data.isActive,
       requiresSafetyCert: data.requiresSafetyCert,
       updatedAt: now,

@@ -132,6 +132,11 @@
   width: 100%;
 }
 
+.admin-payouts__master-header > .admin-payouts__search-box {
+  flex: none;
+  display: flex;
+}
+
 .admin-payouts__search-icon {
   position: absolute;
   left: 12px;
@@ -421,3 +426,63 @@
     transition: none !important;
   }
 }
+
+.admin-payouts .finance-tools,
+.admin-payouts .finance-period > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-payouts .finance-period {
+  text-align: left;
+  width: 100%;
+  font: inherit;
+}
+
+.admin-payouts .finance-period > span {
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.admin-payouts .finance-body {
+  align-content: start;
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.admin-payouts .finance-toolbar > :first-child { margin-right: auto; }
+.admin-payouts .finance-count {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: white;
+  color: var(--admin-primary, #0b5d6f);
+  font-size: 12px;
+}
+.admin-payouts .finance-reason {
+  padding: 12px 16px;
+  border-left: 3px solid #e11d48;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.admin-payouts .finance-reason strong { display: block; }
+.admin-payouts .finance-rejected, .admin-payouts .finance-reason {
+  color: #9f1239;
+  background: #fff1f2;
+}
+.admin-payouts .finance-body .admin-payouts__info-row { gap: 16px; }
+.admin-payouts .finance-body .admin-payouts__info-key { flex-shrink: 0; }
+.admin-payouts .finance-body .admin-payouts__info-val { text-align: right; }
+.admin-payouts .finance-orders summary {
+  cursor: pointer;
+  color: var(--admin-primary, #0b5d6f);
+  font-weight: 600;
+}
+.admin-payouts .finance-orders section { margin-top: 10px; }
+.admin-payouts .admin-payouts__copy-btn { vertical-align: middle; margin-left: 5px; }

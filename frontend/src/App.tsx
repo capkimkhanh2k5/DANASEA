@@ -17,6 +17,7 @@ const Auth = lazy(() => import("./pages/customer/Auth").then((m) => ({ default: 
 const ForgotPassword = lazy(() => import("./pages/customer/Auth/ForgotPassword").then((m) => ({ default: m.ForgotPassword })));
 const Search = lazy(() => import("./pages/customer/Search").then((m) => ({ default: m.Search })));
 const ExperienceDetail = lazy(() => import("./pages/customer/ExperienceDetail").then((m) => ({ default: m.ExperienceDetail })));
+const VendorStorefront = lazy(() => import("./pages/customer/VendorStorefront").then((m) => ({ default: m.VendorStorefront })));
 const Cart = lazy(() => import("./pages/customer/Cart/Cart").then((m) => ({ default: m.Cart })));
 const Checkout = lazy(() => import("./pages/customer/Checkout/Checkout").then((m) => ({ default: m.Checkout })));
 const PaymentResult = lazy(() => import("./pages/customer/Checkout/PaymentResult").then((m) => ({ default: m.PaymentResult })));
@@ -24,6 +25,8 @@ const Profile = lazy(() => import("./pages/customer/Profile/Profile").then((m) =
 const Orders = lazy(() => import("./pages/customer/Profile/Orders").then((m) => ({ default: m.Orders })));
 const ChangePassword = lazy(() => import("./pages/customer/Profile/ChangePassword").then((m) => ({ default: m.ChangePassword })));
 const Wishlist = lazy(() => import("./pages/customer/Profile/Wishlist").then((m) => ({ default: m.Wishlist })));
+const Itineraries = lazy(() => import("./pages/customer/Profile/Itineraries").then((m) => ({ default: m.Itineraries })));
+const SupportRequests = lazy(() => import("./pages/customer/Profile/SupportRequests").then((m) => ({ default: m.SupportRequests })));
 const Inbox = lazy(() => import("./pages/customer/Inbox/Inbox").then((m) => ({ default: m.Inbox })));
 const LegalPolicyPage = lazy(() => import("./pages/customer/LegalPolicyPage").then((m) => ({ default: m.LegalPolicyPage })));
 
@@ -51,6 +54,7 @@ const VendorCopilotPage = lazy(() => import("./pages/vendor/Copilot/VendorCopilo
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard/AdminDashboard").then((m) => ({ default: m.AdminDashboard })));
 const AdminReports = lazy(() => import("./pages/admin/Reports/AdminReports").then((m) => ({ default: m.AdminReports })));
 const AdminCopilot = lazy(() => import("./pages/admin/Copilot/AdminCopilot").then((m) => ({ default: m.AdminCopilot })));
+const AdminAiMonitor = lazy(() => import("./pages/admin/AiMonitor/AdminAiMonitor").then((m) => ({ default: m.AdminAiMonitor })));
 const Users = lazy(() => import("./pages/admin/Users/Users").then((m) => ({ default: m.Users })));
 const VendorApproval = lazy(() => import("./pages/admin/VendorApproval/VendorApproval").then((m) => ({ default: m.VendorApproval })));
 const RoleApplications = lazy(() => import("./pages/admin/RoleApplications/RoleApplications").then((m) => ({ default: m.RoleApplications })));
@@ -93,6 +97,7 @@ function App() {
             <Route path="tour/:id" element={<ExperienceDetail />} />
             <Route path="tours/:id" element={<ExperienceDetail />} />
             <Route path="experience/:id" element={<ExperienceDetail />} />
+            <Route path="vendors/:vendorId" element={<VendorStorefront />} />
 
             {/* Phase 3 */}
             <Route path="cart" element={<Cart />} />
@@ -107,6 +112,8 @@ function App() {
             <Route path="profile/ai-assistant" element={<Navigate to="/profile" replace />} />
             <Route path="profile/change-password" element={<ChangePassword />} />
             <Route path="profile/wishlist" element={<Wishlist />} />
+            <Route path="profile/itineraries" element={<Itineraries />} />
+            <Route path="profile/support" element={<SupportRequests />} />
             <Route path="inbox" element={<Inbox />} />
             <Route path="terms" element={<LegalPolicyPage />} />
             <Route path="privacy" element={<LegalPolicyPage />} />
@@ -157,6 +164,7 @@ function App() {
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="disputes" element={<Disputes />} />
             <Route path="weather-alerts" element={<Navigate to="/admin/orders" replace />} />
+            <Route path="ai-monitor" element={<AdminAiMonitor />} />
             <Route path="settings" element={<Settings />} />
             <Route path="safety-rules" element={<SafetyRules />} />
             <Route path="logs" element={<Logs />} />

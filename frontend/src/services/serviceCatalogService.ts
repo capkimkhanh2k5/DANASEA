@@ -3,6 +3,41 @@ import type { BadgeTier } from '../types';
 import type { ServicePageResponse, ServiceDetailDto, StructuredSlotDto } from '../types/service';
 import { flowLogger } from '../utils/flowLogger';
 
+const GUEST_SESSION_STORAGE_KEY = 'danasea_guest_session_id';
+
+export function getOrCreateGuestSessionId(): string {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return '';
+  }
+  const existing = window.localStorage.getItem(GUEST_SESSION_STORAGE_KEY);
+  if (existing) return existing;
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  window.localStorage.setItem(GUEST_SESSION_STORAGE_KEY, generated);
+  return generated;
+}
+
+export interface RecentlyViewedItemDto {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  primaryImageUrl?: string | null;
+  viewedAt?: string | null;
+}
+
+export interface PublicVendorProfileDto {
+  id: string;
+  businessName: string;
+  address?: string | null;
+  badgeTier?: BadgeTier | null;
+  ratingAvg?: number | null;
+  ratingCount?: number | null;
+  activeServicesCount: number;
+  vendorCode?: string | null;
+}
+
 export interface ServiceQueryParams {
   ids?: string[];
   page?: number;
@@ -17,6 +52,13 @@ export interface ServiceQueryParams {
   date?: string;
   timeSlot?: string;
   guests?: number;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  dateTime?: string;
+  participantCount?: number;
+  vendorId?: string;
+  minRating?: number;
 }
 
 interface RawSlotResponse {
@@ -55,6 +97,13 @@ export const serviceCatalogService = {
       ...(params.date ? { date: params.date } : {}),
       ...(params.timeSlot ? { timeSlot: params.timeSlot } : {}),
       ...(params.guests !== undefined && params.guests > 0 ? { guests: params.guests } : {}),
+      ...(params.lat !== undefined ? { lat: params.lat } : {}),
+      ...(params.lng !== undefined ? { lng: params.lng } : {}),
+      ...(params.radiusKm !== undefined ? { radiusKm: params.radiusKm } : {}),
+      ...(params.dateTime ? { dateTime: params.dateTime } : {}),
+      ...(params.participantCount !== undefined ? { participantCount: params.participantCount } : {}),
+      ...(params.vendorId ? { vendorId: params.vendorId } : {}),
+      ...(params.minRating !== undefined ? { minRating: params.minRating } : {}),
     };
 
     flowLogger.start({
@@ -85,13 +134,7 @@ export const serviceCatalogService = {
         },
         err
       );
-      return {
-        content: [],
-        page: 0,
-        size: query.size,
-        totalElements: 0,
-        total: 0,
-      };
+      throw err;
     }
   },
 
@@ -99,7 +142,7 @@ export const serviceCatalogService = {
    * Fetch public service detail by ID or SEO Slug from Backend
    * Follows EPIC-03 Discovery R2 specification
    */
-  async getServiceDetail(idOrSlug: string, options?: { silent?: boolean }): Promise<ServiceDetailDto> {
+  async getServiceDetail(idOrSlug: string, options?: { silent?: boolean; sessionId?: string }): Promise<ServiceDetailDto> {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
     const endpoint = isUuid
       ? `/services/${encodeURIComponent(idOrSlug)}`
@@ -117,6 +160,7 @@ export const serviceCatalogService = {
     try {
       const response = await apiClient.get<ServiceDetailDto>(endpoint, {
         silent: options?.silent,
+        ...(options?.sessionId ? { headers: { 'X-Session-Id': options.sessionId } } : {}),
       });
       if (!options?.silent) {
         flowLogger.success(
@@ -176,20 +220,23 @@ export const serviceCatalogService = {
         params: slotParams,
       });
 
-      const slots: StructuredSlotDto[] = (response.data || []).map((slot) => ({
-        slotId: slot.slotId,
-        date: slot.date,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        capacity: slot.capacity ?? slot.availablePaxOrPackages ?? 10,
-        availableCapacity: slot.availablePaxOrPackages ?? slot.capacity ?? 10,
-        price: slot.price ?? 0,
-        optionId: slot.optionId,
-        pricingUnit: slot.pricingUnit,
-        maxPaxPerPackage: slot.maxPaxPerPackage,
-        inventoryType: slot.inventoryType,
-        bookable: slot.bookable ?? slot.status === 'OPEN',
-      }));
+      const slots: StructuredSlotDto[] = (response.data || []).map((slot) => {
+        const available = slot.availablePaxOrPackages ?? slot.capacity ?? 0;
+        return {
+          slotId: slot.slotId,
+          date: slot.date,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          capacity: slot.capacity ?? available,
+          availableCapacity: available,
+          price: slot.price ?? 0,
+          optionId: slot.optionId,
+          pricingUnit: slot.pricingUnit,
+          maxPaxPerPackage: slot.maxPaxPerPackage,
+          inventoryType: slot.inventoryType,
+          bookable: slot.bookable ?? slot.status === 'OPEN',
+        };
+      });
 
       flowLogger.success(
         {
@@ -211,7 +258,45 @@ export const serviceCatalogService = {
         },
         err
       );
-      return [];
+      throw err;
     }
+  },
+
+  /**
+   * Fetch recently viewed services for the current user or guest session
+   * GET /api/recently-viewed
+   */
+  async getRecentlyViewed(): Promise<RecentlyViewedItemDto[]> {
+    const sessionId = getOrCreateGuestSessionId();
+    const response = await apiClient.get<RecentlyViewedItemDto[]>('/recently-viewed', {
+      ...(sessionId ? { headers: { 'X-Session-Id': sessionId } } : {}),
+    });
+    return response.data || [];
+  },
+
+  /**
+   * Fetch public vendor profile summary
+   * GET /api/vendors/{id}
+   */
+  async getPublicVendorProfile(vendorId: string): Promise<PublicVendorProfileDto> {
+    const response = await apiClient.get<PublicVendorProfileDto>(
+      `/vendors/${encodeURIComponent(vendorId)}`
+    );
+    return response.data;
+  },
+
+  /**
+   * Fetch public services owned by a vendor
+   * GET /api/vendors/{id}/services
+   */
+  async getPublicVendorServices(
+    vendorId: string,
+    params: { sortBy?: string; page?: number; size?: number } = {}
+  ): Promise<ServicePageResponse> {
+    const response = await apiClient.get<ServicePageResponse>(
+      `/vendors/${encodeURIComponent(vendorId)}/services`,
+      { params }
+    );
+    return response.data;
   },
 };

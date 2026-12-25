@@ -1,10 +1,12 @@
 package com.danasea.backend.modules.ai.infrastructure.knowledge;
 
+import java.sql.Connection;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -14,6 +16,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +35,7 @@ import com.danasea.backend.modules.ai.infrastructure.persistence.repositories.Jp
 public class KnowledgeSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeSyncService.class);
+    private static final long KNOWLEDGE_SYNC_ADVISORY_LOCK_KEY = 847_291_042L;
 
     private final AiKnowledgeProperties properties;
     private final KnowledgeManifestLoader loader;
@@ -40,6 +44,7 @@ public class KnowledgeSyncService {
     private final JpaAiKnowledgeSectionRepository sectionRepository;
     private final JpaAiKnowledgeCorpusSyncRepository syncRepository;
     private AiKnowledgeMetrics metrics;
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     public KnowledgeSyncService(
@@ -62,6 +67,11 @@ public class KnowledgeSyncService {
         this.metrics = metrics;
     }
 
+    @Autowired(required = false)
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
     @Transactional
     public SyncReport syncNow() {
         KnowledgeManifestLoader.LoadedCorpus corpus;
@@ -74,6 +84,8 @@ public class KnowledgeSyncService {
             }
             throw ex;
         }
+
+        acquireSyncAdvisoryLockIfPostgres();
 
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Map<String, AiKnowledgeDocumentJpaEntity> existingByKey = documentRepository.findAll().stream()
@@ -196,6 +208,22 @@ public class KnowledgeSyncService {
                 corpus.documents().size(),
                 totalSections,
                 revokedCount);
+    }
+
+    private void acquireSyncAdvisoryLockIfPostgres() {
+        if (jdbcTemplate == null || jdbcTemplate.getDataSource() == null) {
+            return;
+        }
+        jdbcTemplate.execute((Connection connection) -> {
+            String product = connection.getMetaData().getDatabaseProductName();
+            if (product != null && product.toLowerCase(Locale.ROOT).contains("postgres")) {
+                try (var stmt = connection.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+                    stmt.setLong(1, KNOWLEDGE_SYNC_ADVISORY_LOCK_KEY);
+                    stmt.execute();
+                }
+            }
+            return null;
+        });
     }
 
     public record SyncReport(

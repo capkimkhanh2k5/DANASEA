@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'slot_selection.dart';
@@ -903,9 +904,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         ? service.capacityPerSlot
         : _selectedSlot?.remainingSlots;
     final guestsText = capacity == null ? '—' : '$capacity khách';
-    final cancellationText = service.cancellationPolicy.isNotEmpty
-        ? 'Hủy 24h'
-        : 'Linh hoạt';
+    final cancellationText = service.cancellationPolicy.trim();
 
     return Container(
       decoration: BoxDecoration(
@@ -946,13 +945,15 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 value: service.weatherSensitive ? 'An toàn biển' : 'Tiêu chuẩn',
               ),
             ),
-            _buildMetricDivider(),
-            Expanded(
-              child: _buildMetricCell(
-                icon: Icons.verified_user_outlined,
-                value: cancellationText,
+            if (cancellationText.isNotEmpty) ...[
+              _buildMetricDivider(),
+              Expanded(
+                child: _buildMetricCell(
+                  icon: Icons.verified_user_outlined,
+                  value: cancellationText,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -1208,11 +1209,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   @override
   Widget build(BuildContext context) {
     final service = widget.service;
-    final images = service.imageUrls.isNotEmpty
-        ? service.imageUrls
-        : [
-            'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&auto=format&fit=crop&q=80'
-          ];
+    final images = service.imageUrls.where((url) => url.trim().isNotEmpty).toList();
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -1231,7 +1228,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                     SizedBox(
                       height: 350,
                       width: double.infinity,
-                      child: PageView.builder(
+                      child: images.isEmpty ? const MissingServiceImage() : PageView.builder(
                         itemCount: images.length,
                         onPageChanged: (idx) {
                           setState(() => _currentImageIndex = idx);
@@ -1252,7 +1249,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         },
                       ),
                     ),
-                    // Photo counter pill (1/X)
+                    if (images.isNotEmpty)
                     Positioned(
                       bottom: 38,
                       right: 20,
@@ -1486,7 +1483,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                   text: TextSpan(
                                     children: [
                                       TextSpan(
-                                        text: _formatPrice(service.price),
+                                        text: _formatPrice(
+                                          ServicePromotionHelper.summarize(service).effectivePrice,
+                                        ),
                                         style: AppTypography.headlineSm(
                                           color: AppColors.primary,
                                           fontWeight: FontWeight.w800,

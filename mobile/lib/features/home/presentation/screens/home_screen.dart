@@ -42,6 +42,8 @@ class _HomeScreenState extends State<HomeScreen> {
       GlobalKey<MyOrdersScreenState>();
   List<ExperienceItem> _experiences = [];
   List<FlashSaleModel> _flashSales = [];
+  bool _flashSaleFailed = false;
+  int _flashSaleRevision = 0;
   final _catalog = CatalogRepository();
   final _ratings = SaleRatings();
   final _library = LibraryStore.instance;
@@ -63,13 +65,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshFlashSales() async {
+    final revision = ++_flashSaleRevision;
     try {
-      final apiFlashSales = await _catalog.flashSales();
-      if (!mounted) return;
+      final sales = await _catalog.flashSales();
+      if (!mounted || revision != _flashSaleRevision) return;
       setState(() {
-        _flashSales = apiFlashSales;
+        _flashSales = sales;
+        _flashSaleFailed = false;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted || revision != _flashSaleRevision) return;
+      setState(() {
+        _flashSales = [];
+        _flashSaleFailed = true;
+      });
+    }
   }
 
   Future<void> _loadCatalog() async {
@@ -78,15 +88,13 @@ class _HomeScreenState extends State<HomeScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
+      final results = await Future.wait<dynamic>([
         _catalog.search(size: 7, sortBy: 'recommended'),
-        _catalog.flashSales(),
+        _refreshFlashSales(),
       ]);
       if (!mounted) return;
       final apiServices = (results[0] as CatalogPage).items;
-      final apiFlashSales = results[1] as List<FlashSaleModel>;
       setState(() {
-        _flashSales = apiFlashSales;
         _ratings.seed(apiServices);
         _experiences = apiServices
             .take(7)
@@ -108,9 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 voucherBadgeLabel: promo.voucherBadgeLabel,
                 voucherConditionLabel: promo.voucherConditionLabel,
                 estimatedAfterVoucherPrice: promo.estimatedAfterVoucherPrice,
-                imageUrl: s.imageUrls.isEmpty
-                    ? 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=600&auto=format&fit=crop&q=80'
-                    : s.imageUrls.first,
+                imageUrl: s.imageUrls.firstOrNull ?? '',
                 vendorBadge: s.vendorBadge,
                 isVerified: s.vendorBadge != VendorBadgeTier.none,
               );
@@ -295,6 +301,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
           // 2. FLASH SALE SECTION ("Giờ vàng săn deal" - Mặc định tối đa 7 deal)
+          if (_flashSaleFailed)
+            TextButton.icon(
+              onPressed: _refreshFlashSales,
+              icon: const Icon(Icons.refresh),
+              label: const LocalizedText('Không tải được ưu đãi. Thử lại'),
+            ),
           if (_flashSales.isNotEmpty)
             FlashSaleSection(
               items: _flashSales.take(7).toList(),

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowUpRight, Clock3 } from 'lucide-react';
 import { AdminState } from '../../../components/admin/AdminUI';
-import { formatNumber, formatWorkloadPercent, type OperationCounts, workloadGroups } from './dashboardModel';
+import { formatNumber, type OperationCounts, workloadGroups } from './dashboardModel';
 
 interface WorkloadDonutProps {
   counts?: OperationCounts;
@@ -31,7 +31,6 @@ export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
   const unknownGroups = groups.filter(g => g.isUnknown);
   const anyUnknown = !counts || unknownGroups.length > 0;
   const allZero = !anyUnknown && totalCount === 0;
-  const maxItemCount = Math.max(1, ...groups.map(g => g.count));
 
   return (
     <section className="admin-card admin-dashboard-workload-block" aria-label="Hàng đợi công việc ưu tiên">
@@ -41,9 +40,6 @@ export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
             <Clock3 size={17} strokeWidth={2.2} style={{ color: '#0B5D6F' }} aria-hidden="true" />
             Hàng đợi công việc ưu tiên
           </h2>
-          <p className="admin-dashboard-block-sub">
-            6 hàng đợi vận hành sắp theo SLA xử lý · Nhấn để mở
-          </p>
         </div>
         {!loading && (
           <div className="admin-queue-total-pill">
@@ -65,8 +61,6 @@ export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
       ) : (
         <div className="admin-priority-queue-list" role="list" aria-label="Chi tiết 6 nhóm công việc chờ xử lý">
           {groups.map(item => {
-            const pct = formatWorkloadPercent(item.count, totalCount);
-            const barWidth = item.count > 0 ? Math.max(8, Math.round((item.count / maxItemCount) * 100)) : 0;
             const slaTone =
               item.priority === 1
                 ? 'admin-sla-pill--urgent'
@@ -97,20 +91,8 @@ export function WorkloadDonut({ counts, loading }: WorkloadDonutProps) {
                     <strong className="admin-priority-queue-count">
                       {item.isUnknown ? '—' : formatNumber(item.count)}
                     </strong>
-                    <span className="admin-priority-queue-pct">
-                      {item.isUnknown ? 'Chưa rõ' : `${pct}%`}
-                    </span>
                     <ArrowUpRight size={14} className="admin-priority-queue-arrow" aria-hidden="true" />
                   </div>
-                </div>
-                <div className="admin-priority-bar-track" aria-hidden="true">
-                  <div
-                    className="admin-priority-bar-fill"
-                    style={{
-                      width: `${barWidth}%`,
-                      backgroundColor: item.color,
-                    }}
-                  />
                 </div>
               </button>
             );

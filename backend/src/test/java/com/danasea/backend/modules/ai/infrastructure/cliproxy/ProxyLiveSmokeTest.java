@@ -85,7 +85,7 @@ class ProxyLiveSmokeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"gemini-3.5-flash-lite", "gpt-oss-120b-medium"})
+    @ValueSource(strings = {"gemini-3.5-flash-lite", "gemini-4-hydrogen-medium"})
     void realModelAcceptsHighReasoningAndMaximumOutputCeiling(String model) throws Exception {
         String key = Files.readString(Path.of(System.getProperty("ai.proxy.key-file"))).trim();
         var properties = new CliProxyProperties(true, System.getProperty("ai.proxy.base-url"), key, model, model);

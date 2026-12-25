@@ -83,12 +83,7 @@ interface LocalMessage {
   createdAt: string;
   isError?: boolean;
   canRetry?: boolean;
-  originalPayload?: {
-    message: string;
-    contextType?: string | null;
-    contextId?: string | null;
-    contextLabel?: string | null;
-  };
+  originalPayload?: import('../../../types/adminAi').CopilotChatRequestDto;
 }
 
 export const AdminCopilot: React.FC = () => {
@@ -249,8 +244,12 @@ export const AdminCopilot: React.FC = () => {
   }, [searchParams]);
 
   // Load conversations list
+  const [listFailed, setListFailed] = useState(false);
+  const listRequest = useRef(0);
   const loadConversations = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoadingList(true);
+    setListFailed(false);
     try {
       const data = await adminAiService.listConversations({ archived: showArchived, limit: 30 });
       // Sort pinned first, then updated recently
@@ -258,11 +257,11 @@ export const AdminCopilot: React.FC = () => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
       });
-      setConversations(sorted);
+      if (request === listRequest.current) setConversations(sorted);
     } catch {
-      setConversations([]);
+      if (request === listRequest.current) setListFailed(true);
     } finally {
-      setLoadingList(false);
+      if (request === listRequest.current) setLoadingList(false);
     }
   }, [showArchived]);
 
@@ -476,7 +475,7 @@ export const AdminCopilot: React.FC = () => {
   };
 
   // Send message
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string, retry?: LocalMessage['originalPayload']) => {
     const text = (textToSend || inputText).trim();
     if (!text || sending) return;
 
@@ -494,13 +493,21 @@ export const AdminCopilot: React.FC = () => {
         )
       : undefined;
 
+    const payload = retry ?? {
+      conversationId: currentConversationId,
+      message: text,
+      contextType: contextType || undefined,
+      contextId: contextId || undefined,
+      contextLabel: effectiveLabel,
+    };
+
     const userMsg: LocalMessage = {
       id: generateLocalId('usr'),
       role: 'user',
       content: text,
-      contextType: contextType || null,
-      contextId: contextId || null,
-      contextLabel: effectiveLabel || null,
+      contextType: payload.contextType ?? null,
+      contextId: payload.contextId ?? null,
+      contextLabel: payload.contextLabel ?? null,
       createdAt: new Date().toISOString(),
     };
 
@@ -510,14 +517,6 @@ export const AdminCopilot: React.FC = () => {
       textareaRef.current.style.height = 'auto';
     }
     setSending(true);
-
-    const payload = {
-      conversationId: currentConversationId,
-      message: text,
-      contextType: contextType || undefined,
-      contextId: contextId || undefined,
-      contextLabel: effectiveLabel,
-    };
 
     try {
       const res = await adminAiService.chatCopilot(payload);
@@ -558,7 +557,7 @@ export const AdminCopilot: React.FC = () => {
   // Manual retry handler
   const handleManualRetry = (failedMsg: LocalMessage) => {
     if (!failedMsg.originalPayload) return;
-    handleSendMessage(failedMsg.originalPayload.message);
+    handleSendMessage(failedMsg.originalPayload.message, failedMsg.originalPayload);
   };
 
   // Context attachment selection handler
@@ -593,6 +592,7 @@ export const AdminCopilot: React.FC = () => {
     }, 2000);
   };
 
+  const targetConv = conversations.find(item => item.id === openMenuState?.conversationId);
   return (
     <div className="admin-copilot">
       {/* Mobile Sidebar Overlay Backdrop */}
@@ -651,6 +651,10 @@ export const AdminCopilot: React.FC = () => {
           {loadingList ? (
             <div className="admin-copilot__session-feedback">
               Đang tải danh sách...
+            </div>
+          ) : listFailed ? (
+            <div role="alert" className="admin-copilot__session-feedback">
+              Không tải được danh sách hội thoại. <button type="button" onClick={loadConversations}>Thử lại</button>
             </div>
           ) : conversations.length === 0 ? (
             <div className="admin-copilot__session-feedback admin-copilot__session-feedback--empty">
@@ -1090,11 +1094,7 @@ export const AdminCopilot: React.FC = () => {
         currentContextId={contextId}
       />
 
-      {openMenuState &&
-        (() => {
-          const targetConv = conversations.find((item) => item.id === openMenuState.conversationId);
-          if (!targetConv) return null;
-          return createPortal(
+      {openMenuState && targetConv && createPortal(
             <div
               ref={menuRef}
               role="menu"
@@ -1158,8 +1158,7 @@ export const AdminCopilot: React.FC = () => {
               </button>
             </div>,
             document.body
-          );
-        })()}
+      )}
     </div>
   );
 };

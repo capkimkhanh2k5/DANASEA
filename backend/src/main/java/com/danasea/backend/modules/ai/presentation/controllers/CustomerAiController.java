@@ -27,6 +27,10 @@ import com.danasea.backend.modules.ai.domain.models.ItineraryPlan.Saved;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -34,11 +38,12 @@ import lombok.RequiredArgsConstructor;
 @PreAuthorize("isAuthenticated()")
 @RequiredArgsConstructor
 public class CustomerAiController {
-    public record ComparisonRequest(List<UUID> serviceIds, TravelRequest context) {}
-    public record WeatherRequest(UUID serviceId, UUID optionId, UUID slotId, TravelRequest context) {}
-    public record SupportRequest(UUID orderId, String message, Boolean includeCancellationPreview) {}
-    public record ReplanRequest(Long expectedVersion, TravelRequest context, Set<UUID> excludedServiceIds,
-                                Set<UUID> excludedSlotIds, String trigger) {}
+    public record ComparisonRequest(@Size(max = 10) List<UUID> serviceIds, @Valid TravelRequest context) {}
+    public record WeatherRequest(UUID serviceId, UUID optionId, UUID slotId, @Valid TravelRequest context) {}
+    public record SupportRequest(UUID orderId, @Size(max = 2000) String message, Boolean includeCancellationPreview) {}
+    public record ReplanRequest(@NotNull @Min(0) Long expectedVersion, @Valid TravelRequest context,
+                                @Size(max = 20) Set<UUID> excludedServiceIds,
+                                @Size(max = 20) Set<UUID> excludedSlotIds, @Size(max = 64) String trigger) {}
 
     private final DiscoverServicesUseCase discovery;
     private final CompareServicesUseCase comparison;
@@ -49,21 +54,21 @@ public class CustomerAiController {
     private final CustomerMarineBriefingUseCase marineBriefingUseCase;
 
     @PostMapping("/search")
-    public DiscoverServicesUseCase.Result search(@RequestBody TravelRequest request) { return discovery.execute(request.context(), "SEARCH", language()); }
+    public DiscoverServicesUseCase.Result search(@Valid @RequestBody TravelRequest request) { return discovery.execute(request.context(), "SEARCH", language()); }
 
     @PostMapping("/recommendations")
-    public DiscoverServicesUseCase.Result recommendations(@RequestBody TravelRequest request) { return discovery.execute(request.context(), "RECOMMENDATION", language(), userId()); }
+    public DiscoverServicesUseCase.Result recommendations(@Valid @RequestBody TravelRequest request) { return discovery.execute(request.context(), "RECOMMENDATION", language(), userId()); }
 
     @PostMapping("/nearby")
-    public DiscoverServicesUseCase.Result nearby(@RequestBody TravelRequest request) { return discovery.execute(request.context(), "NEARBY", language()); }
+    public DiscoverServicesUseCase.Result nearby(@Valid @RequestBody TravelRequest request) { return discovery.execute(request.context(), "NEARBY", language()); }
 
     @PostMapping("/services/compare")
-    public CompareServicesUseCase.Result compare(@RequestBody ComparisonRequest request) {
+    public CompareServicesUseCase.Result compare(@Valid @RequestBody ComparisonRequest request) {
         return comparison.execute(request.serviceIds(), requiredContext(request.context()).context(), language());
     }
 
     @PostMapping("/weather")
-    public WeatherAwareUseCase.Result weather(@RequestBody WeatherRequest request) {
+    public WeatherAwareUseCase.Result weather(@Valid @RequestBody WeatherRequest request) {
         return weather.execute(request.serviceId(), request.optionId(), request.slotId(), requiredContext(request.context()).context(), language());
     }
 
@@ -76,12 +81,12 @@ public class CustomerAiController {
     }
 
     @PostMapping("/support")
-    public CustomerSupportUseCase.Result support(@RequestBody SupportRequest request) {
+    public CustomerSupportUseCase.Result support(@Valid @RequestBody SupportRequest request) {
         return support.execute(userId(), request.orderId(), request.message(), Boolean.TRUE.equals(request.includeCancellationPreview()));
     }
 
     @PostMapping("/itineraries")
-    public Saved plan(@RequestBody TravelRequest request, @RequestHeader(value = "Idempotency-Key", required = false) String key) { return itineraries.create(userId(), request.context(), language(), key); }
+    public Saved plan(@Valid @RequestBody TravelRequest request, @RequestHeader(value = "Idempotency-Key", required = false) String key) { return itineraries.create(userId(), request.context(), language(), key); }
 
     @GetMapping("/itineraries")
     public List<Saved> plans() { return itineraries.list(userId()); }
@@ -90,7 +95,7 @@ public class CustomerAiController {
     public Saved plan(@PathVariable UUID id) { return itineraries.get(id, userId()); }
 
     @PostMapping("/itineraries/{id}/replan")
-    public PlanItineraryUseCase.Replanned replan(@PathVariable UUID id, @RequestBody ReplanRequest request) {
+    public PlanItineraryUseCase.Replanned replan(@PathVariable UUID id, @Valid @RequestBody ReplanRequest request) {
         if (request.expectedVersion() == null || request.expectedVersion() < 0) throw new IllegalArgumentException("expectedVersion is required");
         return itineraries.replan(id, userId(), request.expectedVersion(), request.context() == null ? null : request.context().context(),
                 request.excludedServiceIds() == null ? Set.of() : request.excludedServiceIds(),

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Clock,
   MapPin,
@@ -31,11 +32,19 @@ import {
   CloudLightning,
   Layers,
   Play,
+  Flag,
 } from 'lucide-react';
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useLanguageStore } from '../../../store/useLanguageStore';
-import { serviceCatalogService } from '../../../services/serviceCatalogService';
+import { useAuthStore } from '../../../store/useAuthStore';
+import { toast } from '../../../store/useToastStore';
+import { buildUnauthenticatedAuthState } from '../../../services/sessionEvents';
+import {
+  serviceCatalogService,
+  getOrCreateGuestSessionId,
+} from '../../../services/serviceCatalogService';
+import { AdvanceSafetyCard, type AdvanceSafetyState } from '../../../components/customer/AdvanceSafetyCard';
 import { apiClient } from '../../../services/apiClient';
 import type { WeatherInfoDto } from '../../../types/weather';
 import { reviewService, type ReviewResponse } from '../../../services/reviewService';
@@ -48,6 +57,8 @@ import {
   getDetailTileImageUrl,
   getLightboxImageUrl,
   getCloudinarySrcSet,
+  FALLBACK_CARD_IMAGE,
+  FALLBACK_HERO_IMAGE,
 } from '../../../utils/imageOptimizer';
 import {
   getCloudinaryVideoPosterUrl,
@@ -105,7 +116,9 @@ export function ExperienceDetail() {
 
 function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const { language } = useLanguageStore();
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const editCartItemId = searchParams.get('editCartItemId');
 
@@ -115,6 +128,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   // Booking selections
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [detailEpoch, setDetailEpoch] = useState<number>(0);
   const [isOptionPickerOpen, setIsOptionPickerOpen] = useState<boolean>(false);
   const optionPickerRef = useRef<HTMLDivElement>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -178,6 +192,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [isVideoModalOpen, setIsVideoModalOpen] = useState<boolean>(false);
   const [videoModalError, setVideoModalError] = useState<boolean>(false);
   const [videoRetryNonce, setVideoRetryNonce] = useState<number>(0);
+  const [reviewPreviewUrl, setReviewPreviewUrl] = useState<string | null>(null);
 
   const handleOpenLightbox = (index: number) => {
     setIsVideoModalOpen(false);
@@ -194,36 +209,22 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     setLoadError(false);
 
     serviceCatalogService
-      .getServiceDetail(id)
+      .getServiceDetail(id, { sessionId: getOrCreateGuestSessionId() })
       .then((data) => {
         if (!isMounted) return;
 
         setService(data);
 
-        // Auto-select first option
-        const firstOptionId = data.options && data.options.length > 0 ? data.options[0].id : null;
-        if (firstOptionId) {
-          setSelectedOptionId(firstOptionId);
-        }
-
-        // Fetch real slots from Backend for this service
-        serviceCatalogService
-          .getServiceSlots(data.id, { optionId: firstOptionId || undefined })
-          .then((slots) => {
-            if (!isMounted) return;
-            setService((prev) => (prev ? { ...prev, slots } : prev));
-            if (slots && slots.length > 0) {
-              const firstBookable = slots.find((s) => s.bookable && s.availableCapacity > 0) || slots[0];
-              setSelectedDate(firstBookable.date);
-              setSelectedSlotId(firstBookable.slotId);
-            } else {
-              setSelectedDate('');
-              setSelectedSlotId(null);
-            }
-          })
-          .catch((slotErr) => {
-            console.warn('[ExperienceDetail] Không thể tải danh sách ca giờ từ BE:', slotErr);
-          });
+        // Preserve current or editing cart item's option if still valid across locale changes
+        setSelectedOptionId((prev) => {
+          if (prev && data.options?.some((o) => o.id === prev)) {
+            return prev;
+          }
+          return editingCartItem?.optionId && data.options?.some((o) => o.id === editingCartItem.optionId)
+            ? editingCartItem.optionId
+            : (data.options && data.options.length > 0 ? data.options[0].id : null);
+        });
+        setDetailEpoch((n) => n + 1);
       })
       .catch((err) => {
         console.warn('[ExperienceDetail] Lỗi nạp dịch vụ từ BE:', err);
@@ -238,23 +239,29 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => {
       isMounted = false;
     };
-  }, [id, language]);
+  }, [id, language, editingCartItem?.optionId]);
 
-  // Fetch slots whenever user changes selected option
+  // Fetch slots once when service resolves or user changes selected option
   useEffect(() => {
-    const targetServiceId = service?.id || id;
-    if (!targetServiceId || !selectedOptionId) return;
+    const targetServiceId = service?.id;
+    if (!targetServiceId) return;
 
     let isMounted = true;
     serviceCatalogService
-      .getServiceSlots(targetServiceId, { optionId: selectedOptionId })
+      .getServiceSlots(targetServiceId, { optionId: selectedOptionId || undefined })
       .then((slots) => {
         if (!isMounted) return;
         setService((prev) => (prev ? { ...prev, slots } : prev));
         if (slots && slots.length > 0) {
-          const firstBookable = slots.find((s) => s.bookable && s.availableCapacity > 0) || slots[0];
-          setSelectedDate(firstBookable.date);
-          setSelectedSlotId(firstBookable.slotId);
+          const editMatchedSlot = editingCartItem?.slotId
+            ? slots.find((s) => s.slotId === editingCartItem.slotId)
+            : undefined;
+          const chosenSlot =
+            editMatchedSlot ||
+            slots.find((s) => s.bookable && s.availableCapacity > 0) ||
+            slots[0];
+          setSelectedDate(chosenSlot.date);
+          setSelectedSlotId(chosenSlot.slotId);
         } else {
           setSelectedDate('');
           setSelectedSlotId(null);
@@ -267,19 +274,91 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => {
       isMounted = false;
     };
-  }, [id, service?.id, selectedOptionId]);
+  }, [service?.id, selectedOptionId, editingCartItem?.slotId, detailEpoch]);
 
   // Customer Reviews state & fetch effect using resolved service.id (UUID)
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
   const reviewTargetId = service?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(service.id) ? service.id : null;
   const [isLoadingReviews, setIsLoadingReviews] = useState<boolean>(Boolean(reviewTargetId));
+  const [isLoadingMoreReviews, setIsLoadingMoreReviews] = useState<boolean>(false);
+  const [reviewPage, setReviewPage] = useState<number>(0);
   const [reviewsTotal, setReviewsTotal] = useState<number>(0);
+  const [slotSafety, setSlotSafety] = useState<AdvanceSafetyState>({
+    loading: false,
+    level: null,
+    isBlocked: false,
+    reason: '',
+    error: null,
+  });
+  const isWeatherBlocked = slotSafety.isBlocked;
+  const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
+  const [reviewSortOrder, setReviewSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [reviewVisibleCount, setReviewVisibleCount] = useState<number>(10);
+
+  // Flag review modal state
+  const [flaggingReviewId, setFlaggingReviewId] = useState<string | null>(null);
+  const [flagReasonPreset, setFlagReasonPreset] = useState<string>('Ngôn từ không phù hợp');
+  const [flagCustomReason, setFlagCustomReason] = useState<string>('');
+  const [isSubmittingFlag, setIsSubmittingFlag] = useState<boolean>(false);
+
+  const FLAG_REASON_PRESETS = [
+    { vi: 'Ngôn từ không phù hợp', en: 'Inappropriate language' },
+    { vi: 'Nội dung spam / quảng cáo', en: 'Spam or advertising' },
+    { vi: 'Thông tin sai sự thật', en: 'False or misleading information' },
+    { vi: 'Lý do khác', en: 'Other reason' },
+  ];
+
+  const handleOpenFlagModal = (reviewId: string) => {
+    if (!isAuthenticated) {
+      navigate('/auth', { state: buildUnauthenticatedAuthState(location) });
+      return;
+    }
+    setFlagReasonPreset('Ngôn từ không phù hợp');
+    setFlagCustomReason('');
+    setFlaggingReviewId(reviewId);
+  };
+
+  const handleSubmitFlag = async () => {
+    if (!flaggingReviewId) return;
+    const isOther = flagReasonPreset === 'Lý do khác';
+    const finalReason = (isOther ? flagCustomReason.trim() : flagReasonPreset).slice(0, 255);
+    if (!finalReason) {
+      toast.error(language === 'en' ? 'Please enter a reason.' : 'Vui lòng nhập lý do báo cáo.');
+      return;
+    }
+    setIsSubmittingFlag(true);
+    try {
+      await reviewService.flagReview(flaggingReviewId, finalReason);
+      setReviews((prev) =>
+        prev.map((r) => (r.id === flaggingReviewId ? { ...r, isFlagged: true } : r))
+      );
+      setFlaggingReviewId(null);
+      toast.success(
+        language === 'en'
+          ? 'Review reported for moderation.'
+          : 'Đã gửi báo cáo đánh giá để kiểm duyệt.'
+      );
+    } catch {
+      toast.error(
+        language === 'en'
+          ? 'Could not report this review. Please try again.'
+          : 'Không thể gửi báo cáo đánh giá. Vui lòng thử lại.'
+      );
+    } finally {
+      setIsSubmittingFlag(false);
+    }
+  };
 
   useEffect(() => {
     if (!reviewTargetId) return;
 
     let isMounted = true;
-    reviewService.getServiceReviews(reviewTargetId, 0, 10)
+    setReviewPage(0);
+    setReviewStarFilter(null);
+    setReviewSortOrder('newest');
+    setReviewVisibleCount(10);
+    setIsLoadingReviews(true);
+    reviewService.getServiceReviews(reviewTargetId, 0, 100)
       .then((res) => {
         if (isMounted) {
           setReviews(res.content || []);
@@ -302,6 +381,58 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     };
   }, [reviewTargetId]);
 
+  const reviewStarCounts = useMemo(() => {
+    const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    reviews.forEach((r) => {
+      const star = Math.round(Number(r.rating) || 0);
+      if (star >= 1 && star <= 5) counts[star] += 1;
+    });
+    return counts;
+  }, [reviews]);
+
+  const filteredAndSortedReviews = useMemo(() => {
+    const base = reviewStarFilter === null
+      ? [...reviews]
+      : reviews.filter((r) => Math.round(Number(r.rating) || 0) === reviewStarFilter);
+    base.sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return reviewSortOrder === 'newest' ? tb - ta : ta - tb;
+    });
+    return base;
+  }, [reviews, reviewStarFilter, reviewSortOrder]);
+
+  const visibleReviews = useMemo(
+    () => filteredAndSortedReviews.slice(0, reviewVisibleCount),
+    [filteredAndSortedReviews, reviewVisibleCount]
+  );
+
+  const handleLoadMoreReviews = async () => {
+    if (!reviewTargetId || isLoadingMoreReviews || reviews.length >= reviewsTotal) return;
+    const nextPage = reviewPage + 1;
+    setIsLoadingMoreReviews(true);
+    try {
+      const res = await reviewService.getServiceReviews(reviewTargetId, nextPage, 10);
+      const nextItems = res.content || [];
+      setReviews((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...nextItems.filter((r) => !seen.has(r.id))];
+      });
+      setReviewPage(nextPage);
+      if (typeof res.totalElements === 'number') {
+        setReviewsTotal(res.totalElements);
+      }
+    } catch {
+      toast.error(
+        language === 'en'
+          ? 'Could not load more reviews.'
+          : 'Không thể tải thêm đánh giá.'
+      );
+    } finally {
+      setIsLoadingMoreReviews(false);
+    }
+  };
+
   // Auto-normalize Canonical URL: redirect /experience/* or /tour/<uuid> to /tour/<slug>
   useEffect(() => {
     if (!service) return;
@@ -319,6 +450,22 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     const primaryImg = service.imageUrls?.[0] || `${siteOrigin}/logo192.png`;
     const tourSlug = service.slug || service.id;
     const tourUrl = `${siteOrigin}/tour/${encodeURIComponent(tourSlug)}`;
+    const promo = resolveServicePromotion({
+      price: Number(service.price) || 0,
+      flashSales: service.flashSales,
+      vendorPromotions: service.vendorPromotions,
+    });
+    const hasBookableSlot =
+      Array.isArray(service.slots) && service.slots.length > 0
+        ? service.slots.some((s) => s.bookable && s.availableCapacity > 0)
+        : false;
+    const vnParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const vnToday = `${vnParts.find((p) => p.type === 'year')?.value ?? ''}-${vnParts.find((p) => p.type === 'month')?.value ?? ''}-${vnParts.find((p) => p.type === 'day')?.value ?? ''}`;
 
     return [
       {
@@ -332,17 +479,21 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           '@type': 'Offer',
           url: tourUrl,
           priceCurrency: 'VND',
-          price: service.promotionalPrice || service.price || 0,
-          availability: 'https://schema.org/InStock',
-          validFrom: new Date().toISOString().split('T')[0],
+          price: promo.effectivePrice,
+          availability: hasBookableSlot ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          validFrom: vnToday,
         },
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: service.averageRating || 4.9,
-          reviewCount: Math.max(1, service.reviewCount || 1),
-          bestRating: '5',
-          worstRating: '1',
-        },
+        ...((service.reviewCount ?? 0) > 0 && (service.averageRating ?? 0) > 0
+          ? {
+              aggregateRating: {
+                '@type': 'AggregateRating',
+                ratingValue: service.averageRating,
+                reviewCount: service.reviewCount,
+                bestRating: '5',
+                worstRating: '1',
+              },
+            }
+          : {}),
         brand: {
           '@type': 'Brand',
           name: service.businessName || 'DANASEA',
@@ -402,23 +553,16 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return Array.from(dateSet).sort();
   }, [service]);
 
-  // Slots for the currently chosen date, deduplicated by slotId and time window
+  // Slots for the currently chosen date, deduplicated strictly by slotId (preserve concurrent slots)
   const slotsForSelectedDate: StructuredSlotDto[] = useMemo(() => {
     if (!service || !service.slots || !selectedDate) return [];
     const seenSlotIds = new Set<string>();
-    const seenTimeRanges = new Set<string>();
     const uniqueSlots: StructuredSlotDto[] = [];
 
     for (const slot of service.slots) {
       if (slot.date !== selectedDate) continue;
-
-      const timeKey = `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`;
-      if (seenSlotIds.has(slot.slotId) || seenTimeRanges.has(timeKey)) {
-        continue;
-      }
-
+      if (seenSlotIds.has(slot.slotId)) continue;
       seenSlotIds.add(slot.slotId);
-      seenTimeRanges.add(timeKey);
       uniqueSlots.push(slot);
     }
 
@@ -431,7 +575,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return slotsForSelectedDate.find((s) => s.slotId === selectedSlotId) || slotsForSelectedDate[0];
   }, [slotsForSelectedDate, selectedSlotId]);
 
-  // Activity duration in minutes: Authoritative from service.duration or DB_Demo mapping
+  // Activity duration in minutes: strictly from live service.duration or active slot
   const activeSlotDuration = useMemo(() => {
     if (service?.duration && service.duration > 0) {
       return service.duration;
@@ -442,7 +586,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       const diff = (endH * 60 + endM) - (startH * 60 + startM);
       if (diff > 0) return diff;
     }
-    return getServiceDurationMinutes(service?.id);
+    return getServiceDurationMinutes(service?.duration);
   }, [activeSlot, service]);
 
   // Pricing & promotion calculation (supports option-specific Flash Sale + stackable Shop Voucher)
@@ -476,22 +620,43 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   }, [cartItems, service, activeSlot, editingCartItem]);
 
   const inCartQuantity = existingCartItem ? existingCartItem.quantity : 0;
-  const slotCapacity = activeSlot ? activeSlot.availableCapacity : 10;
+  const slotCapacity = activeSlot ? activeSlot.availableCapacity : 0;
   const isSoldOut = activeSlot ? activeSlot.availableCapacity <= 0 : false;
   const remainingAddableCapacity = Math.max(0, slotCapacity - inCartQuantity);
   const isSlotFullInCart = inCartQuantity > 0 && remainingAddableCapacity <= 0;
   const maxSelectableQty = Math.max(1, remainingAddableCapacity);
 
+  // Clamp qty and participantsCount when switching option, date, or slot
+  useEffect(() => {
+    if (remainingAddableCapacity > 0 && qty > remainingAddableCapacity) {
+      setQty(remainingAddableCapacity);
+    }
+    const maxPax = isPerPackage ? Math.max(1, Math.min(qty, Math.max(1, remainingAddableCapacity)) * maxPaxPerPackage) : qty;
+    if (participantsCount > maxPax) {
+      setParticipantsCount(Math.max(1, maxPax));
+    }
+  }, [selectedOptionId, selectedDate, selectedSlotId, remainingAddableCapacity, isPerPackage, maxPaxPerPackage, qty, participantsCount]);
 
+  // Vietnam timezone (+07:00) today string YYYY-MM-DD
+  const todayVnIso = useMemo(() => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value ?? '';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '';
+    const d = parts.find((p) => p.type === 'day')?.value ?? '';
+    return `${y}-${m}-${d}`;
+  }, []);
 
   const imageUrls = service?.imageUrls;
   const allImages: string[] = useMemo(() => {
     if (imageUrls && imageUrls.length > 0) {
       return imageUrls;
     }
-    return [
-      'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800',
-    ];
+    return [FALLBACK_HERO_IMAGE];
   }, [imageUrls]);
 
   // Infinite Carousel Slides Track: [cloneLast, ...allImages, cloneFirst]
@@ -579,19 +744,28 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const handleAddToCart = () => {
     if (!service) return;
     if (!activeSlot) {
-      alert(language === 'en' ? 'Please select a departure time slot.' : 'Vui lòng chọn khung giờ khởi hành.');
+      toast.warning(language === 'en' ? 'Please select a departure time slot.' : 'Vui lòng chọn khung giờ khởi hành.');
+      return;
+    }
+    if (isWeatherBlocked) {
+      toast.error(
+        slotSafety.reason ||
+          (language === 'en'
+            ? 'Booking is temporarily unavailable due to unsafe marine weather.'
+            : 'Không thể đặt suất này do điều kiện thời tiết biển không an toàn.')
+      );
       return;
     }
     if (isSlotFullInCart) {
-      alert(language === 'en' ? 'You have already added the maximum available spots for this slot to your cart.' : 'Bạn đã thêm tối đa số chỗ còn lại của ca này vào giỏ hàng.');
+      toast.warning(language === 'en' ? 'You have already added the maximum available spots for this slot to your cart.' : 'Bạn đã thêm tối đa số chỗ còn lại của ca này vào giỏ hàng.');
       return;
     }
     if (qty > remainingAddableCapacity) {
-      alert(language === 'en' ? `You can only add up to ${remainingAddableCapacity} ticket(s) for this slot.` : `Ca này chỉ còn có thể thêm tối đa ${remainingAddableCapacity} vé.`);
+      toast.warning(language === 'en' ? `You can only add up to ${remainingAddableCapacity} ticket(s) for this slot.` : `Ca này chỉ còn có thể thêm tối đa ${remainingAddableCapacity} vé.`);
       return;
     }
     if (service.waiverRequired && !isWaiverChecked) {
-      alert(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng đồng ý với Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
+      toast.warning(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng đồng ý với Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
       return;
     }
 
@@ -610,7 +784,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
           unitPrice: unitPrice,
           serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-          thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800',
+          thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : FALLBACK_CARD_IMAGE,
           date: activeSlot.date,
           timeSlot: `${activeSlot.startTime} - ${activeSlot.endTime}`,
           selectedDate: activeSlot.date,
@@ -627,8 +801,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         optionId: selectedOption?.id || activeSlot.optionId,
         flashSaleId: activePromotion.flashSale?.flashSaleId,
         originalUnitPrice: activePromotion.strikethroughPrice ?? undefined,
-        locationName: 'Đà Nẵng',
-        vendorName: service.businessName || 'DANASEA Official Partner',
+        locationName: service.address || '',
+        vendorName: service.businessName || '',
         quantity: qty,
         participantsCount: effectiveParticipants,
         pricingUnit: selectedOption?.pricingUnit,
@@ -636,7 +810,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         unitPrice: unitPrice,
         serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
         serviceNameEn: `${service.nameEn || service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-        thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=800',
+        thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : FALLBACK_CARD_IMAGE,
         date: activeSlot.date,
         timeSlot: `${activeSlot.startTime} - ${activeSlot.endTime}`,
         selectedDate: activeSlot.date,
@@ -719,10 +893,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-y-2 gap-x-4 text-sm text-slate-700">
-                {service.reviewCount && service.reviewCount > 0 ? (
+                {service.averageRating != null && service.reviewCount && service.reviewCount > 0 ? (
                   <div className="flex items-center gap-1.5 text-slate-900 font-bold">
                     <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-                    <span className="tabular-nums">{service.averageRating ? service.averageRating.toFixed(1) : '5.0'}</span>
+                    <span className="tabular-nums">{service.averageRating.toFixed(1)}</span>
                     <span className="text-slate-500 font-normal tabular-nums">({service.reviewCount})</span>
                   </div>
                 ) : (
@@ -736,7 +910,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 <div className="flex items-center gap-1.5 text-slate-700 font-medium shrink-0">
                   <Clock className="w-4 h-4 text-sky-600" />
                   <span className="tabular-nums">
-                    {activeSlotDuration} {language === 'en' ? 'mins' : 'phút'}
+                    {activeSlotDuration !== null
+                      ? `${activeSlotDuration} ${language === 'en' ? 'mins' : 'phút'}`
+                      : (language === 'en' ? 'Not specified' : 'Chưa cập nhật')}
                   </span>
                 </div>
                 {service.address && (
@@ -763,7 +939,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                 }`}
               >
                 <Heart className={`w-4 h-4 ${isSaved ? 'fill-rose-500 text-rose-500' : 'text-slate-400'}`} />
-                <span>{isSaved ? 'Đã lưu yêu thích' : 'Lưu vào yêu thích'}</span>
+                <span>
+                  {isSaved
+                    ? (language === 'en' ? 'Saved' : 'Đã lưu yêu thích')
+                    : (language === 'en' ? 'Save' : 'Lưu vào yêu thích')}
+                </span>
               </button>
             </div>
           </section>
@@ -946,20 +1126,17 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
             )}
           </section>
 
-          {/* Lưu ý an toàn biển (Thanh mỏng trải dài ngang đúng 1 dòng duy nhất) */}
-          <div data-ui="safety-banner" className="animate-hero-3 w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 overflow-hidden">
-            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-            <p className="flex-1 min-w-0 text-[13px] sm:text-sm text-amber-950 leading-normal truncate">
-              <strong className="font-bold text-amber-950">
-                {language === 'en' ? 'Safety standard:' : 'Quy chuẩn an toàn:'}
-              </strong>{' '}
-              <span className="text-amber-900">
-                {language === 'en'
-                  ? 'Mandatory SOLAS life jackets & PADI instructors. 100% refund before 24h or harbor suspension.'
-                  : 'Bắt buộc áo phao SOLAS & HLV PADI. Hoàn 100% trước 24h hoặc khi cảng vụ hoãn chuyến.'}
-              </span>
-            </p>
-          </div>
+          {/* Lưu ý an toàn & chính sách từ BE */}
+          {(service.safetyRules || service.cancellationPolicy || service.refundPolicy) && (
+            <div data-ui="safety-banner" className="animate-hero-3 flex items-start gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+              <ShieldCheck className="mt-0.5 w-4 h-4 text-amber-700 shrink-0" />
+              <div className="space-y-1 text-[13px] sm:text-sm">
+                {service.safetyRules && <p><strong>{language === 'en' ? 'Safety rules' : 'Quy tắc an toàn'}:</strong> {service.safetyRules}</p>}
+                {service.cancellationPolicy && <p><strong>{language === 'en' ? 'Cancellation policy' : 'Chính sách hủy'}:</strong> {service.cancellationPolicy}</p>}
+                {service.refundPolicy && <p><strong>{language === 'en' ? 'Refund policy' : 'Chính sách hoàn tiền'}:</strong> {service.refundPolicy}</p>}
+              </div>
+            </div>
+          )}
 
           {/* Main Content Layout: Left (Detailed Experience Intel), Right (Sticky Reservation Rail) */}
           <div className="animate-hero-4 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -970,12 +1147,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
               {/* Host / Organizer Information Card */}
               <div className="p-5 sm:p-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
-                    <img
-                      src="https://images.unsplash.com/photo-1544717305-2782549b5136?w=200"
-                      alt={service.businessName || "DANASEA Partner"}
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="w-12 h-12 rounded-full bg-sky-50 text-sky-700 font-bold text-base flex items-center justify-center shrink-0 border border-sky-200/80 select-none">
+                    {(service.businessName || 'DP')
+                      .trim()
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase())
+                      .join('') || 'DP'}
                   </div>
                   <div>
                     <h2 className="font-bold text-base text-slate-900">
@@ -985,6 +1164,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     </h2>
                   </div>
                 </div>
+                {service.vendorId && (
+                  <Link
+                    to={`/vendors/${service.vendorId}`}
+                    className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-xl border border-slate-200 hover:border-sky-500 hover:text-sky-700 text-xs sm:text-sm font-semibold text-slate-700 transition-colors shrink-0"
+                  >
+                    {language === 'en' ? 'View all services' : 'Xem tất cả dịch vụ'}
+                  </Link>
+                )}
               </div>
 
               {/* Mô tả trải nghiệm & Thông tin vận hành */}
@@ -1008,7 +1195,9 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         {language === 'en' ? 'Duration:' : 'Thời lượng:'}
                       </span>
                       <span className="font-semibold text-slate-900">
-                        {activeSlotDuration} {language === 'en' ? 'mins / session' : 'phút / ca'}
+                        {activeSlotDuration !== null
+                          ? `${activeSlotDuration} ${language === 'en' ? 'mins / session' : 'phút / ca'}`
+                          : (language === 'en' ? 'Not specified' : 'Chưa cập nhật')}
                       </span>
                     </div>
                     <div className="flex items-baseline gap-2 text-slate-700">
@@ -1016,9 +1205,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         {language === 'en' ? 'Capacity:' : 'Sức chứa:'}
                       </span>
                       <span className="font-semibold text-slate-900">
-                        {language === 'en'
-                          ? `Up to ${service.capacity || 15} guests / session`
-                          : `Tối đa ${service.capacity || 15} người / ca`}
+                        {service.capacity
+                          ? language === 'en'
+                            ? `Up to ${service.capacity} guests / session`
+                            : `Tối đa ${service.capacity} người / ca`
+                          : (language === 'en' ? 'Not specified' : 'Chưa cập nhật')}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
@@ -1041,6 +1232,51 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     )}
                   </div>
                 </div>
+
+                {(service.participantConditions || service.safetyRules || service.cancellationPolicy || service.refundPolicy || service.waiverContent) && (
+                  <div className="pt-4 border-t border-slate-100 space-y-3 text-sm text-slate-700">
+                    {service.participantConditions && (
+                      <div>
+                        <h4 className="font-bold text-slate-900 mb-1">
+                          {language === 'en' ? 'Participant Conditions' : 'Điều kiện tham gia'}
+                        </h4>
+                        <p className="whitespace-pre-line leading-relaxed">{service.participantConditions}</p>
+                      </div>
+                    )}
+                    {service.safetyRules && (
+                      <div>
+                        <h4 className="font-bold text-slate-900 mb-1">
+                          {language === 'en' ? 'Safety Rules' : 'Quy tắc an toàn'}
+                        </h4>
+                        <p className="whitespace-pre-line leading-relaxed">{service.safetyRules}</p>
+                      </div>
+                    )}
+                    {service.cancellationPolicy && (
+                      <div>
+                        <h4 className="font-bold text-slate-900 mb-1">
+                          {language === 'en' ? 'Cancellation Policy' : 'Chính sách hủy'}
+                        </h4>
+                        <p className="whitespace-pre-line leading-relaxed">{service.cancellationPolicy}</p>
+                      </div>
+                    )}
+                    {service.refundPolicy && (
+                      <div>
+                        <h4 className="font-bold text-slate-900 mb-1">
+                          {language === 'en' ? 'Refund Policy' : 'Chính sách hoàn tiền'}
+                        </h4>
+                        <p className="whitespace-pre-line leading-relaxed">{service.refundPolicy}</p>
+                      </div>
+                    )}
+                    {service.waiverContent && (
+                      <div>
+                        <h4 className="font-bold text-slate-900 mb-1">
+                          {language === 'en' ? 'Safety Waiver' : 'Cam kết miễn trừ trách nhiệm'}
+                        </h4>
+                        <p className="whitespace-pre-line leading-relaxed text-slate-600 text-xs">{service.waiverContent}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
               </section>
 
               {/* Customer Reviews Section (Đánh giá từ khách hàng - Đặt trong cột chính bên trái để lấp đầy không gian) */}
@@ -1053,21 +1289,100 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <div className="flex items-center gap-1.5 text-2xl font-black text-slate-900 tracking-tight">
                           <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
                           <span className="tabular-nums">
-                            {service.averageRating ? service.averageRating.toFixed(2) : '5.00'}
+                            {(service.averageRating ?? 0).toFixed(2)}
                           </span>
                         </div>
                         <span className="text-slate-300 text-xl font-light">·</span>
                         <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                          {reviewsTotal} {language === 'en' ? 'guest reviews' : 'đánh giá từ du khách'}
+                          {reviewsTotal} {language === 'en' ? 'reviews' : 'đánh giá'}
                         </h2>
                       </>
                     ) : (
                       <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                        {language === 'en' ? 'Customer Reviews' : 'Đánh giá từ khách hàng'}
+                        {language === 'en' ? 'Reviews' : 'Đánh giá'}
                       </h2>
                     )}
                   </div>
                 </div>
+
+                {/* Star Filter & Time Sort Bar */}
+                {!isLoadingReviews && reviews.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewStarFilter(null);
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 min-h-[32px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                          reviewStarFilter === null
+                            ? 'bg-sky-700 border-sky-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{language === 'en' ? `All (${reviews.length})` : `Tất cả (${reviews.length})`}</span>
+                      </button>
+                      {[5, 4, 3, 2, 1].map((star) => {
+                        const isActive = reviewStarFilter === star;
+                        const count = reviewStarCounts[star] ?? 0;
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => {
+                              setReviewStarFilter(isActive ? null : star);
+                              setReviewVisibleCount(10);
+                            }}
+                            className={`inline-flex items-center gap-1 px-3 min-h-[32px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                              isActive
+                                ? 'bg-sky-700 border-sky-700 text-white'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive ? 'fill-amber-300 text-amber-300' : 'fill-amber-400 text-amber-400'
+                              }`}
+                            />
+                            <span>{language === 'en' ? `${star} (${count})` : `${star} sao (${count})`}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewSortOrder('newest');
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`px-3 min-h-[30px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          reviewSortOrder === 'newest'
+                            ? 'bg-sky-700 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {language === 'en' ? 'Newest' : 'Mới nhất'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReviewSortOrder('oldest');
+                          setReviewVisibleCount(10);
+                        }}
+                        className={`px-3 min-h-[30px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          reviewSortOrder === 'oldest'
+                            ? 'bg-sky-700 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {language === 'en' ? 'Oldest' : 'Cũ nhất'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Shimmer Skeleton Loader when fetching reviews */}
                 {isLoadingReviews ? (
@@ -1089,10 +1404,10 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       </div>
                     ))}
                   </div>
-                ) : reviews.length > 0 ? (
+                ) : visibleReviews.length > 0 ? (
                   /* Review Cards List (1 column) */
                   <div className="flex flex-col gap-4">
-                    {reviews.map((rev) => {
+                    {visibleReviews.map((rev) => {
                       const reviewDate = rev.createdAt
                         ? new Date(rev.createdAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN', {
                             year: 'numeric',
@@ -1129,18 +1444,36 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                 </div>
                               </div>
 
-                              {/* Star Rating */}
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                {[1, 2, 3, 4, 5].map((s) => (
-                                  <Star
-                                    key={s}
-                                    className={`w-3.5 h-3.5 ${
-                                      s <= (rev.rating || 5)
-                                        ? 'fill-amber-400 text-amber-400'
-                                        : 'text-slate-200'
-                                    }`}
-                                  />
-                                ))}
+                              {/* Star Rating & Flag Action */}
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="flex items-center gap-0.5">
+                                  {[1, 2, 3, 4, 5].map((s) => (
+                                    <Star
+                                      key={s}
+                                      className={`w-3.5 h-3.5 ${
+                                        s <= (rev.rating || 5)
+                                          ? 'fill-amber-400 text-amber-400'
+                                          : 'text-slate-200'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+                                {rev.isFlagged ? (
+                                  <span className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-200/70">
+                                    <Flag className="w-3 h-3" />
+                                    <span>{language === 'en' ? 'Reported' : 'Đã báo cáo'}</span>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenFlagModal(rev.id)}
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    aria-label={language === 'en' ? 'Report review' : 'Báo cáo đánh giá'}
+                                  >
+                                    <Flag className="w-3.5 h-3.5" />
+                                    <span className="hidden sm:inline">{language === 'en' ? 'Report' : 'Báo cáo'}</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -1156,7 +1489,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                   <img
                                     key={imgIdx}
                                     src={imgUrl}
-                                    alt={`Ảnh đánh giá ${imgIdx + 1}`}
+                                    alt={language === 'en' ? `Review photo ${imgIdx + 1}` : `Ảnh đánh giá ${imgIdx + 1}`}
+                                    onClick={() => setReviewPreviewUrl(imgUrl)}
                                     className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition-opacity cursor-pointer"
                                   />
                                 ))}
@@ -1164,17 +1498,19 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                             )}
                           </div>
 
-                          {/* Vendor Reply Callout (nếu có phản hồi từ Nhà cung cấp) */}
+                          {/* Vendor Reply Callout */}
                           {rev.vendorReply && (
                             <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-700 space-y-1 mt-1">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-bold text-sky-900 flex items-center gap-1.5">
                                   <MessageCircle className="w-3.5 h-3.5 text-sky-600" />
-                                  <span>Phản hồi từ Nhà cung cấp</span>
+                                  <span>
+                                    {language === 'en' ? 'Partner reply' : 'Phản hồi từ Nhà cung cấp'}
+                                  </span>
                                 </span>
                                 {rev.vendorRepliedAt && (
                                   <span className="text-[11px] text-slate-400 tabular-nums">
-                                    {new Date(rev.vendorRepliedAt).toLocaleDateString('vi-VN')}
+                                    {new Date(rev.vendorRepliedAt).toLocaleDateString(language === 'en' ? 'en-US' : 'vi-VN')}
                                   </span>
                                 )}
                               </div>
@@ -1184,6 +1520,43 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         </article>
                       );
                     })}
+                    {(visibleReviews.length < filteredAndSortedReviews.length || reviews.length < reviewsTotal) && (
+                      <div className="pt-2 text-center">
+                        <button
+                          type="button"
+                          disabled={isLoadingMoreReviews}
+                          onClick={() => {
+                            if (visibleReviews.length < filteredAndSortedReviews.length) {
+                              setReviewVisibleCount((c) => c + 10);
+                            } else {
+                              void handleLoadMoreReviews();
+                            }
+                          }}
+                          className="inline-flex items-center justify-center px-5 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-sm font-semibold text-slate-800 transition-colors cursor-pointer"
+                        >
+                          {isLoadingMoreReviews
+                            ? (language === 'en' ? 'Loading...' : 'Đang tải...')
+                            : (language === 'en'
+                                ? `Load more reviews (${visibleReviews.length}/${filteredAndSortedReviews.length})`
+                                : `Xem thêm đánh giá (${visibleReviews.length}/${filteredAndSortedReviews.length})`)}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : reviews.length > 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center">
+                    <p className="text-sm font-semibold text-slate-700 mb-3">
+                      {language === 'en'
+                        ? `No ${reviewStarFilter}-star reviews found.`
+                        : `Không có đánh giá ${reviewStarFilter} sao nào.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReviewStarFilter(null)}
+                      className="px-4 h-9 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {language === 'en' ? 'Show all reviews' : 'Xem tất cả đánh giá'}
+                    </button>
                   </div>
                 ) : (
                   /* Empty State */
@@ -1192,10 +1565,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       <MessageSquare className="w-6 h-6 text-slate-400" />
                     </div>
                     <h3 className="font-bold text-base text-slate-900 mb-1">
-                      Chưa có đánh giá nào cho hoạt động này
+                      {language === 'en' ? 'No reviews yet' : 'Chưa có đánh giá nào cho hoạt động này'}
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
-                      Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.
+                      {language === 'en'
+                        ? 'After completing this trip, you can return to share your experience.'
+                        : 'Sau khi hoàn thành chuyến đi, bạn có thể quay lại chia sẻ cảm nhận thực tế và đánh giá chất lượng phục vụ của hướng dẫn viên.'}
                     </p>
                   </div>
                 )}
@@ -1416,7 +1791,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                             <Calendar className="w-4 h-4 text-sky-700 shrink-0" />
                             <span className="text-sm font-semibold text-slate-900 truncate">
                               {selectedDate
-                                ? selectedDate === new Date().toISOString().split('T')[0]
+                                ? selectedDate === todayVnIso
                                   ? (language === 'en' ? `Today, ${selectedDate}` : `Hôm nay, ${selectedDate}`)
                                   : selectedDate
                                 : (language === 'en' ? 'Select departure date' : 'Chọn ngày khởi hành')}
@@ -1490,7 +1865,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                 <span className="text-[13px] text-slate-600 mt-0.5 tabular-nums">
                                   {isFull
                                     ? (language === 'en' ? 'Sold out' : 'Đã hết chỗ')
-                                    : (language === 'en' ? `${remain} / ${slot.capacity} spots left` : `Còn ${remain} / ${slot.capacity} chỗ`)}
+                                    : (language === 'en' ? `${remain} spots left` : `Còn ${remain} chỗ`)}
                                 </span>
                               </div>
                               {isSelected && (
@@ -1501,6 +1876,17 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         })
                       )}
                     </div>
+                    {(activeSlot?.slotId || selectedDate) && (
+                      <AdvanceSafetyCard
+                        slotId={activeSlot?.slotId}
+                        bookingDate={selectedDate}
+                        latitude={service?.latitude}
+                        longitude={service?.longitude}
+                        categoryId={service?.categoryId}
+                        language={language}
+                        onSafetyChange={setSlotSafety}
+                      />
+                    )}
                   </div>
 
                   {/* Quantity (Packages or Guests) */}
@@ -1681,26 +2067,40 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div className="flex flex-col sm:flex-row items-center gap-2">
                       <button
                         type="button"
+                        disabled={isWeatherBlocked || isAdding}
                         onClick={() => {
+                          if (isWeatherBlocked) {
+                            toast.error(
+                              slotSafety.reason ||
+                                (language === 'en'
+                                  ? 'Booking is temporarily unavailable due to unsafe marine weather.'
+                                  : 'Không thể đặt suất này do điều kiện thời tiết biển không an toàn.')
+                            );
+                            return;
+                          }
                           if (!activeSlot || isSoldOut) {
-                            alert(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
+                            toast.warning(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
                             return;
                           }
                           if (service.waiverRequired && !isWaiverChecked) {
-                            alert(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng tích chọn đồng ý Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
+                            toast.warning(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng tích chọn đồng ý Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
                             return;
                           }
                           handleAddToCart();
                         }}
-                        className={`flex-1 w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-all cursor-pointer shadow-xs ${
-                          isAdding
-                            ? 'bg-[#0284c7] text-white scale-98'
+                        className={`flex-1 w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-colors shadow-xs ${
+                          isWeatherBlocked
+                            ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                            : isAdding
+                            ? 'bg-[#0284c7] text-white scale-98 cursor-pointer'
                             : (!activeSlot || isSoldOut || (service.waiverRequired && !isWaiverChecked))
-                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold border border-slate-300'
-                            : 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-98'
+                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold border border-slate-300 cursor-pointer'
+                            : 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-98 cursor-pointer'
                         }`}
                       >
-                        {isAdding
+                        {isWeatherBlocked
+                          ? (language === 'en' ? 'Unavailable due to weather' : 'Tạm khóa do thời tiết xấu')
+                          : isAdding
                           ? (editingCartItem ? (language === 'en' ? 'Updating...' : 'Đang cập nhật...') : (language === 'en' ? 'Adding...' : 'Đang thêm...'))
                           : (editingCartItem 
                               ? (language === 'en' ? 'Update Cart' : 'Cập nhật giỏ hàng') 
@@ -1727,6 +2127,31 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           </div>
         </div>
       </div>
+
+      {/* Review Photo Lightbox Modal */}
+      {reviewPreviewUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 sm:p-8"
+          onClick={() => setReviewPreviewUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setReviewPreviewUrl(null)}
+            aria-label={language === 'en' ? 'Close photo preview' : 'Đóng xem ảnh'}
+            className="absolute top-5 right-5 w-10 h-10 rounded-xl bg-white/90 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={reviewPreviewUrl}
+            alt={language === 'en' ? 'Review photo preview' : 'Xem trước ảnh đánh giá'}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain"
+          />
+        </div>
+      )}
 
       {/* Lightbox Pop-up Modal */}
       {isLightboxOpen && (
@@ -1852,6 +2277,99 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
           </div>
         </div>
       )}
+
+      {/* Flag Review Modal */}
+      {flaggingReviewId &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-950/50 flex items-center justify-center p-4"
+            onClick={() => !isSubmittingFlag && setFlaggingReviewId(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="flag-review-title"
+              className="bg-white rounded-2xl border border-slate-200/80 p-6 max-w-md w-full space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 id="flag-review-title" className="text-base font-bold text-slate-900">
+                  {language === 'en' ? 'Report this review' : 'Báo cáo đánh giá này'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setFlaggingReviewId(null)}
+                  disabled={isSubmittingFlag}
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                  aria-label={language === 'en' ? 'Close' : 'Đóng'}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {FLAG_REASON_PRESETS.map((preset) => {
+                  const active = flagReasonPreset === preset.vi;
+                  return (
+                    <button
+                      key={preset.vi}
+                      type="button"
+                      onClick={() => setFlagReasonPreset(preset.vi)}
+                      className={`w-full text-left px-3.5 h-10 rounded-xl border text-sm font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-sky-50 border-sky-500 text-sky-900 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {language === 'en' ? preset.en : preset.vi}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {flagReasonPreset === 'Lý do khác' && (
+                <textarea
+                  value={flagCustomReason}
+                  onChange={(e) => setFlagCustomReason(e.target.value)}
+                  maxLength={255}
+                  rows={3}
+                  placeholder={
+                    language === 'en'
+                      ? 'Describe the issue (max 255 characters)...'
+                      : 'Mô tả lý do báo cáo (tối đa 255 ký tự)...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 resize-none"
+                />
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setFlaggingReviewId(null)}
+                  disabled={isSubmittingFlag}
+                  className="h-9 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  {language === 'en' ? 'Cancel' : 'Hủy'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitFlag}
+                  disabled={isSubmittingFlag}
+                  className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmittingFlag
+                    ? language === 'en'
+                      ? 'Submitting...'
+                      : 'Đang gửi...'
+                    : language === 'en'
+                    ? 'Submit report'
+                    : 'Gửi báo cáo'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </main>
   );
 }

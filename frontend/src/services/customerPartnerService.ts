@@ -26,8 +26,7 @@ export const customerPartnerService = {
       if (status === 404) {
         return null; // No application submitted yet
       }
-      console.warn('[customerPartnerService] Error loading my application:', err);
-      return null;
+      throw err;
     }
   },
 

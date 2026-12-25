@@ -1014,7 +1014,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 4),
                                     child: _buildPriceRow(
-                                      '${r.subOrderCode} • ${r.refundPercentage.toInt()}%',
+                                      r.refundPercentage == null
+                                          ? r.subOrderCode
+                                          : '${r.subOrderCode} • ${r.refundPercentage!.toInt()}%',
                                       _formatPrice(r.amount),
                                       valueColor: AppColors.secondary,
                                     ),

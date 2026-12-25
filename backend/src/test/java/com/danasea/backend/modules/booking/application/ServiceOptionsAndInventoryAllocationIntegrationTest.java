@@ -128,7 +128,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
     void setUp() {
         assertThat(reviewJdbc.queryForObject("SELECT current_database()", String.class))
                 .isEqualTo("testdb");
-        reviewJdbc.execute("TRUNCATE users, categories, bookings CASCADE");
+        reviewJdbc.execute("TRUNCATE users, vendors, categories, bookings CASCADE");
         // Clean Redis
         var keys = redisTemplate.keys("inventory:slot:*");
         if (keys != null && !keys.isEmpty()) {

@@ -4,6 +4,7 @@ import { knowledgeSlug, scrollToKnowledgeAnchor } from '../../utils/knowledgeSou
 import { apiClient } from '../../services/apiClient';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { MarkdownText } from '../../components/common/MarkdownText';
 
 interface KnowledgeDocument {
   title: string;
@@ -22,7 +23,12 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
   const id = docId || (slug ? `${role}-${slug}` : '');
   const allowed = user?.role === role.toUpperCase() && knowledgeSlug.test(id);
   const key = `${user?.id}:${id}:${locale}`;
-  const [result, setResult] = useState<{ key: string; doc: KnowledgeDocument | null }>();
+  const [reloadTick, setReloadTick] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    doc: KnowledgeDocument | null;
+    errorKind?: 'not_found' | 'network';
+  }>();
 
   useEffect(() => {
     if (!allowed) return;
@@ -32,11 +38,13 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
       signal: controller.signal,
     }).then(({ data }) => {
       if (!controller.signal.aborted) setResult({ key, doc: data });
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult({ key, doc: null });
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setResult({ key, doc: null, errorKind: status === 404 ? 'not_found' : 'network' });
     });
     return () => controller.abort();
-  }, [allowed, id, key, locale]);
+  }, [allowed, id, key, locale, reloadTick]);
 
   const currentDoc = result?.key === key ? result.doc : null;
   useEffect(() => {
@@ -54,8 +62,31 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
   if (result?.key !== key) {
     return <p role="status" className="p-6">{language === 'vi' ? 'Đang tải tài liệu…' : 'Loading document…'}</p>;
   }
-  const { doc } = result;
-  if (!doc) return <p role="status" className="p-6">{unavailable}</p>;
+  const { doc, errorKind } = result;
+  if (!doc) {
+    if (errorKind === 'network') {
+      return (
+        <div role="alert" className="p-6 space-y-3 text-sm text-slate-700">
+          <p>
+            {language === 'vi'
+              ? 'Không thể kết nối để tải tài liệu. Vui lòng thử lại.'
+              : 'Unable to load document due to a network error. Please try again.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setResult(undefined);
+              setReloadTick((t) => t + 1);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+          >
+            {language === 'vi' ? 'Thử lại' : 'Retry'}
+          </button>
+        </div>
+      );
+    }
+    return <p role="status" className="p-6">{unavailable}</p>;
+  }
   return (
     <article className="mx-auto max-w-3xl space-y-6 p-6 text-slate-900" lang={doc.locale}>
       <header>
@@ -65,7 +96,9 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
       {doc.sections.map((section) => (
         <section key={section.sectionId} id={section.sectionId} className="scroll-mt-24 space-y-2">
           <h2 className="text-lg font-semibold">{section.sectionTitle}</h2>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed">{section.content}</p>
+          <div className="text-sm leading-relaxed">
+            <MarkdownText content={section.content} />
+          </div>
         </section>
       ))}
     </article>

@@ -46,7 +46,16 @@ public interface AiCatalogReadApi {
     record PublishedService(UUID id, UUID vendorId, String name, String description, UUID categoryId,
                             String categoryName, String categorySlug, String address, Double latitude,
                             Double longitude, Integer durationMinutes, boolean weatherSensitive,
-                            BigDecimal averageRating, int reviewCount, List<Option> options) {}
+                            BigDecimal averageRating, int reviewCount, List<Option> options,
+                            String primaryImageUrl) {
+        public PublishedService(UUID id, UUID vendorId, String name, String description, UUID categoryId,
+                                String categoryName, String categorySlug, String address, Double latitude,
+                                Double longitude, Integer durationMinutes, boolean weatherSensitive,
+                                BigDecimal averageRating, int reviewCount, List<Option> options) {
+            this(id, vendorId, name, description, categoryId, categoryName, categorySlug, address, latitude,
+                    longitude, durationMinutes, weatherSensitive, averageRating, reviewCount, options, null);
+        }
+    }
 
     record SearchPage(List<PublishedService> services, Integer nextOffset, boolean exhausted,
                       int inspectedCandidates, List<String> limitations) {}

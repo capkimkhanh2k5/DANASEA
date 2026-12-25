@@ -115,9 +115,9 @@ export function Settings() {
   }, [systemConfigs]);
 
   const platformRatePercent = useMemo(() => {
-    if (!platformConfig?.value) return 10.0;
+    if (!platformConfig?.value?.trim()) return null;
     const num = Number(platformConfig.value.trim());
-    return isNaN(num) ? 10.0 : num;
+    return Number.isFinite(num) ? num : null;
   }, [platformConfig]);
 
   const onboardingRule = useMemo(() => {
@@ -221,7 +221,7 @@ export function Settings() {
   // --------------------------------------------------------------------------
   const handleOpenEditRule = (rule: CommissionRuleDto) => {
     setEditingRule(rule);
-    setRuleRateDraft(String(rule.commissionRatePercent));
+    setRuleRateDraft(String(rule.commissionRatePercent ?? ''));
     setRuleDurationDraft(rule.durationDays != null ? String(rule.durationDays) : '');
     setRuleIsActiveDraft(rule.isActive);
     setRuleError(null);
@@ -249,7 +249,7 @@ export function Settings() {
     const nextRate = Number(ruleRateDraft.trim());
     const isRateUnchanged = nextRate === editingRule.commissionRatePercent;
     const isDurationUnchanged = editingRule.targetType === 'ONBOARDING'
-      ? parsedDuration === (editingRule.durationDays ?? 90)
+      ? parsedDuration === editingRule.durationDays
       : true;
     const isActiveUnchanged = ruleIsActiveDraft === editingRule.isActive;
 
@@ -292,6 +292,7 @@ export function Settings() {
   // Handlers: Dialog 2 — Edit Platform Commission Rate (Global)
   // --------------------------------------------------------------------------
   const handleOpenEditPlatformRate = () => {
+    if (platformRatePercent == null) return;
     setPlatformRateDraft(String(platformRatePercent));
     setPlatformRateError(null);
     setIsEditingPlatformRate(true);
@@ -421,17 +422,6 @@ export function Settings() {
             </AdminButton>
           }
         />
-      ) : commissionRules.length === 0 ? (
-        <AdminState
-          kind="empty"
-          title="Chưa có quy tắc hoa hồng nào"
-          description="Bảng quy tắc hoa hồng hệ thống hiện đang trống hoặc chưa được nạp dữ liệu ban đầu."
-          action={
-            <AdminButton variant="primary" onClick={() => loadData()}>
-              Tải lại danh sách
-            </AdminButton>
-          }
-        />
       ) : (
         <div className="admin-settings-container">
           {/* KHU VỰC 1 — BA THẺ CHỈ SỐ CHIẾN LƯỢC (3 STAT CARDS) */}
@@ -448,6 +438,7 @@ export function Settings() {
                 <button
                   type="button"
                   className="admin-card-action-btn"
+                  disabled={platformRatePercent == null}
                   onClick={handleOpenEditPlatformRate}
                   aria-label="Chỉnh sửa hoa hồng mặc định"
                 >
@@ -459,8 +450,8 @@ export function Settings() {
               <div className="admin-card-body">
                 <div className="admin-metric-value-row">
                   <div className="admin-setting-value-wrap">
-                    <span className="admin-setting-value-number">{formatPercentDisplay(platformRatePercent)}</span>
-                    <span className="admin-setting-value-unit">%</span>
+                    <span className="admin-setting-value-number">{platformRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(platformRatePercent)}</span>
+                    {platformRatePercent != null && <span className="admin-setting-value-unit">%</span>}
                   </div>
                   <span className="admin-subbadge admin-subbadge--neutral">
                     Mức sàn cơ bản
@@ -495,13 +486,13 @@ export function Settings() {
                 <div className="admin-metric-value-row">
                   <div className="admin-setting-value-wrap">
                     <span className="admin-setting-value-number">
-                      {onboardingRule ? formatPercentDisplay(onboardingRule.commissionRatePercent) : '5'}
+                      {onboardingRule?.commissionRatePercent != null ? formatPercentDisplay(onboardingRule.commissionRatePercent) : 'Chưa cấu hình'}
                     </span>
-                    <span className="admin-setting-value-unit">%</span>
+                    {onboardingRule?.commissionRatePercent != null && <span className="admin-setting-value-unit">%</span>}
                   </div>
                   <div className="admin-card-badges-wrap">
                     <span className="admin-subbadge">
-                      {onboardingRule?.durationDays ?? 90} ngày đầu
+                      {onboardingRule?.durationDays == null ? 'Chưa cấu hình thời hạn' : onboardingRule.durationDays + ' ngày đầu'}
                     </span>
                     {onboardingRule && (
                       <span
@@ -609,7 +600,7 @@ export function Settings() {
                         </td>
                         <td>
                           <span className="admin-rate-text">
-                            {rule.commissionRatePercent.toFixed(1)}%
+                            {rule.commissionRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(rule.commissionRatePercent) + '%'}
                           </span>
                         </td>
                         <td>
@@ -743,7 +734,7 @@ export function Settings() {
                 <input
                   id="rule-rate-input"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min="0"
                   max="100"
                   value={ruleRateDraft}
@@ -752,7 +743,7 @@ export function Settings() {
                     setRuleError(null);
                   }}
                   className={`admin-form-input ${ruleError ? 'admin-form-input--invalid' : ''}`}
-                  placeholder="Ví dụ: 7.0"
+                  placeholder="Ví dụ: 7"
                   autoFocus
                   required
                 />
@@ -778,7 +769,7 @@ export function Settings() {
                       setRuleError(null);
                     }}
                     className={`admin-form-input ${ruleError ? 'admin-form-input--invalid' : ''}`}
-                    placeholder="Mặc định: 90"
+                    placeholder="Số ngày"
                     required
                   />
                   <span className="admin-form-suffix" aria-hidden="true">ngày</span>
@@ -860,7 +851,7 @@ export function Settings() {
                 <input
                   id="platform-rate-input"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min="0"
                   max="100"
                   value={platformRateDraft}
@@ -1027,7 +1018,7 @@ export function Settings() {
                 Cơ chế phân tầng biểu phí hoa hồng:
               </span>
               <ul className="admin-criteria-list">
-                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent.toFixed(1)}%</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
+                <li>Tỷ lệ áp dụng hiện tại: <strong>{platformRatePercent == null ? 'Chưa cấu hình' : formatPercentDisplay(platformRatePercent) + '%'}</strong> (kế thừa từ <em>Mức sàn hoa hồng mặc định</em>).</li>
                 <li>Danh mục này chưa thiết lập quy tắc hoa hồng riêng trong cơ sở dữ liệu.</li>
                 <li>Khi phát sinh đơn hàng, hệ thống quyết toán tự động áp dụng mức sàn chung của nền tảng.</li>
               </ul>
