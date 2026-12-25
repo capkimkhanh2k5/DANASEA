@@ -177,20 +177,38 @@ public class GetPublicServiceDetailUseCase {
         Boolean waiverFallbackUsed = waiverSelection.fallbackUsed();
 
         // Refund, cancellation and safety policies
-        String refundPolicy = refundPolicyEngine != null ? refundPolicyEngine.getRefundPolicySummary()
-                : "Refund policy: 100% more than 24 hours before departure and 0% within 24 hours or for no-shows. Verified weather, vendor and system faults receive a full refund.";
-        String cancellationPolicy = refundPolicyEngine != null ? refundPolicyEngine.getCancellationPolicySummary()
-                : "Cancellation policy: Free cancellation more than 24 hours before departure.";
+        String language = org.springframework.context.i18n.LocaleContextHolder.getLocale().getLanguage();
+        String refundPolicy = refundPolicyEngine != null ? refundPolicyEngine.getLocalizedRefundPolicySummary(language)
+                : "vi".equalsIgnoreCase(language)
+                        ? "Hoàn 100% nếu hủy trước giờ khởi hành hơn 24 giờ; hoàn 0% nếu hủy trong vòng 24 giờ"
+                                + " hoặc không đến. Thời tiết nguy hiểm đã xác minh, lỗi nhà cung cấp hoặc hệ thống"
+                                + " được hoàn 100%."
+                        : "Refund policy: 100% for cancellations more than 24 hours before departure and 0% within"
+                                + " 24 hours or for no-shows. Verified weather, vendor and system faults receive a full refund.";
+        String cancellationPolicy = refundPolicyEngine != null ? refundPolicyEngine.getCancellationPolicySummary(language)
+                : "vi".equalsIgnoreCase(language)
+                        ? "Có thể hủy miễn phí trước giờ khởi hành hơn 24 giờ. Hủy trong vòng 24 giờ hoặc không đến"
+                                + " không đủ điều kiện hoàn tiền theo chính sách."
+                        : "Free cancellation is available more than 24 hours before departure. Cancellations within"
+                                + " 24 hours and no-shows are not eligible for a refund.";
 
         String safetyRules;
         if (Boolean.TRUE.equals(service.getWeatherSensitive())) {
-            safetyRules = "Weather-sensitive activity. Max wave: "
-                    + (service.getMaxWaveM() != null ? service.getMaxWaveM() + "m" : "N/A")
-                    + ", Max wind: "
-                    + (service.getMinWindKmh() != null ? service.getMinWindKmh() + "km/h" : "N/A")
-                    + ". Standard marine safety regulations and life jacket requirements apply.";
+            safetyRules = "vi".equalsIgnoreCase(language)
+                    ? "Hoạt động phụ thuộc thời tiết. Sóng tối đa: "
+                            + (service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : "không có thông tin")
+                            + ", tốc độ gió tối đa: "
+                            + (service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : "không có thông tin")
+                            + ". Áp dụng quy định an toàn hàng hải và yêu cầu mặc áo phao."
+                    : "Weather-sensitive activity. Maximum wave height: "
+                            + (service.getMaxWaveM() != null ? service.getMaxWaveM() + " m" : "not specified")
+                            + ", maximum wind speed: "
+                            + (service.getMinWindKmh() != null ? service.getMinWindKmh() + " km/h" : "not specified")
+                            + ". Standard marine safety regulations and life jacket requirements apply.";
         } else {
-            safetyRules = "Standard marine safety rules apply. Life jackets must be worn at all times.";
+            safetyRules = "vi".equalsIgnoreCase(language)
+                    ? "Áp dụng quy định an toàn hàng hải tiêu chuẩn. Phải mặc áo phao trong suốt hoạt động."
+                    : "Standard marine safety rules apply. Life jackets must be worn at all times.";
         }
 
         List<StructuredSlotResponse> structuredSlots = discoveryAvailability == null

@@ -149,9 +149,18 @@ public class RefundPolicyEngine {
     }
 
     public String getRefundPolicySummary() {
-        return "Refund policy: 100% more than 24 hours before departure and 0% within 24 hours or"
-                   + " for no-shows. Verified dangerous weather, vendor fault and system fault"
-                   + " receive a full refund.";
+        return getLocalizedRefundPolicySummary("en");
+    }
+
+    public String getLocalizedRefundPolicySummary(String language) {
+        if ("vi".equalsIgnoreCase(language)) {
+            return "Hoàn 100% nếu hủy trước giờ khởi hành hơn 24 giờ; hoàn 0% nếu hủy trong vòng 24 giờ"
+                    + " hoặc không đến. Trường hợp thời tiết nguy hiểm đã được xác minh, lỗi từ nhà cung cấp"
+                    + " hoặc hệ thống được hoàn 100%.";
+        }
+        return "Refund policy: 100% more than 24 hours before departure and 0% within"
+                + " 24 hours or for no-shows. Verified dangerous weather, vendor fault and system fault"
+                + " receive a full refund.";
     }
 
     public String getRefundPolicySummary(String policyType) {
@@ -165,7 +174,15 @@ public class RefundPolicyEngine {
     }
 
     public String getCancellationPolicySummary() {
-        return getRefundPolicySummary();
+        return getCancellationPolicySummary("en");
+    }
+
+    public String getCancellationPolicySummary(String language) {
+        return "vi".equalsIgnoreCase(language)
+                ? "Có thể hủy miễn phí trước giờ khởi hành hơn 24 giờ. Hủy trong vòng 24 giờ hoặc không đến"
+                        + " không đủ điều kiện hoàn tiền theo chính sách."
+                : "Free cancellation is available more than 24 hours before departure. Cancellations within"
+                        + " 24 hours and no-shows are not eligible for a refund.";
     }
 
     public String getPolicyDescription(
