@@ -8,7 +8,7 @@ This document establishes the platform's general marine safety acknowledgment an
 
 ## Acknowledgment of Inherent Marine Risks
 
-Participants voluntarily choose to take part in coastal and water-sport activities (including SUP, kayaking, snorkeling, scuba diving, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
+Participants voluntarily choose to take part in coastal and water-sport activities (including paddleboarding, sea kayaking, underwater excursions, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
 
 These risks include sudden changes in waves, wind gusts, rip currents, tides, marine wildlife encounters, equipment or vessel collisions, slips on wet surfaces, hypothermia, motion sickness, and the risk of near-drowning or drowning.
 

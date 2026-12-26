@@ -379,13 +379,13 @@ Văn bản này là khung cam kết an toàn biển và miễn trừ trách nhi�
 
 ##### Nhận thức rủi ro vốn có của hoạt động biển
 
-Du khách tự nguyện đăng ký tham gia các trải nghiệm thể thao và du lịch biển (như chèo SUP, kayak, lặn ngắm san hô, lặn bình khí, mô tô nước, dù bay, tàu hoặc cano) theo khung miễn trừ trách nhiệm này và nhận thức rõ môi trường biển luôn tiềm ẩn các rủi ro tự nhiên khó lường.
+Du khách tự nguyện đăng ký tham gia các trải nghiệm thể thao và du lịch biển (như chèo ván đứng, chèo thuyền ven bờ, hoạt động khám phá dưới nước, mô tô nước, dù bay, tàu hoặc cano) theo khung miễn trừ trách nhiệm này và nhận thức rõ môi trường biển luôn tiềm ẩn các rủi ro tự nhiên khó lường.
 
 Các rủi ro bao gồm thay đổi đột ngột về sóng, gió giật, dòng chảy xa bờ, thủy triều, sinh vật biển, va chạm thiết bị hoặc phương tiện, trượt ngã trên boong tàu hoặc sàn ướt, hạ thân nhiệt, say sóng và nguy cơ đuối nước.
 
 ##### Cam kết về sức khỏe, khả năng bơi và người đi cùng
 
-Người tham gia xác nhận có đủ điều kiện thể lực và sức khỏe phù hợp với tính chất vận động của trải nghiệm đã chọn, không mắc các bệnh lý chống chỉ định với hoạt động dưới nước (như bệnh tim mạch nặng, huyết áp không ổn định, động kinh, chấn thương cấp tính hoặc tình trạng sức khỏe mà bác sĩ khuyến cáo không nên tham gia), và cam kết không sử dụng rượu, bia hoặc chất kích thích trước và trong suốt quá trình tham gia.
+Người tham gia xác nhận có đủ điều kiện thể lực và sức khỏe phù hợp với mức độ vận động khi tham gia trải nghiệm đã chọn, không mắc các bệnh lý chống chỉ định với hoạt động dưới nước (như bệnh tim mạch nặng, huyết áp không ổn định, động kinh, chấn thương cấp tính hoặc tình trạng sức khỏe mà bác sĩ khuyến cáo không nên tham gia), và cam kết không sử dụng rượu, bia hoặc chất kích thích trước và trong suốt quá trình tham gia.
 
 Đối với đơn đặt cho nhóm, gia đình hoặc có trẻ em, người chưa thành niên hoặc người chưa biết bơi: người đặt chịu trách nhiệm thông tin đầy đủ điều kiện an toàn đến từng thành viên, bảo đảm đáp ứng giới hạn độ tuổi, chiều cao và yêu cầu người giám hộ hợp pháp theo quy định của từng dịch vụ. Mọi phạm vi bảo hiểm (nếu có) chỉ áp dụng theo thông tin được công bố trực tiếp trên trang dịch vụ của đơn vị vận hành.
 
@@ -397,9 +397,9 @@ Trong suốt ca hoạt động, người tham gia phải giữ khoảng cách an
 
 ##### Thời tiết biển, bất khả kháng và điều chỉnh lịch trình
 
-Điều kiện khí tượng và thủy văn trên biển có thể diễn biến nhanh ngoài dự báo. Đơn vị vận hành và cơ quan quản lý tại bến có quyền tạm dừng, lùi giờ khởi hành, điều chỉnh lộ trình hoặc hủy ca hoạt động bất cứ lúc nào vì lý do an toàn.
+Điều kiện khí tượng và thủy văn trên biển có thể diễn biến nhanh ngoài dự báo. Đơn vị vận hành và cơ quan quản lý khu vực có quyền tạm dừng, lùi giờ khởi hành, điều chỉnh lộ trình hoặc hủy ca hoạt động bất cứ lúc nào vì lý do an toàn.
 
-Thông tin đánh giá thời tiết hiển thị trên DANASEA chỉ mang tính hỗ trợ nhận biết trước chuyến đi, không thay thế bản tin cảnh báo chính thức của cơ quan khí tượng thủy văn, lệnh đóng bến của cơ quan chức năng hay quyết định điều phối an toàn trực tiếp tại hiện trường.
+Thông tin đánh giá thời tiết hiển thị trên DANASEA chỉ mang tính hỗ trợ nhận biết trước chuyến đi, không thay thế thông báo chính thức từ cơ quan khí tượng thủy văn, quyết định tạm dừng ca từ cơ quan quản lý khu vực hay chỉ đạo điều phối an toàn trực tiếp tại hiện trường.
 
 ##### Phạm vi miễn trừ và giới hạn theo pháp luật Việt Nam
 
@@ -425,7 +425,7 @@ This document establishes the platform's general marine safety acknowledgment an
 
 ##### Acknowledgment of Inherent Marine Risks
 
-Participants voluntarily choose to take part in coastal and water-sport activities (including SUP, kayaking, snorkeling, scuba diving, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
+Participants voluntarily choose to take part in coastal and water-sport activities (including paddleboarding, sea kayaking, underwater excursions, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
 
 These risks include sudden changes in waves, wind gusts, rip currents, tides, marine wildlife encounters, equipment or vessel collisions, slips on wet surfaces, hypothermia, motion sickness, and the risk of near-drowning or drowning.
 
