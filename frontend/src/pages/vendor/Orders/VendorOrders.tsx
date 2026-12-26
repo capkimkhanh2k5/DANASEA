@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { vendorOrderService } from "../../../services/vendorOrderService";
 import { vendorService } from "../../../services/vendorService";
@@ -95,6 +96,7 @@ function mapBookingStatusToOrderStatus(status?: BookingStatus | string | null): 
 export interface OrderItem {
   id: string; // Sub-order ID (e.g. SUB-89412-01)
   isSubOrder?: boolean;
+  masterOrderId?: string | null;
   orderNumber: string; // Master order ID (e.g. DNS-89412)
   bookingItemId?: string; // Booking item ID for API rejection
   serviceId?: string;
@@ -133,7 +135,93 @@ const normalizeCommissionPct = (rawRate?: number | null, commission = 0, basis =
   return 0;
 };
 
+const resolvePaymentDisplay = (provider?: string | null, paymentStatus?: string | null): string => {
+  if (provider && provider.trim()) return provider.trim();
+  switch ((paymentStatus || "").toUpperCase()) {
+    case "PAID":
+      return "Đã thanh toán";
+    case "UNPAID":
+    case "PENDING":
+      return "Chờ thanh toán";
+    case "NO_REFUND":
+      return "Đã hủy, không hoàn tiền";
+    case "REFUNDED":
+    case "PARTIALLY_REFUNDED":
+      return "Đã hoàn tiền";
+    case "FAILED":
+      return "Thanh toán thất bại";
+    default:
+      return "Chưa ghi nhận";
+  }
+};
+
+function mapSubOrder(so: VendorSubOrderDto, linkedBooking?: VendorBookingItemDto, srv?: VendorServiceDto): OrderItem {
+  const subtotal = Number(so.subtotalAmount ?? linkedBooking?.subtotal ?? so.finalAmount ?? 0);
+  const total = Number(so.finalAmount ?? subtotal);
+  const platformDiscount = Number(so.platformDiscountAmount) || 0;
+  const vendorDiscount = Number(so.vendorDiscountAmount) || 0;
+  const commission = Number(so.commissionAmount) || 0;
+  const rate = normalizeCommissionPct(so.commissionRate, commission, subtotal || total);
+  const payout =
+    so.vendorPayoutAmount != null
+      ? Number(so.vendorPayoutAmount)
+      : Math.max(0, subtotal - vendorDiscount - commission);
+
+  const bTime = so.bookingTime || linkedBooking?.bookingTime;
+  const slotTime = bTime && so.endTime
+    ? `${bTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
+    : bTime
+    ? bTime.slice(0, 5)
+    : "Chưa cập nhật";
+
+  const rawOrderRef = so.masterOrderId || linkedBooking?.bookingId || so.id;
+  return {
+    id: so.id,
+    isSubOrder: true,
+    masterOrderId: so.masterOrderId,
+    orderNumber: so.masterOrderCode || `DNS-${rawOrderRef.replace(/-/g, "").slice(-5).toUpperCase()}`,
+    bookingItemId: so.bookingItemId || linkedBooking?.itemId || undefined,
+    serviceId: so.serviceId,
+    slotId: so.slotId || linkedBooking?.slotId || undefined,
+    serviceTitle: so.serviceName || so.serviceTitle || srv?.name || "Dịch vụ thể thao biển",
+    customerName: so.customerName || "Chưa có họ tên",
+    customerPhone: so.customerPhone || "Chưa cập nhật",
+    customerEmail: so.customerEmail || undefined,
+    customerNotes: so.customerNotes,
+    timeSlot: slotTime,
+    dateStr: so.bookingDate || linkedBooking?.bookingDate || "Chưa cập nhật",
+    guestCount: so.quantity || linkedBooking?.quantity || 1,
+    unitPrice: Number(so.unitPrice || linkedBooking?.price || (subtotal / Math.max(1, so.quantity || 1))),
+    subtotalAmount: subtotal,
+    platformDiscountAmount: platformDiscount,
+    vendorDiscountAmount: vendorDiscount,
+    totalAmount: total,
+    commissionRate: rate,
+    commissionAmount: commission,
+    payoutAmount: payout,
+    status: so.status,
+    paymentStatus: so.paymentStatus,
+    checked_in_at: so.checkedInAt || null,
+    departurePoint: srv?.locationName || srv?.address || "Chưa cập nhật",
+    image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
+    paymentMethod: resolvePaymentDisplay(undefined, so.paymentStatus),
+  };
+}
+
+const ORDER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type LinkedOrderResult = {
+  navigationKey: string;
+  detail?: VendorSubOrderDto;
+  error?: string;
+};
+
 export function VendorOrders() {
+  const { key: navigationKey } = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedSubOrderParam = searchParams.get("subOrderId");
+  const linkedMasterOrderParam = searchParams.get("masterOrderId");
+  const hasLinkedOrder = linkedSubOrderParam !== null || linkedMasterOrderParam !== null;
   const [activeFilter, setActiveFilter] = useState<"ALL" | SubOrderStatus>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedShift, setSelectedShift] = useState<"ALL" | "MORNING" | "AFTERNOON">("ALL");
@@ -145,6 +233,39 @@ export function VendorOrders() {
 
   // Drawer state for viewing/editing selected order
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
+  const [linkedOrderResult, setLinkedOrderResult] = useState<LinkedOrderResult | null>(null);
+  const [hasCompleteMasterLinks, setHasCompleteMasterLinks] = useState(false);
+  const [servicesById, setServicesById] = useState<Map<string, VendorServiceDto>>(() => new Map());
+  const detailRequests = useRef(new Map<string, Promise<VendorSubOrderDto>>());
+
+  const fetchSubOrder = useCallback((id: string) => {
+    const requests = detailRequests.current;
+    const pending = requests.get(id);
+    if (pending) return pending;
+    const request = vendorOrderService.getSubOrder(id).finally(() => requests.delete(id));
+    requests.set(id, request);
+    return request;
+  }, []);
+
+  const clearOrderLink = useCallback(() => {
+    if (!hasLinkedOrder) return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("subOrderId");
+      next.delete("masterOrderId");
+      return next;
+    }, { replace: true });
+  }, [hasLinkedOrder, setSearchParams]);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOrderId(null);
+    clearOrderLink();
+  }, [clearOrderLink]);
+
+  const openListOrder = (id: string) => {
+    setDrawerOrderId(id);
+    clearOrderLink();
+  };
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -164,7 +285,8 @@ export function VendorOrders() {
   }>({ type: null });
 
   // Reject dialog
-  const [rejectOrderId, setRejectOrderId] = useState<string | null>(null);
+  const [rejectOrder, setRejectOrder] = useState<Pick<OrderItem, "id" | "bookingItemId"> | null>(null);
+  const rejectOrderId = rejectOrder?.id;
   const [rejectReason, setRejectReason] = useState("Lệnh cấm biển khẩn cấp từ Cảng vụ / Thời tiết xấu");
   const [isRejecting, setIsRejecting] = useState(false);
 
@@ -176,28 +298,10 @@ export function VendorOrders() {
   const [rescheduleReason, setRescheduleReason] = useState("Thời tiết biển động sóng lớn cấp 6, đề xuất chuyển ca mới");
   const [isSubmittingReschedule, setIsSubmittingReschedule] = useState(false);
 
-  const resolvePaymentDisplay = (provider?: string | null, paymentStatus?: string | null): string => {
-  if (provider && provider.trim()) return provider.trim();
-  switch ((paymentStatus || "").toUpperCase()) {
-    case "PAID":
-      return "Đã thanh toán";
-    case "UNPAID":
-    case "PENDING":
-      return "Chờ thanh toán";
-    case "NO_REFUND":
-      return "Đã hủy, không hoàn tiền";
-    case "REFUNDED":
-    case "PARTIALLY_REFUNDED":
-      return "Đã hoàn tiền";
-    case "FAILED":
-      return "Thanh toán thất bại";
-    default:
-      return "Chưa ghi nhận";
-  }
-};
   const loadData = useCallback(async () => {
     setLoadError(null);
     setLoadWarning("");
+    setHasCompleteMasterLinks(false);
     try {
       const [ordersRes, bookingsRes, myServices] = await Promise.allSettled([
         vendorOrderService.getVendorOrders(0, 100),
@@ -235,7 +339,7 @@ export function VendorOrders() {
       for (let i = 0; i < subOrdersRaw.length; i += BATCH_SIZE) {
         const chunk = subOrdersRaw.slice(i, i + BATCH_SIZE);
         const chunkResults = await Promise.allSettled(
-          chunk.map((so) => vendorOrderService.getSubOrder(so.id))
+          chunk.map((so) => fetchSubOrder(so.id))
         );
         subOrderDetails.push(...chunkResults);
       }
@@ -268,55 +372,7 @@ export function VendorOrders() {
         }
 
         const srv = serviceMap.get(so.serviceId);
-        const subtotal = Number(so.subtotalAmount ?? linkedBooking?.subtotal ?? so.finalAmount ?? 0);
-        const total = Number(so.finalAmount ?? subtotal);
-        const platformDiscount = Number(so.platformDiscountAmount) || 0;
-        const vendorDiscount = Number(so.vendorDiscountAmount) || 0;
-        const commission = Number(so.commissionAmount) || 0;
-        const rate = normalizeCommissionPct(so.commissionRate, commission, subtotal || total);
-        const payout =
-          so.vendorPayoutAmount != null
-            ? Number(so.vendorPayoutAmount)
-            : Math.max(0, subtotal - vendorDiscount - commission);
-
-        const bTime = so.bookingTime || linkedBooking?.bookingTime;
-        const slotTime = bTime && so.endTime
-          ? `${bTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
-          : bTime
-          ? bTime.slice(0, 5)
-          : "Chưa cập nhật";
-
-        const rawOrderRef = so.masterOrderId || linkedBooking?.bookingId || so.id;
-        mergedList.push({
-          id: so.id,
-          isSubOrder: true,
-          orderNumber: so.masterOrderCode || `DNS-${rawOrderRef.replace(/-/g, "").slice(-5).toUpperCase()}`,
-          bookingItemId: so.bookingItemId || linkedBooking?.itemId || undefined,
-          serviceId: so.serviceId,
-          slotId: so.slotId || linkedBooking?.slotId || undefined,
-          serviceTitle: so.serviceName || so.serviceTitle || srv?.name || "Dịch vụ thể thao biển",
-          customerName: so.customerName || "Chưa có họ tên",
-          customerPhone: so.customerPhone || "Chưa cập nhật",
-          customerEmail: so.customerEmail || undefined,
-          customerNotes: so.customerNotes,
-          timeSlot: slotTime,
-          dateStr: so.bookingDate || linkedBooking?.bookingDate || "Chưa cập nhật",
-          guestCount: so.quantity || linkedBooking?.quantity || 1,
-          unitPrice: Number(so.unitPrice || linkedBooking?.price || (subtotal / Math.max(1, so.quantity || 1))),
-          subtotalAmount: subtotal,
-          platformDiscountAmount: platformDiscount,
-          vendorDiscountAmount: vendorDiscount,
-          totalAmount: total,
-          commissionRate: rate,
-          commissionAmount: commission,
-          payoutAmount: payout,
-          status: so.status,
-          paymentStatus: so.paymentStatus,
-          checked_in_at: so.checkedInAt || null,
-          departurePoint: srv?.locationName || srv?.address || "Chưa cập nhật",
-          image: srv?.images?.[0]?.url || "/images/scenes/coral-dive.webp",
-          paymentMethod: resolvePaymentDisplay(undefined, so.paymentStatus),
-        });
+        mergedList.push(mapSubOrder(so, linkedBooking, srv));
       });
 
       // 2. Append orphan booking items (e.g. HOLD / PENDING_PAYMENT not yet converted to SubOrder)
@@ -359,7 +415,9 @@ export function VendorOrders() {
         });
       });
 
+      setServicesById(serviceMap);
       setOrders(mergedList);
+      setHasCompleteMasterLinks(ordersRes.status === "fulfilled" && !incomplete);
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       setLoadError("Không thể tải dữ liệu đơn hàng" + (status ? " (HTTP " + status + ")" : ""));
@@ -367,7 +425,7 @@ export function VendorOrders() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [fetchSubOrder]);
 
   const fetchOrdersAndBookings = useCallback(async () => {
     setIsLoading(true);
@@ -524,9 +582,8 @@ export function VendorOrders() {
 
   // Reject order via real backend API (never mutate local state on API error)
   const handleRejectOrder = async () => {
-    if (!rejectOrderId) return;
-    const targetOrder = orders.find((o) => o.id === rejectOrderId);
-    const bookingItemId = targetOrder?.bookingItemId;
+    if (!rejectOrder) return;
+    const bookingItemId = rejectOrder.bookingItemId;
     if (!bookingItemId) {
       toast.error("Không tìm thấy mã lượt đặt (bookingItemId) để từ chối. Vui lòng tải lại danh sách.");
       return;
@@ -539,7 +596,7 @@ export function VendorOrders() {
         prev.map((o) => (o.id === rejectOrderId ? { ...o, status: "REJECTED" } : o))
       );
       toast.success(`Đã từ chối đơn #${formatDisplayCode(rejectOrderId, 'SUB')} với lý do: ${rejectReason}`);
-      setRejectOrderId(null);
+      setRejectOrder(null);
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err) || "Không thể từ chối đơn hàng. Vui lòng thử lại.");
     } finally {
@@ -590,7 +647,7 @@ export function VendorOrders() {
       });
       toast.success("Đã gửi đề xuất đổi ca thành công đến khách hàng!");
       setIsRescheduleOpen(false);
-      setDrawerOrderId(null);
+      closeDrawer();
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
@@ -654,16 +711,78 @@ export function VendorOrders() {
     return filteredOrders.slice(startIndex, startIndex + pageSize);
   }, [filteredOrders, validCurrentPage, pageSize]);
 
-  // Selected Order for Drawer
-  const drawerOrder = orders.find((o) => o.id === drawerOrderId) || null;
-  const isDrawerSubOrder = drawerOrder?.isSubOrder;
+  // Master orders may contain several services. Resolve only a unique vendor sub-order.
+  const masterOrderMatches = useMemo(() => {
+    if (!linkedMasterOrderParam || !hasCompleteMasterLinks) return [];
+    return orders.filter((order) =>
+      order.isSubOrder && order.masterOrderId?.toLowerCase() === linkedMasterOrderParam.toLowerCase()
+    );
+  }, [hasCompleteMasterLinks, linkedMasterOrderParam, orders]);
+  const matchingSubOrderId = masterOrderMatches.length === 1 ? masterOrderMatches[0].id : null;
+  const hasInvalidOrderLink = hasLinkedOrder && (
+    (linkedSubOrderParam !== null && linkedMasterOrderParam !== null)
+    || !ORDER_UUID.test(linkedSubOrderParam ?? linkedMasterOrderParam ?? "")
+  );
+  const linkedSubOrderId = hasInvalidOrderLink ? null : (linkedSubOrderParam ?? matchingSubOrderId)?.toLowerCase();
+  const activeLinkResult = linkedOrderResult?.navigationKey === navigationKey ? linkedOrderResult : null;
+  const linkError = hasInvalidOrderLink
+    ? "Thông báo thiếu mã định danh hợp lệ của đơn đặt chỗ."
+    : linkedMasterOrderParam && !isLoading && !hasCompleteMasterLinks
+      ? "Chưa xác định được đơn đặt chỗ vì danh sách đơn chưa tải đầy đủ."
+      : linkedMasterOrderParam && !isLoading && !matchingSubOrderId
+        ? (masterOrderMatches.length > 1
+          ? "Đơn tổng có nhiều đơn đặt chỗ. Thông báo cần chỉ rõ mã đơn con."
+          : "Không tìm thấy đơn đặt chỗ của đối tác cho mã đơn tổng này.")
+        : activeLinkResult?.error;
+
+  useEffect(() => {
+    if (!linkedSubOrderId) return;
+    let active = true;
+    void fetchSubOrder(linkedSubOrderId).then((detail) => {
+      if (!active) return;
+      const masterMatches = !linkedMasterOrderParam
+        || detail.masterOrderId?.toLowerCase() === linkedMasterOrderParam.toLowerCase();
+      if (detail.id?.toLowerCase() !== linkedSubOrderId || !masterMatches || !Object.hasOwn(STATUS_BADGE_MAP, detail.status)) {
+        setLinkedOrderResult({ navigationKey, error: "Không thể xác minh đơn đặt chỗ liên quan đến thông báo này." });
+        return;
+      }
+      setLinkedOrderResult({ navigationKey, detail });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      const status = (error as { response?: { status?: number } } | null)?.response?.status;
+      const message = status === 403
+        ? "Bạn không có quyền xem đơn đặt chỗ này."
+        : status === 404
+          ? "Không tìm thấy đơn đặt chỗ này hoặc đơn không thuộc đối tác của bạn."
+          : "Không thể tải chi tiết đơn đặt chỗ. " + extractErrorMessage(error);
+      setLinkedOrderResult({ navigationKey, error: message });
+    });
+    return () => { active = false; };
+  }, [linkedSubOrderId, linkedMasterOrderParam, navigationKey, fetchSubOrder]);
+
+  const linkedDetail = hasLinkedOrder && !linkError ? activeLinkResult?.detail : undefined;
+  const listedDrawerOrder = orders.find((o) => o.id === drawerOrderId);
+  const linkedListOrder = linkedDetail ? orders.find((o) => o.id === linkedDetail.id && o.isSubOrder) : undefined;
+  const drawerOrder = hasLinkedOrder
+    ? linkedDetail && {
+      ...mapSubOrder(linkedDetail, undefined, servicesById.get(linkedDetail.serviceId)),
+      paymentMethod: resolvePaymentDisplay(linkedDetail.paymentProvider, linkedDetail.paymentStatus),
+      ...(linkedListOrder && {
+        isEarlyDispatched: linkedListOrder.isEarlyDispatched,
+        originalTimeSlot: linkedListOrder.originalTimeSlot,
+      }),
+    }
+    : listedDrawerOrder;
+  const isDrawerSubOrder = listedDrawerOrder?.isSubOrder;
+  const isDrawerVisible = Boolean(drawerOrder);
 
   // Real-time refresh of suborder when inspecting via drawer
   useEffect(() => {
-    if (!drawerOrderId || !isDrawerSubOrder) return;
-    vendorOrderService.getSubOrder(drawerOrderId)
+    if (!drawerOrderId || !isDrawerSubOrder || hasLinkedOrder) return;
+    let active = true;
+    fetchSubOrder(drawerOrderId)
       .then((detail) => {
-        if (detail && detail.status) {
+        if (active && detail?.id === drawerOrderId && detail.status) {
           setOrders((prev) =>
             prev.map((o) => {
               if (o.id !== drawerOrderId) return o;
@@ -704,9 +823,10 @@ export function VendorOrders() {
         }
       })
       .catch((err) => {
-        toast.error("Không thể cập nhật chi tiết đơn hàng. " + extractErrorMessage(err));
+        if (active) toast.error("Không thể cập nhật chi tiết đơn hàng. " + extractErrorMessage(err));
       });
-  }, [drawerOrderId, isDrawerSubOrder]);
+    return () => { active = false; };
+  }, [drawerOrderId, isDrawerSubOrder, hasLinkedOrder, fetchSubOrder]);
 
   // Financial calculations: only include paid & active orders
   const totalGrossRevenue = useMemo(() => {
@@ -725,13 +845,13 @@ export function VendorOrders() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (isRescheduleOpen) setIsRescheduleOpen(false);
-      else if (rejectOrderId) setRejectOrderId(null);
+      else if (rejectOrderId) setRejectOrder(null);
       else if (isTerminalOpen) setIsTerminalOpen(false);
-      else if (drawerOrderId) setDrawerOrderId(null);
+      else if (isDrawerVisible || hasLinkedOrder) closeDrawer();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isRescheduleOpen, rejectOrderId, isTerminalOpen, drawerOrderId]);
+  }, [isRescheduleOpen, rejectOrderId, isTerminalOpen, isDrawerVisible, hasLinkedOrder, closeDrawer]);
 
   const handleExportCSV = () => {
     if (filteredOrders.length === 0) {
@@ -810,6 +930,18 @@ export function VendorOrders() {
             </>
           }
         />
+
+        {hasLinkedOrder && !drawerOrder && (
+          <div
+            role={linkError ? "alert" : "status"}
+            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700"
+          >
+            <span>{linkError || "Đang tải đơn đặt chỗ từ thông báo…"}</span>
+            <button type="button" onClick={closeDrawer} className="font-semibold text-sky-700 hover:underline">
+              Đóng
+            </button>
+          </div>
+        )}
 
         {/* 4-Card Summary Strip (Atlas Orders Standard) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -976,7 +1108,7 @@ export function VendorOrders() {
                   </tr>
                 ) : paginatedOrders.length > 0 ? (
                   paginatedOrders.map((order) => {
-                    const isDrawerOpenForThis = drawerOrderId === order.id;
+                    const isDrawerOpenForThis = drawerOrder?.id === order.id;
                     const cleanDate = order.dateStr !== "Hôm nay" ? order.dateStr : new Date().toISOString().slice(0, 10);
                     const cleanTime = order.timeSlot.split(" - ")[0] || "—";
                     const cleanLocation = order.departurePoint
@@ -989,7 +1121,7 @@ export function VendorOrders() {
                     return (
                       <tr
                         key={order.bookingItemId ? `${order.id}_${order.bookingItemId}` : order.id}
-                        onClick={() => setDrawerOrderId(order.id)}
+                        onClick={() => openListOrder(order.id)}
                         className={`cursor-pointer transition-colors ${
                           isDrawerOpenForThis
                             ? "bg-slate-100/80 font-medium text-slate-900"
@@ -1064,7 +1196,7 @@ export function VendorOrders() {
                         <td className="py-3.5 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
-                            onClick={() => setDrawerOrderId(order.id)}
+                            onClick={() => openListOrder(order.id)}
                             className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                             aria-label="Xem chi tiết đơn"
                           >
@@ -1175,13 +1307,14 @@ export function VendorOrders() {
           {/* Backdrop blur overlay */}
           <div
             className="fixed inset-0 bg-slate-900/40 transition-opacity"
-            onClick={() => setDrawerOrderId(null)}
+            onClick={closeDrawer}
           />
 
           {/* Drawer Panel content */}
           <div
             role="dialog"
             aria-modal="true"
+            aria-label="Chi tiết đơn đặt chỗ"
             className="relative w-full max-w-lg bg-white shadow-xl h-full flex flex-col z-10 border-l border-slate-200/90 overflow-y-auto"
           >
             {/* Drawer Header */}
@@ -1203,7 +1336,7 @@ export function VendorOrders() {
 
               <button
                 type="button"
-                onClick={() => setDrawerOrderId(null)}
+                onClick={closeDrawer}
                 className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                 aria-label="Đóng chi tiết"
               >
@@ -1370,7 +1503,7 @@ export function VendorOrders() {
                   {(drawerOrder.paymentStatus || "").toUpperCase() === "PAID" && (
                     <button
                       type="button"
-                      onClick={() => { setRejectOrderId(drawerOrder.id); setDrawerOrderId(null); }}
+                      onClick={() => { setRejectOrder(drawerOrder); closeDrawer(); }}
                       className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                     >
                       <XCircle className="w-4 h-4" />
@@ -1388,7 +1521,7 @@ export function VendorOrders() {
                       setManualCode("");
                       setScannerResult({ type: null });
                       setIsTerminalOpen(true);
-                      setDrawerOrderId(null);
+                      closeDrawer();
                     }}
                     className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
@@ -1406,7 +1539,7 @@ export function VendorOrders() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setRejectOrderId(drawerOrder.id); setDrawerOrderId(null); }}
+                      onClick={() => { setRejectOrder(drawerOrder); closeDrawer(); }}
                       className="py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-600 font-medium text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <XCircle className="w-4 h-4 text-slate-400" />
@@ -1563,7 +1696,7 @@ export function VendorOrders() {
               <h3 className="font-semibold text-slate-900 text-base">Từ chối đơn #{formatDisplayCode(rejectOrderId, 'SUB')}</h3>
               <button
                 type="button"
-                onClick={() => setRejectOrderId(null)}
+                onClick={() => setRejectOrder(null)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1590,7 +1723,7 @@ export function VendorOrders() {
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setRejectOrderId(null)}
+                onClick={() => setRejectOrder(null)}
                 className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
               >
                 Hủy
