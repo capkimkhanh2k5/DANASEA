@@ -178,6 +178,7 @@ export function CustomerLayout() {
 
   const isTransparentHeaderPage = location.pathname === '/' || location.pathname === '/search' || location.pathname === '/explore';
   const isAuthPage = location.pathname === '/auth';
+  const isInboxPage = location.pathname === '/inbox';
 
   return (
     <div className={`${isTransparentHeaderPage ? 'bg-transparent' : isAuthPage ? 'bg-slate-950' : 'bg-surface'} font-body-md text-on-surface min-h-screen flex flex-col overflow-x-hidden`}>
@@ -190,8 +191,8 @@ export function CustomerLayout() {
       >
         <Outlet />
       </div>
-      {!isAuthPage && <Footer />}
-      {!isAuthPage && <FloatingCustomerDeck unreadMessagesCount={unreadMessagesCount} />}
+      {!isAuthPage && !isInboxPage && <Footer />}
+      {!isAuthPage && !isInboxPage && <FloatingCustomerDeck unreadMessagesCount={unreadMessagesCount} />}
 
       {/* Global Floating Wishlist / Cart Toast Notification (Carousel slide: right-to-left in, left-to-right out) */}
       {currentToast && (

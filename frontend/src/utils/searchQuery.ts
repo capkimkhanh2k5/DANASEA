@@ -22,6 +22,25 @@ const CATEGORY_SLUG_ALIASES: Record<string, string> = {
 };
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Returns true when dateIso (YYYY-MM-DD) + timeSlot (HH:mm or HH:mm:ss) is at or before nowMs
+ * in Vietnam time (+07:00), matching backend Booking.VIETNAM_ZONE filtering.
+ */
+export function isSearchTimeSlotPast(
+  dateIso: string | null | undefined,
+  timeSlot: string | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  const cleanDate = dateIso?.trim() ?? '';
+  if (!ISO_DATE_PATTERN.test(cleanDate)) return false;
+  const time = normalizeTimeSlotParam(timeSlot);
+  if (!time) return false;
+  const slotMs = Date.parse(`${cleanDate}T${time}:00+07:00`);
+  if (!Number.isFinite(slotMs)) return false;
+  return slotMs <= nowMs;
+}
 
 /**
  * Formats a Date as YYYY-MM-DD in local timezone to avoid UTC off-by-one shifts.

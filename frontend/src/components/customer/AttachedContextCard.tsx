@@ -1,13 +1,55 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, ShoppingBag, ExternalLink } from 'lucide-react';
 import type { CustomerPinnedContext } from './CustomerContextPinButton';
-import { resolveAttachmentDetailUrl, type ParsedAttachment } from '../../utils/messageAttachment';
+import { isValidUuid, resolveAttachmentDetailUrl, type ParsedAttachment } from '../../utils/messageAttachment';
 import { formatDisplayCode } from '../../utils/displayCode';
+import { orderService } from '../../services/orderService';
+import { serviceCatalogService } from '../../services/serviceCatalogService';
 
 interface AttachedContextCardProps {
   attachment: CustomerPinnedContext | ParsedAttachment;
   language?: 'vi' | 'en';
+}
+
+const thumbnailCache = new Map<string, string | null>();
+const inFlightThumbnails = new Map<string, Promise<string | null>>();
+
+function resolveAttachmentThumbnail(type: 'ORDER' | 'SERVICE', id: string): Promise<string | null> {
+  const key = `${type}:${id}`;
+  if (thumbnailCache.has(key)) {
+    return Promise.resolve(thumbnailCache.get(key) ?? null);
+  }
+  const existing = inFlightThumbnails.get(key);
+  if (existing) return existing;
+
+  const request = (async (): Promise<string | null> => {
+    try {
+      if (type === 'ORDER') {
+        const order = await orderService.getOrderDetail(id);
+        const firstItem = (order.items || order.subOrders || [])[0];
+        if (firstItem?.serviceThumbnail) {
+          return firstItem.serviceThumbnail;
+        }
+        if (firstItem?.serviceId && isValidUuid(firstItem.serviceId)) {
+          const srvRes = await serviceCatalogService.getServices({ ids: [firstItem.serviceId], size: 1 });
+          return srvRes?.content?.[0]?.primaryImageUrl ?? null;
+        }
+        return null;
+      }
+      const srvRes = await serviceCatalogService.getServices({ ids: [id], size: 1 });
+      return srvRes?.content?.[0]?.primaryImageUrl ?? null;
+    } catch {
+      return null;
+    }
+  })();
+
+  inFlightThumbnails.set(key, request);
+  return request.then((url) => {
+    thumbnailCache.set(key, url);
+    inFlightThumbnails.delete(key);
+    return url;
+  });
 }
 
 export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
@@ -26,6 +68,34 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
   const displayCode = rawCode;
   const detailUrl = resolveAttachmentDetailUrl(attachment);
 
+  const validId = attachment.id && isValidUuid(attachment.id) ? attachment.id : null;
+  const cacheKey = validId ? `${attachment.type}:${validId}` : null;
+  const [fetchedByKey, setFetchedByKey] = useState<Record<string, string | null>>({});
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (attachment.imageUrl || !validId || !cacheKey) return;
+    if (thumbnailCache.has(cacheKey)) return;
+    let active = true;
+    resolveAttachmentThumbnail(attachment.type, validId).then((url) => {
+      if (active) {
+        setFetchedByKey((prev) => (prev[cacheKey] === url ? prev : { ...prev, [cacheKey]: url }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [attachment.imageUrl, attachment.type, validId, cacheKey]);
+
+  const resolvedImageUrl =
+    attachment.imageUrl ||
+    (cacheKey
+      ? thumbnailCache.has(cacheKey)
+        ? thumbnailCache.get(cacheKey) ?? undefined
+        : fetchedByKey[cacheKey] ?? undefined
+      : undefined);
+  const showImage = Boolean(resolvedImageUrl && resolvedImageUrl !== failedSrc);
+
   return (
     <div
       data-ui="attached-context-card"
@@ -33,13 +103,13 @@ export const AttachedContextCard: React.FC<AttachedContextCardProps> = ({
     >
       <div className="p-2.5 flex items-start gap-2.5">
         {/* Thumbnail or Fallback Icon */}
-        {attachment.imageUrl ? (
+        {showImage ? (
           <img
-            src={attachment.imageUrl}
+            src={resolvedImageUrl}
             alt={attachment.title || ('label' in attachment ? (attachment as CustomerPinnedContext).label : attachment.code || '')}
             className="w-14 h-14 rounded-xl object-cover shrink-0 border border-slate-100 bg-slate-100"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
+            onError={() => {
+              if (resolvedImageUrl) setFailedSrc(resolvedImageUrl);
             }}
           />
         ) : (

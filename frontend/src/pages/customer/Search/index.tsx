@@ -45,6 +45,7 @@ import { getTourUrl } from '../../../utils/seo';
 import {
   canonicalizeAreaName,
   formatLocalDateIso,
+  isSearchTimeSlotPast,
   normalizeCategorySlug,
   normalizeSearchText,
   normalizeTimeSlotParam,
@@ -275,16 +276,32 @@ export function Search() {
       const nextParams = new URLSearchParams(current);
       if (nextDate) nextParams.set('date', nextDate);
       else nextParams.delete('date');
+      const currentTime = normalizeTimeSlotParam(
+        current.get('time') || current.get('timeSlot'),
+      );
+      if (currentTime && nextDate && isSearchTimeSlotPast(nextDate, currentTime)) {
+        nextParams.delete('time');
+        nextParams.delete('timeSlot');
+      }
       return nextParams;
     });
   };
 
   const handleTimeChange = (nextTime: string) => {
     const normalized = normalizeTimeSlotParam(nextTime);
+    if (normalized && draftDate && isSearchTimeSlotPast(draftDate, normalized)) {
+      return;
+    }
     applyFilters((current) => {
       const nextParams = new URLSearchParams(current);
-      if (normalized) nextParams.set('time', normalized);
-      else nextParams.delete('time');
+      if (normalized) {
+        nextParams.set('time', normalized);
+        if (!current.get('date') && draftDate) {
+          nextParams.set('date', draftDate);
+        }
+      } else {
+        nextParams.delete('time');
+      }
       nextParams.delete('timeSlot');
       return nextParams;
     });
@@ -989,18 +1006,25 @@ export function Search() {
                       </button>
                       {SEARCH_TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
+                        const isPast = isSearchTimeSlotPast(draftDate, slot.val);
                         return (
                           <button
                             key={slot.val}
                             type="button"
+                            disabled={isPast}
+                            aria-disabled={isPast}
+                            aria-label={isPast ? `${slot.label} - ${isEn ? 'Time slot has passed' : 'Khung giờ đã qua'}` : undefined}
                             onClick={() => {
+                              if (isPast) return;
                               handleTimeChange(slot.val);
                               setActiveHeroDropdown(null);
                             }}
-                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                              isSelected
-                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
-                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold transition-colors ${
+                              isPast
+                                ? 'bg-slate-50 text-slate-400 border border-slate-100 opacity-50 cursor-not-allowed line-through'
+                                : isSelected
+                                  ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300 cursor-pointer'
+                                  : 'text-slate-700 hover:bg-slate-50 border border-slate-100 cursor-pointer'
                             }`}
                           >
                             <span className="tabular-nums font-semibold">{slot.label}</span>
@@ -1259,7 +1283,10 @@ export function Search() {
                     {selectedDate && (
                       <button
                         type="button"
-                        onClick={() => handleDateChange('')}
+                        onClick={() => {
+                          setDraftDate('');
+                          handleDateChange('');
+                        }}
                         className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
                       >
                         {isEn ? 'Any date' : 'Bất kỳ ngày nào'}
@@ -1295,15 +1322,24 @@ export function Search() {
                     </button>
                     {SEARCH_TIME_OPTIONS.map((slot) => {
                       const isSelected = selectedTime === slot.val;
+                      const isPast = isSearchTimeSlotPast(draftDate, slot.val);
                       return (
                         <button
                           key={slot.val}
                           type="button"
-                          onClick={() => handleTimeChange(slot.val)}
-                          className={`py-2 px-3 rounded-xl text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
-                            isSelected
-                              ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
-                              : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80'
+                          disabled={isPast}
+                          aria-disabled={isPast}
+                          aria-label={isPast ? `${slot.label} - ${isEn ? 'Time slot has passed' : 'Khung giờ đã qua'}` : undefined}
+                          onClick={() => {
+                            if (isPast) return;
+                            handleTimeChange(slot.val);
+                          }}
+                          className={`py-2 px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                            isPast
+                              ? 'bg-slate-50 text-slate-400 border border-slate-100 opacity-50 cursor-not-allowed line-through'
+                              : isSelected
+                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300 cursor-pointer'
+                                : 'text-slate-700 hover:bg-slate-50 border border-slate-200/80 cursor-pointer'
                           }`}
                         >
                           {slot.label}

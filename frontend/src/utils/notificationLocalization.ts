@@ -379,3 +379,39 @@ export function localizeNotificationBody(body?: string | null, language: string 
 
   return trimmed;
 }
+
+/**
+ * Resolves the authoritative /profile/orders deep-link for a notification using raw UUIDs.
+ * Supports ORDER, SUB_ORDER (including reschedule proposals & review replies), and SERVICE_SLOT.
+ */
+export function resolveNotificationTargetUrl(notif: {
+  type?: string | null;
+  relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
+}): string {
+  const entityType = (notif.relatedEntityType || '').trim().toUpperCase();
+  const type = (notif.type || '').trim().toUpperCase();
+  const id = (notif.relatedEntityId || '').trim();
+
+  if (id) {
+    if (
+      entityType === 'SUB_ORDER' ||
+      type === 'RESCHEDULE_PROPOSAL' ||
+      type === 'DISRUPTION_DECISION' ||
+      type === 'REVIEW_REPLY'
+    ) {
+      if (type === 'RESCHEDULE_PROPOSAL' || type === 'DISRUPTION_DECISION') {
+        return `/profile/orders?subOrderId=${encodeURIComponent(id)}&rescheduleSubOrderId=${encodeURIComponent(id)}`;
+      }
+      return `/profile/orders?subOrderId=${encodeURIComponent(id)}`;
+    }
+    if (entityType === 'ORDER') {
+      return `/profile/orders?orderId=${encodeURIComponent(id)}`;
+    }
+    if (entityType === 'SERVICE_SLOT') {
+      return `/profile/orders?slotId=${encodeURIComponent(id)}`;
+    }
+  }
+
+  return '/profile/orders';
+}
