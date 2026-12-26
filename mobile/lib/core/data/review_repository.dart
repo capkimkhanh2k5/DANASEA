@@ -58,6 +58,7 @@ class ReviewRepository {
     final subOrderId = json['subOrderId']?.toString() ?? '';
 
     return ReviewModel(
+      serviceName: json['serviceName']?.toString(),
       id: id,
       subOrderId: subOrderId,
       customerId: json['customerId']?.toString() ?? '',
@@ -131,6 +132,20 @@ class ReviewRepository {
       totalElements: totalElements,
       totalPages: totalPages,
     );
+  }
+
+  Future<ReviewModel?> forSubOrder(String subOrderId) async {
+    final id = subOrderId.trim();
+    if (id.isEmpty) throw AuthFailure('Thiếu mã đơn hàng.');
+    try {
+      final data = await session.request('/api/sub-orders/${Uri.encodeComponent(id)}/reviews');
+      final review = reviewFromJson(data);
+      if (review.subOrderId != id) throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
+      return review;
+    } on AuthFailure catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
   }
 
   Future<ReviewPage> getCustomerReviews({

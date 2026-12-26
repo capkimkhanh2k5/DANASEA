@@ -90,11 +90,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         padding: const EdgeInsets.all(AppShapes.gutterMobile),
         child: Column(
           children: [
-            // AVATAR WITH CAMERA OVERLAY
             Center(
-              child: Stack(
-                children: [
-                  CircleAvatar(
+              child: CircleAvatar(
                     radius: 46,
                     backgroundColor: Colors.transparent,
                     backgroundImage: hasAvatar ? NetworkImage(avatar) : null,
@@ -102,25 +99,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         ? null
                         : const Icon(Icons.person_rounded, size: 24, color: AppColors.tertiary),
                   ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: const BoxDecoration(
-                        color: Colors.black87,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.camera_alt_rounded,
-                        size: 22,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: 24),
 

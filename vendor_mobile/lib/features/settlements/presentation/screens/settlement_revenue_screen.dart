@@ -282,11 +282,15 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Wallet label & Eye toggle
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    // Allow the settlement cycle to wrap below the balance label.
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(6),
@@ -925,7 +929,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item.id,
+                                formatDisplayCodeWithHash(item.id, prefix: DisplayCodePrefix.settlement),
                                 style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/data/catalog_repository.dart';
+import '../../../../core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/weather_repository.dart';
@@ -16,52 +18,85 @@ class WeatherOceanSection extends StatefulWidget {
 class _WeatherOceanSectionState extends State<WeatherOceanSection> {
   final WeatherRepository _repository = WeatherRepository.instance;
 
+  bool _failed = false;
+  int _revision = 0;
   int _selectedLocation = 0;
   WeatherSnapshotModel? _snapshot;
   AdvanceBookingSafetyModel? _safety;
+  String? _selectedSlug;
+  String? _activityName;
+  final _catalog = CatalogRepository();
 
-  static const List<({String name, double lat, double lng, String defaultSlug})>
+  Future<Map<String,String>> _activities() async {
+    final list = await _catalog.categories();
+    return {
+      for (final c in list)
+        if (c.slug.trim().isNotEmpty)
+          c.slug: AppLanguage.instance.code == 'en' && c.nameEn.isNotEmpty ? c.nameEn : c.name,
+    };
+  }
+
+  static const List<({String name, double lat, double lng})>
   _locations = [
     (
       name: 'Bãi biển Mỹ Khê',
       lat: 16.0598,
       lng: 108.2469,
-      defaultSlug: 'cheo-sup-kayak',
     ),
     (
       name: 'Bán đảo Sơn Trà',
       lat: 16.1205,
       lng: 108.2683,
-      defaultSlug: 'lan-bien-snorkeling',
     ),
   ];
 
   @override
   void initState() {
     super.initState();
-    _loadWeatherForLocation(_selectedLocation);
+    AppLanguage.instance.addListener(_reloadWeather);
+    _reloadWeather();
+  }
+
+  void _reloadWeather() => _loadWeatherForLocation(_selectedLocation);
+
+  @override
+  void dispose() {
+    AppLanguage.instance.removeListener(_reloadWeather);
+    super.dispose();
   }
 
   Future<void> _loadWeatherForLocation(int index) async {
+    final revision = ++_revision;
     final loc = _locations[index];
     setState(() {
       _selectedLocation = index;
+      _failed = false;
+      _snapshot = null;
+      _safety = null;
     });
     try {
-      final results = await Future.wait([
-        _repository.getCurrentWeather(latitude: loc.lat, longitude: loc.lng),
-        _repository.checkAdvanceSafety(
-          categorySlug: loc.defaultSlug,
-          latitude: loc.lat,
-          longitude: loc.lng,
-        ),
-      ]);
-      if (!mounted || _selectedLocation != index) return;
+      final weather = await _repository.getCurrentWeather(latitude: loc.lat, longitude: loc.lng);
+      if (!mounted || revision != _revision) return;
+      setState(() => _snapshot = weather);
+    } catch (_) {
+      if (mounted && revision == _revision) setState(() => _failed = true);
+      return;
+    }
+    try {
+      final activities = await _activities();
+      if (!mounted || revision != _revision || activities.isEmpty) return;
+      final slug = activities.containsKey(_selectedSlug) ? _selectedSlug! : activities.keys.first;
+      final safety = await _repository.checkAdvanceSafety(
+        categorySlug: slug, latitude: loc.lat, longitude: loc.lng,
+      );
+      if (!mounted || revision != _revision) return;
       setState(() {
-        _snapshot = results[0] as WeatherSnapshotModel;
-        _safety = results[1] as AdvanceBookingSafetyModel;
+        _activityName = activities[slug];
+        _safety = safety;
       });
-    } catch (_) {}
+    } catch (_) {
+      // Weather readings remain useful if the separate advisory is unavailable.
+    }
   }
 
   String _windDescription(double? windKmh, String fallback) {
@@ -88,17 +123,23 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
   Future<void> _openAdvanceSafetyCheckSheet() async {
     final loc = _locations[_selectedLocation];
     DateTime selectedDate = DateTime.now().add(const Duration(days: 1));
-    String selectedSlug = loc.defaultSlug;
-    AdvanceBookingSafetyModel? checkResult = _safety;
+    late String selectedSlug;
+    AdvanceBookingSafetyModel? checkResult;
     bool checking = false;
     String? sheetError;
 
-    const categories = <({String slug, String label})>[
-      (slug: 'cheo-sup-kayak', label: 'Chèo SUP & Kayak'),
-      (slug: 'lan-bien-snorkeling', label: 'Lặn biển ngắm san hô'),
-      (slug: 'moto-nuoc-jetski', label: 'Mô tô nước Jetski'),
-      (slug: 'du-luon-cano', label: 'Dù lượn & Ca nô kéo'),
-    ];
+    final categories = <String, String>{};
+    try {
+      categories.addAll(await _activities());
+    } catch (_) {
+      categories.clear();
+    }
+    if (!mounted || loc != _locations[_selectedLocation]) return;
+    if (categories.isEmpty) {
+      FeedbackDialog.error.show(context, 'Không tải được danh mục hoạt động. Vui lòng thử lại.');
+      return;
+    }
+    selectedSlug = categories.containsKey(_selectedSlug) ? _selectedSlug! : categories.keys.first;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -117,6 +158,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
               if (checking) return;
               setSheetState(() {
                 checking = true;
+                checkResult = null;
                 sheetError = null;
               });
               try {
@@ -128,16 +170,23 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                   startTime: '06:00:00',
                   endTime: '17:00:00',
                 );
+                if (!sheetContext.mounted) return;
                 setSheetState(() {
                   checkResult = res;
+                  if (mounted && _selectedSlug != selectedSlug) {
+                    _selectedSlug = selectedSlug;
+                    _loadWeatherForLocation(_selectedLocation);
+                  }
                   checking = false;
                 });
               } on AuthFailure catch (e) {
+                if (!sheetContext.mounted) return;
                 setSheetState(() {
                   sheetError = e.message;
                   checking = false;
                 });
               } catch (_) {
+                if (!sheetContext.mounted) return;
                 setSheetState(() {
                   sheetError = 'Không thể kiểm tra an toàn cho ngày đã chọn.';
                   checking = false;
@@ -188,23 +237,24 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: categories
+                      isExpanded: true,
+                      items: categories.entries
                           .map(
                             (c) => DropdownMenuItem(
-                              value: c.slug,
-                              child: LocalizedText(c.label),
+                              value: c.key,
+                              child: Text(c.value, overflow: TextOverflow.ellipsis),
                             ),
                           )
                           .toList(),
-                      onChanged: (val) {
+                      onChanged: checking ? null : (val) {
                         if (val != null) {
-                          setSheetState(() => selectedSlug = val);
+                          setSheetState(() { selectedSlug = val; checkResult = null; });
                         }
                       },
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
-                      onPressed: () async {
+                      onPressed: checking ? null : () async {
                         final picked = await showDatePicker(
                           context: sheetContext,
                           initialDate: selectedDate,
@@ -213,8 +263,8 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                             const Duration(days: 14),
                           ),
                         );
-                        if (picked != null) {
-                          setSheetState(() => selectedDate = picked);
+                        if (sheetContext.mounted && picked != null) {
+                          setSheetState(() { selectedDate = picked; checkResult = null; });
                         }
                       },
                       icon: const Icon(Icons.calendar_today_rounded, size: 22, color: AppColors.tertiary),
@@ -326,7 +376,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
         ? '${_snapshot!.precipitation!.toStringAsFixed(0)} mm'
         : '-- mm';
 
-    final safetyTipText =
+    final safetyTipText = _failed ? 'Không tải được dữ liệu thời tiết. Vui lòng thử lại.' :
         _safety?.summaryMessage ??
         (_safety?.advisoryDetails.isNotEmpty == true
             ? _safety!.advisoryDetails.first
@@ -382,7 +432,9 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                   borderRadius: AppShapes.radiusFull,
                 ),
                 child: LocalizedText(
-                  'Vừa cập nhật',
+                  _failed ? 'Không có dữ liệu' : _snapshot == null ? 'Đang tải...' :
+                      _snapshot!.stale ? 'Dữ liệu cũ' : _snapshot!.fetchedAt == null ? '—' :
+                      TimeOfDay.fromDateTime(_snapshot!.fetchedAt!.toLocal()).format(context),
                   style: AppTypography.labelSm(
                     color: AppColors.onSecondaryContainer,
                     fontWeight: FontWeight.w700,
@@ -416,7 +468,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                   value: windVal,
                   label: _windDescription(
                     _snapshot?.windSpeed,
-                    'Gió nhẹ',
+                    '—',
                   ),
                 ),
               ),
@@ -427,7 +479,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                   value: waveVal,
                   label: _waveDescription(
                     _snapshot?.waveHeight,
-                    'Sóng êm',
+                    '—',
                   ),
                 ),
               ),
@@ -438,7 +490,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                   value: rainVal,
                   label: _rainDescription(
                     _snapshot?.precipitation,
-                    'Không mưa',
+                    '—',
                   ),
                 ),
               ),
@@ -477,6 +529,8 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                           ),
                         ),
                         const SizedBox(height: 2),
+                        if (_safety != null && _activityName != null)
+                          Text(_activityName!, style: AppTypography.labelSm(color: AppColors.onSecondaryFixedVariant)),
                         LocalizedText(
                           safetyTipText,
                           style: AppTypography.bodySm(
@@ -492,11 +546,6 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
           ),
           const SizedBox(height: 8),
 
-          // Footer info
-          LocalizedText(
-            'Cập nhật 15 phút trước',
-            style: AppTypography.labelSm(color: AppColors.outline),
-          ),
         ],
       ),
     );

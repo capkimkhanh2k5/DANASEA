@@ -40,29 +40,7 @@ class UserModel {
 enum VendorBadgeTier {
   none,
   verified,
-  topRated;
-
-  static VendorBadgeTier fromApi(String? value) {
-    switch (value?.trim().toUpperCase()) {
-      case 'VERIFIED':
-        return VendorBadgeTier.verified;
-      case 'TOP_RATED':
-        return VendorBadgeTier.topRated;
-      default:
-        return VendorBadgeTier.none;
-    }
-  }
-
-  String get labelVi {
-    switch (this) {
-      case VendorBadgeTier.none:
-        return 'Chưa xếp hạng';
-      case VendorBadgeTier.verified:
-        return 'Đã xác minh';
-      case VendorBadgeTier.topRated:
-        return 'Đối tác hàng đầu';
-    }
-  }
+  topRated,
 }
 
 enum VendorVerificationStatus { pending, approved, rejected }
@@ -178,7 +156,7 @@ class ServiceModel {
   final double longitude;
   final ServiceStatus status;
   final String waiverContent;
-  final bool weatherSensitive;
+  final bool? weatherSensitive;
   final double? minWindKmh;
   final double? maxWaveM;
   final double avgRating;
@@ -219,7 +197,7 @@ class ServiceModel {
     required this.longitude,
     this.status = ServiceStatus.published,
     required this.waiverContent,
-    this.weatherSensitive = true,
+    this.weatherSensitive,
     this.minWindKmh,
     this.maxWaveM,
     this.avgRating = 0.0,
@@ -364,6 +342,10 @@ class MasterOrderModel {
   final DateTime createdAt;
   final DateTime? updatedAt;
   final DateTime? paymentDeadline;
+  final String? contactName, contactPhone, contactEmail;
+  final int? guestCount;
+  bool get paymentOpen => status == MasterOrderStatus.pendingPayment &&
+      paymentDeadline?.isAfter(DateTime.now()) == true;
   final List<SubOrderModel> subOrders;
 
   const MasterOrderModel({
@@ -379,6 +361,10 @@ class MasterOrderModel {
     required this.createdAt,
     this.updatedAt,
     this.paymentDeadline,
+    this.contactName,
+    this.contactPhone,
+    this.contactEmail,
+    this.guestCount,
     required this.subOrders,
   });
 
@@ -573,6 +559,7 @@ class DisputeModel {
 // ==========================================
 
 class ReviewModel {
+  final String? serviceName;
   final String id;
   final String subOrderId;
   final String customerId;
@@ -593,6 +580,7 @@ class ReviewModel {
   final DateTime? updatedAt;
 
   const ReviewModel({
+    this.serviceName,
     required this.id,
     required this.subOrderId,
     required this.customerId,

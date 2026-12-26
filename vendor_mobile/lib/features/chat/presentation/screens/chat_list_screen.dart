@@ -25,7 +25,7 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   final _db = VendorStore.instance;
   String _searchQuery = '';
-  String _filter = 'all'; // all, unread, departing
+  String _filter = 'all'; // all, unread
 
   @override
   void initState() {
@@ -201,8 +201,6 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   _buildTab('all', 'Tất cả tin nhắn', _db.conversations.length),
                   const SizedBox(width: 8),
                   _buildTab('unread', 'Chưa đọc', unreadTotal),
-                  const SizedBox(width: 8),
-                  _buildTab('departing', 'Khách sắp xuất bến', 2),
                 ],
               ),
             ),
@@ -343,12 +341,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                decoration: BoxDecoration(color: AppColors.surfaceContainer, borderRadius: BorderRadius.circular(6)),
-                                child: LocalizedText('#${conv.subOrderCode}', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.secondary)),
-                              ),
+                              if (conv.orderLabel case final code?) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(color: AppColors.surfaceContainer, borderRadius: BorderRadius.circular(6)),
+                                  child: Text('#$code', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.secondary)),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -381,11 +381,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         Expanded(
                           child: Row(
                             children: [
-                              const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
+                              if (conv.serviceName.isNotEmpty) const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: LocalizedText(
-                                  '${conv.serviceName} • 28/10',
+                                  conv.serviceName.isEmpty ? conv.customerDisplayCode : conv.serviceName,
                                   style: const TextStyle(fontSize: 10, color: AppColors.tertiary),
                                   overflow: TextOverflow.ellipsis,
                                 ),

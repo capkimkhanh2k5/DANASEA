@@ -7,12 +7,13 @@ class BookingHold {
     required this.status,
     required this.totalAmount,
     required this.expiresAt,
+    this.items = const [],
   });
+  final List<CustomerBookingItem> items;
   final String id, status;
   final num totalAmount;
   final DateTime? expiresAt;
 
-  bool get confirmed => status == 'CONFIRMED';
   bool get expired => expiresAt != null && !DateTime.now().isBefore(expiresAt!);
 
   factory BookingHold.fromJson(Map<String, dynamic> json) {
@@ -31,6 +32,8 @@ class BookingHold {
       status: json['status'] as String,
       totalAmount: json['totalAmount'] as num,
       expiresAt: expiresAt,
+      items: (json['items'] as List? ?? const [])
+          .map((e) => CustomerBookingItem.fromJson(e as Map<String,dynamic>)).toList(),
     );
   }
 }
@@ -43,26 +46,6 @@ class BookingRepository {
   BookingRepository({AuthSession? session})
     : session = session ?? AuthSession.instance;
   final AuthSession session;
-
-  Future<BookingPage> list({int page = 0, String? status}) async {
-    final query = Uri(
-      queryParameters: {
-        'page': '$page',
-        'size': '10',
-        'sortBy': 'createdAt',
-        'sortDir': 'desc',
-        if (status != null) 'status': status,
-      },
-    ).query;
-    final json = await session.request('/api/bookings?$query');
-    return BookingPage(
-      (json['content'] as List)
-          .map((e) => CustomerBooking.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      json['page'] as int,
-      json['totalPages'] as int,
-    );
-  }
 
   Future<CustomerBooking> detail(String id) async => CustomerBooking.fromJson(
     await session.request('/api/bookings/${Uri.encodeComponent(id)}'),
@@ -212,13 +195,6 @@ class BookingRepository {
     ));
   }
 
-  Future<BookingHold> confirm(String holdId) async => BookingHold.fromJson(
-    await session.request(
-      '/api/bookings/${Uri.encodeComponent(holdId)}/confirm',
-      method: 'POST',
-    ),
-  );
-
   Future<void> cancel(String holdId) async {
     // DELETE returns 204 with no JSON payload.
     await session.requestJson(
@@ -226,12 +202,6 @@ class BookingRepository {
       method: 'DELETE',
     );
   }
-}
-
-class BookingPage {
-  const BookingPage(this.content, this.page, this.totalPages);
-  final List<CustomerBooking> content;
-  final int page, totalPages;
 }
 
 class CustomerBooking {
@@ -249,9 +219,6 @@ class CustomerBooking {
   final int totalItems;
   final DateTime? createdAt, expiresAt;
   final List<CustomerBookingItem> items;
-  bool get canCancel =>
-      ['HOLD', 'PENDING_PAYMENT', 'CONFIRMED'].contains(status);
-
   factory CustomerBooking.fromJson(Map<String, dynamic> json) {
     final items = (json['items'] as List? ?? [])
         .map((e) => CustomerBookingItem.fromJson(e as Map<String, dynamic>))
@@ -276,8 +243,9 @@ class CustomerBookingItem {
     this.time,
     this.quantity,
     this.price,
-    this.subtotal,
+    this.subtotal, [this.slotId]
   );
+  final String? slotId;
   final String serviceId, vendorId, date, time;
   final int quantity;
   final num price, subtotal;
@@ -290,6 +258,7 @@ class CustomerBookingItem {
         json['quantity'] as int,
         json['price'] as num,
         json['subtotal'] as num,
+        json['slotId'] as String?,
       );
 }
 
