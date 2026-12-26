@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -154,6 +154,15 @@ export const AdminCopilot: React.FC = () => {
     return getStoredPinnedSession()?.pinnedSummary ?? null;
   });
   const [showAttachPicker, setShowAttachPicker] = useState(false);
+  const attachmentPickerId = useId();
+  const attachmentButtonRef = useRef<HTMLButtonElement>(null);
+  const attachmentTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeAttachmentPicker = useCallback(() => setShowAttachPicker(false), []);
+
+  const toggleAttachmentPicker = (event: React.MouseEvent<HTMLButtonElement>) => {
+    attachmentTriggerRef.current = event.currentTarget;
+    setShowAttachPicker(open => !open);
+  };
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -953,7 +962,9 @@ export const AdminCopilot: React.FC = () => {
                 <button
                   type="button"
                   className="admin-copilot__context-action-btn"
-                  onClick={() => setShowAttachPicker(true)}
+                  onClick={toggleAttachmentPicker}
+                  aria-expanded={showAttachPicker}
+                  aria-controls={showAttachPicker ? attachmentPickerId : undefined}
                   title="Thay đổi đối tượng"
                 >
                   <Paperclip size={11} />
@@ -964,6 +975,7 @@ export const AdminCopilot: React.FC = () => {
                   className="admin-copilot__context-close-btn"
                   onClick={handleRemoveAttachment}
                   title="Gỡ ngữ cảnh"
+                  aria-label="Gỡ ngữ cảnh"
                 >
                   <X size={13} />
                 </button>
@@ -975,19 +987,19 @@ export const AdminCopilot: React.FC = () => {
           <div className="admin-copilot__composer-bar">
             {/* Attachment Button */}
             <button
+              ref={attachmentButtonRef}
               type="button"
               className={`admin-copilot__composer-attach-btn ${
-                contextType && contextId ? 'admin-copilot__composer-attach-btn--active' : ''
+                showAttachPicker || (contextType && contextId) ? 'admin-copilot__composer-attach-btn--active' : ''
               }`}
-              onClick={() => setShowAttachPicker(true)}
-              title={
-                contextType && contextId
-                  ? 'Ngữ cảnh đã ghim (Bấm để thay đổi)'
-                  : 'Ghim ngữ cảnh đối tượng (Đơn hàng / Khiếu nại)'
-              }
+              onClick={toggleAttachmentPicker}
+              title={contextType && contextId ? 'Thay đổi đối tượng đính kèm' : 'Đính kèm đơn hàng hoặc khiếu nại'}
               aria-label="Đính kèm ngữ cảnh đối tượng"
+              aria-expanded={showAttachPicker}
+              aria-haspopup="dialog"
+              aria-controls={showAttachPicker ? attachmentPickerId : undefined}
             >
-              <Paperclip size={17} />
+              <Paperclip size={17} aria-hidden="true" />
             </button>
 
             {/* Input Textarea */}
@@ -1056,14 +1068,17 @@ export const AdminCopilot: React.FC = () => {
         </p>
       </AdminDialog>
 
-      {/* Context Attachment Window / Popover */}
-      <AdminCopilotContextPicker
-        open={showAttachPicker}
-        onClose={() => setShowAttachPicker(false)}
-        onSelectContext={handleSelectContext}
-        currentContextType={contextType === 'DISPUTE' ? 'DISPUTE' : 'ORDER'}
-        currentContextId={contextId}
-      />
+      {showAttachPicker && (
+        <AdminCopilotContextPicker
+          id={attachmentPickerId}
+          anchorRef={attachmentButtonRef}
+          triggerRef={attachmentTriggerRef}
+          onClose={closeAttachmentPicker}
+          onSelectContext={handleSelectContext}
+          currentContextType={contextType === 'ORDER' || contextType === 'DISPUTE' ? contextType : undefined}
+          currentContextId={contextId}
+        />
+      )}
 
       {openMenuState && targetConv && createPortal(
             <div
