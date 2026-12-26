@@ -132,7 +132,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                 ],
                               ),
                               const SizedBox(height: 4),
-                              Container(
+                          if (_db.currentVendor.verificationStatus != VendorVerificationStatus.approved)
+                  LocalizedText(_db.currentVendor.verificationStatus.labelVi)
+                else
+                Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
                                   color: switch (_db.vendor.badgeTier) {

@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import '../auth/auth_session.dart';
@@ -432,8 +433,19 @@ class OrderRepository {
       );
     }).toList();
 
+    int? guestCount;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      guestCount = prefs.getInt('checkout.guests.${json['customerId']}.$orderId');
+    } catch (_) {
+      // The API only provides sale units for private packages.
+    }
     return MasterOrderModel(
       id: orderId,
+      guestCount: guestCount,
+      contactName: json['contactName'] as String?,
+      contactPhone: json['contactPhone'] as String?,
+      contactEmail: json['contactEmail'] as String?,
       orderCode: json['orderCode']?.toString(),
       bookingId: json['bookingId']?.toString(),
       customerId: json['customerId'] as String,
@@ -457,6 +469,7 @@ class OrderRepository {
         return MasterOrderStatus.partiallyCompleted;
       case 'COMPLETED':
         return MasterOrderStatus.completed;
+      case 'EXPIRED':
       case 'CANCELLED':
         return MasterOrderStatus.cancelled;
       default:
@@ -519,6 +532,7 @@ class OrderRepository {
   Future<MasterOrderModel> createOrder({
     required String bookingId,
     required String idempotencyKey,
+    ({String name, String phone, String email})? contact,
     String? discountCode,
   }) async {
     if (bookingId.trim().isEmpty || idempotencyKey.trim().isEmpty) {
@@ -530,6 +544,11 @@ class OrderRepository {
       method: 'POST',
       headers: {'Idempotency-Key': idempotencyKey.trim()},
       data: {
+        if (contact != null) ...{
+          'contactName': contact.name,
+          'contactPhone': contact.phone,
+          'contactEmail': contact.email,
+        },
         'bookingId': bookingId.trim(),
         if (cleanDiscount != null && cleanDiscount.isNotEmpty)
           'discountCode': cleanDiscount,
@@ -600,19 +619,6 @@ class OrderRepository {
       throw AuthFailure('Máy chủ chưa xác nhận yêu cầu hoàn tiền cho đơn này.');
     }
     return rows;
-  }
-
-  Future<List<OrderPaymentRecord>> payments(String orderId) async {
-    final body = await session.requestJson(
-      '/api/orders/${Uri.encodeComponent(orderId)}/payments',
-    );
-    if (body is! List) {
-      throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
-    }
-    return body
-        .whereType<Map<String, dynamic>>()
-        .map(OrderPaymentRecord.fromJson)
-        .toList();
   }
 
   Future<List<RefundModel>> refundHistory({bool Function()? cancelled}) async {

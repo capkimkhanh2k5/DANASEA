@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/data/vendor_store.dart';
+import '../../../../core/auth/auth_session.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../orders/presentation/screens/sub_order_detail_screen.dart';
 
@@ -108,10 +109,11 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
   }
 
   bool _isMyMessage(MessageModel msg) {
-    final s = msg.senderId.trim().toLowerCase();
-    return s.isNotEmpty && (
-        s == _db.currentVendor.id ||
-        s == _db.currentUser.id);
+    return msg.isFromVendor(
+      accountId: AuthSession.instance.profile?['id']?.toString(),
+      ownerId: _db.currentVendor.userId,
+      currentUserId: _db.currentUser.id,
+    );
   }
 
   Future<void> _sendMessage(String text, {String? attachmentUrl}) async {
@@ -298,19 +300,6 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
               ),
             ),
 
-            // Quick Recommendation Reply Pills
-            if (!_loading && !_loadFailed && !_sending)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(children: [
-                  _buildQuickPill('Chào khách', 'Xin chào, mình có thể hỗ trợ gì cho bạn?'),
-                  if ((_db.currentVendor.address ?? '').trim().isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    _buildQuickPill('Địa chỉ đối tác', _db.currentVendor.address!),
-                  ],
-                ]),
-              ),
             AbsorbPointer(
               absorbing: _loading || _loadFailed || _sending,
               child: Container(
@@ -545,34 +534,6 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildQuickPill(String title, String fullText) {
-    return InkWell(
-      onTap: () {
-        _msgController.value = TextEditingValue(
-          text: fullText,
-          selection: TextSelection.collapsed(offset: fullText.length),
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: AppShapes.shadowSm,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.flash_on_rounded, size: 22, color: AppColors.secondary),
-            const SizedBox(width: 4),
-            LocalizedText(title, style: const TextStyle(fontSize: 11, color: AppColors.onSurface)),
-          ],
-        ),
       ),
     );
   }

@@ -53,9 +53,21 @@ class AuthSession {
   bool pendingVerification = false;
   Map<String, dynamic>? profile;
   Future<void>? _refreshing;
+  final accountVersion = ValueNotifier<int>(0);
+
+  void _changeAccount() {
+    _refreshing = null;
+    profile = null;
+    accountVersion.value++;
+  }
+
+  void _checkAccount(int version) {
+    if (version != accountVersion.value) {
+      throw AuthFailure('Phiên đăng nhập đã thay đổi.');
+    }
+  }
   String get _key => 'auth.session.$baseUrl';
 
-  String? get accessToken => _access;
   bool get isAuthenticated => _access != null && !pendingVerification;
 
   Future<Map<String, dynamic>> request(
@@ -88,6 +100,7 @@ class AuthSession {
     bool retry = true,
     bool authenticated = true,
   }) async {
+    final version = accountVersion.value;
     final uri = Uri.parse('$baseUrl$path');
     if (kReleaseMode && uri.scheme != 'https') {
       throw AuthFailure('Backend phải dùng HTTPS.');
@@ -96,6 +109,10 @@ class AuthSession {
       final req = await client
           .openUrl(method, uri)
           .timeout(const Duration(seconds: 15));
+      if (version != accountVersion.value) {
+        req.abort();
+        throw AuthFailure('Phiên đăng nhập đã thay đổi.');
+      }
       req.followRedirects = false;
       req.headers.contentType = ContentType.json;
       req.headers.set('Accept-Language', AppLanguage.instance.code);
@@ -125,6 +142,7 @@ class AuthSession {
           throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
         }
       }
+      _checkAccount(version);
       if (response.statusCode == 401 &&
           authenticated &&
           _access != null &&
@@ -132,6 +150,7 @@ class AuthSession {
           !pendingVerification &&
           !path.startsWith('/api/auth/')) {
         await refresh();
+        _checkAccount(version);
         return requestJson(
           path,
           method: method,
@@ -174,6 +193,7 @@ class AuthSession {
     bool retry = true,
     bool authenticated = true,
   }) async {
+    final version = accountVersion.value;
     final uri = Uri.parse('$baseUrl$path');
     if (kReleaseMode && uri.scheme != 'https') {
       throw AuthFailure('Backend phải dùng HTTPS.');
@@ -182,6 +202,10 @@ class AuthSession {
       final req = await client
           .openUrl(method, uri)
           .timeout(const Duration(seconds: 15));
+      if (version != accountVersion.value) {
+        req.abort();
+        throw AuthFailure('Phiên đăng nhập đã thay đổi.');
+      }
       req.followRedirects = false;
       req.headers.set('Accept-Language', AppLanguage.instance.code);
       if (authenticated && _access != null) {
@@ -195,6 +219,7 @@ class AuthSession {
           .bind(response)
           .join()
           .timeout(const Duration(seconds: 20));
+      _checkAccount(version);
       if (response.statusCode == 401 &&
           authenticated &&
           _access != null &&
@@ -202,6 +227,7 @@ class AuthSession {
           !pendingVerification &&
           !path.startsWith('/api/auth/')) {
         await refresh();
+        _checkAccount(version);
         return requestText(
           path,
           method: method,
@@ -242,6 +268,7 @@ class AuthSession {
     bool retry = true,
     bool authenticated = true,
   }) async {
+    final version = accountVersion.value;
     final uri = Uri.parse('$baseUrl$path');
     if (kReleaseMode && uri.scheme != 'https') {
       throw AuthFailure('Backend phải dùng HTTPS.');
@@ -276,6 +303,10 @@ class AuthSession {
       final req = await client
           .openUrl('POST', uri)
           .timeout(const Duration(seconds: 60));
+      if (version != accountVersion.value) {
+        req.abort();
+        throw AuthFailure('Phiên đăng nhập đã thay đổi.');
+      }
       req.followRedirects = false;
       req.headers.set(
         HttpHeaders.contentTypeHeader,
@@ -300,6 +331,7 @@ class AuthSession {
           throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
         }
       }
+      _checkAccount(version);
       if (response.statusCode == 401 &&
           authenticated &&
           _access != null &&
@@ -307,6 +339,7 @@ class AuthSession {
           !pendingVerification &&
           !path.startsWith('/api/auth/')) {
         await refresh();
+        _checkAccount(version);
         return requestMultipart(
           path,
           fieldName: fieldName,
@@ -435,6 +468,7 @@ class AuthSession {
       method: 'POST',
       data: {'email': email.trim(), 'password': password},
     );
+    _changeAccount();
     pendingVerification = false;
     if (pendingEmail?.toLowerCase() != email.trim().toLowerCase()) {
       pendingName = null;
@@ -521,8 +555,12 @@ class AuthSession {
     }
   }
 
-  Future<void> refresh() =>
-      _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+  Future<void> refresh() {
+    final version = accountVersion.value;
+    return _refreshing ??= _doRefresh().whenComplete(() {
+      if (version == accountVersion.value) _refreshing = null;
+    });
+  }
 
   Future<void> _doRefresh() async {
     if (_refresh == null) throw AuthFailure('Phiên đăng nhập đã hết hạn.', 401);
@@ -539,6 +577,7 @@ class AuthSession {
   }
 
   Future<void> clear() async {
+    _changeAccount();
     _access = null;
     _refresh = null;
     profile = null;

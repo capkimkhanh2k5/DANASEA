@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'checkout_return.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -15,14 +17,15 @@ import 'order_detail_screen.dart';
 class MyOrdersScreen extends StatefulWidget {
   final VoidCallback? onExplore;
 
-  const MyOrdersScreen({super.key, this.onExplore});
+  final OrderRepository? repository;
+  const MyOrdersScreen({super.key, this.onExplore, this.repository});
 
   @override
   State<MyOrdersScreen> createState() => MyOrdersScreenState();
 }
 
-class MyOrdersScreenState extends State<MyOrdersScreen> {
-  final OrderRepository _repository = OrderRepository();
+class MyOrdersScreenState extends State<MyOrdersScreen> with CheckoutReturn<MyOrdersScreen> {
+  late final _repository = widget.repository ?? OrderRepository();
   int _selectedFilterIndex = 0;
   List<MasterOrderModel> _orders = [];
   bool _loading = false;
@@ -40,6 +43,32 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
     'Đã hủy',
   ];
 
+  Timer? _clock;
+  final _lastCheck = <String,DateTime>{};
+
+  void _tick() {
+    if (_loading || !_orders.any((o)=>o.status==MasterOrderStatus.pendingPayment)) return;
+    setState(() {});
+    for (final order in _orders.where((o)=>o.status==MasterOrderStatus.pendingPayment && !o.paymentOpen && o.paymentDeadline!=null)) {
+      final now=DateTime.now();
+      final previous=_lastCheck[order.id];
+      if (previous != null && now.difference(previous).inSeconds<15) continue;
+      _lastCheck[order.id]=now;
+      _refreshExpired(order,_generation);
+    }
+  }
+
+  Future<void> _refreshExpired(MasterOrderModel order,int generation) async {
+    try {
+      final updated=await _repository.detail(order.id);
+      if (!mounted || generation!=_generation || updated.id!=order.id) return;
+      final index=_orders.indexOf(order);
+      if(index>=0) setState(()=>_orders[index]=updated);
+    } catch (_) {
+      // Only the server may resolve an in-flight transaction.
+    }
+  }
+
   void reload() {
     _loadOrders();
   }
@@ -47,6 +76,7 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
   @override
   void initState() {
     super.initState();
+    _clock=Timer.periodic(const Duration(seconds:1),(_)=>_tick());
     AuthSession.instance.accountVersion.addListener(_onAccountChanged);
     _loadOrders();
   }
@@ -58,6 +88,7 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
   @override
   void dispose() {
     AuthSession.instance.accountVersion.removeListener(_onAccountChanged);
+    _clock?.cancel();
     super.dispose();
   }
 
@@ -74,13 +105,17 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
       }
     });
     try {
-      final result = await _repository.list(page: _page + 1, size: 20);
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _orders = [..._orders, ...result.content];
+      final previousCount = _filteredOrders.length;
+      do {
+        final result = await _repository.list(page: _page + 1, size: 20);
+        if (!mounted || generation != _generation) return;
+        if (result.page != _page + 1) {
+          throw AuthFailure('Dữ liệu máy chủ không hợp lệ.');
+        }
+        _orders.addAll(result.content);
         _page = result.page;
         _hasMore = _page + 1 < result.totalPages;
-      });
+      } while (_hasMore && _filteredOrders.length == previousCount);
     } on AuthFailure catch (e) {
       if (mounted && generation == _generation) {
         setState(() => _error = e.message);
@@ -234,9 +269,9 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: _loadOrders,
-              child: _loading && _orders.isEmpty
+              child: _loading && orders.isEmpty
                   ? const Center(child: CircularProgressIndicator())
-                  : _error != null && _orders.isEmpty
+                  : _error != null && orders.isEmpty
                       ? _buildErrorState()
                       : orders.isEmpty
                           ? ListView(
@@ -346,6 +381,10 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
 
   Widget _buildOrderCard(MasterOrderModel order) {
     final statusColor = _getStatusColor(order.status);
+    final remaining=order.paymentDeadline?.difference(DateTime.now());
+    final seconds=((remaining?.inMilliseconds ?? 0)/1000).ceil().clamp(0, 999999);
+    final clock='${(seconds~/60).toString().padLeft(2,'0')}:${(seconds%60).toString().padLeft(2,'0')}';
+    final en=Localizations.localeOf(context).languageCode=='en';
     final confirmedCount = order.subOrders
         .where((s) =>
             s.status == SubOrderStatus.confirmed ||
@@ -438,6 +477,16 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
           ),
           const SizedBox(height: 10),
 
+          if (order.guestCount != null)
+            Text('${order.guestCount} ${en ? "guests" : "khách"}'),
+          if (order.status == MasterOrderStatus.pendingPayment)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical:8),
+              child: Text(order.paymentOpen
+                ? (en ? 'Pay within $clock' : 'Còn $clock để thanh toán')
+                : (en ? 'Checking payment status' : 'Đang kiểm tra trạng thái thanh toán'),
+                style: AppTypography.labelLg(color: seconds < 60 ? AppColors.error : AppColors.primary)),
+            ),
           // Sub Orders
           ...order.subOrders.map((sub) {
             final isConfirmed = sub.status == SubOrderStatus.confirmed ||
@@ -496,7 +545,7 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         LocalizedText(
-                          '${sub.quantity} khách • ${sub.departureLabel}',
+                          '${en ? "Qty" : "Số lượng"} ${sub.quantity} • ${sub.departureLabel}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.bodySm(
@@ -624,7 +673,7 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                     style: AppTypography.labelSm(color: AppColors.onSurface),
                   ),
                 ),
-                if (order.status == MasterOrderStatus.pendingPayment)
+                if (order.paymentOpen)
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
@@ -634,15 +683,10 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                     ),
-                    onPressed: () async {
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => CheckoutScreen(masterOrder: order),
-                        ),
-                      );
-                      if (mounted) _loadOrders();
-                    },
+                    onPressed: () => openCheckout(
+                      CheckoutScreen(masterOrder: order),
+                      _loadOrders,
+                    ),
                     icon: const Icon(Icons.payment_rounded,
                         size: 22, color: Colors.white),
                     label: LocalizedText(
@@ -690,15 +734,26 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                     ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => CatalogDetailScreen(
-                            serviceId: order.subOrders.first.serviceId,
-                          ),
-                        ),
-                      );
+                    onPressed: () async {
+                      final services = {for (final sub in order.subOrders) sub.serviceId: sub.serviceName};
+                      final id = services.length == 1 ? services.keys.single
+                          : await showModalBottomSheet<String>(
+                              context: context,
+                              builder: (ctx) => SafeArea(child: ListView(
+                                shrinkWrap: true,
+                                children: [
+                                  for (final entry in services.entries)
+                                    ListTile(title: Text(entry.value),
+                                      trailing: const Icon(Icons.chevron_right),
+                                      onTap: () => Navigator.pop(ctx,entry.key)),
+                                ],
+                              )),
+                            );
+                      if (!mounted || id == null) return;
+                      await Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => CatalogDetailScreen(serviceId: id),
+                      ));
+                      if (mounted) _loadOrders();
                     },
                     icon: const Icon(Icons.replay_rounded,
                         size: 22, color: Colors.white),

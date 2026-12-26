@@ -1,5 +1,6 @@
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
@@ -158,8 +159,13 @@ class HomeFooter extends StatelessWidget {
 
           // 3. HOTLINE SUPPORT CARD
           InkWell(
-            onTap: () {
-              FeedbackDialog.info.show(context, 'Đang kết nối Tổng đài hỗ trợ biển Đà Nẵng: 1900 8899');
+            onTap: () async {
+              try {
+                if (await launchUrl(Uri.parse('tel:19008899'))) return;
+              } catch (_) {
+                // Show the number for devices without a dialer.
+              }
+              if (context.mounted) FeedbackDialog.info.show(context, 'Hotline 1900 8899');
             },
             borderRadius: BorderRadius.circular(14),
             child: Container(

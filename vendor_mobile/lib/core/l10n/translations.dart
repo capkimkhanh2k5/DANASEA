@@ -1,6 +1,14 @@
 // English UI catalog. Vietnamese source phrases are stable lookup keys.
 // Numbered placeholders retain values from the existing presentation layer.
 const englishTranslations = <String, String>{
+  'Không tải được chỉ số tổng quan. Kéo xuống để thử lại.': 'Could not load summary metrics. Pull down to retry.',
+  'Đang tải lịch ca…': 'Loading departures…',
+  'Không tải đủ lịch ca. Kéo xuống để thử lại.': 'Incomplete schedule. Pull down to retry.',
+  'Không có ca sắp tới hôm nay': 'No more departures today',
+  'Tổng GMV của tất cả dịch vụ': 'Total GMV across all services',
+  'Chưa có địa chỉ': 'Address unavailable',
+  'Không tải được dữ liệu doanh thu theo kỳ.': 'Could not load revenue for this period.',
+  'Chưa có dữ liệu doanh thu phát sinh trong kỳ': 'No revenue recorded for this period',
   'Theo từng ca': 'Per time slot',
   " / khách": " / guest",
   " / {0} khách": " / {0} guests",

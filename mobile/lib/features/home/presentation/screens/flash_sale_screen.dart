@@ -668,7 +668,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                           ),
                           const SizedBox(width: 2),
                           Text(
-                            'Còn ${item.remainingQuota} suất',
+                            AppLanguage.instance.code == 'en' ? '${item.remainingQuota} left' : 'Còn ${item.remainingQuota} suất',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 9.5,

@@ -12,6 +12,7 @@ class VendorStore extends ChangeNotifier {
   factory VendorStore() => instance;
 
   VendorStore._internal() {
+    AuthSession.instance.accountVersion.addListener(resetStore);
     _initData();
   }
 
@@ -34,7 +35,12 @@ class VendorStore extends ChangeNotifier {
   final List<NotificationModel> notifications = [];
   late WeatherCacheModel weatherCache;
 
+  int _revision = 0;
+  int get revision => _revision;
+
   void resetStore() {
+    _revision++;
+    isSyncing = false;
     staleSources.clear();
     lastSyncedAt = null;
     voucherRevision++;
@@ -110,18 +116,20 @@ class VendorStore extends ChangeNotifier {
 
   Future<void> syncWithApi() async {
     if (isSyncing) return;
+    final started = revision;
     isSyncing = true;
     try {
       if (AuthSession.instance.isAuthenticated) {
         Future<void> read(String source, Future<dynamic> request) async {
           try {
             await request;
+            if (started != revision) return;
             // Repositories with a cache report their own fallback state.
             if (const {'Danh mục', 'Thông báo', 'Thời tiết'}.contains(source)) {
               markRead(source, failed: false);
             }
           } catch (_) {
-            markRead(source, failed: true);
+            if (started == revision) markRead(source, failed: true);
           }
         }
         await Future.wait([
@@ -140,11 +148,13 @@ class VendorStore extends ChangeNotifier {
           read('Thông báo', VendorNotificationRepository().getNotifications()),
           read('Thời tiết', VendorNotificationRepository().getWeatherInfo()),
         ]);
-        if (staleSources.isEmpty) lastSyncedAt = DateTime.now();
+        if (started == revision && staleSources.isEmpty) lastSyncedAt = DateTime.now();
       }
     } finally {
-      isSyncing = false;
-      notifyStoreChanged();
+      if (started == revision) {
+        isSyncing = false;
+        notifyStoreChanged();
+      }
     }
   }
 

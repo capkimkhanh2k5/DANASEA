@@ -9,40 +9,11 @@ import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../experience_detail/presentation/widgets/service_availability_sheet.dart';
 import '../../data/cart_manager.dart';
+import '../../../orders/presentation/screens/order_detail_screen.dart';
+import '../../data/cart_item.dart';
 import '../../../../core/utils/service_promotion_helper.dart';
 
-class CartItemData {
-  final String id;
-  final ServiceModel service;
-  ServiceSlotModel slot;
-  int quantity;
-  int? packageCount;
-  bool isSelected;
-  String? optionId;
-  bool allowSplit;
-  String? flashSaleId;
-  int? unitPrice;
-  int? originalUnitPrice;
-
-  CartItemData({
-    required this.id,
-    required this.service,
-    required this.slot,
-    required this.quantity,
-    this.packageCount,
-    this.isSelected = true,
-    this.optionId,
-    this.allowSplit = false,
-    this.flashSaleId,
-    this.unitPrice,
-    this.originalUnitPrice,
-  });
-
-  int get effectiveUnitPrice => unitPrice ?? service.price;
-  // quantity is the number of people, billing and inventory use sale units.
-  int get units => slot.perPackage ? packageCount ?? slot.unitsFor(quantity) : quantity;
-  int get subtotal => effectiveUnitPrice * units;
-}
+export '../../data/cart_item.dart';
 
 class CartScreen extends StatefulWidget {
   final VoidCallback? onBack;
@@ -60,14 +31,24 @@ class _CartScreenState extends State<CartScreen> {
   void initState() {
     super.initState();
     _items = CartManager.instance.items;
+    CartManager.instance.addListener(_cartChanged);
+    CartManager.instance.reconcilePayments();
+  }
+
+  void _cartChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    CartManager.instance.removeListener(_cartChanged);
+    super.dispose();
   }
 
   int get _selectedSubtotal => _items
-      .where((i) => i.isSelected)
+      .where((i) => i.isSelected && i.pendingOrders.isEmpty)
       .fold(0, (sum, i) => sum + i.subtotal);
 
   int get _selectedCount =>
-      _items.where((i) => i.isSelected).length;
+      _items.where((i) => i.isSelected && i.pendingOrders.isEmpty).length;
 
   String _formatPrice(int price) {
     final str = price.toString();
@@ -100,6 +81,7 @@ class _CartScreenState extends State<CartScreen> {
           editingId: item.id,
           onUpdateCart: (newSlot, newGuests, units) {
             setState(() {
+              item.pendingOrders.clear();
               item.slot = ServiceSlotModel(
                 id: newSlot.id,
                 pricingUnit: newSlot.pricingUnit,
@@ -120,6 +102,7 @@ class _CartScreenState extends State<CartScreen> {
               item.unitPrice=promo.effectivePrice;
               item.originalUnitPrice=promo.strikethroughPrice ?? promo.basePrice;
               item.flashSaleId=promo.bestFlashSale?.flashSaleId;
+              CartManager.instance.saveChanges();
             });
           },
         );
@@ -129,6 +112,12 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final groups = <String,List<CartItemData>>{};
+    for (final item in _items) {
+      final vendor = item.service.vendorId;
+      groups.putIfAbsent(vendor.isEmpty ? item.service.vendorName : vendor, () => []).add(item);
+    }
+    final selectable = _items.where((i) => i.pendingOrders.isEmpty);
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -167,7 +156,7 @@ class _CartScreenState extends State<CartScreen> {
                       vertical: 8,
                     ),
                     children: [
-                      // URGENCY INVENTORY LOCK ALERT
+                      if (_items.any((item) => item.pendingOrders.isEmpty))
                       Container(
                         padding: const EdgeInsets.all(AppShapes.spaceSm),
                         decoration: BoxDecoration(
@@ -239,8 +228,30 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // CART ITEMS LIST
-                      ..._items.map((item) => _buildCartItemCard(item)),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const LocalizedText('Chọn tất cả'),
+                        value: selectable.isNotEmpty && selectable.every((item) => item.isSelected),
+                        onChanged: selectable.isEmpty ? null : (value) {
+                          for (final item in selectable) {
+                            item.isSelected = value == true;
+                          }
+                          CartManager.instance.saveChanges();
+                        },
+                      ),
+                      for (final group in groups.values) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8, top: 8),
+                          child: Row(children: [
+                            const Icon(Icons.storefront_rounded, color: AppColors.secondary),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(group.first.service.vendorName,
+                              style: AppTypography.labelLg(color: AppColors.onSurface, fontWeight: FontWeight.w700))),
+                          ]),
+                        ),
+                        ...group.map(_buildCartItemCard),
+                      ],
                     ],
                   ),
                 ),
@@ -263,35 +274,23 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            LocalizedText(
-                              'Tạm tính ($_selectedCount dịch vụ):',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.bodySm(
-                                color: AppColors.onSurfaceVariant,
-                              ),
-                            ),
-                            LocalizedText(
-                              _formatPrice(_selectedSubtotal),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.headlineMd(
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          LocalizedText('Tạm tính ($_selectedCount dịch vụ):',
+                            style: AppTypography.bodySm(color: AppColors.onSurfaceVariant)),
+                          Text(_formatPrice(_selectedSubtotal),
+                            style: AppTypography.headlineMd(color: AppColors.primary)),
+                        ],
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(height: 8),
                       AppPillButton(
-                        label: 'Thanh toán',
+                        label: 'Tiếp tục đặt chỗ',
                         variant: AppButtonVariant.primary,
                         trailingIcon: Icons.arrow_forward_rounded,
                         onPressed: _selectedCount > 0
@@ -301,7 +300,7 @@ class _CartScreenState extends State<CartScreen> {
                                   MaterialPageRoute(
                                     builder: (_) => CheckoutScreen(
                                       selectedItems: _items
-                                          .where((i) => i.isSelected)
+                                          .where((i) => i.isSelected && i.pendingOrders.isEmpty)
                                           .toList(),
                                     ),
                                   ),
@@ -333,32 +332,31 @@ class _CartScreenState extends State<CartScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          for (final orderId in item.pendingOrders)
+            TextButton.icon(
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const LocalizedText('Kiểm tra đơn và tiếp tục thanh toán'),
+              onPressed: () async {
+                await Navigator.push<void>(context, MaterialPageRoute(
+                  builder: (_) => OrderDetailScreen(orderId: orderId),
+                ));
+                if (mounted) CartManager.instance.reconcilePayments();
+              },
+            ),
           // Vendor Header Row
           Row(
             children: [
               Checkbox(
-                value: item.isSelected,
+                value: item.isSelected && item.pendingOrders.isEmpty,
                 activeColor: AppColors.secondary,
-                onChanged: (val) {
-                  setState(() => item.isSelected = val ?? false);
+                onChanged: item.pendingOrders.isNotEmpty ? null : (val) {
+                  item.isSelected = val ?? false;
+                  CartManager.instance.saveChanges();
                 },
               ),
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: const Icon(Icons.storefront_rounded,
-                    size: 22, color: AppColors.secondary),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: LocalizedText(
-                  item.service.vendorName,
-                  style: AppTypography.labelMd(
-                    color: AppColors.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
+              Expanded(child: Text(item.service.name, maxLines: 2,
+                overflow: TextOverflow.ellipsis, style: AppTypography.labelMd(
+                  color: AppColors.onSurface, fontWeight: FontWeight.w700))),
               IconButton(
                 icon: const Icon(Icons.delete_rounded,
                     size: 22, color: AppColors.error),
@@ -394,14 +392,8 @@ class _CartScreenState extends State<CartScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    LocalizedText(
-                      item.service.name,
-                      style: AppTypography.labelLg(
-                        color: AppColors.onSurface,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    for (final option in item.service.options.where((o) => o.id == item.optionId))
+                      Text(option.name, style: AppTypography.labelLg(color: AppColors.onSurface)),
                     const SizedBox(height: 2),
                     Row(
                       children: [
@@ -447,7 +439,7 @@ class _CartScreenState extends State<CartScreen> {
                       runSpacing: 4,
                       children: [
                         InkWell(
-                          onTap: () => _openChangeSlot(item),
+                          onTap: item.pendingOrders.isEmpty ? () => _openChangeSlot(item) : null,
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -462,12 +454,10 @@ class _CartScreenState extends State<CartScreen> {
                                 const Icon(Icons.edit_calendar_rounded,
                                     size: 22, color: AppColors.secondary),
                                 const SizedBox(width: 4),
-                                LocalizedText(
-                                  'Đổi lịch',
-                                  style: AppTypography.labelSm(
-                                    color: AppColors.secondary,
-                                  ).copyWith(fontSize: 10),
-                                ),
+                                Flexible(child: LocalizedText(
+                                  'Đổi lịch và số khách',
+                                  style: AppTypography.labelSm(color: AppColors.secondary),
+                                )),
                               ],
                             ),
                           ),

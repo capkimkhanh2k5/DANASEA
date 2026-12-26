@@ -40,6 +40,7 @@ dependencies:
   image_picker: ^1.1.2
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
+  speech_to_text: 7.5.0
 
 dev_dependencies:
   flutter_test:
@@ -66,9 +67,6 @@ flutter:
   assets:
     - assets/danasea-logo.png
     - assets/brands/
-    - assets/ai_orb.webp
-    - assets/ai_orb_idle.webp
-    - assets/ai_orb_thinking.webp
     - assets/qua-cau-p1-trong-suot.gif
     - assets/qua-cau-p2-trong-suot.gif
 
