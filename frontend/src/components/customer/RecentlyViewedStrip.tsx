@@ -27,7 +27,7 @@ export function RecentlyViewedStrip() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [language]);
 
   if (items.length === 0) return null;
 

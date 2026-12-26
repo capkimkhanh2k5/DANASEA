@@ -19,12 +19,35 @@ export interface CartItem {
   // Denormalized data for UI display
   serviceName: string;
   serviceNameEn?: string;
+  optionName?: string;
   thumbnailUrl: string;
   date: string;
   timeSlot: string;
   selectedDate?: string;
   locationName?: string;
   vendorName?: string;
+}
+
+export function formatCartItemTitle(
+  item: Pick<CartItem, 'serviceName' | 'serviceNameEn' | 'optionName' | 'optionId'>,
+  localizedServiceName: string | undefined,
+  isEn: boolean
+): string {
+  const cleanLocalized = localizedServiceName?.trim();
+  if (cleanLocalized) {
+    const explicitOption = item.optionName?.trim();
+    if (explicitOption) {
+      return `${cleanLocalized} (${explicitOption})`;
+    }
+    if (item.optionId && item.serviceName) {
+      const suffixMatch = item.serviceName.match(/(\s\([^()]+\))$/);
+      if (suffixMatch) {
+        return `${cleanLocalized}${suffixMatch[1]}`;
+      }
+    }
+    return cleanLocalized;
+  }
+  return (isEn && item.serviceNameEn) ? item.serviceNameEn : item.serviceName;
 }
 
 export function isCartItemExpired(item: { date?: string; selectedDate?: string; timeSlot?: string }): boolean {
@@ -138,6 +161,9 @@ export const useCartStore = create<CartState>()(
               item.id === existingItem.id
                 ? {
                     ...item,
+                    serviceName: itemData.serviceName || item.serviceName,
+                    serviceNameEn: itemData.serviceNameEn || item.serviceNameEn,
+                    optionName: itemData.optionName ?? item.optionName,
                     quantity: nextQty,
                     ...(item.pricingUnit === 'PER_PACKAGE'
                       ? {

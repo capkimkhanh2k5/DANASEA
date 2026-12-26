@@ -85,7 +85,7 @@ public class ReplyVendorReviewUseCase {
             sendNotificationUseCase.executeOnce(command, idempotencyKey);
         }
 
-        return reviewMapper.toResponse(saved, service == null ? null : service.getName());
+        return reviewMapper.toResponse(saved, reviewMapper.localizeServiceName(service));
     }
 
     private LocalizedMessageRef localizedReplyBody(String vendorName, ServiceJpaEntity service) {

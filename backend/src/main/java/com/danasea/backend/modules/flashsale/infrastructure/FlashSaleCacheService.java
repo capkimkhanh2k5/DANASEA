@@ -1,6 +1,7 @@
 package com.danasea.backend.modules.flashsale.infrastructure;
 
 import com.danasea.backend.modules.flashsale.application.FlashSaleService.PublicOffer;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -35,12 +36,22 @@ public class FlashSaleCacheService {
         this.objectMapper = objectMapper;
     }
 
+    static String activeOffersKey(SupportedLanguage language) {
+        SupportedLanguage resolved = language != null ? language : SupportedLanguage.DEFAULT;
+        return ACTIVE_OFFERS_KEY + ":" + resolved.code();
+    }
+
     public List<PublicOffer> getOrLoadActiveOffers(Supplier<List<PublicOffer>> loader) {
+        return getOrLoadActiveOffers(SupportedLanguage.DEFAULT, loader);
+    }
+
+    public List<PublicOffer> getOrLoadActiveOffers(SupportedLanguage language, Supplier<List<PublicOffer>> loader) {
         if (redisTemplate == null || objectMapper == null) {
             return loader.get();
         }
+        String cacheKey = activeOffersKey(language);
         try {
-            String cached = redisTemplate.opsForValue().get(ACTIVE_OFFERS_KEY);
+            String cached = redisTemplate.opsForValue().get(cacheKey);
             if (cached != null) {
                 return objectMapper.readValue(cached, OFFER_LIST_TYPE);
             }
@@ -50,7 +61,7 @@ public class FlashSaleCacheService {
 
         List<PublicOffer> fresh = loader.get();
         try {
-            redisTemplate.opsForValue().set(ACTIVE_OFFERS_KEY, objectMapper.writeValueAsString(fresh), PUBLIC_CACHE_TTL);
+            redisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(fresh), PUBLIC_CACHE_TTL);
         } catch (Exception ex) {
             log.warn("Failed to write active Flash Sale offers to Redis: {}", ex.getMessage());
         }
@@ -75,7 +86,7 @@ public class FlashSaleCacheService {
         }
         try {
             redisTemplate.opsForValue().set(SOLD_OUT_PREFIX + saleId, "1", SOLD_OUT_TTL);
-            redisTemplate.delete(ACTIVE_OFFERS_KEY);
+            evictActiveOffersKeys();
         } catch (Exception ex) {
             log.warn("Failed to mark Flash Sale sold-out in Redis: {}", ex.getMessage());
         }
@@ -90,7 +101,7 @@ public class FlashSaleCacheService {
 
     public void evictAfterCommit(UUID saleId) {
         runAfterCommit(() -> {
-            evictKey(ACTIVE_OFFERS_KEY);
+            evictActiveOffersKeys();
             if (saleId != null) {
                 evictKey(SOLD_OUT_PREFIX + saleId);
             }
@@ -98,12 +109,12 @@ public class FlashSaleCacheService {
     }
 
     public void evictActiveAfterCommit() {
-        runAfterCommit(() -> evictKey(ACTIVE_OFFERS_KEY));
+        runAfterCommit(this::evictActiveOffersKeys);
     }
 
     public void evictSalesAfterCommit(List<UUID> saleIds) {
         runAfterCommit(() -> {
-            evictKey(ACTIVE_OFFERS_KEY);
+            evictActiveOffersKeys();
             if (saleIds != null) {
                 for (UUID saleId : saleIds) {
                     if (saleId != null) {
@@ -112,6 +123,13 @@ public class FlashSaleCacheService {
                 }
             }
         });
+    }
+
+    private void evictActiveOffersKeys() {
+        evictKey(ACTIVE_OFFERS_KEY);
+        for (SupportedLanguage lang : SupportedLanguage.values()) {
+            evictKey(activeOffersKey(lang));
+        }
     }
 
     private void runAfterCommit(Runnable action) {

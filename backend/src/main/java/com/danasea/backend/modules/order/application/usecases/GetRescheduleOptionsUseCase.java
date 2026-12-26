@@ -25,11 +25,15 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
+import com.danasea.backend.shared.i18n.LocalizedContentSelector;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -60,6 +64,12 @@ public class GetRescheduleOptionsUseCase {
 
     private final SlotAvailabilityCalculator availabilityCalculator;
     private final JpaSubOrderDisruptionRepository disruptions;
+    private LocalizedContentSelector localizedContentSelector;
+
+    @Autowired(required = false)
+    public void setLocalizedContentSelector(LocalizedContentSelector localizedContentSelector) {
+        this.localizedContentSelector = localizedContentSelector;
+    }
 
     @Transactional(readOnly = true)
     public RescheduleOptionsSummaryResponse execute(UUID subOrderId) {
@@ -220,7 +230,7 @@ public class GetRescheduleOptionsUseCase {
                 currentSlot.getDate(),
                 currentSlot.getStartTime(),
                 service.getId(),
-                service.getName(),
+                localizeServiceName(service),
                 item.getQuantity(),
                 item.getPricingUnit(),
                 subOrder.getRescheduleVersion(),
@@ -236,5 +246,20 @@ public class GetRescheduleOptionsUseCase {
                 disruption
                         .map(d -> d.getReason())
                         .orElse(refundAvailable ? RefundReason.WEATHER : null));
+    }
+
+    private String localizeServiceName(com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity service) {
+        if (service == null) {
+            return null;
+        }
+        if (localizedContentSelector != null) {
+            return localizedContentSelector.select(service.getName(), service.getNameEn());
+        }
+        SupportedLanguage lang = SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                .orElse(SupportedLanguage.DEFAULT);
+        if (lang == SupportedLanguage.EN && service.getNameEn() != null && !service.getNameEn().isBlank()) {
+            return service.getNameEn();
+        }
+        return service.getName();
     }
 }

@@ -135,7 +135,7 @@ public class GetPublicServiceDetailUseCase {
         int viewCount = service.getViewCount() != null ? service.getViewCount() : 0;
         String categoryName = service.getCategoryId() == null ? null
                 : categoryRepositoryPort.findById(service.getCategoryId())
-                        .map(category -> category.getName())
+                        .map(category -> localize(category.getName(), category.getNameEn()))
                         .orElse(null);
 
         var options = serviceOptionRepositoryPort.findByServiceIdAndStatus(id, OptionStatus.ACTIVE).stream()

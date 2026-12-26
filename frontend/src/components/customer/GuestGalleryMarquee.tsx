@@ -131,8 +131,8 @@ export const GuestGalleryMarquee: React.FC = () => {
               if (r.isVisible !== false && r.comment && r.comment.trim() && rating > 0) {
                 cards.push({
                   customerAvatar: r.customerAvatar?.trim() || undefined,
-                  guestName: r.customerName || 'Du khách DANASEA',
-                  guestLocation: 'Đã trải nghiệm',
+                  guestName: r.customerName || (language === 'en' ? 'DANASEA Guest' : 'Du khách DANASEA'),
+                  guestLocation: language === 'en' ? 'Verified Experience' : 'Đã trải nghiệm',
                   activity: s.name,
                   activityEn: s.nameEn || s.name,
                   quote: r.comment,
@@ -188,7 +188,7 @@ export const GuestGalleryMarquee: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [shouldFetch]);
+  }, [shouldFetch, language]);
 
   if (!shouldFetch || (isLoading && row1.length === 0) || (row1.length === 0 && row2.length === 0)) {
     return <div ref={containerRef} className="min-h-px" aria-hidden="true" />;
