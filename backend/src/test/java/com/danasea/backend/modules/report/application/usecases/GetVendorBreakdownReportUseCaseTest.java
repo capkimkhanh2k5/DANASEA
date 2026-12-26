@@ -339,4 +339,90 @@ class GetVendorBreakdownReportUseCaseTest {
         assertThat(breakdown.summary().noShowRate()).isEqualTo(25.0);
         assertThat(breakdown.summary().earlyDispatchedCount()).isEqualTo(2L);
     }
+
+    @Test
+    @DisplayName(
+            "SSOT: Platform voucher 16.000 không trừ khỏi netPayout (6.210.000 GMV - 310.500"
+                    + " hoa hồng = 5.899.500) và khớp 0 đ chênh lệch với RevenueReport")
+    void shouldMatchRevenueReportWhenPlatformDiscountIsSubsidized() {
+        TimeRange range = TimeRange.of(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 26));
+        UUID srv = UUID.randomUUID();
+        UUID slotId = UUID.randomUUID();
+        OffsetDateTime dt =
+                LocalDate.of(2026, 12, 22).atTime(10, 0).atZone(zone).toOffsetDateTime();
+
+        when(reportDataPort.findServicesByVendor(vendorId))
+                .thenReturn(
+                        List.of(
+                                new ServiceRecord(
+                                        srv,
+                                        vendorId,
+                                        "Dù bay",
+                                        ServiceStatus.PUBLISHED,
+                                        100,
+                                        BigDecimal.valueOf(4.8),
+                                        10)));
+        SubOrderRecord subOrder =
+                new SubOrderRecord(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        vendorId,
+                        srv,
+                        slotId,
+                        1,
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.valueOf(0.05),
+                        BigDecimal.valueOf(310_500),
+                        BigDecimal.valueOf(5_899_500),
+                        SubOrderStatus.COMPLETED,
+                        dt,
+                        dt,
+                        null,
+                        BigDecimal.valueOf(6_194_000),
+                        BigDecimal.valueOf(16_000),
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.ZERO);
+        when(reportDataPort.findSubOrders(range, vendorId)).thenReturn(List.of(subOrder));
+        ReportFinancialTestFixtures.paidOrders(reportDataPort, List.of(subOrder));
+        lenient()
+                .when(reportDataPort.findMasterOrders(range))
+                .thenReturn(
+                        List.of(
+                                new com.danasea.backend.modules.report.application.ports
+                                        .MasterOrderRecord(
+                                        subOrder.masterOrderId(),
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        null,
+                                        BigDecimal.valueOf(6_194_000),
+                                        BigDecimal.valueOf(16_000),
+                                        null,
+                                        com.danasea.backend.modules.order.domain.models
+                                                .PaymentOrderStatus.PAID,
+                                        dt,
+                                        dt)));
+        lenient()
+                .when(reportDataPort.findRefunds(range, vendorId))
+                .thenReturn(Collections.emptyList());
+        lenient()
+                .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                .thenReturn(Collections.emptyList());
+        when(reportDataPort.findServiceSlots(range, vendorId)).thenReturn(Collections.emptyList());
+
+        VendorBreakdownResponse breakdown = breakdownUseCase.execute(vendorId, range);
+        List<RevenueReportItem> revenueItems =
+                revenueUseCase.execute(range, GroupByPeriod.DAY, vendorId);
+        BigDecimal revenueNet =
+                revenueItems.stream()
+                        .map(RevenueReportItem::getNetVendorPayout)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        assertThat(breakdown.summary().collectedCash()).isEqualByComparingTo("6194000");
+        assertThat(breakdown.summary().netPayout())
+                .isEqualByComparingTo("5899500")
+                .isEqualByComparingTo(revenueNet);
+        assertThat(breakdown.serviceBreakdown().getFirst().netPayout())
+                .isEqualByComparingTo("5899500");
+    }
 }

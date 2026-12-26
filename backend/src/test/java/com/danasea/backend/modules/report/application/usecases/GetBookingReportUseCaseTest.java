@@ -184,4 +184,45 @@ class GetBookingReportUseCaseTest {
         assertThat(item.getCancellationCount(RefundReason.CUSTOMER_CANCEL)).isEqualTo(1);
         assertThat(item.getCancellationCount(RefundReason.VENDOR_FAULT)).isZero();
     }
+
+    @Test
+    @DisplayName("Phân loại đơn hết hạn giữ chỗ / quá hạn thanh toán vào PAYMENT_TIMEOUT thay vì Unknown")
+    void shouldClassifyPaymentTimeoutSeparatelyFromUnknown() {
+        TimeRange timeRange = TimeRange.of(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20));
+        OffsetDateTime dt =
+                LocalDate.of(2026, 12, 20).atTime(9, 0).atZone(zone).toOffsetDateTime();
+
+        SubOrderRecord timedOut =
+                new SubOrderRecord(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        1,
+                        BigDecimal.valueOf(500_000),
+                        BigDecimal.valueOf(500_000),
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        SubOrderStatus.CANCELLED,
+                        dt,
+                        dt,
+                        RefundReason.PAYMENT_TIMEOUT);
+
+        Mockito.lenient()
+                .when(reportDataPort.findSubOrders(eq(timeRange), any()))
+                .thenReturn(List.of(timedOut));
+        ReportFinancialTestFixtures.paidOrders(reportDataPort, Collections.emptyList());
+        Mockito.lenient()
+                .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                .thenReturn(Collections.emptyList());
+
+        List<BookingReportItem> result = useCase.execute(timeRange, GroupByPeriod.DAY);
+        assertThat(result).hasSize(1);
+        BookingReportItem item = result.getFirst();
+        assertThat(item.getCancelledOrders()).isEqualTo(1);
+        assertThat(item.getCancellationCount(RefundReason.PAYMENT_TIMEOUT)).isEqualTo(1);
+        assertThat(item.getUnknownCancellationCount()).isZero();
+    }
 }

@@ -119,7 +119,7 @@ public class GetWeatherForecastTool implements ToolExecutor {
         } catch (IllegalArgumentException exception) {
             return error("INVALID_ARGUMENTS", exception.getMessage());
         }
-        long daysAhead = ChronoUnit.DAYS.between(LocalDate.now(), targetDate);
+        long daysAhead = ChronoUnit.DAYS.between(LocalDate.now(com.danasea.backend.modules.report.domain.models.TimeRange.VIETNAM_ZONE), targetDate);
         if (daysAhead < 0 || daysAhead > 16) {
             return error("DATE_OUT_OF_RANGE", "date must be from today through 16 days ahead");
         }
@@ -233,7 +233,7 @@ public class GetWeatherForecastTool implements ToolExecutor {
 
     private LocalDate parseDate(String value) {
         if (value == null || value.isBlank() || DEFAULT_DATE.equalsIgnoreCase(value)) {
-            return LocalDate.now();
+            return LocalDate.now(com.danasea.backend.modules.report.domain.models.TimeRange.VIETNAM_ZONE);
         }
         try {
             return LocalDate.parse(value);

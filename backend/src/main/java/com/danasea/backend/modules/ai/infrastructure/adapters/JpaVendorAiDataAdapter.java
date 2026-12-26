@@ -23,7 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.danasea.backend.modules.ai.application.ports.VendorAiDataPort;
 import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
 import com.danasea.backend.modules.operation.infrastructure.persistence.repositories.JpaReviewRepository;
+import com.danasea.backend.modules.order.domain.models.RefundReason;
+import com.danasea.backend.modules.report.application.usecases.GetBookingReportUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetVendorPerformanceReportUseCase;
+import com.danasea.backend.modules.report.domain.enums.GroupByPeriod;
+import com.danasea.backend.modules.report.domain.models.BookingReportItem;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.report.domain.models.VendorPerformanceItem;
 import com.danasea.backend.modules.service.domain.models.OptionStatus;
@@ -50,6 +54,7 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
     private final GetVendorPerformanceReportUseCase vendorPerformanceReportUseCase;
     private final JpaServiceOptionRepository optionRepo;
     private final JdbcTemplate jdbc;
+    private final GetBookingReportUseCase bookingReportUseCase;
 
     public JpaVendorAiDataAdapter(
             VendorInternalApi vendorInternalApi,
@@ -59,7 +64,20 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
             JpaReviewRepository reviewRepo,
             GetVendorPerformanceReportUseCase vendorPerformanceReportUseCase
     ) {
-        this(vendorInternalApi, serviceRepo, categoryRepo, slotRepo, reviewRepo, vendorPerformanceReportUseCase, null, null);
+        this(vendorInternalApi, serviceRepo, categoryRepo, slotRepo, reviewRepo, vendorPerformanceReportUseCase, null, null, null);
+    }
+
+    public JpaVendorAiDataAdapter(
+            VendorInternalApi vendorInternalApi,
+            JpaServiceRepository serviceRepo,
+            JpaCategoryRepository categoryRepo,
+            JpaServiceSlotRepository slotRepo,
+            JpaReviewRepository reviewRepo,
+            GetVendorPerformanceReportUseCase vendorPerformanceReportUseCase,
+            JpaServiceOptionRepository optionRepo,
+            JdbcTemplate jdbc
+    ) {
+        this(vendorInternalApi, serviceRepo, categoryRepo, slotRepo, reviewRepo, vendorPerformanceReportUseCase, optionRepo, jdbc, null);
     }
 
     @Autowired
@@ -71,7 +89,8 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
             JpaReviewRepository reviewRepo,
             GetVendorPerformanceReportUseCase vendorPerformanceReportUseCase,
             @Autowired(required = false) JpaServiceOptionRepository optionRepo,
-            @Autowired(required = false) JdbcTemplate jdbc
+            @Autowired(required = false) JdbcTemplate jdbc,
+            @Autowired(required = false) GetBookingReportUseCase bookingReportUseCase
     ) {
         this.vendorInternalApi = vendorInternalApi;
         this.serviceRepo = serviceRepo;
@@ -81,6 +100,7 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
         this.vendorPerformanceReportUseCase = vendorPerformanceReportUseCase;
         this.optionRepo = optionRepo;
         this.jdbc = jdbc;
+        this.bookingReportUseCase = bookingReportUseCase;
     }
 
     @Override
@@ -242,14 +262,27 @@ public class JpaVendorAiDataAdapter implements VendorAiDataPort {
         String badge = vendorInternalApi.findById(vendorId)
                 .map(Vendor::getBadgeTier).map(BadgeTier::name).orElse("NONE");
 
+        long weatherCancellations = 0L;
+        long vendorFaultCancellations = 0L;
+        if (bookingReportUseCase != null) {
+            List<BookingReportItem> bookingItems =
+                    bookingReportUseCase.execute(range, GroupByPeriod.DAY, vendorId);
+            if (bookingItems != null) {
+                for (BookingReportItem bookingItem : bookingItems) {
+                    weatherCancellations += bookingItem.getCancellationCount(RefundReason.WEATHER);
+                    vendorFaultCancellations += bookingItem.getCancellationCount(RefundReason.VENDOR_FAULT);
+                }
+            }
+        }
+
         return new VendorPerformanceMetrics(
                 item.getRevenue(),
                 item.getNetPayout(),
                 item.getTotalOrders(),
                 item.getCancelledOrders(),
                 item.getCancellationRate(),
-                0L, // weather cancellations aggregated inside booking breakdown
-                0L,
+                weatherCancellations,
+                vendorFaultCancellations,
                 item.getSlotOccupancyRate(),
                 item.getRating(),
                 item.getRatingCount(),

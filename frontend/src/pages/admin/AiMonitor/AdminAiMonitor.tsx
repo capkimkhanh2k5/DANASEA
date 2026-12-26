@@ -323,7 +323,7 @@ export function AdminAiMonitor() {
                   type="search"
                   className="ai-monitor-input"
                   aria-label="Lọc theo kênh hoặc tác vụ"
-                  placeholder="Lọc kênh (vd: Công cụ, risk)..."
+                  placeholder="Lọc theo tên tác vụ hoặc mã kênh (vd: relevance, llm_tools)..."
                   value={routeSearch}
                   onChange={(e) => setRouteSearch(e.target.value)}
                 />
