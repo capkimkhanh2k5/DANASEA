@@ -25,12 +25,12 @@ const Profile = lazy(() => import("./pages/customer/Profile/Profile").then((m) =
 const Orders = lazy(() => import("./pages/customer/Profile/Orders").then((m) => ({ default: m.Orders })));
 const ChangePassword = lazy(() => import("./pages/customer/Profile/ChangePassword").then((m) => ({ default: m.ChangePassword })));
 const Wishlist = lazy(() => import("./pages/customer/Profile/Wishlist").then((m) => ({ default: m.Wishlist })));
-const Itineraries = lazy(() => import("./pages/customer/Profile/Itineraries").then((m) => ({ default: m.Itineraries })));
 const SupportRequests = lazy(() => import("./pages/customer/Profile/SupportRequests").then((m) => ({ default: m.SupportRequests })));
 const Inbox = lazy(() => import("./pages/customer/Inbox/Inbox").then((m) => ({ default: m.Inbox })));
 const LegalPolicyPage = lazy(() => import("./pages/customer/LegalPolicyPage").then((m) => ({ default: m.LegalPolicyPage })));
 
 const KnowledgeDocumentPage = lazy(() => import("./pages/shared/KnowledgeDocumentPage").then((m) => ({ default: m.KnowledgeDocumentPage })));
+const NotFoundPage = lazy(() => import("./pages/shared/NotFoundPage").then((m) => ({ default: m.NotFoundPage })));
 
 // Vendor Phase 4
 const VendorDashboard = lazy(() => import("./pages/vendor/Dashboard/Dashboard").then((m) => ({ default: m.Dashboard })));
@@ -115,13 +115,13 @@ function App() {
             <Route path="profile/ai-assistant" element={<Navigate to="/profile" replace />} />
             <Route path="profile/change-password" element={<ChangePassword />} />
             <Route path="profile/wishlist" element={<Wishlist />} />
-            <Route path="profile/itineraries" element={<Itineraries />} />
             <Route path="profile/support" element={<SupportRequests />} />
             <Route path="inbox" element={<Inbox />} />
             <Route path="terms" element={<LegalPolicyPage />} />
             <Route path="privacy" element={<LegalPolicyPage />} />
             <Route path="policy" element={<LegalPolicyPage />} />
             <Route path="policy/:tab" element={<LegalPolicyPage />} />
+            <Route path="*" element={<NotFoundPage portal="customer" />} />
           </Route>
 
         {/* NHÀ CUNG CẤP */}
@@ -147,6 +147,7 @@ function App() {
           <Route path="payouts" element={<Payouts />} />
           <Route path="disputes" element={<VendorDisputes />} />
           <Route path="disputes/:id" element={<VendorDisputeDetail />} />
+          <Route path="*" element={<NotFoundPage portal="vendor" />} />
         </Route>
 
           {/* QUẢN TRỊ VIÊN */}
@@ -173,6 +174,7 @@ function App() {
             <Route path="settings" element={<Settings />} />
             <Route path="safety-rules" element={<SafetyRules />} />
             <Route path="logs" element={<Logs />} />
+            <Route path="*" element={<NotFoundPage portal="admin" />} />
           </Route>
         </Routes>
       </Suspense>

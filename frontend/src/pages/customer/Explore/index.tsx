@@ -256,7 +256,7 @@ export function Explore() {
     if (isHeroPaused || heroSpots.length <= 1) return;
     const timer = setInterval(() => {
       setActiveHeroIndex((prev) => (prev + 1) % heroSpots.length);
-    }, 5500);
+    }, 3800);
     return () => clearInterval(timer);
   }, [isHeroPaused, heroSpots.length]);
 
@@ -270,7 +270,7 @@ export function Explore() {
 
     let rafId = 0;
     let lastTime = performance.now();
-    const DRIFT_SPEED = 0.22; // ~4.5s per card, smooth continuous drift
+    const DRIFT_SPEED = 0.30; // ~3.3s per card, smooth continuous drift
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
@@ -428,7 +428,7 @@ export function Explore() {
             return (
               <div
                 key={spot.id}
-                className={`absolute inset-0 w-full h-full transition-opacity duration-700 ease-in-out ${
+                className={`absolute inset-0 w-full h-full transition-opacity duration-500 ease-in-out ${
                   isCurrent ? 'opacity-100 z-1' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
@@ -448,7 +448,7 @@ export function Explore() {
                     posterLoading={idx === 0 ? 'eager' : 'lazy'}
                     manualPlayLabel={language === 'en' ? `Play ${spot.nameEn}` : `Phát video ${spot.name}`}
                     className="w-full h-full"
-                    mediaClassName={`w-full h-full object-cover object-center transition-transform duration-[7000ms] ease-out ${
+                    mediaClassName={`w-full h-full object-cover object-center transition-transform duration-[5000ms] ease-out ${
                       isCurrent ? 'scale-[1.02]' : 'scale-100'
                     }`}
                   />
@@ -469,7 +469,7 @@ export function Explore() {
                     onError={(e) => {
                       e.currentTarget.src = FALLBACK_HERO_IMAGE;
                     }}
-                    className={`w-full h-full object-cover object-center transition-transform duration-[7000ms] ease-out ${
+                    className={`w-full h-full object-cover object-center transition-transform duration-[5000ms] ease-out ${
                       isCurrent ? 'scale-[1.02]' : 'scale-100'
                     }`}
                   />

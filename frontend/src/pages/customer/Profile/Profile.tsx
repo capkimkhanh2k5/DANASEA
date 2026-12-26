@@ -26,14 +26,13 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  SlidersHorizontal,
-  Calendar,
   LifeBuoy,
   Camera,
+  Mail,
+  Phone,
 } from "lucide-react";
-import { AiPreferencesPanel } from "../../../components/customer/AiPreferencesPanel";
 
-type SettingsTab = "personal" | "security" | "preferences" | "orders" | "wishlist" | "partner";
+type SettingsTab = "personal" | "security" | "orders" | "wishlist" | "partner";
 
 export function Profile() {
   const navigate = useNavigate();
@@ -57,6 +56,12 @@ export function Profile() {
   const [tempPhone, setTempPhone] = useState(phone);
   const [savingPhone, setSavingPhone] = useState(false);
   const email = user?.email || "";
+  const avatarInitials = (fullName || email || "U")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
 
   // Sync profile data from Backend /api/users/me
   useEffect(() => {
@@ -319,21 +324,7 @@ export function Profile() {
             
             {/* Header / Identity Snippet */}
             <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp"
-                onChange={handleAvatarSelect}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                disabled={uploadingAvatar}
-                title={isEn ? "Change profile photo" : "Đổi ảnh đại diện"}
-                aria-label={isEn ? "Change profile photo" : "Đổi ảnh đại diện"}
-                className="group relative w-12 h-12 rounded-full overflow-hidden bg-sky-100 text-sky-800 border-2 border-white shadow-xs shrink-0 flex items-center justify-center font-bold text-sm select-none cursor-pointer disabled:opacity-60"
-              >
+              <div className="w-12 h-12 rounded-full overflow-hidden bg-sky-100 text-sky-800 border-2 border-white shadow-xs shrink-0 flex items-center justify-center font-bold text-sm select-none">
                 {user.avatarUrl ? (
                   <img
                     alt={fullName}
@@ -341,19 +332,9 @@ export function Profile() {
                     src={user.avatarUrl}
                   />
                 ) : (
-                  <span>
-                    {(fullName || email || "U")
-                      .trim()
-                      .split(/\s+/)
-                      .slice(0, 2)
-                      .map((w) => w[0]?.toUpperCase())
-                      .join("")}
-                  </span>
+                  <span>{avatarInitials}</span>
                 )}
-                <span className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                  {uploadingAvatar ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-                </span>
-              </button>
+              </div>
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-bold text-slate-900 truncate">
                   {fullName}
@@ -451,35 +432,7 @@ export function Profile() {
                   <Heart className="w-4 h-4 text-slate-500" />
                   <span>{isEn ? "Saved Wishlist" : "Tour đã lưu"}</span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setActiveTab("preferences"); setEditingField(null); }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  activeTab === "preferences"
-                    ? "bg-[#0284c7] text-white shadow-xs"
-                    : "text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <SlidersHorizontal className={`w-4 h-4 ${activeTab === "preferences" ? "text-white" : "text-slate-500"}`} />
-                  <span>{isEn ? "AI Preferences" : "Sở thích gợi ý AI"}</span>
-                </div>
-                <ChevronRight className={`w-4 h-4 ${activeTab === "preferences" ? "text-white/80" : "text-slate-400"}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate("/profile/itineraries")}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-all cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-4 h-4 text-slate-500" />
-                  <span>{isEn ? "AI Itineraries" : "Lịch trình biển AI"}</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight className={`w-4 h-4 text-slate-400`} />
               </button>
 
               <button
@@ -512,7 +465,7 @@ export function Profile() {
              ===================================================================== */}
           <div className="lg:col-span-8 space-y-6">
             
-            {/* TAB 1: THÔNG TIN CÁ NHÂN (Row-based Settings List) */}
+            {/* TAB 1: THÔNG TIN CÁ NHÂN (Profile Identity + Row-based Settings List) */}
             {activeTab === "personal" && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-6">
                 <div>
@@ -521,61 +474,101 @@ export function Profile() {
                   </h1>
                 </div>
 
+                {/* Profile Identity & Large Avatar Card */}
+                <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-5">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    onChange={handleAvatarSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    disabled={uploadingAvatar}
+                    aria-label={isEn ? "Change profile photo" : "Đổi ảnh đại diện"}
+                    className="group relative self-start sm:self-center shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7] focus-visible:ring-offset-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <span className="block relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-sky-100 text-sky-800 ring-4 ring-white shadow-sm border border-slate-200/90">
+                      {user.avatarUrl ? (
+                        <img
+                          alt={fullName}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          src={user.avatarUrl}
+                        />
+                      ) : (
+                        <span className="w-full h-full flex items-center justify-center text-2xl font-bold select-none">
+                          {avatarInitials}
+                        </span>
+                      )}
+                      <span
+                        className={`absolute inset-0 bg-slate-900/65 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1 text-white transition-opacity duration-200 ${
+                          uploadingAvatar
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        }`}
+                      >
+                        {uploadingAvatar ? (
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                        ) : (
+                          <Camera className="w-5 h-5" />
+                        )}
+                        <span className="text-[11px] font-semibold tracking-tight px-2 text-center leading-tight">
+                          {uploadingAvatar
+                            ? (isEn ? "Uploading..." : "Đang tải...")
+                            : (isEn ? "Change photo" : "Đổi ảnh")}
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0.5 right-0.5 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-xs text-slate-700 group-hover:bg-[#0284c7] group-hover:text-white group-hover:border-[#0284c7] transition-colors flex items-center justify-center"
+                    >
+                      {uploadingAvatar ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+                        {fullName || (isEn ? "Not updated" : "Chưa cập nhật")}
+                      </h2>
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/80 shrink-0">
+                        {isEn ? "DANASEA Member" : "Thành viên DANASEA"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-600">
+                      {email && (
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span className="truncate font-medium text-slate-700">{email}</span>
+                        </span>
+                      )}
+                      {phone && (
+                        <span className="inline-flex items-center gap-1.5 tabular-nums">
+                          <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span>{phone}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      {isEn
+                        ? "Hover or click the photo to update · JPG, PNG or WebP (max 5MB)"
+                        : "Di chuột hoặc nhấn vào ảnh để thay đổi · JPG, PNG hoặc WebP (tối đa 5MB)"}
+                    </p>
+                  </div>
+                </div>
+
                 {/* Settings Rows */}
                 <div className="divide-y divide-slate-100">
 
-                  {/* Row 0: Ảnh đại diện */}
-                  <div className="py-4">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-11 h-11 rounded-full overflow-hidden bg-sky-100 text-sky-800 border border-slate-200 shrink-0 flex items-center justify-center font-bold text-xs">
-                          {user.avatarUrl ? (
-                            <img
-                              alt={fullName}
-                              className="w-full h-full object-cover"
-                              src={user.avatarUrl}
-                            />
-                          ) : (
-                            <span>
-                              {(fullName || email || "U")
-                                .trim()
-                                .split(/\s+/)
-                                .slice(0, 2)
-                                .map((w) => w[0]?.toUpperCase())
-                                .join("")}
-                            </span>
-                          )}
-                        </div>
-                        <div className="space-y-0.5 min-w-0">
-                          <span className="text-xs font-semibold text-slate-600 block">
-                            {isEn ? "Profile Photo" : "Ảnh đại diện"}
-                          </span>
-                          <p className="text-xs text-slate-500 truncate">
-                            {isEn ? "JPG, PNG or WebP (max 5MB)" : "Định dạng JPG, PNG hoặc WebP (tối đa 5MB)"}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        disabled={uploadingAvatar}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0284c7] hover:underline cursor-pointer shrink-0 disabled:opacity-50"
-                      >
-                        {uploadingAvatar ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>{isEn ? "Uploading..." : "Đang tải..."}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>{isEn ? "Change photo" : "Đổi ảnh"}</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  
                   {/* Row 1: Tên pháp lý */}
                   <div className="py-4">
                     <div className="flex items-start justify-between gap-4">
@@ -1051,10 +1044,6 @@ export function Profile() {
                   </form>
                 )}
               </div>
-            )}
-
-            {activeTab === "preferences" && (
-              <AiPreferencesPanel language={language} />
             )}
 
           </div>

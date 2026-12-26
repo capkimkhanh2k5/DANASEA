@@ -89,16 +89,6 @@ export function Footer() {
               </li>
             </ul>
 
-            {/* Thông tin vận hành & pháp lý nội bộ */}
-            <div className="mt-2 pt-3 border-t border-white/10">
-              <Link
-                to="/policy/about"
-                className="text-xs font-semibold text-sky-300 hover:text-sky-200 transition-colors inline-flex items-center min-h-[32px]"
-              >
-                {isEn ? 'Platform governance & legal info' : 'Thông tin vận hành & pháp lý nền tảng'}
-              </Link>
-            </div>
-
           </div>
 
           {/* Cột 3: Mạng xã hội, Hotline & Cứu hộ bờ biển (chiếm 3 cột) */}
