@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -5,10 +6,17 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
+import '../../../../core/data/vendor_repository_interfaces.dart';
 import '../../../../core/models/vendor_models.dart';
 
 class AnalyticsDashboardScreen extends StatefulWidget {
-  const AnalyticsDashboardScreen({super.key});
+  const AnalyticsDashboardScreen({
+    super.key, this.dashboard, this.reports, this.services,
+  });
+  final IVendorDashboardRepository? dashboard;
+  final IVendorReportRepository? reports;
+  final IVendorServiceRepository? services;
+
 
   @override
   State<AnalyticsDashboardScreen> createState() =>
@@ -17,21 +25,19 @@ class AnalyticsDashboardScreen extends StatefulWidget {
 
 class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
   final VendorStore _db = VendorStore.instance;
-  final VendorDashboardRepository _dashboardRepo = VendorDashboardRepository();
+  late final _dashboardRepo = widget.dashboard ?? VendorDashboardRepository();
+  late final _reports = widget.reports ?? VendorReportRepository();
+  late final _services = widget.services ?? VendorServiceRepository();
 
   String _timeRange = '30d'; // '7d', '30d', '90d', '12m'
   VendorDashboardModel _metrics = const VendorDashboardModel();
   List<({String week, int revenue})> _trend = const [];
+  int _loadRevision = 0;
   bool _trendUnavailable = false;
   bool _isLoading = true;
+  bool _loadingMetrics = true;
+  bool _metricsUnavailable = false;
   bool _isExporting = false;
-
-  static const List<Color> _chartPalette = [
-    Color(0xFF0284C7),
-    Color(0xFF0EA5E9),
-    Color(0xFF38BDF8),
-    Color(0xFF7DD3FC),
-  ];
 
   @override
   void initState() {
@@ -66,47 +72,70 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
   }
 
   Future<void> _loadAnalyticsData() async {
+    final revision = ++_loadRevision;
     final range = _timeRange;
     setState(() {
       _isLoading = true;
+      _loadingMetrics = true;
+      _metricsUnavailable = false;
+      _trendUnavailable = false;
       _metrics = const VendorDashboardModel();
       _trend = const [];
     });
     final (from, to) = _resolveDateWindow();
-    try {
-      final results = await Future.wait<dynamic>([
-        _dashboardRepo
-            .getDashboardMetrics(from: from, to: to)
-            .catchError((_) => const VendorDashboardModel()),
-        VendorServiceRepository().getServices().catchError((_) => _db.services),
-        VendorReportRepository().getRevenueReport(
+
+    Future<void> metrics() async {
+      try {
+        final result = await _dashboardRepo.getDashboardMetrics(from: from, to: to);
+        if (mounted && revision == _loadRevision) {
+          setState(() { _metrics = result; _loadingMetrics = false; });
+        }
+      } catch (_) {
+        if (mounted && revision == _loadRevision) {
+          setState(() { _metricsUnavailable = true; _loadingMetrics = false; });
+        }
+      }
+    }
+
+    Future<void> revenue() async {
+      try {
+        final report = await _reports.getRevenueReport(
           from: from, to: to,
           groupBy: range == '12m' ? 'quarter' : range == '30d' ? 'week' : 'day',
-        ),
-      ]);
-      if (!mounted || range != _timeRange) return;
-      final report = results[2] as Map<String, dynamic>;
-      final totals = <String, num>{};
-      for (final row in (report['items'] as List? ?? []).whereType<Map>()) {
-        final key = row['periodKey']?.toString();
-        final gmv = row['gmv'];
-        if (key == null || gmv is! num) continue;
-        final day = DateTime.tryParse(key);
-        final label = day == null
-            ? key.replaceFirstMapped(RegExp(r'^\d{2}(\d{2})-Q(\d)$'),
-                (m) => 'Q${m[2]}/${m[1]}').replaceFirst(RegExp(r'^\d{4}-W'), 'W')
-            : range == '90d' ? 'T${day.month}' : '${day.day}/${day.month}';
-        totals[label] = (totals[label] ?? 0) + gmv;
+        );
+        if (!mounted || revision != _loadRevision) return;
+        final totals = <String, num>{};
+        for (final row in (report['items'] as List? ?? []).whereType<Map>()) {
+          final key = row['periodKey']?.toString();
+          final gmv = row['gmv'];
+          if (key == null || gmv is! num) continue;
+          final day = DateTime.tryParse(key);
+          final label = day == null
+              ? key.replaceFirstMapped(RegExp(r'^\d{2}(\d{2})-Q(\d)$'),
+                  (m) => 'Q${m[2]}/${m[1]}').replaceFirst(RegExp(r'^\d{4}-W'), 'W')
+              : range == '90d' ? 'T${day.month}' : '${day.day}/${day.month}';
+          totals[label] = (totals[label] ?? 0) + gmv;
+        }
+        setState(() {
+          _trendUnavailable = report['items'] is! List;
+          _trend = [for (final e in totals.entries) (week: e.key, revenue: e.value.round())];
+          _isLoading = false;
+        });
+      } catch (_) {
+        if (mounted && revision == _loadRevision) setState(() {
+          _trendUnavailable = true;
+          _isLoading = false;
+        });
       }
-      setState(() {
-        _trendUnavailable = report['items'] is! List;
-        _trend = [for (final e in totals.entries) (week: e.key, revenue: e.value.round())];
-        _metrics = results[0] as VendorDashboardModel;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (mounted && range == _timeRange) setState(() => _isLoading = false);
     }
+
+    await Future.wait<void>([
+      metrics(),
+      revenue(),
+      _services.getServices().then<void>((_) {}, onError: (Object _) {
+        if (mounted && revision == _loadRevision) _db.markRead('Dịch vụ', failed: true);
+      }),
+    ]);
   }
 
   Future<void> _exportCsvData() async {
@@ -114,7 +143,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     setState(() => _isExporting = true);
     try {
       final (from, to) = _resolveDateWindow();
-      final csvText = await VendorReportRepository().exportReportCsv(
+      final csvText = await _reports.exportReportCsv(
         type: 'revenue',
         from: from,
         to: to,
@@ -376,7 +405,11 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
               ),
               const SizedBox(height: 16),
 
-              // 2. 4 Structured Metric Cards (2x2 Grid)
+              if (_metricsUnavailable)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: LocalizedText('Không tải được chỉ số tổng quan. Kéo xuống để thử lại.'),
+                ),
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,
@@ -387,24 +420,24 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                 children: [
                   _buildMetricCard(
                     label: 'TỔNG DOANH THU',
-                    value: _isLoading ? '---' : revenueText,
+                    value: _loadingMetrics ? '---' : revenueText,
                     valueColor: const Color(0xFF0F172A),
                   ),
                   _buildMetricCard(
                     label: 'LƯỢT ĐẶT VÉ HOÀN THÀNH',
-                    value: _isLoading ? '---' : (_metrics.completedOrders?.toString() ?? '—'),
+                    value: _loadingMetrics ? '---' : (_metrics.completedOrders?.toString() ?? '—'),
                     valueColor: const Color(0xFF0F172A),
                   ),
                   _buildMetricCard(
                     label: 'TỶ LỆ HỦY',
-                    value: _isLoading
+                    value: _loadingMetrics
                         ? '---'
                         : cancellation == null ? '—' : '${cancellation.toStringAsFixed(0)}%',
                     valueColor: const Color(0xFF0284C7),
                   ),
                   _buildMetricCard(
                     label: 'TỶ LỆ HOÀN THÀNH',
-                    value: _isLoading
+                    value: _loadingMetrics
                         ? '---'
                         : completion == null ? '—' : '${completion.toStringAsFixed(0)}%',
                     valueColor: const Color(0xFF059669),
@@ -440,58 +473,18 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                         color: Color(0xFF0F172A),
                       ),
                     ),
-                    if (services.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 6,
-                        children: List.generate(
-                          services.length > 4 ? 4 : services.length,
-                          (idx) {
-                            final srv = services[idx];
-                            final color =
-                                _chartPalette[idx % _chartPalette.length];
-                            return Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 130,
-                                  ),
-                                  child: Text(
-                                    srv.nameVi,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Color(0xFF475569),
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                    const SizedBox(height: 8),
+                    const LocalizedText('Tổng GMV của tất cả dịch vụ'),
                     const SizedBox(height: 12),
                     const Divider(height: 1, color: Color(0xFFF1F5F9)),
                     const SizedBox(height: 14),
 
-                    if (_trendUnavailable)
+                    if (_isLoading)
+                      const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
+                    else if (_trendUnavailable)
                       const SizedBox(
                         height: 180,
-                        child: Center(child: Text('Không tải được dữ liệu doanh thu theo kỳ.')),
+                        child: Center(child: LocalizedText('Không tải được dữ liệu doanh thu theo kỳ.')),
                       )
                     else if (weeklyTrend.isEmpty || weeklyTrend.every((item) => item.revenue == 0))
                       SizedBox(
@@ -506,7 +499,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                               color: AppColors.secondary,
                             ),
                             SizedBox(height: 8),
-                            Text(
+                            LocalizedText(
                               'Chưa có dữ liệu doanh thu phát sinh trong kỳ',
                               style: TextStyle(
                                 fontSize: 12,

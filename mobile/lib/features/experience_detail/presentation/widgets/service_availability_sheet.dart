@@ -1,10 +1,9 @@
+import 'package:mobile/features/chat/presentation/screens/assistant_insights.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/catalog_repository.dart';
-import '../../../../core/data/booking_repository.dart';
-import '../../../../core/data/order_repository.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -46,7 +45,6 @@ class ServiceAvailabilitySheet extends StatefulWidget {
 }
 
 class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
-  final _bookingRepository = BookingRepository();
 
   String? _optionId;
   late List<CatalogSlot> _slots;
@@ -61,8 +59,6 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   bool _refreshing = false;
   bool _holding = false;
   String? _errorMessage;
-  String? _holdIdempotencyKey;
-  String? _holdAttemptSignature;
 
   @override
   void initState() {
@@ -260,35 +256,14 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         overrideBasePrice: slot.price?.round(),
       );
       final flashSaleId = promo.bestFlashSale?.flashSaleId;
-      final attemptSignature = '${slot.id}|$optId|$_units|$_quantity|$_allowSplit|$flashSaleId';
-      if (_holdAttemptSignature != attemptSignature || _holdIdempotencyKey == null) {
-        _holdAttemptSignature = attemptSignature;
-        _holdIdempotencyKey = OrderRepository.generateIdempotencyKey('hold');
-      }
-
-      // 1. Giữ chỗ (Hold Slot)
-      final hold = await _bookingRepository.holdItems(
-        BookingRepository.holdRows(
-          slotId: slot.id,
-          optionId: optId,
-          units: _units,
-          guests: _quantity,
-          perPackage: slot.pricingUnit == 'PER_PACKAGE',
-          allowSplit: _allowSplit,
-          flashSaleId: flashSaleId,
-        ),
-        idempotencyKey: _holdIdempotencyKey,
-      );
-
       if (!mounted) return;
       Navigator.of(context).pop();
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => CheckoutScreen(
-            hold: hold,
             selectedItems: [
               CartItemData(
-                id: hold.id,
+                id: 'direct:${slot.id}:$optId',
                 service: widget.service,
                 slot: ServiceSlotModel(
                   id: slot.id,
@@ -318,7 +293,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _errorMessage = 'Không thể giữ chỗ lúc này. Vui lòng thử lại.',
+          () => _errorMessage = 'Không thể mở thông tin đặt chỗ.',
         );
       }
     } finally {
@@ -755,6 +730,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (slot != null)
+            SlotWeatherButton(slotId: slot.id, serviceId: widget.service.id),
           if (slot != null && slot.pricingUnit == 'PER_PACKAGE')
             Row(children: [
               const Expanded(child: LocalizedText('Số gói')),
@@ -1112,9 +1089,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 borderRadius: AppShapes.radiusFull,
               ),
               child: Text(
-                !isBookable
-                    ? 'Hết ca'
-                    : 'Còn $capacity',
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? (isBookable ? '$capacity left' : 'Unavailable')
+                    : (isBookable ? 'Còn $capacity' : 'Hết ca'),
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -1325,7 +1302,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             LocalizedText(
-                              'Thanh toán',
+                              'Kiểm tra đặt chỗ',
                               style: AppTypography.labelLg(
                                 color: hasSelection
                                     ? AppColors.onSecondary

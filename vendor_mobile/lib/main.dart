@@ -68,7 +68,12 @@ class DanaSeaVendorApp extends StatelessWidget {
           '/services': (context) => const ServiceListScreen(),
           '/service-create': (context) => const ServiceCreateEditScreen(),
           '/slots-calendar': (context) => const SlotCalendarScreen(),
-          '/slot-config': (context) => const SlotConfigScreen(),
+          '/slot-config': (context) {
+            final id = ModalRoute.of(context)?.settings.arguments;
+            return id is String && id.trim().isNotEmpty
+                ? SlotConfigScreen(serviceId: id)
+                : const SlotCalendarScreen();
+          },
           '/orders': (context) => const OrderListScreen(),
           '/qr-checkin': (context) => const QrCheckinScreen(),
           '/refund-detail': (context) => const RefundDetailScreen(),

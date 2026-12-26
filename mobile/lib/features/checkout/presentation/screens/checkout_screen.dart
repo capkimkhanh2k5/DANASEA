@@ -1,3 +1,6 @@
+import '../../data/checkout_holds.dart';
+import '../widgets/booking_review.dart';
+import '../../../cart/data/cart_manager.dart';
 import '../widgets/payment_logo.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
@@ -16,8 +19,6 @@ import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
 import 'payment_result_screen.dart';
-import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final List<CartItemData> selectedItems;
@@ -25,6 +26,8 @@ class CheckoutScreen extends StatefulWidget {
   final String? orderId;
   final String? bookingId;
   final BookingHold? hold;
+  final OrderRepository? orderRepository;
+  final BookingRepository? bookingRepository;
 
   const CheckoutScreen({
     super.key,
@@ -33,6 +36,8 @@ class CheckoutScreen extends StatefulWidget {
     this.orderId,
     this.bookingId,
     this.hold,
+    this.orderRepository,
+    this.bookingRepository,
   });
 
   @override
@@ -40,10 +45,12 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final OrderRepository _orderRepository = OrderRepository();
-  final BookingRepository _bookingRepository = BookingRepository();
+  late final _orderRepository = widget.orderRepository ?? OrderRepository();
+  late final _bookingRepository = widget.bookingRepository ?? BookingRepository();
   BookingHold? _cartHold;
-  bool _cartHoldUncertain = false;
+  BookingContact? _contact;
+  bool _leaving = false;
+
   final String _cartOrderKey = OrderRepository.generateIdempotencyKey('cart');
   final PaymentRepository _paymentRepository = PaymentRepository();
 
@@ -83,9 +90,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
     }
     _initHoldCountdown();
-    _loadAvailableProviders();
-    if ((_targetOrderId?.isNotEmpty ?? false) ||
-        (_cartHold == null && widget.selectedItems.isNotEmpty)) {
+    if (!_reviewing) _loadAvailableProviders();
+    if (_targetOrderId?.isNotEmpty ?? false) {
       _loadOrderAndPaymentStatus();
     }
   }
@@ -115,10 +121,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   DateTime? get _deadline =>
       _order?.paymentDeadline ?? _cartHold?.expiresAt;
 
-  bool get _expired => (_deadline?.difference(DateTime.now()).inSeconds ?? 1) <= 0;
+  bool get _expired => _deadline?.isAfter(DateTime.now()) == false;
 
   bool get _canCheckout => !_loadingOrder && !_previewingDiscount && !_expired &&
-      (_order?.status == MasterOrderStatus.pendingPayment ||
+      (_order?.paymentOpen == true ||
           (_targetOrderId == null && _cartHold?.status == 'HOLD' && _cartHold!.id.isNotEmpty && _deadline != null));
 
   bool get _canDiscount => _canCheckout && _order == null && (_targetBookingId?.isNotEmpty ?? false);
@@ -135,14 +141,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_expired) return;
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) setState(update);
-      if (!mounted || _expired) timer.cancel();
+      if (!mounted || _expired) {
+        timer.cancel();
+        if (mounted && !_submitting && _targetOrderId != null) {
+          _loadOrderAndPaymentStatus();
+        }
+      }
     });
   }
 
   String _formatCountdown(Duration d) {
-    if (d.isNegative || d.inSeconds <= 0) return '00:00';
-    final minutes = d.inMinutes;
-    final seconds = d.inSeconds % 60;
+    if (d.isNegative || d == Duration.zero) return '00:00';
+    final total = (d.inMilliseconds / 1000).ceil();
+    final minutes = total ~/ 60;
+    final seconds = total % 60;
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
@@ -155,10 +167,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _loadOrderAndPaymentStatus() async {
     if (_loadingOrder) return;
-    if (_targetOrderId == null && widget.selectedItems.isNotEmpty) {
-      await _prepareHold();
-      return;
-    }
     final targetId = _targetOrderId;
     if (targetId == null || targetId.isEmpty) return;
     setState(() {
@@ -173,6 +181,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ]);
       if (!mounted) return;
       final loadedOrder = results[0] as MasterOrderModel;
+      CartManager.instance.applyOrder(loadedOrder);
       final payments = results[1] as List<OrderPaymentRecord>;
       setState(() {
         _order = loadedOrder;
@@ -199,53 +208,35 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  Future<void> _prepareHold() async {
+  Future<void> _startCheckout() async {
+    if (_loadingOrder || !_reviewing) return;
     setState(() {
       _loadingOrder = true;
       _error = null;
     });
     try {
-      if (_cartHoldUncertain) {
-        throw AuthFailure('Chưa xác định được kết quả giữ chỗ. Vui lòng kiểm tra mục Đặt chỗ của tôi trước khi thử lại.');
+      final customer = AuthSession.instance.profile?['id']?.toString();
+      if (customer == null || customer.isEmpty) {
+        throw AuthFailure('Vui lòng đăng nhập lại.');
       }
-      if (_cartHold == null) {
-        final items = widget.selectedItems.expand((item) {
-          final optionId = item.optionId;
-          if (optionId == null || optionId.isEmpty) {
-            throw AuthFailure('Vui lòng chọn lại gói dịch vụ và khung giờ trong giỏ hàng.');
-          }
-          return BookingRepository.holdRows(
-            slotId: item.slot.id,
-            optionId: optionId,
-            units: item.units,
-            guests: item.quantity,
-            perPackage: item.slot.perPackage,
-            allowSplit: item.allowSplit,
-            flashSaleId: item.flashSaleId,
-          );
-        }).toList();
-        try {
-          _cartHold = await _bookingRepository.holdItems(
-            items,
-            idempotencyKey: 'hold_${_cartOrderKey}',
-          );
-        } on AuthFailure catch (e) {
-          _cartHoldUncertain = e is! SlotSafetyFailure && (e.status == 0 || e.status >= 500);
-          rethrow;
-        } catch (_) {
-          _cartHoldUncertain = true;
-          rethrow;
-        }
-      }
+      final order = await CheckoutHolds(_bookingRepository, customer).start(
+        items: widget.selectedItems,
+        orders: _orderRepository,
+        requestKey: _cartOrderKey,
+        code: _discountController.text.trim(),
+        contact: _contact!,
+      );
+      if (customer != AuthSession.instance.profile?['id']?.toString()) return;
+      await CartManager.instance.removeOrderedItems(widget.selectedItems);
       if (!mounted) return;
-      if (_cartHold!.status != 'HOLD' || _cartHold!.id.isEmpty || _cartHold!.expiresAt == null) {
-        throw AuthFailure('Lượt đặt không còn ở trạng thái giữ chỗ.');
-      }
+      _order = order;
+      _waiverAccepted = order.subOrders.every((s) => !s.waiverRequired || s.waiverAccepted);
       _initHoldCountdown();
+      _loadAvailableProviders();
     } on AuthFailure catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) _error = e.message;
     } catch (_) {
-      if (mounted) setState(() => _error = 'Không thể tạo đơn hàng từ giỏ hàng. Vui lòng kiểm tra mục Đặt chỗ của tôi.');
+      if (mounted) _error = 'Chưa xác định được kết quả tạo đơn. Vui lòng kiểm tra Đơn hàng của tôi.';
     } finally {
       if (mounted) setState(() => _loadingOrder = false);
     }
@@ -451,7 +442,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               onTap: () {
                                 Navigator.pop(ctx);
                                 _discountController.text = promo.code;
-                                _applyDiscount();
+                                if (!_reviewing) _applyDiscount();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -535,7 +526,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               onTap: () {
                                 Navigator.pop(ctx);
                                 _discountController.text = item.code;
-                                _applyDiscount();
+                                if (!_reviewing) _applyDiscount();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -676,11 +667,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final preview = _discountPreview;
         final order = await _orderRepository.createOrder(
           bookingId: _cartHold!.id,
+          contact: _contact,
           idempotencyKey: _cartOrderKey,
           discountCode: preview?.valid == true
               ? (preview!.code.isEmpty ? _discountController.text.trim() : preview.code)
               : null,
         );
+        await CartManager.instance.removeOrderedItems(widget.selectedItems);
         if (!mounted) return;
         _order = order;
         _discountPreview = null;
@@ -699,13 +692,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (mounted) _error = e.message;
         return;
       } catch (_) {
-        if (mounted) _error = 'Không thể tạo đơn hàng. Vui lòng kiểm tra mục Đặt chỗ của tôi.';
+        if (mounted) _error = 'Chưa xác định được kết quả tạo đơn. Vui lòng kiểm tra Đơn hàng của tôi.';
         return;
       } finally {
         if (mounted) setState(() => _submitting = false);
       }
     }
-    if (mounted) await _processPayment();
+    if (!mounted) return;
+    await _processPayment();
   }
 
   Future<void> _processPayment() async {
@@ -777,65 +771,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }
       }
 
+      // A different device may have paid or opened the gateway since this screen loaded.
+      final latest = await _orderRepository.detail(order.id);
+      final attempts = await _paymentRepository.getOrderStatus(order.id);
+      if (!mounted) return;
+      setState(() {
+        _order = latest;
+        _existingPayments = attempts;
+      });
+      _initHoldCountdown();
+      if (latest.id != order.id || latest.customerId != order.customerId ||
+          latest.status != MasterOrderStatus.pendingPayment || _expired ||
+          latest.paymentDeadline == null || latest.totalAmount != order.totalAmount) {
+        _error = 'Trạng thái hoặc tổng tiền đã thay đổi. Vui lòng kiểm tra đơn hàng.';
+        return;
+      }
+      final matching = attempts.where((p) => p.masterOrderId == order.id);
+      final active = matching.where((p) => p.status.toUpperCase() == 'SUCCESS').firstOrNull ??
+          matching.where((p) => ['PENDING', 'PROCESSING'].contains(p.status.toUpperCase())).firstOrNull;
+      if (active != null) {
+        await Navigator.pushReplacement(context, MaterialPageRoute(
+          builder: (_) => PaymentResultScreen(masterOrder: latest,
+            provider: PaymentRepository.providerFromBackend(active.provider),
+            isSuccess: active.status.toUpperCase() == 'SUCCESS', initialPayment: active,
+            openGateway: active.paymentUrl?.isNotEmpty == true && active.status.toUpperCase() == "PENDING"),
+        ));
+        return;
+      }
       final intent = await _paymentRepository.createIntent(
         orderId: order.id,
         provider: _selectedProvider,
         idempotencyKey: idempotencyKey,
       );
+      if (intent.orderId != order.id) throw AuthFailure('Không thể xác nhận mã giao dịch.');
       OrderPaymentRecord? detail;
       try {
         detail = await _paymentRepository.getPaymentDetail(intent.paymentId);
       } catch (_) {}
+      if (detail != null && (detail.masterOrderId != order.id || detail.id != intent.paymentId)) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
 
       if (!mounted) return;
       final confirmedSuccess =
-          detail?.status.toUpperCase() == 'SUCCESS' ||
-          intent.status.toUpperCase() == 'SUCCESS';
+          (detail?.masterOrderId == order.id && detail?.status.toUpperCase() == 'SUCCESS') ||
+          (intent.orderId == order.id && intent.status.toUpperCase() == 'SUCCESS');
+      if (confirmedSuccess && order.customerId == AuthSession.instance.profile?['id']) {
+        CartManager.instance.finishOrder(order.id, paid: true);
+      }
 
-      // Nếu là thanh toán qua link (PayPal, VNPay, v.v.), chuyển hướng trực tiếp sang Chrome và không cần hiện trang kết quả
       final redirectUrl = (detail?.paymentUrl != null && detail!.paymentUrl!.trim().isNotEmpty)
           ? detail.paymentUrl!.trim()
           : (intent.hasRedirectUrl ? intent.paymentReference.trim() : null);
-
-      if (redirectUrl != null &&
-          (redirectUrl.startsWith('http://') || redirectUrl.startsWith('https://')) &&
-          !confirmedSuccess) {
-        try {
-          final uri = Uri.parse(redirectUrl);
-          final launched = await launchUrl(
-            uri,
-            mode: LaunchMode.externalApplication,
-          );
-          if (!launched) {
-            Clipboard.setData(ClipboardData(text: redirectUrl));
-            if (mounted) {
-              FeedbackDialog.warning.show(context, 'Không thể tự mở trình duyệt. Đã sao chép liên kết thanh toán!');
-            }
-          }
-        } catch (_) {
-          Clipboard.setData(ClipboardData(text: redirectUrl));
-          if (mounted) {
-            FeedbackDialog.success.show(context, 'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!');
-          }
-        }
-
-        if (!mounted) return;
-        // Sau khi điều hướng sang bên thứ 3 thì mở trang chờ thanh toán
-        await Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => PaymentResultScreen(
-              masterOrder: order,
-              provider: _selectedProvider,
-              isSuccess: false,
-              paymentIntent: intent,
-              initialPayment: detail,
-              paymentId: intent.paymentId,
-            ),
-          ),
-        );
-        return;
-      }
 
       await Navigator.pushReplacement(
         context,
@@ -844,6 +831,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             masterOrder: order,
             provider: _selectedProvider,
             isSuccess: confirmedSuccess,
+            openGateway: !confirmedSuccess && redirectUrl != null &&
+                (redirectUrl.startsWith('https://') || redirectUrl.startsWith('http://')),
             paymentIntent: intent,
             initialPayment: detail,
             paymentId: intent.paymentId,
@@ -891,30 +880,85 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  bool get _reviewing => _targetOrderId == null && _cartHold == null && widget.selectedItems.isNotEmpty;
+  bool get _hasActiveHold => _deadline != null && !_expired &&
+      (_order?.paymentOpen == true ||
+       (_order == null && _cartHold?.status == 'HOLD'));
+
+  Future<void> _leave() async {
+    if (_submitting || _leaving || _loadingOrder) return;
+    if (!_hasActiveHold) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() => _leaving = true);
+    try {
+      final until = MaterialLocalizations.of(context).formatTimeOfDay(
+        TimeOfDay.fromDateTime(_deadline!.toLocal()), alwaysUse24HourFormat: true,
+      );
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const LocalizedText('Bạn muốn rời trang thanh toán?'),
+          content: Text(Localizations.localeOf(context).languageCode == 'en'
+            ? 'Your spot is held until $until. Resume payment in My orders.'
+            : 'Chỗ của bạn vẫn được giữ đến $until. Bạn có thể tiếp tục thanh toán trong Đơn hàng của tôi.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const LocalizedText('Rời trang'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const LocalizedText('Tiếp tục thanh toán'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && leave == true) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _leaving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = AuthSession.instance.profile;
-    final fullName = (profile?['fullName']?.toString() ?? '').trim();
-    final email = (profile?['email']?.toString() ?? '').trim();
-    final phone = (profile?['phone']?.toString() ?? '').trim();
+    final fullName = _order?.contactName ?? _contact?.name ?? (profile?['fullName']?.toString() ?? '').trim();
+    final email = _order?.contactEmail ?? _contact?.email ?? (profile?['email']?.toString() ?? '').trim();
+    final phone = _order?.contactPhone ?? _contact?.phone ?? (profile?['phone']?.toString() ?? '').trim();
     final order = _order;
     final itemCount = order != null
         ? order.subOrders.length
         : widget.selectedItems.length;
 
-    return Scaffold(
+    if (_reviewing) {
+      return BookingReview(
+        items: widget.selectedItems,
+        discountController: _discountController,
+        openWallet: _openVoucherWalletSheet,
+        contact: (name: fullName, phone: phone, email: email),
+        price: _formatPrice, error: _error, busy: _loadingOrder,
+        onContinue: (contact) {
+          if (_loadingOrder) return;
+          _contact = contact;
+          _startCheckout();
+        },
+      );
+    }
+    return PopScope(
+      canPop: !_hasActiveHold && !_submitting && !_leaving && !_loadingOrder,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _leave();
+      },
+      child: AbsorbPointer(absorbing: _leaving, child: Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
-          onPressed: _submitting
-              ? null
-              : () {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  Navigator.pop(context);
-                },
+          onPressed: _submitting || _loadingOrder ? null : _leave,
         ),
         title: LocalizedText(
           'Thanh toán',
@@ -986,7 +1030,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               Row(
                                 children: [
                                   LocalizedText(
-                                    'Thời gian giữ chỗ còn lại: ',
+                                    'Thời gian thanh toán còn lại: ',
                                     style: AppTypography.labelMd(
                                       color: AppColors.onSurface,
                                       fontWeight: FontWeight.w700,
@@ -1007,7 +1051,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                               const SizedBox(height: 3),
                               LocalizedText(
-                                _expired ? 'Đã hết thời gian giữ chỗ. Vui lòng đặt lại.' : '(Chỗ của bạn đang được ưu tiên bảo lưu. Vui lòng thanh toán trước khi hết giờ).',
+                                _expired ? 'Đã hết giờ. Hãy kiểm tra trạng thái đơn trước khi đặt lại.' : 'Vui lòng hoàn tất thanh toán trước khi hết giờ.',
                                 style: AppTypography.bodySm(
                                   color: AppColors.onSurfaceVariant,
                                 ).copyWith(
@@ -1162,6 +1206,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           ],
                         ),
                         const SizedBox(height: 10),
+                        if (order != null && (widget.selectedItems.isNotEmpty || order.guestCount != null))
+                          Text('${tr(context,"Số khách")}  ${order.guestCount ?? widget.selectedItems.fold<int>(0,(n,i)=>n+i.quantity)}'),
                         if (order != null)
                           ...order.subOrders.map((sub) {
                             return Container(
@@ -1221,7 +1267,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         LocalizedText(
-                                          '${sub.vendorName} • ${sub.quantity} khách',
+                                          '${sub.vendorName} • ${tr(context,"Số lượng")} ${sub.quantity}',
                                           style: AppTypography.bodySm(
                                             color: AppColors.onSurfaceVariant,
                                           ).copyWith(fontSize: 11),
@@ -1341,7 +1387,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 4. DISCOUNT CODE SECTION
+                  if (order == null) ...[
                   Container(
                     padding: const EdgeInsets.all(AppShapes.spaceSm),
                     decoration: BoxDecoration(
@@ -1425,6 +1471,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                   const SizedBox(height: 16),
 
+                  ],
                   // 5. PAYMENT METHOD SELECTION (VNPAY, PAYPAL, MOMO, SEPAY)
                   Container(
                     padding: const EdgeInsets.all(AppShapes.spaceSm),
@@ -1652,7 +1699,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ],
               ),
             ),
-    );
+    )));
   }
 
   Future<void> _openSubOrderWaiverSheet(SubOrderModel sub) async {

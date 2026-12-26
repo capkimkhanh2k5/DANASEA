@@ -70,11 +70,6 @@ class VendorAuthRepository implements IVendorAuthRepository {
   }
 
   @override
-  Future<void> sendVerificationEmail(String email) async {
-    await _session.sendOtp();
-  }
-
-  @override
   Future<void> requestPasswordReset(String email) async {
     await _session.requestPasswordReset(email);
   }
@@ -102,8 +97,21 @@ class VendorAuthRepository implements IVendorAuthRepository {
 // =========================================================================
 // 2. PROFILE REPOSITORY
 // =========================================================================
-class VendorProfileRepository implements IVendorProfileRepository {
-  final VendorStore _db = VendorStore.instance;
+// A repository belongs to the signed-in shop that created it. Check again
+// on each store access, including writes after awaits and error fallbacks.
+mixin _StoreScope {
+  final int _revision = VendorStore.instance.revision;
+
+  VendorStore get _db {
+    final store = VendorStore.instance;
+    if (_revision != store.revision) {
+      throw AuthFailure('Phiên cửa hàng đã thay đổi.');
+    }
+    return store;
+  }
+}
+
+class VendorProfileRepository with _StoreScope implements IVendorProfileRepository {
   final AuthSession _session;
 
   VendorProfileRepository({AuthSession? session})
@@ -248,8 +256,7 @@ String _documentUrl(Map<String, dynamic> data) {
   return url;
 }
 
-class VendorDocumentRepository implements IVendorDocumentRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorDocumentRepository with _StoreScope implements IVendorDocumentRepository {
   final AuthSession _session = AuthSession.instance;
 
   @override
@@ -330,8 +337,7 @@ class VendorDocumentRepository implements IVendorDocumentRepository {
 // =========================================================================
 // 4. SERVICE REPOSITORY
 // =========================================================================
-class VendorServiceRepository implements IVendorServiceRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorServiceRepository with _StoreScope implements IVendorServiceRepository {
   final AuthSession _session;
 
   VendorServiceRepository({AuthSession? session})
@@ -720,24 +726,20 @@ class VendorServiceRepository implements IVendorServiceRepository {
   Future<List<Map<String, String>>> getServiceImagesWithIds(
     String serviceId,
   ) async {
-    try {
-      final json = await _session.request('/api/vendor/services/$serviceId');
-      final images = <Map<String, String>>[];
-      if (json['images'] is List) {
-        for (final img in json['images']) {
-          if (img is Map) {
-            final id = (img['id'] ?? '').toString();
-            final url = (img['url'] ?? img['imageUrl'] ?? '').toString();
-            if (url.isNotEmpty) {
-              images.add({'id': id, 'url': url});
-            }
+    final json = await _session.request('/api/vendor/services/$serviceId');
+    final images = <Map<String, String>>[];
+    if (json['images'] is List) {
+      for (final img in json['images']) {
+        if (img is Map) {
+          final id = (img['id'] ?? '').toString();
+          final url = (img['url'] ?? img['imageUrl'] ?? '').toString();
+          if (url.isNotEmpty) {
+            images.add({'id': id, 'url': url});
           }
         }
       }
-      return images;
-    } catch (_) {
-      return [];
     }
+    return images;
   }
 
   @override
@@ -820,8 +822,7 @@ class VendorServiceRepository implements IVendorServiceRepository {
 // =========================================================================
 // 5. SLOT REPOSITORY
 // =========================================================================
-class VendorSlotRepository implements IVendorSlotRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorSlotRepository with _StoreScope implements IVendorSlotRepository {
   final AuthSession _session;
 
   VendorSlotRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
@@ -1169,8 +1170,7 @@ class VendorSlotRepository implements IVendorSlotRepository {
 // =========================================================================
 // 6. ORDER REPOSITORY
 // =========================================================================
-class VendorOrderRepository implements IVendorOrderRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorOrderRepository with _StoreScope implements IVendorOrderRepository {
   final AuthSession _session;
 
   VendorOrderRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
@@ -1434,8 +1434,7 @@ class VendorOrderRepository implements IVendorOrderRepository {
 // =========================================================================
 // 7. REVIEW REPOSITORY
 // =========================================================================
-class VendorReviewRepository implements IVendorReviewRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorReviewRepository with _StoreScope implements IVendorReviewRepository {
   final AuthSession _session = AuthSession.instance;
 
   static ReviewModel parseReview(Map<String, dynamic> json) {
@@ -1536,8 +1535,7 @@ class VendorReviewRepository implements IVendorReviewRepository {
 // =========================================================================
 // 8. VOUCHER REPOSITORY
 // =========================================================================
-class VendorVoucherRepository implements IVendorVoucherRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorVoucherRepository with _StoreScope implements IVendorVoucherRepository {
   final AuthSession _session;
 
   VendorVoucherRepository({AuthSession? session})
@@ -1680,8 +1678,7 @@ class VendorVoucherRepository implements IVendorVoucherRepository {
 // =========================================================================
 // 9. SETTLEMENT REPOSITORY
 // =========================================================================
-class VendorSettlementRepository implements IVendorSettlementRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorSettlementRepository with _StoreScope implements IVendorSettlementRepository {
   final AuthSession _session = AuthSession.instance;
 
   static SettlementModel parseSettlement(Map<String, dynamic> json) {
@@ -1926,8 +1923,7 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
 // =========================================================================
 // 10. DISPUTE REPOSITORY
 // =========================================================================
-class VendorDisputeRepository implements IVendorDisputeRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorDisputeRepository with _StoreScope implements IVendorDisputeRepository {
   final AuthSession _session = AuthSession.instance;
 
   static DisputeModel parseDispute(Map<String, dynamic> json) {
@@ -2011,17 +2007,6 @@ class VendorDisputeRepository implements IVendorDisputeRepository {
   }
 
   @override
-  Future<DisputeModel?> getDisputeById(String id) async {
-    try {
-      final json = await _session.request('/api/vendor/disputes/$id');
-      return parseDispute(json);
-    } on AuthFailure catch (error) {
-      if (error.status == 404) return null;
-      rethrow;
-    }
-  }
-
-  @override
   Future<DisputeModel> submitDisputeEvidence(
     String disputeId,
     String attachmentUrl, {
@@ -2100,8 +2085,7 @@ class VendorRefundRepository implements IVendorRefundRepository {
 // =========================================================================
 // 12. CHAT REPOSITORY
 // =========================================================================
-class VendorChatRepository implements IVendorChatRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorChatRepository with _StoreScope implements IVendorChatRepository {
   final AuthSession _session;
 
   VendorChatRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
@@ -2135,7 +2119,9 @@ class VendorChatRepository implements IVendorChatRepository {
           ((last is Map ? last['createdAt'] : null) ?? item['updatedAt'] ?? item['createdAt'] ?? '').toString(),
         );
         if (time == null || (item['id'] ?? '').toString().isEmpty) continue;
-        final orders = _db.subOrders.where((o) => o.masterOrderId == item['masterOrderId']);
+        final masterId = item['masterOrderId']?.toString();
+        final orders = _db.subOrders.where((o) => masterId != null && masterId.isNotEmpty &&
+            o.masterOrderId == masterId && (item['vendorId'] == null || item['vendorId'] == o.vendorId));
         final linked = orders.length == 1 ? orders.single : null;
         list.add(
           ConversationModel(
@@ -2153,10 +2139,10 @@ class VendorChatRepository implements IVendorChatRepository {
             vendorId: item['vendorId']?.toString() ?? _db.currentVendor.id,
             masterOrderId: item['masterOrderId']?.toString(),
             subOrderId: item['subOrderId']?.toString() ?? linked?.id,
-            serverSubOrderCode: item['subOrderCode']?.toString(),
+            serverSubOrderCode: item['subOrderCode']?.toString() ?? linked?.serverSubOrderCode,
             serverMasterOrderCode:
                 (item['masterOrderCode'] ?? item['orderCode'])?.toString(),
-            serviceNameValue: item['serviceName']?.toString(),
+            serviceNameValue: item['serviceName']?.toString() ?? linked?.serviceName,
             lastMessage: (last is Map ? last['content'] : last)?.toString() ?? '',
             lastMessageTime: time.toLocal(),
             unreadCount: (item['unreadCount'] as num?)?.toInt() ?? 0,
@@ -2226,8 +2212,7 @@ class VendorChatRepository implements IVendorChatRepository {
 // =========================================================================
 // 13. NOTIFICATION REPOSITORY
 // =========================================================================
-class VendorNotificationRepository implements IVendorNotificationRepository {
-  final VendorStore _db = VendorStore.instance;
+class VendorNotificationRepository with _StoreScope implements IVendorNotificationRepository {
   final AuthSession _session;
 
   VendorNotificationRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
@@ -2334,41 +2319,37 @@ class VendorNotificationRepository implements IVendorNotificationRepository {
     String? startTime,
     String? endTime,
   }) async {
-    try {
-      final params = <String>[];
-      if (slotId != null &&
-          slotId.isNotEmpty &&
-          RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(slotId)) {
-        params.add('slotId=$slotId');
-      } else {
-        final date = bookingDate ?? DateTime.now();
-        final dateStr = date.toIso8601String().split('T').first;
-        params.add('bookingDate=$dateStr');
-        if (categoryId != null &&
-            RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(categoryId)) {
-          params.add('categoryId=$categoryId');
-        } else if (categorySlug != null && categorySlug.isNotEmpty) {
-          params.add('categorySlug=$categorySlug');
-        }
-        if (latitude != null) params.add('latitude=$latitude');
-        if (longitude != null) params.add('longitude=$longitude');
-        if (startTime != null && startTime.isNotEmpty) {
-          final st = startTime.length == 5 ? '$startTime:00' : startTime;
-          params.add('startTime=$st');
-        }
-        if (endTime != null && endTime.isNotEmpty) {
-          final et = endTime.length == 5 ? '$endTime:00' : endTime;
-          params.add('endTime=$et');
-        }
+    final params = <String>[];
+    if (slotId != null &&
+        slotId.isNotEmpty &&
+        RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(slotId)) {
+      params.add('slotId=$slotId');
+    } else {
+      final date = bookingDate ?? DateTime.now();
+      final dateStr = date.toIso8601String().split('T').first;
+      params.add('bookingDate=$dateStr');
+      if (categoryId != null &&
+          RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(categoryId)) {
+        params.add('categoryId=$categoryId');
+      } else if (categorySlug != null && categorySlug.isNotEmpty) {
+        params.add('categorySlug=$categorySlug');
       }
-      final query = params.isNotEmpty ? '?${params.join("&")}' : '';
-      final json = await _session.request(
-        '/api/weather/advance-safety-check$query',
-      );
-      return AdvanceSafetyCheckModel.fromJson(json);
-    } catch (_) {
-      return const AdvanceSafetyCheckModel();
+      if (latitude != null) params.add('latitude=$latitude');
+      if (longitude != null) params.add('longitude=$longitude');
+      if (startTime != null && startTime.isNotEmpty) {
+        final st = startTime.length == 5 ? '$startTime:00' : startTime;
+        params.add('startTime=$st');
+      }
+      if (endTime != null && endTime.isNotEmpty) {
+        final et = endTime.length == 5 ? '$endTime:00' : endTime;
+        params.add('endTime=$et');
+      }
     }
+    final query = params.isNotEmpty ? '?${params.join("&")}' : '';
+    final json = await _session.request(
+      '/api/weather/advance-safety-check$query',
+    );
+    return AdvanceSafetyCheckModel.fromJson(json);
   }
 }
 
@@ -2383,17 +2364,13 @@ class VendorDashboardRepository implements IVendorDashboardRepository {
     DateTime? from,
     DateTime? to,
   }) async {
-    try {
-      final params = <String>[];
-      if (from != null)
-        params.add('from=${from.toIso8601String().split("T").first}');
-      if (to != null) params.add('to=${to.toIso8601String().split("T").first}');
-      final query = params.isNotEmpty ? '?${params.join("&")}' : '';
-      final json = await _session.request('/api/vendor/dashboard$query');
-      return VendorDashboardModel.fromJson(json);
-    } catch (_) {
-      return const VendorDashboardModel();
-    }
+    final params = <String>[];
+    if (from != null)
+      params.add('from=${from.toIso8601String().split("T").first}');
+    if (to != null) params.add('to=${to.toIso8601String().split("T").first}');
+    final query = params.isNotEmpty ? '?${params.join("&")}' : '';
+    final json = await _session.request('/api/vendor/dashboard$query');
+    return VendorDashboardModel.fromJson(json);
   }
 }
 
@@ -2411,30 +2388,9 @@ class VendorReportRepository implements IVendorReportRepository {
   }) async {
     final fromStr = from.toIso8601String().split('T').first;
     final toStr = to.toIso8601String().split('T').first;
-    try {
-      return await _session.request(
-        '/api/vendor/reports/revenue?from=$fromStr&to=$toStr&groupBy=$groupBy',
-      );
-    } catch (_) {
-      return <String, dynamic>{};
-    }
-  }
-
-  @override
-  Future<Map<String, dynamic>> getBookingReport({
-    required DateTime from,
-    required DateTime to,
-    String groupBy = 'day',
-  }) async {
-    final fromStr = from.toIso8601String().split('T').first;
-    final toStr = to.toIso8601String().split('T').first;
-    try {
-      return await _session.request(
-        '/api/vendor/reports/bookings?from=$fromStr&to=$toStr&groupBy=$groupBy',
-      );
-    } catch (_) {
-      return <String, dynamic>{};
-    }
+    return await _session.request(
+      '/api/vendor/reports/revenue?from=$fromStr&to=$toStr&groupBy=$groupBy',
+    );
   }
 
   @override
@@ -2516,17 +2472,6 @@ class VendorEquipmentRepository implements IVendorEquipmentRepository {
         'urgent': urgent,
         'reason': reason,
       },
-    );
-    return EquipmentMaintenanceResultModel.fromJson(res);
-  }
-
-  @override
-  Future<EquipmentMaintenanceResultModel> getMaintenance({
-    required String equipmentId,
-    required String maintenanceId,
-  }) async {
-    final res = await _session.request(
-      '/api/vendor/equipment/$equipmentId/maintenance/$maintenanceId',
     );
     return EquipmentMaintenanceResultModel.fromJson(res);
   }

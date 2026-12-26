@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "baselineCommit": "ae0b33eb9ac7bff53dd2a3fea1d4c6da6c81c87d",
-  "reviewedOn": "2026-12-13",
-  "corpusVersion": "2026.12.15-full-indexed.3",
+  "reviewedOn": "2026-12-26",
+  "corpusVersion": "2026.12.26-full-indexed.4",
   "documents": [
     {
       "id": "customer-booking-check-in",
@@ -387,6 +387,78 @@
         "reviews-guidelines"
       ],
       "approvedOn": "2026-12-15"
+    },
+    {
+      "id": "customer-liability-waiver",
+      "path": "knowledge/customer/liability-waiver.vi.md",
+      "audience": "customer",
+      "locale": "vi",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Safety + Legal",
+      "reviewItems": [
+        "POL-06",
+        "POL-07"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/AcceptSubOrderWaiverUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-03",
+        "VN-05",
+        "VN-06",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-26T00:00:00Z",
+      "canonicalUrl": "/policy/waiver",
+      "sectionIds": [
+        "platform-scope-and-operators",
+        "inherent-marine-risks",
+        "health-and-companion-commitments",
+        "onsite-safety-compliance",
+        "weather-and-force-majeure",
+        "liability-scope-and-legal-limits",
+        "electronic-acceptance-records"
+      ],
+      "approvedOn": "2026-12-26"
+    },
+    {
+      "id": "customer-liability-waiver",
+      "path": "knowledge/customer/liability-waiver.en.md",
+      "audience": "customer",
+      "locale": "en",
+      "version": "1.0",
+      "status": "approved",
+      "indexable": true,
+      "reviewOwner": "Product + Safety + Legal",
+      "reviewItems": [
+        "POL-06",
+        "POL-07"
+      ],
+      "repoSources": [
+        "frontend/src/pages/customer/LegalPolicyPage.tsx",
+        "backend/src/main/java/com/danasea/backend/modules/order/application/usecases/AcceptSubOrderWaiverUseCase.java"
+      ],
+      "referenceIds": [
+        "VN-03",
+        "VN-05",
+        "VN-06",
+        "REF-03"
+      ],
+      "effectiveFrom": "2026-12-26T00:00:00Z",
+      "canonicalUrl": "/policy/waiver",
+      "sectionIds": [
+        "platform-scope-and-operators",
+        "inherent-marine-risks",
+        "health-and-companion-commitments",
+        "onsite-safety-compliance",
+        "weather-and-force-majeure",
+        "liability-scope-and-legal-limits",
+        "electronic-acceptance-records"
+      ],
+      "approvedOn": "2026-12-26"
     },
     {
       "id": "vendor-onboarding-listings",

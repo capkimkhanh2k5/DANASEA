@@ -122,20 +122,6 @@ class PaymentRepository {
       (p) => providerToBackend(p)==name.toUpperCase())).map(providerFromBackend).toSet().toList();
   }
 
-  static PaymentStatus statusFromBackend(String? raw) {
-    switch (raw?.toUpperCase()) {
-      case 'SUCCESS':
-        return PaymentStatus.success;
-      case 'FAILED':
-        return PaymentStatus.failed;
-      case 'REFUNDED':
-        return PaymentStatus.refunded;
-      case 'PENDING':
-      default:
-        return PaymentStatus.pending;
-    }
-  }
-
   Future<PaymentIntentModel> createIntent({
     required String orderId,
     required PaymentProvider provider,

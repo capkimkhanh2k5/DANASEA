@@ -1,6 +1,7 @@
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
+import 'package:mobile/features/chat/presentation/screens/assistant_insights.dart';
 import 'package:flutter/material.dart';
 import 'slot_selection.dart';
 import '../../../auth/presentation/account_access.dart';
@@ -14,8 +15,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
-import '../../../../core/data/booking_repository.dart';
-import '../../../../core/data/order_repository.dart';
 import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../cart/data/cart_manager.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
@@ -78,9 +77,6 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   bool _loadingAiSummary = false;
   String? _aiSummaryError;
 
-  final BookingRepository _bookingRepository = BookingRepository();
-  String? _bookNowHoldKey;
-  String? _bookNowHoldSignature;
 
   late final ScrollController _scrollController;
   bool _isScrolled = false;
@@ -690,33 +686,13 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         overrideBasePrice: _resolveSlotPrice(slot),
       );
       final flashSaleId = promo.bestFlashSale?.flashSaleId;
-      final signature = '${slot.id}|$optId|$_units|$_guestCount|${flashSaleId ?? ''}';
-      if (_bookNowHoldSignature != signature || _bookNowHoldKey == null) {
-        _bookNowHoldSignature = signature;
-        _bookNowHoldKey = OrderRepository.generateIdempotencyKey('hold');
-      }
-      final holdKey = _bookNowHoldKey!;
-      final hold = await _bookingRepository.holdItems(
-        BookingRepository.holdRows(
-          slotId: slot.id,
-          optionId: optId,
-          units: _units,
-          guests: _guestCount,
-          perPackage: slot.perPackage,
-          flashSaleId: flashSaleId,
-        ),
-        idempotencyKey: holdKey,
-      );
-      _bookNowHoldKey = null;
-      _bookNowHoldSignature = null;
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => CheckoutScreen(
-            hold: hold,
             selectedItems: [
               CartItemData(
-                id: hold.id,
+                id: 'direct:${slot.id}:$optId',
                 service: widget.service,
                 slot: slot,
                 quantity: _guestCount,
@@ -735,7 +711,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       FeedbackDialog.error.show(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      FeedbackDialog.warning.show(context, 'Chưa xác định được kết quả đặt chỗ. Vui lòng kiểm tra mục Đặt chỗ của tôi trước khi thử lại.');
+      FeedbackDialog.warning.show(context, 'Không thể mở thông tin đặt chỗ.');
     } finally {
       if (mounted) setState(() => _isBookingSubmitting = false);
     }
@@ -895,13 +871,15 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 value: guestsText,
               ),
             ),
-            _buildMetricDivider(),
-            Expanded(
-              child: _buildMetricCell(
-                icon: Icons.health_and_safety_rounded,
-                value: service.weatherSensitive ? 'An toàn biển' : 'Tiêu chuẩn',
+            if (service.weatherSensitive != null) ...[
+              _buildMetricDivider(),
+              Expanded(
+                child: _buildMetricCell(
+                  icon: Icons.health_and_safety_rounded,
+                  value: tr(context, service.weatherSensitive! ? 'An toàn biển' : 'Tiêu chuẩn'),
+                ),
               ),
-            ),
+            ],
             if (cancellationText.isNotEmpty) ...[
               _buildMetricDivider(),
               Expanded(
@@ -1085,6 +1063,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
           const SizedBox(height: 2),
 
+          if (slot != null)
+            SlotWeatherButton(slotId: slot.id, serviceId: widget.service.id),
           if (optionName != null && optionName.isNotEmpty)
             Container(
               width: double.infinity,
@@ -1137,7 +1117,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 })),
             ]),
           if (sale != null)
-            Text('Flash Sale • Còn ${sale.remainingQuota} suất'
+            LocalizedText('Flash Sale • Còn ${sale.remainingQuota} suất'
                 '${sale.maxPerUser == null ? "" : " • Tối đa ${sale.maxPerUser} suất/tài khoản"}',
                 style: AppTypography.bodySm(color: AppColors.primary)),
           // 3. GUEST COUNTER ROW
@@ -2039,8 +2019,16 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                           const SizedBox(width: 8),
                           _buildTopNavButton(
                             icon: Icons.share_rounded,
-                            onTap: () {
-                              FeedbackDialog.success.show(context, 'Đã sao chép liên kết chia sẻ!');
+                            onTap: () async {
+                              const web = String.fromEnvironment('WEB_BASE_URL');
+                              final base = web.isEmpty ? AuthSession.instance.baseUrl : web;
+                              final url = Uri.parse(base).resolve('/experience/${Uri.encodeComponent(widget.service.id)}');
+                              try {
+                                await Clipboard.setData(ClipboardData(text: url.toString()));
+                                if (context.mounted) FeedbackDialog.success.show(context, 'Đã sao chép liên kết chia sẻ!');
+                              } catch (_) {
+                                if (context.mounted) FeedbackDialog.error.show(context, 'Không thể sao chép liên kết.');
+                              }
                             },
                           ),
                           const SizedBox(width: 8),

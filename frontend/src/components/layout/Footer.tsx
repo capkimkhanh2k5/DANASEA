@@ -78,6 +78,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/policy/waiver" className="hover:text-sky-200 transition-colors inline-flex items-center min-h-[32px] py-1">
+                  {isEn ? 'Safety & Liability waiver' : 'Cam kết an toàn & Miễn trừ trách nhiệm'}
+                </Link>
+              </li>
+              <li>
                 <Link to="/policy/conservation" className="hover:text-sky-200 transition-colors inline-flex items-center min-h-[32px] py-1">
                   {isEn ? 'Son Tra coral protection pledge' : 'Cam kết bảo tồn san hô Sơn Trà'}
                 </Link>

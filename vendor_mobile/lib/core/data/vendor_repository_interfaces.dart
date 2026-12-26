@@ -12,7 +12,6 @@ abstract class IVendorAuthRepository {
     String? phone,
     required String password,
   });
-  Future<void> sendVerificationEmail(String email);
   Future<void> requestPasswordReset(String email);
   Future<void> changePassword({
     required String currentPassword,
@@ -166,7 +165,6 @@ abstract class IVendorSettlementRepository {
 
 abstract class IVendorDisputeRepository {
   Future<List<DisputeModel>> getDisputes({DisputeStatus? status});
-  Future<DisputeModel?> getDisputeById(String id);
   Future<DisputeModel> submitDisputeEvidence(String disputeId, String attachmentUrl, {String? message});
 }
 
@@ -204,7 +202,6 @@ abstract class IVendorDashboardRepository {
 
 abstract class IVendorReportRepository {
   Future<Map<String, dynamic>> getRevenueReport({required DateTime from, required DateTime to, String groupBy = 'day'});
-  Future<Map<String, dynamic>> getBookingReport({required DateTime from, required DateTime to, String groupBy = 'day'});
   Future<String> exportReportCsv({
     String type = 'revenue',
     required DateTime from,
@@ -232,10 +229,6 @@ abstract class IVendorEquipmentRepository {
     required DateTime end,
     bool urgent = false,
     required String reason,
-  });
-  Future<EquipmentMaintenanceResultModel> getMaintenance({
-    required String equipmentId,
-    required String maintenanceId,
   });
 }
 

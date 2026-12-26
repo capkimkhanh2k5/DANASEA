@@ -227,7 +227,10 @@ class CatalogRepository {
           .toList(),
       flashSales: flashSales,
       vendorPromotions: vendorPromotions,
-      weatherSensitive: false,
+      weatherSensitive: switch (json['weatherSensitive']) {
+        bool value => value,
+        _ => null,
+      },
       avgRating: number('averageRating').toDouble(),
       ratingCount: number('reviewCount').toInt(),
       viewCount: number('viewCount').toInt(),
