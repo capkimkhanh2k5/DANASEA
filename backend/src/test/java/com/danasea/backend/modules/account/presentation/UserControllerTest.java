@@ -7,7 +7,10 @@ import com.danasea.backend.modules.account.application.usecases.UpdateProfileUse
 import com.danasea.backend.modules.account.application.usecases.UploadAvatarUseCase;
 import com.danasea.backend.modules.account.domain.models.Role;
 import com.danasea.backend.modules.account.domain.models.User;
+import com.danasea.backend.modules.service.domain.exceptions.InvalidFileTypeException;
 import com.danasea.backend.security.authentication.domain.exceptions.InvalidCredentialsException;
+import org.springframework.context.i18n.LocaleContextHolder;
+import java.util.Locale;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -212,5 +215,33 @@ class UserControllerTest {
                 .principal(mockPrincipal))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.avatarUrl").value("https://res.cloudinary.com/demo/image/upload/avatars/avatar.png"));
+    }
+
+    @Test
+    void uploadMyAvatar_WithInvalidFileType_ReturnsLocalized400() throws Exception {
+        Principal mockPrincipal = mock(Principal.class);
+        when(mockPrincipal.getName()).thenReturn("test@example.com");
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "avatar.txt",
+                MediaType.TEXT_PLAIN_VALUE,
+                "not-an-image".getBytes()
+        );
+
+        when(uploadAvatarUseCase.execute("test@example.com", file))
+                .thenThrow(new InvalidFileTypeException("raw internal file validation leak"));
+
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
+        try {
+            mockMvc.perform(multipart("/api/users/me/avatar")
+                    .file(file)
+                    .principal(mockPrincipal))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_FILE_TYPE"))
+                    .andExpect(jsonPath("$.message").value("Invalid file type."));
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 }

@@ -9,6 +9,7 @@ import com.danasea.backend.modules.account.presentation.dtos.ChangePasswordReque
 import com.danasea.backend.modules.account.presentation.dtos.UpdateProfileRequest;
 import com.danasea.backend.modules.account.presentation.dtos.UserProfileResponse;
 import com.danasea.backend.modules.service.domain.exceptions.InvalidFileTypeException;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.presentation.ErrorResponse;
 
 import jakarta.validation.Valid;
@@ -35,6 +36,14 @@ public class UserController {
     private final UpdateProfileUseCase updateProfileUseCase;
     private final ChangePasswordUseCase changePasswordUseCase;
     private final UploadAvatarUseCase uploadAvatarUseCase;
+    private LocalizedMessageService messages = LocalizedMessageService.standalone();
+
+    @Autowired(required = false)
+    void setLocalizedMessageService(LocalizedMessageService messages) {
+        if (messages != null) {
+            this.messages = messages;
+        }
+    }
 
     public UserController(
             GetMyProfileUseCase getMyProfileUseCase,
@@ -98,7 +107,7 @@ public class UserController {
     @ExceptionHandler(InvalidFileTypeException.class)
     public ResponseEntity<ErrorResponse> handleInvalidFileType(InvalidFileTypeException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse("INVALID_FILE_TYPE", ex.getMessage()));
+                .body(new ErrorResponse("INVALID_FILE_TYPE", messages.get("error.invalid_file_type")));
     }
 
     @PostMapping("/me/change-password")
