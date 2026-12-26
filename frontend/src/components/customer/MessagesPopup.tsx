@@ -50,6 +50,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Load conversations when opened and authenticated
   const loadConversations = useCallback(async () => {
@@ -199,14 +200,16 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
       toast.error(isEn ? 'Could not send message. Please try again.' : 'Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setSending(false);
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = inputMessage.trim();
     const content = pinnedContext
-      ? `[Đính kèm ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.title || pinnedContext.label} (ID: ${pinnedContext.id})]\n${inputMessage.trim()}`
-      : inputMessage;
+      ? `[Đính kèm ${pinnedContext.type === 'ORDER' ? 'Đơn hàng' : 'Dịch vụ'}: ${pinnedContext.title || pinnedContext.label} (ID: ${pinnedContext.id})]${trimmed ? `\n${trimmed}` : ''}`
+      : trimmed;
     setPinnedContext(null);
     executeSend(content);
   };
@@ -630,16 +633,16 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
             {/* Pill-shaped Input Field */}
             <input
+              ref={inputRef}
               type="text"
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               placeholder={isEn ? "Type a message..." : "Nhắn tin..."}
-              disabled={sending}
               className="flex-1 bg-[#f0f2f5] rounded-full px-3.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:bg-white focus:ring-1.5 focus:ring-[#0084ff] border border-transparent transition-all"
             />
 
             {/* Messenger Right Action: Send OR Thumbs Up (Like) */}
-            {inputMessage.trim() ? (
+            {inputMessage.trim() || pinnedContext ? (
               <button
                 type="submit"
                 disabled={sending}

@@ -73,6 +73,20 @@ export function saveHoldId(key: string, holdId: string | null) {
   write(key, holdId);
 }
 
+export function doesHoldMatchCartItems(
+  holdItems: ReadonlyArray<{ slotId: string; quantity: number }>,
+  cartItems: ReadonlyArray<{ slotId: string; quantity: number }>
+): boolean {
+  if (holdItems.length === 0 || holdItems.length !== cartItems.length) {
+    return false;
+  }
+  const normalize = (items: ReadonlyArray<{ slotId: string; quantity: number }>) =>
+    items.map((item) => `${item.slotId}:${item.quantity}`).sort();
+  const a = normalize(holdItems);
+  const b = normalize(cartItems);
+  return a.every((entry, idx) => entry === b[idx]);
+}
+
 export function getPaymentIntentKey(orderId: string, provider: PaymentProviderType) {
   const storageKey = `danasea_checkout_intent:${orderId}:${provider}`;
   const pending = read(storageKey);

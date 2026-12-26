@@ -8,7 +8,11 @@ import { notificationService } from "../../services/notificationService";
 import { realtimeService } from "../../services/realtimeService";
 import { authService } from "../../services/authService";
 import { logoutSession } from "../../services/sessionService";
-import { localizeNotificationTitle, localizeNotificationBody } from "../../utils/notificationLocalization";
+import {
+  localizeNotificationTitle,
+  localizeNotificationBody,
+  resolveNotificationTargetUrl,
+} from "../../utils/notificationLocalization";
 import {
   Heart,
   ShoppingCart,
@@ -33,7 +37,6 @@ import {
   Store,
 } from "lucide-react";
 import type { NotificationResponse } from "../../types/notification";
-import { formatDisplayCode } from "../../utils/displayCode";
 
 const normalizeText = (str?: string | null) => {
   return (str || '')
@@ -800,6 +803,23 @@ export function Header() {
                       <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
                     </Link>
 
+                    {/* Tin nhắn */}
+                    {isAuthenticated && (
+                      <Link
+                        to="/inbox"
+                        onClick={() => setShowAccountMenu(false)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors text-slate-700 hover:text-slate-900 group cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <MessageSquare className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-900 transition-colors shrink-0" />
+                          <span className="text-xs font-medium">
+                            {language === 'en' ? 'Messages' : 'Tin nhắn'}
+                          </span>
+                        </div>
+                        <ChevronRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500" />
+                      </Link>
+                    )}
+
                     {/* Thông báo (authenticated only to avoid 401) */}
                     {isAuthenticated && (
                       <button
@@ -983,7 +1003,16 @@ export function Header() {
 
                     {(selectedNotif.relatedEntityType === 'ORDER' ||
                       selectedNotif.relatedEntityType === 'SUB_ORDER' ||
+                      selectedNotif.relatedEntityType === 'SERVICE_SLOT' ||
                       selectedNotif.type?.includes('ORDER') ||
+                      selectedNotif.type?.includes('BOOKING') ||
+                      selectedNotif.type?.includes('PAYMENT') ||
+                      selectedNotif.type?.includes('CHECKIN') ||
+                      selectedNotif.type?.includes('DISCOUNT') ||
+                      selectedNotif.type?.includes('TRIP_REMINDER') ||
+                      selectedNotif.type?.includes('MARINE_BRIEFING') ||
+                      selectedNotif.type?.includes('WEATHER') ||
+                      selectedNotif.type?.includes('SAFETY') ||
                       selectedNotif.type?.includes('REFUND') ||
                       selectedNotif.type?.includes('RESCHEDULE') ||
                       selectedNotif.type?.includes('REVIEW')) && (
@@ -992,18 +1021,8 @@ export function Header() {
                         onClick={() => {
                           setShowAccountMenu(false);
                           setAccountMenuView('menu');
-                          let targetUrl: string;
-                          if (selectedNotif.relatedEntityType === 'SUB_ORDER' && selectedNotif.relatedEntityId) {
-                            targetUrl = `/profile/orders?subOrderId=${encodeURIComponent(formatDisplayCode(selectedNotif.relatedEntityId, 'SUB'))}`;
-                            if (selectedNotif.type?.includes('RESCHEDULE')) {
-                              targetUrl += `&rescheduleSubOrderId=${encodeURIComponent(selectedNotif.relatedEntityId)}`;
-                            }
-                          } else if (selectedNotif.relatedEntityType === 'ORDER' && selectedNotif.relatedEntityId) {
-                            targetUrl = `/profile/orders?orderId=${encodeURIComponent(formatDisplayCode(selectedNotif.relatedEntityId, 'ORD'))}`;
-                          } else {
-                            targetUrl = '/profile/orders?tab=all';
-                          }
-                          targetUrl += `${targetUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+                          const baseUrl = resolveNotificationTargetUrl(selectedNotif);
+                          const targetUrl = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
                           navigate(targetUrl);
                         }}
                         className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"

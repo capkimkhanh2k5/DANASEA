@@ -2,6 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyPendingOrderStatus,
+  doesHoldMatchCartItems,
   getPendingOrder,
   getSavedHoldId,
   saveHoldId,
@@ -90,5 +91,46 @@ describe('checkoutPaymentSession', () => {
 
     saveHoldId(key, null);
     assert.equal(getSavedHoldId(key), null);
+  });
+
+  test('doesHoldMatchCartItems compares sorted slotId:quantity pairs accurately', () => {
+    assert.equal(
+      doesHoldMatchCartItems(
+        [
+          { slotId: 'slot-b', quantity: 2 },
+          { slotId: 'slot-a', quantity: 1 },
+        ],
+        [
+          { slotId: 'slot-a', quantity: 1 },
+          { slotId: 'slot-b', quantity: 2 },
+        ]
+      ),
+      true
+    );
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', quantity: 2 }],
+        [{ slotId: 'slot-a', quantity: 1 }]
+      ),
+      false
+    );
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', quantity: 1 }],
+        [{ slotId: 'slot-b', quantity: 1 }]
+      ),
+      false
+    );
+    assert.equal(doesHoldMatchCartItems([], []), false);
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', quantity: 1 }],
+        [
+          { slotId: 'slot-a', quantity: 1 },
+          { slotId: 'slot-b', quantity: 1 },
+        ]
+      ),
+      false
+    );
   });
 });

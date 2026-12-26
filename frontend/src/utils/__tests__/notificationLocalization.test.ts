@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   localizeNotificationBody,
   localizeNotificationTitle,
+  resolveNotificationTargetUrl,
 } from '../notificationLocalization.ts';
 
 describe('notificationLocalization bidirectional VI <-> EN', () => {
@@ -72,6 +73,38 @@ describe('notificationLocalization bidirectional VI <-> EN', () => {
     assert.equal(
       localizeNotificationBody('Operator DaNaBeach responded to your review.', 'vi'),
       'Nhà cung cấp DaNaBeach đã phản hồi đánh giá của bạn.'
+    );
+  });
+
+  it('resolveNotificationTargetUrl routes ORDER, SUB_ORDER, RESCHEDULE_PROPOSAL, SERVICE_SLOT with raw UUIDs', () => {
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'PAYMENT_SUCCESS', relatedEntityType: 'ORDER', relatedEntityId: uuid }),
+      `/profile/orders?orderId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'REVIEW_REPLY', relatedEntityType: 'SUB_ORDER', relatedEntityId: uuid }),
+      `/profile/orders?subOrderId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'NEW_BOOKING_ORDER', relatedEntityType: 'SUB_ORDER', relatedEntityId: uuid }),
+      `/profile/orders?subOrderId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'RESCHEDULE_PROPOSAL', relatedEntityType: 'SUB_ORDER', relatedEntityId: uuid }),
+      `/profile/orders?subOrderId=${uuid}&rescheduleSubOrderId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'TRIP_REMINDER', relatedEntityType: 'SERVICE_SLOT', relatedEntityId: uuid }),
+      `/profile/orders?slotId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'AUTO_CANCELLED_FOR_SAFETY', relatedEntityType: 'SERVICE_SLOT', relatedEntityId: uuid }),
+      `/profile/orders?slotId=${uuid}`
+    );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'PAYMENT_SUCCESS', relatedEntityType: 'ORDER', relatedEntityId: null }),
+      '/profile/orders'
     );
   });
 });

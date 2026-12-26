@@ -1,4 +1,5 @@
 import { bookingService } from "../../../services/bookingService";
+import type { BookingDetailResponse } from "../../../types/booking";
 import { QrCodeImage } from "../../../components/common/QrCodeImage";
 import { activeDispute, disputeBlock } from "../../../utils/customerRules";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
@@ -74,6 +75,9 @@ export function Orders() {
   // State management
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [orders, setOrders] = useState<OrderResponse[]>([]);
+  const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
+  const [cancellingHoldId, setCancellingHoldId] = useState<string | null>(null);
+  const [holdTickNow, setHoldTickNow] = useState<number>(Date.now);
   const [orderRefunds, setOrderRefunds] = useState<Record<string, RefundResponse[]>>({});
   const [loadingState, setLoading] = useState<boolean>(true);
   const loading = isAuthenticated && Boolean(accessToken) && loadingState;
@@ -181,9 +185,39 @@ export function Orders() {
 
   const serviceDetailsCache = useRef<Record<string, ServiceDetailDto>>({});
 
-  // Fetch orders from API
+  // Fetch orders and active HOLD reservations from API
   const fetchOrders = useCallback(() => {
     if (!isAuthenticated || !accessToken) return;
+
+    bookingService
+      .getMyBookings({ status: 'HOLD', page: 0, size: 10, sortBy: 'createdAt', sortDir: 'desc' })
+      .then(async (holdRes) => {
+        const nowMs = Date.now();
+        const unexpired = (holdRes?.content ?? []).filter(
+          (h) => h.holdExpiresAt && Date.parse(h.holdExpiresAt) > nowMs
+        );
+        if (unexpired.length === 0) {
+          setActiveHolds([]);
+          return;
+        }
+        const detailResults = await Promise.allSettled(
+          unexpired.map((h) => bookingService.getBookingDetail(h.bookingId))
+        );
+        const stillNow = Date.now();
+        const validDetails = detailResults
+          .filter((r): r is PromiseFulfilledResult<BookingDetailResponse> => r.status === 'fulfilled')
+          .map((r) => r.value)
+          .filter((d) => {
+            if (d.status !== 'HOLD') return false;
+            const expiry = d.holdExpiresAt || d.expiresAt;
+            return Boolean(expiry) && Date.parse(expiry as string) > stillNow;
+          });
+        setHoldTickNow(stillNow);
+        setActiveHolds(validDetails);
+      })
+      .catch(() => {
+        setActiveHolds([]);
+      });
 
     return orderService.getMyOrders(0, 100).then(async (res) => {
       setError(null);
@@ -356,6 +390,62 @@ export function Orders() {
     }
   }, [isAuthenticated, accessToken, fetchOrders]);
 
+  // Live 1s countdown for active booking holds
+  useEffect(() => {
+    if (activeHolds.length === 0) return;
+    const timer = window.setInterval(() => {
+      const nowMs = Date.now();
+      setHoldTickNow(nowMs);
+      setActiveHolds((prev) =>
+        prev.filter((h) => {
+          const expiry = h.holdExpiresAt || h.expiresAt;
+          return Boolean(expiry) && Date.parse(expiry as string) > nowMs;
+        })
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeHolds.length]);
+
+  const visibleActiveHolds = useMemo(() => {
+    if (filter !== "all" && filter !== "pending") return [];
+    return activeHolds.filter((h) => {
+      const expiry = h.holdExpiresAt || h.expiresAt;
+      return Boolean(expiry) && Date.parse(expiry as string) > holdTickNow;
+    });
+  }, [activeHolds, filter, holdTickNow]);
+
+  const handleCancelHold = useCallback(
+    async (bookingId: string) => {
+      if (cancellingHoldId) return;
+      setCancellingHoldId(bookingId);
+      try {
+        await bookingService.cancelBookingHold(bookingId);
+        setActiveHolds((prev) => prev.filter((h) => h.bookingId !== bookingId));
+        toast.success(isEn ? "Booking hold cancelled" : "Đã hủy giữ chỗ");
+      } catch (err) {
+        toast.error(
+          extractErrorMessage(
+            err,
+            isEn
+              ? "Could not cancel booking hold. Please try again."
+              : "Không thể hủy giữ chỗ. Vui lòng thử lại."
+          )
+        );
+      } finally {
+        setCancellingHoldId(null);
+      }
+    },
+    [cancellingHoldId, isEn]
+  );
+
+  const formatHoldRemaining = (expiryIso: string | undefined) => {
+    if (!expiryIso) return "00:00";
+    const diffSec = Math.max(0, Math.ceil((Date.parse(expiryIso) - holdTickNow) / 1000));
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
+
   // Filtered orders
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -420,6 +510,7 @@ export function Orders() {
 
     const targetSubOrderId = searchParams.get('subOrderId') || searchParams.get('rescheduleSubOrderId');
     const targetOrderId = searchParams.get('orderId') || searchParams.get('code');
+    const targetSlotId = searchParams.get('slotId');
     const targetTab = searchParams.get('tab') as OrderFilter | null;
 
     if (targetTab && ['all', 'upcoming', 'pending', 'completed', 'cancelled'].includes(targetTab)) {
@@ -428,14 +519,17 @@ export function Orders() {
       return;
     }
 
-    if (!targetSubOrderId && !targetOrderId) return;
+    if (!targetSubOrderId && !targetOrderId && !targetSlotId) return;
 
     // Find the target order
     const targetOrder = orders.find((o) => {
       if (targetOrderId && (o.id === targetOrderId || matchesDisplayCodeOrId(targetOrderId, o.id, 'ORD'))) return true;
-      if (targetSubOrderId) {
-        const items = o.items || o.subOrders || [];
-        return items.some((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'));
+      const items = o.items || o.subOrders || [];
+      if (targetSubOrderId && items.some((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'))) {
+        return true;
+      }
+      if (targetSlotId && items.some((s) => s.slotId === targetSlotId || s.departure?.slotId === targetSlotId)) {
+        return true;
       }
       return false;
     });
@@ -443,6 +537,13 @@ export function Orders() {
     if (!targetOrder) return;
 
     const subOrders = targetOrder.items || targetOrder.subOrders || [];
+    const matchedSubOrder =
+      (targetSubOrderId
+        ? subOrders.find((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'))
+        : undefined) ||
+      (targetSlotId
+        ? subOrders.find((s) => s.slotId === targetSlotId || s.departure?.slotId === targetSlotId)
+        : undefined);
     const masterStatus = (targetOrder.status || '').toUpperCase();
 
     // Determine appropriate filter so targetOrder is visible
@@ -483,6 +584,7 @@ export function Orders() {
     // Scroll and highlight
     const timer = setTimeout(() => {
       const el =
+        (matchedSubOrder && document.getElementById(`suborder-${matchedSubOrder.id}`)) ||
         (targetSubOrderId && document.getElementById(`suborder-${targetSubOrderId}`)) ||
         document.getElementById(`order-${targetOrder.id}`);
       if (el) {
@@ -1182,8 +1284,107 @@ export function Orders() {
             </div>
           )}
 
+          {/* Active Booking Holds (cross-device sync via GET /api/bookings?status=HOLD) */}
+          {!loading && !error && visibleActiveHolds.length > 0 && (
+            <section className="w-full flex flex-col gap-4 mb-6">
+              {visibleActiveHolds.map((hold) => {
+                const holdCode = `#${formatDisplayCode(hold.bookingId, "BK")}`;
+                const expiryIso = hold.holdExpiresAt || hold.expiresAt;
+                const isCancelling = cancellingHoldId === hold.bookingId;
+                return (
+                  <article
+                    key={hold.bookingId}
+                    className="bg-white rounded-2xl border border-amber-200/90 p-4 sm:p-5 flex flex-col gap-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold tracking-tight">
+                          {isEn ? "ON HOLD" : "ĐANG GIỮ CHỖ"}
+                        </span>
+                        <span className="text-xs font-mono tabular-nums text-slate-500">
+                          {holdCode}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-amber-800 text-xs font-semibold">
+                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>{isEn ? "Time left:" : "Còn lại:"}</span>
+                        <span className="font-mono tabular-nums text-sm font-bold">
+                          {formatHoldRemaining(expiryIso)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      {(hold.items || []).map((item) => {
+                        const serviceName =
+                          serviceDetails[item.serviceId]?.name ||
+                          (isEn ? "Marine Activity" : "Trải nghiệm biển");
+                        const timeLabel = item.bookingTime
+                          ? String(item.bookingTime).slice(0, 5)
+                          : "";
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex flex-wrap items-baseline justify-between gap-2 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate">
+                                {serviceName}
+                              </p>
+                              <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                                {item.bookingDate}
+                                {timeLabel ? ` · ${timeLabel}` : ""}
+                                {` · x${item.quantity}`}
+                              </p>
+                            </div>
+                            <span className="text-xs font-mono tabular-nums font-semibold text-slate-700 shrink-0">
+                              {Number(item.subtotal || 0).toLocaleString("vi-VN")} đ
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-xs text-slate-500">
+                          {isEn ? "Total:" : "Tạm tính:"}
+                        </span>
+                        <span className="text-base font-bold font-mono tabular-nums text-slate-900">
+                          {Number(hold.totalAmount || 0).toLocaleString("vi-VN")} đ
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelHold(hold.bookingId)}
+                          disabled={isCancelling}
+                          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isCancelling
+                            ? (isEn ? "Cancelling..." : "Đang hủy...")
+                            : (isEn ? "Cancel hold" : "Hủy giữ chỗ")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/checkout?bookingId=${encodeURIComponent(hold.bookingId)}`)
+                          }
+                          disabled={isCancelling}
+                          className="px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isEn ? "Continue to payment" : "Tiếp tục thanh toán"}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          )}
+
           {/* Empty State */}
-          {!loading && !error && filteredOrders.length === 0 && (
+          {!loading && !error && filteredOrders.length === 0 && visibleActiveHolds.length === 0 && (
             <div className="p-12 bg-white/90 backdrop-blur-md border border-cyan-100/80 rounded-2xl text-center space-y-4 shadow-xs">
               <div className="w-14 h-14 rounded-2xl bg-cyan-50 border border-cyan-200 flex items-center justify-center mx-auto text-cyan-700">
                 <Compass className="w-7 h-7" />
