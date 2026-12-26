@@ -221,6 +221,9 @@ public class RefundPolicyEngine {
         if (reason == RefundReason.ADMIN_OVERRIDE) {
             return "Refund determined by an administrator";
         }
+        if (reason == RefundReason.PAYMENT_TIMEOUT) {
+            return "Order cancelled due to payment timeout";
+        }
         if (refundPercentage != null) {
             if (refundPercentage.compareTo(BigDecimal.valueOf(100.0)) == 0) {
                 return "100% refund because cancellation occurred more than 24 hours before"

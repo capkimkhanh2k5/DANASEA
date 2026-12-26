@@ -5,9 +5,13 @@ import type { EngineHealthStatus, MonitorWindow, TimeBucket } from '../../../typ
 export type BadgeTone = 'teal' | 'amber' | 'rose' | 'neutral';
 
 const ROUTE_LABELS: Record<string, string> = {
-  llm_tools: 'Công cụ',
-  llm_text: 'Hội thoại LLM',
-  assistant_chat: 'Chat khách hàng (LLM)',
+  llm_tools: 'Gọi công cụ tra cứu AI',
+  llm_text: 'Hội thoại tạo văn bản AI',
+  llm: 'Xử lý hội thoại AI (LLM)',
+  fast_path: 'Phản hồi nhanh (luồng chuẩn)',
+  fallback: 'Phản hồi dự phòng (Fallback)',
+  idempotent_replay: 'Trả kết quả đã lưu (Idempotent)',
+  assistant_chat: 'Chat trợ lý khách hàng',
   customer_copilot: 'Trợ lý khách hàng',
   vendor_copilot: 'Copilot Đối tác',
   admin_copilot: 'Copilot Quản trị',
@@ -15,15 +19,25 @@ const ROUTE_LABELS: Record<string, string> = {
   'copilot:vendor': 'Copilot Đối tác',
   'copilot:admin': 'Copilot Quản trị',
   moderation: 'Kiểm duyệt nội dung',
-  intent: 'Phân loại ý định (Quyet)',
-  service_category: 'Phân loại dịch vụ (Quyet)',
-  review: 'Phân tích đánh giá (Quyet)',
-  complaint: 'Phân loại khiếu nại (Quyet)',
-  risk: 'Đánh giá rủi ro (Quyet)',
+  relevance: 'Kiểm tra độ liên quan câu hỏi',
+  intent: 'Phân loại ý định câu hỏi',
+  service_category: 'Phân loại danh mục dịch vụ',
+  review: 'Phân tích đánh giá khách hàng',
+  complaint: 'Phân loại khiếu nại',
+  risk: 'Đánh giá rủi ro giao dịch',
   chat: 'Nhật ký chat khách hàng',
   confirm_booking: 'Xác nhận đặt chỗ',
-  search_knowledge: 'Tra cứu tri thức FTS',
+  search_knowledge: 'Tra cứu tri thức hệ thống',
 };
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 const WINDOW_LABELS: Record<MonitorWindow, string> = {
   '7d': '7 ngày',
@@ -365,12 +379,28 @@ export function buildRouteBreakdownOption(byRoute: Record<string, number>): ECha
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
+      formatter: (params: unknown) => {
+        const item = Array.isArray(params) ? params[0] : params;
+        const dataIndex =
+          typeof item === 'object' && item !== null && 'dataIndex' in item
+            ? Number((item as { dataIndex?: number }).dataIndex)
+            : -1;
+        const entry = sorted[dataIndex];
+        if (!entry) return '';
+        const [rawRoute, count] = entry;
+        const label = getRouteLabel(rawRoute);
+        const safeLabel = escapeHtml(label);
+        const safeRaw = escapeHtml(rawRoute);
+        return label === rawRoute
+          ? `${safeLabel}<br/>Số lượt: <b>${formatCompactNumber(count)}</b>`
+          : `${safeLabel}<br/><span style="color:#64748b;font-size:11px">Mã kỹ thuật: ${safeRaw}</span><br/>Số lượt: <b>${formatCompactNumber(count)}</b>`;
+      },
     },
     grid: {
       top: 12,
       right: 24,
       bottom: 24,
-      left: 150,
+      left: 225,
     },
     xAxis: {
       type: 'value',
@@ -381,7 +411,7 @@ export function buildRouteBreakdownOption(byRoute: Record<string, number>): ECha
     yAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: '#262626', fontSize: 12, width: 140, overflow: 'truncate' },
+      axisLabel: { color: '#262626', fontSize: 12, width: 215, overflow: 'truncate' },
       axisLine: { lineStyle: { color: '#e3eaed' } },
     },
     series: [

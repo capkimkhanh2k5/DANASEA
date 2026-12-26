@@ -4,6 +4,7 @@ package com.danasea.backend.modules.report.domain.enums;
 public enum GroupByPeriod {
     DAY,
     WEEK,
+    MONTH,
     QUARTER,
     YEAR;
 
@@ -20,7 +21,7 @@ public enum GroupByPeriod {
             throw new IllegalArgumentException(
                     "Unsupported groupBy period: "
                             + value
-                            + ". Supported values: day, week, quarter, year");
+                            + ". Supported values: day, week, month, quarter, year");
         }
     }
 }

@@ -24,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.danasea.backend.modules.booking.domain.events.BookingHoldExpiredEvent;
 import com.danasea.backend.modules.order.domain.models.MasterOrder;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
+import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.SubOrder;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.domain.ports.MasterOrderRepositoryPort;
@@ -79,6 +80,8 @@ class OrderExpiryEventListenerTest {
         ArgumentCaptor<MasterOrder> orderCaptor = ArgumentCaptor.forClass(MasterOrder.class);
         verify(masterOrderRepository).save(orderCaptor.capture());
         assertThat(orderCaptor.getValue().getStatus()).isEqualTo(MasterOrderStatus.CANCELLED);
+        assertThat(subOrder.getStatus()).isEqualTo(SubOrderStatus.CANCELLED);
+        assertThat(subOrder.getCancellationReason()).isEqualTo(RefundReason.PAYMENT_TIMEOUT);
 
         verify(subOrderRepository).saveAll(any());
         verify(orderEventPublisher).publishOrderCancelledEvent(any(MasterOrder.class));

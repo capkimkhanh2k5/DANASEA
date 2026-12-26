@@ -21,6 +21,8 @@ class GroupByPeriodTest {
         "Day, DAY",
         "week, WEEK",
         "WEEK, WEEK",
+        "month, MONTH",
+        "MONTH, MONTH",
         "quarter, QUARTER",
         "QUARTER, QUARTER",
         "year, YEAR",

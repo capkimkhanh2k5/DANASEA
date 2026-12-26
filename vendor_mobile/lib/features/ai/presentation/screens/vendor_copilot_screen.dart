@@ -176,13 +176,6 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     return cleaned.isNotEmpty ? cleaned : raw;
   }
 
-  final List<String> _quickPrompts = [
-    'Doanh thu hôm nay của gian hàng là bao nhiêu?',
-    'Tháng này gian hàng có doanh thu và thực thu dự kiến bao nhiêu?',
-    'Những ca chạy nào cần điều chỉnh công suất?',
-    'Từ đánh giá của khách, gian hàng nên cải thiện điều gì?',
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -654,10 +647,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                   // 1. TOP BAR
                   _buildTopBar(),
 
-                  // 2. QUICK PROMPTS CAROUSEL
-                  _buildQuickPromptsBar(),
-
-                  // 3. MAIN BODY (HERO ORB OR CHAT STREAM)
+                  // 2. MAIN BODY (HERO ORB OR CHAT STREAM)
                   Expanded(
                     child: hasChatted ? _buildChatStream() : _buildHeroCenter(),
                   ),
@@ -785,37 +775,6 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildQuickPromptsBar() {
-    return SizedBox(
-      height: 42,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        scrollDirection: Axis.horizontal,
-        itemCount: _quickPrompts.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (ctx, i) {
-          final prompt = _quickPrompts[i];
-          return ActionChip(
-            label: Text(
-              prompt,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.navyAnchor,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            backgroundColor: Colors.white.withValues(alpha: 0.9),
-            side: BorderSide(color: AppColors.borderSubtle.withValues(alpha: 0.8)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            onPressed: _isSending ? null : () => _sendMessage(prompt),
-          );
-        },
       ),
     );
   }

@@ -317,4 +317,31 @@ describe("vendorAnalyticsHelpers — 2-tier 100% Cashflow Allocation model", () 
     assert.ok(model.gmvComposition.segments.every((s) => s.pct === 0 && !Number.isNaN(s.pct)));
     assert.ok(model.settlementStatus.segments.every((s) => s.pct === 0 && !Number.isNaN(s.pct)));
   });
+
+  it("handles platform-subsidized voucher (Danabeach 6.210.000 GMV / 16.000 subsidy -> 5.899.500 netPayout)", () => {
+    const model = buildCashflowAllocationModel({
+      gmv: 6_210_000,
+      discount: 16_000,
+      collectedCash: 6_194_000,
+      refunds: 0,
+      commission: 310_500,
+      netPayout: 5_899_500,
+      inEscrow: 0,
+      available: 0,
+    });
+
+    assert.equal(model.netPayout, 5_899_500);
+    assert.equal(model.platformSubsidy, 16_000);
+    assert.equal(model.vendorDiscount, 0);
+    assert.equal(model.netRetentionRate, 95);
+    assert.deepEqual(
+      model.gmvComposition.segments.map((s) => [s.key, s.amount, s.pct]),
+      [
+        ["net", 5_899_500, 95],
+        ["commission", 310_500, 5],
+        ["discount", 0, 0],
+        ["refunds", 0, 0],
+      ],
+    );
+  });
 });

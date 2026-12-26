@@ -182,15 +182,18 @@ class Milestone2AdversarialStressTest {
             assertThat(item.getRefunds()).isEqualByComparingTo("8000000000");
             assertThat(item.getPlatformCommission()).isEqualByComparingTo("4200000000");
 
-            // Đối soát: Net Vendor Payout = 48B cash - 4.2B commission - 8B refunds = 35.8B
-            assertThat(item.getNetVendorPayout()).isEqualByComparingTo("35800000000");
+            // Đối soát SSOT: 50B GMV - 8B refunds - 4.2B commission = 37.8B (2B trợ giá sàn không
+            // trừ vào thực nhận vendor)
+            assertThat(item.getNetVendorPayout()).isEqualByComparingTo("37800000000");
 
-            // Tổng kiểm tra toàn vẹn phương trình tài chính
+            // Tổng kiểm tra toàn vẹn phương trình tài chính (Collected Cash + Platform Subsidy =
+            // Net Payout + Commission + Refunds)
             BigDecimal totalAccounted =
                     item.getNetVendorPayout()
                             .add(item.getPlatformCommission())
                             .add(item.getRefunds());
-            assertThat(item.getCollectedCash()).isEqualByComparingTo(totalAccounted);
+            assertThat(item.getCollectedCash().add(item.getDiscountAmount()))
+                    .isEqualByComparingTo(totalAccounted);
         }
 
         @Test
@@ -252,7 +255,72 @@ class Milestone2AdversarialStressTest {
 
             assertThat(result).hasSize(1);
             RevenueReportItem item = result.getFirst();
-            assertThat(item.getNetVendorPayout()).isEqualByComparingTo("-50000");
+            // e2178a76 guardrail: trên cùng 1 đơn trong cùng kỳ, hoàn vượt tiền thu chặn sàn ở 0đ
+            assertThat(item.getRefunds()).isEqualByComparingTo("150000");
+            assertThat(item.getPlatformCommission()).isEqualByComparingTo("0");
+            assertThat(item.getNetVendorPayout()).isEqualByComparingTo("0");
+        }
+
+        @Test
+        @DisplayName("Preserve negative payout adjustment in refund period when refund occurs on later day")
+        void shouldPreserveNegativePayoutAdjustmentInRefundPeriod() {
+            TimeRange timeRange =
+                    TimeRange.of(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2));
+            OffsetDateTime paidDt =
+                    LocalDate.of(2026, 10, 1).atTime(10, 0).atZone(zone).toOffsetDateTime();
+            OffsetDateTime refundDt =
+                    LocalDate.of(2026, 10, 2).atTime(10, 0).atZone(zone).toOffsetDateTime();
+            UUID subOrderId = UUID.randomUUID();
+
+            SubOrderRecord subOrder =
+                    new SubOrderRecord(
+                            subOrderId,
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            1,
+                            BigDecimal.valueOf(100_000),
+                            BigDecimal.valueOf(100_000),
+                            BigDecimal.valueOf(0.10),
+                            BigDecimal.valueOf(10_000),
+                            BigDecimal.valueOf(90_000),
+                            SubOrderStatus.REFUNDED,
+                            paidDt,
+                            refundDt);
+
+            RefundRecord refund =
+                    new RefundRecord(
+                            UUID.randomUUID(),
+                            subOrderId,
+                            UUID.randomUUID(),
+                            BigDecimal.valueOf(100_000),
+                            BigDecimal.valueOf(1.0),
+                            RefundReason.WEATHER,
+                            RefundStatus.PROCESSED,
+                            refundDt,
+                            refundDt);
+
+            Mockito.lenient()
+                    .when(reportDataPort.findSubOrders(eq(timeRange), any()))
+                    .thenReturn(List.of(subOrder));
+            ReportFinancialTestFixtures.paidOrders(reportDataPort, List.of(subOrder));
+            Mockito.lenient()
+                    .when(reportDataPort.findRefunds(eq(timeRange), any()))
+                    .thenReturn(List.of(refund));
+            Mockito.lenient()
+                    .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                    .thenReturn(List.of(refund));
+            Mockito.lenient()
+                    .when(reportDataPort.findMasterOrders(eq(timeRange)))
+                    .thenReturn(Collections.emptyList());
+
+            List<RevenueReportItem> result =
+                    getRevenueReportUseCase.execute(timeRange, GroupByPeriod.DAY);
+
+            assertThat(result).hasSize(2);
+            assertThat(result.get(0).getNetVendorPayout()).isEqualByComparingTo("90000");
+            assertThat(result.get(1).getNetVendorPayout()).isEqualByComparingTo("-90000");
         }
     }
 
