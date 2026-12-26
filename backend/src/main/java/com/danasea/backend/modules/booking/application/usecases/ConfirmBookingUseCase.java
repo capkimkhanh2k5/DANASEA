@@ -129,7 +129,9 @@ public class ConfirmBookingUseCase {
                         item.getBookingDate(),
                         item.getBookingTime(),
                         item.getPrice(),
-                        item.calculateSubtotal()
+                        item.calculateSubtotal(),
+                        item.getOptionId(),
+                        item.getParticipantsCount()
                 ))
                 .toList();
 

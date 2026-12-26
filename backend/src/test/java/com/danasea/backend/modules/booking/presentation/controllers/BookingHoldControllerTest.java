@@ -41,6 +41,7 @@ import com.danasea.backend.modules.booking.application.dtos.CreateBookingHoldCom
 import com.danasea.backend.modules.booking.application.usecases.CancelBookingHoldUseCase;
 import com.danasea.backend.modules.booking.application.usecases.ConfirmBookingUseCase;
 import com.danasea.backend.modules.booking.application.usecases.CreateBookingHoldUseCase;
+import com.danasea.backend.modules.booking.domain.exceptions.ActiveBookingHoldExistsException;
 import com.danasea.backend.modules.booking.domain.exceptions.BookingHoldExpiredException;
 import com.danasea.backend.modules.booking.domain.exceptions.InsufficientInventoryException;
 import com.danasea.backend.modules.booking.domain.exceptions.SlotNotAvailableException;
@@ -95,6 +96,7 @@ class BookingHoldControllerTest {
     void testHoldBookingSuccess() throws Exception {
         UUID bookingId = UUID.randomUUID();
         UUID slotId = UUID.randomUUID();
+        UUID optionId = UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.now();
 
         BookingHoldItemResult itemResult = new BookingHoldItemResult(
@@ -106,7 +108,9 @@ class BookingHoldControllerTest {
                 LocalDate.now().plusDays(2),
                 LocalTime.of(9, 0),
                 new BigDecimal("150.00"),
-                new BigDecimal("300.00")
+                new BigDecimal("300.00"),
+                optionId,
+                4
         );
 
         BookingHoldResult result = new BookingHoldResult(
@@ -141,7 +145,34 @@ class BookingHoldControllerTest {
                 .andExpect(jsonPath("$.status").value("HOLD"))
                 .andExpect(jsonPath("$.totalAmount").value(300.00))
                 .andExpect(jsonPath("$.items[0].slotId").value(slotId.toString()))
-                .andExpect(jsonPath("$.items[0].quantity").value(2));
+                .andExpect(jsonPath("$.items[0].quantity").value(2))
+                .andExpect(jsonPath("$.items[0].optionId").value(optionId.toString()))
+                .andExpect(jsonPath("$.items[0].participantsCount").value(4));
+    }
+
+    @Test
+    @DisplayName("POST /api/bookings/hold returns 409 CONFLICT when customer already has an active hold")
+    void testHoldBookingActiveHoldExists() throws Exception {
+        UUID slotId = UUID.randomUUID();
+        when(createBookingHoldUseCase.execute(any()))
+                .thenThrow(new ActiveBookingHoldExistsException(customerId));
+
+        String jsonPayload = """
+                {
+                    "items": [
+                        {
+                            "slotId": "%s",
+                            "quantity": 1
+                        }
+                    ]
+                }
+                """.formatted(slotId);
+
+        mockMvc.perform(post("/api/bookings/hold")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ACTIVE_BOOKING_HOLD_EXISTS"));
     }
 
     @Test

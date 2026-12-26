@@ -4,6 +4,7 @@ import {
   buildSearchUrl,
   formatLocalDateIso,
   getDefaultSearchDateIso,
+  isSearchTimeSlotPast,
   normalizeCategorySlug,
   normalizeTimeSlotParam,
   parseAreaListParam,
@@ -89,4 +90,16 @@ test('getDefaultSearchDateIso picks today before 17:00 and tomorrow (with month/
     getDefaultSearchDateIso(new Date(2026, 11, 31, 19, 30, 0)),
     '2027-01-01',
   );
+});
+
+test('isSearchTimeSlotPast compares slot timestamp in +07:00 against nowMs', () => {
+  const now = Date.parse('2026-12-26T14:15:00+07:00');
+  assert.equal(isSearchTimeSlotPast('2026-12-26', '05:30', now), true);
+  assert.equal(isSearchTimeSlotPast('2026-12-26', '14:15', now), true);
+  assert.equal(isSearchTimeSlotPast('2026-12-26', '15:00', now), false);
+  assert.equal(isSearchTimeSlotPast('2026-12-27', '05:30', now), false);
+  assert.equal(isSearchTimeSlotPast('', '05:30', now), false);
+  assert.equal(isSearchTimeSlotPast('2026-12-26', '', now), false);
+  assert.equal(isSearchTimeSlotPast('invalid', '05:30', now), false);
+  assert.equal(isSearchTimeSlotPast('2026-12-26', '99:00', now), false);
 });

@@ -256,6 +256,17 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         privateOption = serviceOptionRepository.save(privateOption);
     }
 
+    private UUID createExtraCustomer() {
+        UserJpaEntity extra = new UserJpaEntity();
+        extra.setEmail("customer-" + UUID.randomUUID() + "@example.com");
+        extra.setPasswordHash("hashed_pw");
+        extra.setFullName("Extra Customer");
+        extra.setRole(Role.CUSTOMER);
+        extra.setIsEmailVerified(true);
+        extra.setIsLocked(false);
+        return userRepository.save(extra).getId();
+    }
+
     @Test
     @DisplayName("Tình huống 1: Chưa có booking/hold -> Còn 30 suất ghép hoặc tối đa 3 gói riêng")
     void testScenario1_InitialAvailability() {
@@ -340,7 +351,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         // Book another 10 guests
         createBookingHoldUseCase.execute(
                 new CreateBookingHoldCommand(
-                        testCustomer.getId(),
+                        createExtraCustomer(),
                         List.of(
                                 new BookingHoldItemDto(
                                         testSlot.getId(), 10, sharedOption.getId(), null))));
@@ -411,14 +422,14 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         // Group 2: 5 pax (không vừa 4 chỗ còn lại của Unit 1 -> mở Unit 2, Unit 2 còn 5 chỗ)
         createBookingHoldUseCase.execute(
                 new CreateBookingHoldCommand(
-                        testCustomer.getId(),
+                        createExtraCustomer(),
                         List.of(
                                 new BookingHoldItemDto(
                                         testSlot.getId(), 5, sharedOption.getId(), null))));
         // Group 3: 6 pax (không vừa 4 chỗ Unit 1 hay 5 chỗ Unit 2 -> mở Unit 3, Unit 3 còn 4 chỗ)
         createBookingHoldUseCase.execute(
                 new CreateBookingHoldCommand(
-                        testCustomer.getId(),
+                        createExtraCustomer(),
                         List.of(
                                 new BookingHoldItemDto(
                                         testSlot.getId(), 6, sharedOption.getId(), null))));
@@ -474,6 +485,8 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
                                         testSlot.getId(), 20, sharedOption.getId(), null, true))));
 
         // Lúc này chỉ còn đúng 1 đơn vị cuối cùng (10 chỗ trống)
+        UUID customerThread1 = createExtraCustomer();
+        UUID customerThread2 = createExtraCustomer();
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch startLatch = new CountDownLatch(1);
         AtomicInteger successCount = new AtomicInteger(0);
@@ -487,7 +500,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
                                 startLatch.await(5, TimeUnit.SECONDS);
                                 createBookingHoldUseCase.execute(
                                         new CreateBookingHoldCommand(
-                                                testCustomer.getId(),
+                                                customerThread1,
                                                 List.of(
                                                         new BookingHoldItemDto(
                                                                 testSlot.getId(),
@@ -510,7 +523,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
                                 startLatch.await(5, TimeUnit.SECONDS);
                                 createBookingHoldUseCase.execute(
                                         new CreateBookingHoldCommand(
-                                                testCustomer.getId(),
+                                                customerThread2,
                                                 List.of(
                                                         new BookingHoldItemDto(
                                                                 testSlot.getId(),
@@ -767,7 +780,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         for (int q : new int[] {6, 5, 6}) {
             createBookingHoldUseCase.execute(
                     new CreateBookingHoldCommand(
-                            testCustomer.getId(),
+                            createExtraCustomer(),
                             List.of(
                                     new BookingHoldItemDto(
                                             testSlot.getId(), q, sharedOption.getId(), null))));
@@ -776,7 +789,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
                         () ->
                                 createBookingHoldUseCase.execute(
                                         new CreateBookingHoldCommand(
-                                                testCustomer.getId(),
+                                                createExtraCustomer(),
                                                 List.of(
                                                         new BookingHoldItemDto(
                                                                 testSlot.getId(),
@@ -864,7 +877,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         BookingHoldResult h =
                 createBookingHoldUseCase.execute(
                         new CreateBookingHoldCommand(
-                                testCustomer.getId(),
+                                createExtraCustomer(),
                                 List.of(
                                         new BookingHoldItemDto(
                                                 testSlot.getId(), 4, sharedOption.getId(), null))));
@@ -937,7 +950,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         for (int q : new int[] {6, 5, 6}) {
             createBookingHoldUseCase.execute(
                     new CreateBookingHoldCommand(
-                            testCustomer.getId(),
+                            createExtraCustomer(),
                             List.of(
                                     new BookingHoldItemDto(
                                             testSlot.getId(), q, sharedOption.getId(), null))));
@@ -968,7 +981,7 @@ public class ServiceOptionsAndInventoryAllocationIntegrationTest
         BookingHoldResult hold =
                 createBookingHoldUseCase.execute(
                         new CreateBookingHoldCommand(
-                                testCustomer.getId(),
+                                createExtraCustomer(),
                                 List.of(
                                         new BookingHoldItemDto(
                                                 testSlot.getId(),

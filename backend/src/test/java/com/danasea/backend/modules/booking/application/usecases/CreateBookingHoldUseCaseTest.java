@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemDto;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldResult;
 import com.danasea.backend.modules.booking.application.dtos.CreateBookingHoldCommand;
+import com.danasea.backend.modules.booking.domain.exceptions.ActiveBookingHoldExistsException;
 import com.danasea.backend.modules.booking.domain.exceptions.InsufficientInventoryException;
 import com.danasea.backend.modules.booking.domain.exceptions.SlotNotAvailableException;
 import com.danasea.backend.modules.booking.domain.models.Booking;
@@ -515,7 +516,75 @@ class CreateBookingHoldUseCaseTest {
         BookingHoldResult result = useCase.execute(command);
         assertThat(result).isNotNull();
         assertThat(result.status()).isEqualTo(BookingStatus.HOLD);
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().get(0).optionId()).isEqualTo(optionB);
         verify(inventoryLockPort).acquireHolds(eq(result.bookingId()), any(), any());
+    }
+
+    @Test
+    @DisplayName("Should reject creating a new hold when customer already has an active HOLD")
+    void testRejectsSecondHoldWhenCustomerHasActiveHold() {
+        UUID customerId = UUID.randomUUID();
+        UUID slotId = UUID.randomUUID();
+
+        when(bookingRepository.hasActiveHold(eq(customerId), any())).thenReturn(true);
+
+        CreateBookingHoldCommand command = new CreateBookingHoldCommand(
+                customerId,
+                List.of(new BookingHoldItemDto(slotId, 1, null, 2, false, null))
+        );
+
+        assertThatThrownBy(() -> useCase.execute(command))
+                .isInstanceOf(ActiveBookingHoldExistsException.class)
+                .hasMessageContaining(customerId.toString());
+
+        verify(serviceSlotPort, never()).findSlotDetailsBatch(any());
+        verify(inventoryLockPort, never()).acquireHolds(any(), any(), any());
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should expose optionId and participantsCount on BookingHoldItemResult")
+    void testHoldResultPopulatesOptionIdAndParticipantsCount() {
+        UUID customerId = UUID.randomUUID();
+        UUID slotId = UUID.randomUUID();
+        UUID optionId = UUID.randomUUID();
+
+        SlotValidationDetails.ServiceOptionValidationDetails optionDetails =
+                SlotValidationDetails.ServiceOptionValidationDetails.builder()
+                        .id(optionId)
+                        .name("Private Tour")
+                        .optionType(OptionType.SHARED)
+                        .status(OptionStatus.ACTIVE)
+                        .price(new BigDecimal("150.00"))
+                        .build();
+
+        SlotValidationDetails details = SlotValidationDetails.builder()
+                .slotId(slotId)
+                .serviceId(UUID.randomUUID())
+                .vendorId(UUID.randomUUID())
+                .allowedOptionIds(List.of(optionId))
+                .options(Map.of(optionId, optionDetails))
+                .bookingDate(LocalDate.now().plusDays(1))
+                .bookingTime(LocalTime.of(9, 0))
+                .capacity(10)
+                .bookedCount(0)
+                .status(SlotStatus.OPEN)
+                .servicePublished(true)
+                .build();
+
+        when(serviceSlotPort.findSlotDetailsBatch(List.of(slotId))).thenReturn(List.of(details));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CreateBookingHoldCommand command = new CreateBookingHoldCommand(
+                customerId,
+                List.of(new BookingHoldItemDto(slotId, 1, optionId, 3, false, null))
+        );
+
+        BookingHoldResult result = useCase.execute(command);
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().get(0).optionId()).isEqualTo(optionId);
+        assertThat(result.items().get(0).participantsCount()).isEqualTo(3);
     }
 
     @Test

@@ -4,11 +4,14 @@ import {
   formatVndInt,
   isPlatformVoucherDisabled,
 } from "./checkoutPricing";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useCartStore, isCartItemExpired, formatCartItemTitle, type CartItem } from "../../../store/useCartStore";
 import { CHECKOUT_BOOKING_PARAM } from "../../../components/customer/bookingHold";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
 import { orderService } from "../../../services/orderService";
 import { customerDiscountService } from "../../../services/customerDiscountService";
@@ -32,6 +35,7 @@ import { extractErrorMessage } from "../../../utils/errorHandler";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   classifyPendingOrderStatus,
+  doesHoldMatchCartItems,
   getPendingOrder,
   getSavedHoldId,
   saveHoldId,
@@ -99,7 +103,7 @@ interface CheckoutPaymentError {
 }
 
 interface HoldErrorDetail {
-  kind: "insufficient" | "unavailable" | "server";
+  kind: "active_hold" | "insufficient" | "unavailable" | "server";
   title: string;
   message: string;
 }
@@ -109,6 +113,17 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
   const status = response?.status;
   const code = (response?.data?.code || response?.data?.errorCode || "").toUpperCase();
 
+  if (code === "ACTIVE_BOOKING_HOLD_EXISTS") {
+    return {
+      kind: "active_hold",
+      title: isEn
+        ? "You already have an active booking hold"
+        : "Bạn đang có một lượt giữ chỗ khác chưa hoàn tất",
+      message: isEn
+        ? "Each account can only hold one booking at a time. Please return to your Cart to continue payment or cancel the existing hold."
+        : "Mỗi tài khoản chỉ được giữ chỗ tối đa 1 lượt cùng lúc. Vui lòng quay lại Giỏ hàng để tiếp tục thanh toán hoặc hủy lượt giữ chỗ cũ.",
+    };
+  }
   if (code === "INSUFFICIENT_INVENTORY" || status === 409) {
     return {
       kind: "insufficient",
@@ -153,8 +168,17 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
 }
 
 export function Checkout() {
+  const authHydrated = useAuthHydrated();
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const location = useLocation();
   const cart = useCartStore(state => state.items);
   const [params] = useSearchParams();
+  if (!authHydrated) {
+    return <main className="w-full pt-20 bg-white min-h-[calc(100vh-80px)] flex-1" />;
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
+  }
   const booking = params.get(CHECKOUT_BOOKING_PARAM);
   const key = booking !== null ? 'booking:' + booking : JSON.stringify(cart.map(item =>
     [item.id, item.serviceId, item.slotId, item.optionId, item.quantity, item.participantsCount, item.flashSaleId]));
@@ -235,10 +259,12 @@ function CheckoutSession() {
   const showEmailError = (submitAttempted || touchedFields.email || editedEmail !== undefined) && Boolean(errors.email);
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
   const submitting = useRef(false);
-  const activeHoldIdRef = useRef<string | null>(null);
-  const orderCreatedRef = useRef(false);
-  const isBookingModeRef = useRef(isBookingMode);
-  const holdSessionKeyRef = useRef(holdSessionKey);
+  const pendingHoldLeaveNoticeRef = useRef<{
+    active: boolean;
+    remainingText: string;
+    isEn: boolean;
+    skipNotice: boolean;
+  } | null>(null);
   const [notes, setNotes] = useState<string>("");
   const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
   const [isCheckingWeather, setIsCheckingWeather] = useState<boolean>(false);
@@ -394,6 +420,7 @@ function CheckoutSession() {
           : "Lượt giữ chỗ này không còn hiệu lực. Hãy xem mục Đơn hàng của tôi hoặc nhờ trợ lý tạo thẻ xác nhận mới.");
         return;
       }
+      setNow(Date.now());
       setBookingHold(detail);
     }).catch(() => {
       if (active) {
@@ -518,33 +545,6 @@ function CheckoutSession() {
   const showWaiverError = submitAttempted && !waiverAccepted;
 
   useEffect(() => {
-    isBookingModeRef.current = isBookingMode;
-    holdSessionKeyRef.current = holdSessionKey;
-    if (
-      !isBookingMode &&
-      !orderCreatedRef.current &&
-      !pendingOrderId &&
-      bookingHold?.bookingId &&
-      holdState(bookingHold, now) === 'ready'
-    ) {
-      activeHoldIdRef.current = bookingHold.bookingId;
-    } else {
-      activeHoldIdRef.current = null;
-    }
-  }, [isBookingMode, holdSessionKey, pendingOrderId, bookingHold, now]);
-
-  useEffect(() => {
-    return () => {
-      if (!isBookingModeRef.current && !orderCreatedRef.current && activeHoldIdRef.current) {
-        const holdId = activeHoldIdRef.current;
-        activeHoldIdRef.current = null;
-        saveHoldId(holdSessionKeyRef.current, null);
-        void bookingService.cancelBookingHold(holdId).catch(() => {});
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     if (resumeUnavailable || isBookingMode || !isAuthenticated || items.length === 0 || getPendingOrder(pendingOrderKey)) return;
     let active = true;
 
@@ -577,9 +577,36 @@ function CheckoutSession() {
             return existing;
           }
         } catch {
-          // Existing hold is gone or inaccessible; create a fresh one below.
+          // Existing hold is gone or inaccessible; check server holds below.
         }
         saveHoldId(holdSessionKey, null);
+      }
+      // Cross-device / cleared-storage fallback: resume a matching active HOLD from BE.
+      try {
+        const myHolds = await bookingService.getMyBookings({
+          status: 'HOLD',
+          page: 0,
+          size: 10,
+          sortBy: 'createdAt',
+          sortDir: 'desc',
+        });
+        const nowMs = Date.now();
+        const activeCandidates = (myHolds?.content ?? [])
+          .filter((h) => h.holdExpiresAt && Date.parse(h.holdExpiresAt) > nowMs)
+          .slice(0, 5);
+        for (const candidate of activeCandidates) {
+          try {
+            const detail = await bookingService.getBookingDetail(candidate.bookingId);
+            if (holdState(detail) === 'ready' && doesHoldMatchCartItems(detail.items, holdItems)) {
+              saveHoldId(holdSessionKey, detail.bookingId);
+              return detail;
+            }
+          } catch {
+            // Skip inaccessible candidate and continue checking.
+          }
+        }
+      } catch {
+        // Non-fatal: fall through to creating a new hold.
       }
       const created = await bookingService.holdBooking({ items: holdItems });
       saveHoldId(holdSessionKey, created.bookingId);
@@ -617,6 +644,45 @@ function CheckoutSession() {
     const s = seconds % 60;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
+
+  const hasActiveHold = !pendingOrderId && !isHoldExpired && Boolean(bookingHold?.bookingId);
+
+  useEffect(() => {
+    const secs = countdown ?? 0;
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    pendingHoldLeaveNoticeRef.current = {
+      active: hasActiveHold,
+      remainingText: `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`,
+      isEn,
+      skipNotice: pendingHoldLeaveNoticeRef.current?.skipNotice ?? false,
+    };
+  }, [hasActiveHold, countdown, isEn]);
+
+  useEffect(() => {
+    if (!hasActiveHold || isProcessingPayment) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasActiveHold, isProcessingPayment]);
+
+  useEffect(() => {
+    pendingHoldLeaveNoticeRef.current = null;
+    return () => {
+      const info = pendingHoldLeaveNoticeRef.current;
+      pendingHoldLeaveNoticeRef.current = null;
+      if (info?.active && !info.skipNotice) {
+        toast.info(
+          info.isEn
+            ? `Your spot is still held in Cart (${info.remainingText} left).`
+            : `Suất của bạn vẫn đang được giữ trong Giỏ hàng (còn ${info.remainingText}).`
+        );
+      }
+    };
+  }, []);
 
   // Promo Code Handler
   // Load real available personal vouchers + shop vouchers for services currently in cart
@@ -838,8 +904,9 @@ function CheckoutSession() {
             customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
-          orderCreatedRef.current = true;
-          activeHoldIdRef.current = null;
+          if (pendingHoldLeaveNoticeRef.current) {
+            pendingHoldLeaveNoticeRef.current.skipNotice = true;
+          }
           saveHoldId(holdSessionKey, null);
         }
         const orderId = orderRes.id;
@@ -871,8 +938,6 @@ function CheckoutSession() {
           );
           return;
         }
-        orderCreatedRef.current = true;
-        activeHoldIdRef.current = null;
         savePendingOrder(pendingOrderKey, { id: orderId, provider: paymentProvider });
 
         // 2. Synchronize safety waiver acceptance only after explicit user confirmation
@@ -1134,14 +1199,16 @@ function CheckoutSession() {
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 text-slate-900 text-sm">
-                      <Timer className="w-4 h-4 text-slate-700" />
-                      <span className="font-medium text-slate-700">
-                        {pendingOrderId ? (isEn ? "Payment window" : "Thời gian thanh toán") : (isEn ? "Hold time" : "Thời gian giữ chỗ")}
-                      </span>
-                      <span className="font-bold font-mono text-base text-slate-900 tabular-nums">
-                        {countdown === undefined ? "—" : formatTime(countdown)}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-slate-900 text-sm w-full">
+                      <div className="flex items-center gap-2">
+                        <Timer className="w-4 h-4 text-slate-700" />
+                        <span className="font-medium text-slate-700">
+                          {pendingOrderId ? (isEn ? "Payment window" : "Thời gian thanh toán") : (isEn ? "Hold time" : "Thời gian giữ chỗ")}
+                        </span>
+                        <span className="font-bold font-mono text-base text-slate-900 tabular-nums">
+                          {countdown === undefined ? "—" : formatTime(countdown)}
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>

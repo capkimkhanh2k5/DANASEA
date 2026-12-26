@@ -14,5 +14,20 @@ public record BookingHoldItemResult(
         LocalDate bookingDate,
         LocalTime bookingTime,
         BigDecimal price,
-        BigDecimal subtotal
-) {}
+        BigDecimal subtotal,
+        UUID optionId,
+        Integer participantsCount
+) {
+    public BookingHoldItemResult(
+            UUID id,
+            UUID serviceId,
+            UUID vendorId,
+            UUID slotId,
+            Integer quantity,
+            LocalDate bookingDate,
+            LocalTime bookingTime,
+            BigDecimal price,
+            BigDecimal subtotal) {
+        this(id, serviceId, vendorId, slotId, quantity, bookingDate, bookingTime, price, subtotal, null, null);
+    }
+}

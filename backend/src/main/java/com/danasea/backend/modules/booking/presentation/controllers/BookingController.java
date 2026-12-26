@@ -69,7 +69,9 @@ public class BookingController {
                         item.bookingDate(),
                         item.bookingTime(),
                         item.price(),
-                        item.subtotal()
+                        item.subtotal(),
+                        item.optionId(),
+                        item.participantsCount()
                 ))
                 .toList();
 
