@@ -2,12 +2,13 @@ package com.danasea.backend.modules.report.application.usecases;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.report.ReportFinancialTestFixtures;
+import com.danasea.backend.modules.report.application.ports.MasterOrderRecord;
 import com.danasea.backend.modules.report.application.ports.ReportDataPort;
 import com.danasea.backend.modules.report.application.ports.ServiceRecord;
 import com.danasea.backend.modules.report.application.ports.ServiceSlotRecord;
@@ -389,8 +390,7 @@ class GetVendorBreakdownReportUseCaseTest {
                 .when(reportDataPort.findMasterOrders(range))
                 .thenReturn(
                         List.of(
-                                new com.danasea.backend.modules.report.application.ports
-                                        .MasterOrderRecord(
+                                new MasterOrderRecord(
                                         subOrder.masterOrderId(),
                                         UUID.randomUUID(),
                                         UUID.randomUUID(),
@@ -398,8 +398,7 @@ class GetVendorBreakdownReportUseCaseTest {
                                         BigDecimal.valueOf(6_194_000),
                                         BigDecimal.valueOf(16_000),
                                         null,
-                                        com.danasea.backend.modules.order.domain.models
-                                                .PaymentOrderStatus.PAID,
+                                        PaymentOrderStatus.PAID,
                                         dt,
                                         dt)));
         lenient()

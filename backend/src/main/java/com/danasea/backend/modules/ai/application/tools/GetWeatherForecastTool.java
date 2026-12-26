@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.ai.application.tools;
 
+import com.danasea.backend.modules.report.domain.models.TimeRange;
 import com.danasea.backend.modules.weather.application.dtos.WeatherInfoDto;
 import com.danasea.backend.modules.weather.application.ports.output.WeatherProviderPort;
 import com.danasea.backend.modules.weather.application.usecases.GetWeatherInfoUseCase;
@@ -119,7 +120,7 @@ public class GetWeatherForecastTool implements ToolExecutor {
         } catch (IllegalArgumentException exception) {
             return error("INVALID_ARGUMENTS", exception.getMessage());
         }
-        long daysAhead = ChronoUnit.DAYS.between(LocalDate.now(com.danasea.backend.modules.report.domain.models.TimeRange.VIETNAM_ZONE), targetDate);
+        long daysAhead = ChronoUnit.DAYS.between(LocalDate.now(TimeRange.VIETNAM_ZONE), targetDate);
         if (daysAhead < 0 || daysAhead > 16) {
             return error("DATE_OUT_OF_RANGE", "date must be from today through 16 days ahead");
         }
@@ -233,7 +234,7 @@ public class GetWeatherForecastTool implements ToolExecutor {
 
     private LocalDate parseDate(String value) {
         if (value == null || value.isBlank() || DEFAULT_DATE.equalsIgnoreCase(value)) {
-            return LocalDate.now(com.danasea.backend.modules.report.domain.models.TimeRange.VIETNAM_ZONE);
+            return LocalDate.now(TimeRange.VIETNAM_ZONE);
         }
         try {
             return LocalDate.parse(value);
