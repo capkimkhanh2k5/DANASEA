@@ -207,6 +207,17 @@ def seed_query(table):
       coalesce(string_agg({value},'|' ORDER BY {value} COLLATE "C"),''),'UTF8')),'hex')
       FROM public.{table} t"""
 
+def reserve_and_consume(keys, columns, source):
+    """Use both real V77 transitions. Outside the actual sale window PostgreSQL must reject the import."""
+    selected = ','.join("'RESERVED'" if k == 'state' else f'"{k}"' for k in keys)
+    return f"""IF EXISTS (SELECT 1 FROM {source} WHERE state IS DISTINCT FROM 'CONSUMED') THEN
+                 RAISE EXCEPTION 'Only consumed allocation snapshots can be replayed';
+               END IF;
+               INSERT INTO public.flash_sale_allocations ({columns}) SELECT {selected} FROM {source};
+               UPDATE public.flash_sale_allocations a SET state='CONSUMED', updated_at=f.updated_at
+               FROM {source} f WHERE f.id=a.id AND a.state='RESERVED';"""
+
+
 def restore_plan(meta, rows, database):
     fixtures, comparisons, pristine, writes, counts = [], [], [], [], []
     for table in TABLES:
@@ -239,12 +250,9 @@ def restore_plan(meta, rows, database):
         else:
             pristine.append(f'NOT EXISTS (SELECT 1 FROM public.{table})')
             if table == 'flash_sale_allocations':
-                # Restore a consumed historical snapshot on disposable staging. FK checks stay enabled.
-                writes.append('ALTER TABLE public.flash_sale_allocations DISABLE TRIGGER flash_sale_allocation_guard;')
-            writes.append(f'INSERT INTO public.{table} ({columns}) SELECT {columns} FROM {name};')
-            if table == 'flash_sale_allocations':
-                writes.extend(('SET CONSTRAINTS ALL IMMEDIATE;',
-                    'ALTER TABLE public.flash_sale_allocations ENABLE TRIGGER flash_sale_allocation_guard;'))
+                writes.append(reserve_and_consume(keys, columns, name))
+            else:
+                writes.append(f'INSERT INTO public.{table} ({columns}) SELECT {columns} FROM {name};')
     equivalent = ' AND '.join(comparisons)
     empty = ' AND '.join(pristine)
     count_sql = 'jsonb_build_object(' + ','.join(counts) + ')'

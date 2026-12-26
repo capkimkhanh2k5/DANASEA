@@ -1,4 +1,10 @@
 !tests/
-tests/*
-!tests/test_q4_profile.py
-!tests/test_unified_v81.py
+!tests/test_*.py
+!tests/reconcile_359.sql
+!tests/settlement_adjustments.sql
+!tests/document_gaps.sql
+__pycache__/
+*.pyc
+*.dump
+*.zip
+.env*

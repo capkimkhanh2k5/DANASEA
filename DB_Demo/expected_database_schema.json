@@ -8340,5 +8340,6 @@
         "function_md5": "7682124da35c9d20f1269ebeb5d3cfb3"
       }
     ]
-  }
+  },
+  "unifiedMigration": {"version": "81", "script": "V81__align_settlement_line_item_exclusion_reasons.sql", "checksum": -143671811, "constraintFingerprint": "b301a3d560a895d5969454ae18cbcd52", "exclusionReasons": ["NONE", "FULL_REFUND", "ACTIVE_DISPUTE", "DISPUTE_WINDOW_OPEN", "PENDING_REFUND", "ACTIVE_DISRUPTION", "NOT_ELIGIBLE"]}
 }

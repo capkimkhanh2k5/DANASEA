@@ -35,17 +35,15 @@ class ReplacementContract(unittest.TestCase):
             with self.subTest(flags=flags), self.assertRaises(ValueError):
                 validate(parser.parse_args(flags))
 
-    def test_showcase_approval_is_specific_to_legacy_v80_and_original_pairs(self):
+    def test_showcase_archive_is_not_a_transaction(self):
         transactions = ROOT / 'transactions'
+        data = json.loads((transactions / 'reviews.json').read_text(encoding='utf8'))
         orders = json.loads((transactions / 'demo_transactions.json').read_text(encoding='utf8'))['sub_orders']
-        reviews = json.loads((transactions / 'reviews.json').read_text(encoding='utf8'))['reviews']
-        order_ids = {row['id'] for row in orders}
-        pairs = [f"{row['id']}:{row['sub_order_id']}" for row in reviews if row['sub_order_id'] not in order_ids]
-        self.assertEqual(435, MODULE.count_approved_showcase_reviews(list(reversed(pairs)), 80))
-        self.assertEqual(0, MODULE.count_approved_showcase_reviews(pairs, 81))
-        self.assertEqual(0, MODULE.count_approved_showcase_reviews(pairs[:-1], 80))
-        mutated = pairs[0].split(':')[0] + ':00000000-0000-0000-0000-000000000000'
-        self.assertEqual(0, MODULE.count_approved_showcase_reviews([mutated, *pairs[1:]], 80))
+        ids = {s['id'] for s in orders}
+        self.assertEqual((33,435), (len(data['reviews']),len(data['showcase_reviews'])))
+        self.assertTrue(all(r['sub_order_id'] in ids for r in data['reviews']))
+        self.assertTrue(all(r['sub_order_id'] not in ids for r in data['showcase_reviews']))
+        self.assertEqual(len({r['id'] for r in data['reviews']+data['showcase_reviews']}),468)
 
     def test_pending_receipt_is_private_durable_and_never_overwritten(self):
         create = getattr(MODULE, 'write_pending_receipt', None)

@@ -137,7 +137,7 @@ def manifest():
                 hashlib.sha256(path.read_bytes()).hexdigest() == digest,
                 'Manifest mismatch: ' + relative)
     required = {str(p.relative_to(ROOT)).replace('\\', '/') for p in ROOT.rglob('*')
-                if p.is_file() and p.suffix in ('.json', '.geojson', '.py')}
+                if p.is_file() and p.suffix in ('.json', '.geojson', '.py', '.sql')}
     require(required == {line.split(None, 1)[1].strip() for line in lines if line.strip()},
             'Manifest coverage mismatch')
 
@@ -468,7 +468,7 @@ def prepare_slots_and_inventory(base_rows, trans_rows):
     committed_bookings = {b['id'] for b in trans_rows['bookings'] if b['status'] == 'CONFIRMED'}
     committed_items = {item['id'] for item in trans_rows['booking_items']
                        if item['booking_id'] in committed_bookings
-                       and sub_by_item[item['id']]['status'] in ('CONFIRMED', 'COMPLETED', 'CHECKED_IN', 'IN_PROGRESS')
+                       and sub_by_item[item['id']]['status'] in ('CONFIRMED', 'COMPLETED', 'CHECKED_IN', 'IN_PROGRESS', 'PARTIALLY_REFUNDED')
                        and not item.get('capacity_released', False)}
 
     for slot in slots:
@@ -592,7 +592,16 @@ def align_payment_attempt_defaults(rows):
                 deadline = min(expiries, key=datetime.fromisoformat, default=None)
                 if deadline is not None:
                     order['payment_deadline'] = deadline
-        if (order['status'] in ('PAID', 'COMPLETED', 'PARTIALLY_COMPLETED')
+        # A subsequent cancellation/refund does not undo the original capture.
+        captured = [p for p in payments if p.get('paid_at') and p['status'] in ('SUCCESS', 'REFUNDED')
+                    and Decimal(p['amount']) == Decimal(order['total_amount'])]
+        require(len(captured) <= 1, 'Ambiguous captured payment')
+        if order['status'] == 'CANCELLED' and order.get('payment_status') in ('REFUNDED', 'NO_REFUND'):
+            expected = 'REFUNDED' if order['payment_status'] == 'REFUNDED' else 'SUCCESS'
+            require(len(captured) == 1 and captured[0]['status'] == expected
+                    and bookings[order['booking_id']]['status'] == 'CANCELLED', 'Missing cancelled capture')
+            canonical = captured[0]
+        elif (order['status'] in ('PAID', 'COMPLETED', 'PARTIALLY_COMPLETED')
                 and bookings[order['booking_id']]['status'] == 'CONFIRMED'):
             successful = [p for p in payments if p['status'] == 'SUCCESS' and Decimal(p['amount']) == Decimal(order['total_amount'])]
             canonical = min(successful, key=lambda p: (datetime.fromisoformat(p['paid_at']),
@@ -1251,18 +1260,6 @@ def seed_extended_simulation_fixtures(session, base_rows=None, trans_rows=None):
     return extended_ids, schedule_ids, review_parents
 
 
-# The approved Legacy V80 showcase set is pinned by review ID and original SubOrder ID.
-LEGACY_SHOWCASE_ORPHAN_COUNT = 435
-LEGACY_SHOWCASE_PAIR_SHA256 = '6c2687a126a116d4141c60abea5e4670bc419b7b137dfc7f5f41e0ad702e8c2a'
-
-
-def count_approved_showcase_reviews(pairs, flyway_version):
-    if flyway_version != 80 or len(pairs) != LEGACY_SHOWCASE_ORPHAN_COUNT:
-        return 0
-    fingerprint = hashlib.sha256('\n'.join(sorted(pairs)).encode('ascii')).hexdigest()
-    return len(pairs) if fingerprint == LEGACY_SHOWCASE_PAIR_SHA256 else 0
-
-
 def verify_extended_business_integrity(session, fixtures_by_table=None):
     """Xác minh toàn vẹn quan hệ nghiệp vụ mở rộng trước khi commit."""
     # 0. Kiểm tra sự hiện diện đầy đủ của các bản ghi mở rộng đã nạp (chống xóa rỗng bảng như reviews)
@@ -1281,7 +1278,7 @@ def verify_extended_business_integrity(session, fixtures_by_table=None):
             """)
             require(missing == 0, f"Integrity check failed: {missing} expected rows missing from {table}")
 
-    # Keep the approved Legacy V80 showcase rows without changing their original SubOrder IDs.
+    # Showcase records live only in the package archive, never in the transaction table.
     review_parents = session.query("""
         WITH review_links AS (
             SELECT r.id,r.sub_order_id,s.id IS NULL AS orphan,
@@ -1295,18 +1292,15 @@ def verify_extended_business_integrity(session, fixtures_by_table=None):
         SELECT json_build_object('total',count(*),
             'validParent',count(*) FILTER (WHERE valid),
             'orphan',count(*) FILTER (WHERE orphan),
-            'invalidParent',count(*) FILTER (WHERE NOT orphan AND NOT valid),
-            'orphanPairs',coalesce(json_agg(id::text||':'||sub_order_id::text)
-                FILTER (WHERE orphan),'[]'::json),
-            'flywayVersion',(SELECT max(version::int) FROM public.flyway_schema_history
-                WHERE success AND version IS NOT NULL))
+            'invalidParent',count(*) FILTER (WHERE NOT orphan AND NOT valid))
         FROM review_links
     """)
     require(review_parents['invalidParent'] == 0,
             f"Integrity check failed: {review_parents['invalidParent']} reviews with invalid order relationships")
-    approved = count_approved_showcase_reviews(review_parents.pop('orphanPairs'), review_parents.pop('flywayVersion'))
-    review_parents['approvedShowcase'] = approved
-    review_parents['unexpectedOrphan'] = review_parents['orphan'] - approved
+    require(review_parents['orphan'] == 0, 'Orphan transactional review')
+    review_parents['archivedShowcase'] = len(json.loads(
+        (TRANS_DIR / 'reviews.json').read_text(encoding='utf8'))['showcase_reviews'])
+    review_parents['unexpectedOrphan'] = review_parents['orphan']
 
     # 2. Quan hệ Khiếu nại - Hoàn tiền & Trạng thái hoàn tiền theo RefundProcessingService
     invalid_dispute_orders = session.query("""
@@ -1537,9 +1531,9 @@ def verify_extended_business_integrity(session, fixtures_by_table=None):
         WHERE m.discount_amount <> s.total_sub_disc
            OR m.total_amount <> s.total_sub_final
            OR p.amount <> m.total_amount
-           OR (p.status = 'SUCCESS' AND m.status IN ('PAID', 'COMPLETED', 'PARTIALLY_COMPLETED') AND NOT EXISTS (
+           OR (p.status IN ('SUCCESS','REFUNDED') AND p.paid_at IS NOT NULL AND NOT EXISTS (
                SELECT 1 FROM public.payments pc
-               WHERE pc.master_order_id = m.id AND pc.is_canonical = true
+               WHERE pc.master_order_id = m.id AND pc.id = p.id AND pc.is_canonical = true
            ))
     """)
     require(mismatched_financials == 0, f"Integrity check failed: {mismatched_financials} orders with mismatched discount, payment, or missing canonical payment")
@@ -1669,7 +1663,7 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
     }
 
 
-# Replacement accepts only the exact reviewed V1-V80 table/column/FK/trigger inventory.
+# V81 changes only the settlement exclusion CHECK, the V80 table/FK/trigger inventory is identical.
 REPLACEMENT_FLYWAY_VERSION = 80
 RESET_INVENTORY_SQL = """
 SELECT json_build_object(
@@ -1708,6 +1702,7 @@ PROTECTED_LEGACY_REFERENCES = (
     ('system_configs', 'updated_by', 'users'),
     ('commission_rules', 'updated_by', 'users'),
     ('categories', 'parent_id', 'categories'),
+    ('services', 'vendor_id', 'vendors'),
     ('vendors', 'user_id', 'users'),
     ('vendors', 'verified_by', 'users'),
 )
@@ -1758,6 +1753,31 @@ def protected_references(reviewed):
     return refs + list(PROTECTED_LEGACY_REFERENCES)
 
 
+# Equipment compatibility controls substitution during maintenance. Bind the
+# reviewed generator to service IDs, never to text matches or unit capacity.
+EQUIPMENT_BY_SERVICE = {
+    '088d874c-a61e-5b58-a7a9-497f32a56901': ('Mô tô nước – Danabeach', 'JET_SKI'),
+    '160e67fc-f236-5871-9971-5555cf855d02': ('Ván SUP – Surf Shack', 'SUP'),
+    '2cdfabcf-13a2-550a-8f9e-283aad7053c9': ('Mô tô nước – Kajin Vina', 'JET_SKI'),
+    '3758c297-54ff-5887-89bd-62220227570b': ('Bộ dù bay kéo – Danabeach', 'PARASAIL'),
+    '4190046d-112a-5b93-beb2-bcc8b1cd16d4': ('Bộ dù bay kéo – Kajin Vina', 'PARASAIL'),
+    '4b79c4cd-a138-59ca-83c3-d396c1208ac4': ('Ván lướt sóng – Surf Shack', 'SURFBOARD'),
+    '508d4dad-4227-527b-9df3-8416dd870c04': ('Ván lướt sóng – DNOA', 'SURFBOARD'),
+    '57c22a43-22fd-57da-894c-257ade02450d': ('Bộ dụng cụ lặn ống thở theo nhóm – Loca Travel', 'DIVING'),
+    '83ee83c5-c08b-5f6e-924e-db3ceaacd364': ('Phao chuối kéo – Danabeach', 'TOWABLE_SPORTS'),
+    '88e06f4d-fbb7-5700-a45d-0f6ad1cb0d08': ('Ca nô câu cá – D2Tour', 'BOAT_CRUISE'),
+    'bf8626cd-2271-59ab-9273-4fdd10eb451e': ('Thuyền kayak – DNOA', 'KAYAK'),
+    'c4c56ae2-5f9b-555c-81f1-f0d4c8dd7c1b': ('Bộ dù bay kéo – DNOA', 'PARASAIL'),
+    'fd6fced2-812e-56ce-817f-80bb3d0841e9': ('Phao chuối kéo – Kajin Vina', 'TOWABLE_SPORTS'),
+}
+
+
+def equipment_description(service_id, number):
+    require(service_id in EQUIPMENT_BY_SERVICE, 'Unknown equipment service')
+    label, group = EQUIPMENT_BY_SERVICE[service_id]
+    return f'{label} #{number:02d}', group
+
+
 def seed_demo_operating_schedule(session, base_rows):
     # Derive synthetic departures only for reviewed, published demo services.
     # Keep all canonical slots (including historical booking anchors) untouched.
@@ -1798,21 +1818,9 @@ def seed_demo_operating_schedule(session, base_rows):
         equipment_rule = []
         for number in range(1, unit_count + 1):
             equipment_id = str(uuid.uuid5(uuid.UUID(service_id), f'demo-equipment:{number}'))
-            s_name = service.get('name', '').lower()
-            if any(k in s_name for k in ['sup', 'kayak', 'chèo']):
-                group = 'WATER_SPORTS'
-            elif any(k in s_name for k in ['cano', 'tàu', 'thuyền', 'du thuyền']):
-                group = 'BOAT_CRUISE'
-            elif any(k in s_name for k in ['mô tô', 'jetski', 'dù bay', 'lướt ván', 'phao chuối']):
-                group = 'SURFING'
-            elif any(k in s_name for k in ['lặn', 'san hô', 'seawalker', 'đi bộ']):
-                group = 'DIVING'
-            else:
-                group = 'BOAT_CRUISE'
-
+            label, group = equipment_description(service_id, number)
             equipment.append({'id': equipment_id, 'vendor_id': service['vendor_id'],
-                              'name': f'Demo {number} – {service["name"]}',
-                              'compatibility_group': group, 'capacity': unit_capacity})
+                              'name': label, 'compatibility_group': group, 'capacity': unit_capacity})
             equipment_rule.append({'unitNumber': number, 'capacity': unit_capacity, 'equipmentId': equipment_id})
 
         inventory_type = 'SHARED_CAPACITY_UNITS' if equipment_rule else 'PERSON_LIMIT'
@@ -1874,21 +1882,7 @@ def seed_demo_operating_schedule(session, base_rows):
              'through': (today + timedelta(days=horizon_days - 1)).isoformat()}, schedule_ids)
 
 
-def execute_replace(session, base_rows, trans_rows, demo_password):
-    reviewed = replacement_inventory(session)
-    tables = list(reviewed['classification'])
-    identity = session.query("SELECT json_build_object('database',current_database(),'schema','public','flyway',"
-                             "(SELECT coalesce(max(version::int),0)::text FROM public.flyway_schema_history WHERE success),"
-                             "'failed',(SELECT count(*) FROM public.flyway_schema_history WHERE NOT success))")
-    validate_identity(identity, identity['database'])
-    require(int(identity['flyway']) == REPLACEMENT_FLYWAY_VERSION,
-            f'Replacement requires reviewed Flyway V{REPLACEMENT_FLYWAY_VERSION}')
-    session.send('CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP')
-    for table in PROTECTED_TABLES:
-        if table != 'flyway_schema_history':
-            session.send(f"INSERT INTO pg_temp.demo_reset_keep SELECT {lit(table)},id FROM public.{table}")
-    session.send("INSERT INTO pg_temp.demo_reset_keep SELECT 'categories',c.id FROM public.categories c JOIN public.category_safety_rules r ON r.category_slug=c.slug ON CONFLICT DO NOTHING")
-    refs = protected_references(reviewed)
+def keep_parents(session, refs):
     # Follow only parents of protected rows. Unrelated business children remain replaceable.
     while True:
         added = 0
@@ -1901,6 +1895,68 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
                                    'ON CONFLICT DO NOTHING RETURNING id) SELECT to_json(count(*)) FROM added')
         if not added:
             break
+
+
+def keep_immutable_sales(session, refs, base_rows):
+    # V39 never permits deleting a non-draft sale. Keep an exact fixture match
+    # and its FK closure. The configuration closure was validated separately.
+    if not session.query("SELECT to_json(count(*)) FROM flash_sales WHERE status<>'DRAFT'"):
+        return
+    sales = json.loads((TRANS_DIR / 'discounts.json').read_bytes())['flash_sales']
+    columns = sorted(sales[0])
+    require(all(re.fullmatch('[a-z_]+', key) for key in columns), 'Invalid Flash Sale column')
+    same = ' AND '.join(f't."{k}" IS NOT DISTINCT FROM f."{k}"' for k in columns)
+    unmatched = session.query(f"""SELECT to_json(count(*)) FROM public.flash_sales t
+        WHERE t.status<>'DRAFT' AND (t.campaign_id IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM {source('flash_sales', sales)} f WHERE {same})
+            OR NOT EXISTS (SELECT 1 FROM users u JOIN {source('users',base_rows['users'])} a USING(id)
+                WHERE u.id=t.created_by AND u.email=a.email AND u.role=a.role AND u.password_hash IS NOT NULL))""")
+    require(not unmatched, 'Immutable Flash Sale conflict. Use an isolated, fresh demo database.')
+    session.send("INSERT INTO pg_temp.demo_reset_keep SELECT 'flash_sales',id FROM flash_sales "
+                 "WHERE status<>'DRAFT' ON CONFLICT DO NOTHING")
+    keep_parents(session, refs)
+
+
+def execute_replace(session, base_rows, trans_rows, demo_password):
+    reviewed = replacement_inventory(session)
+    tables = list(reviewed['classification'])
+    identity = session.query("SELECT json_build_object('database',current_database(),'schema','public','flyway',"
+                             "(SELECT coalesce(max(version::int),0)::text FROM public.flyway_schema_history WHERE success),"
+                             "'failed',(SELECT count(*) FROM public.flyway_schema_history WHERE NOT success))")
+    validate_identity(identity, identity['database'])
+    if int(identity['flyway']) == 81:
+        spec = reviewed['unifiedMigration']
+        require(session.query("SELECT to_json(count(*)) FROM flyway_schema_history WHERE success AND version='81'"
+                              f" AND checksum={spec['checksum']} AND script={lit(spec['script'])}") == 1,
+                'Unexpected V81 migration')
+    else:
+        require(int(identity['flyway']) == REPLACEMENT_FLYWAY_VERSION, 'Replacement requires reviewed V80 or V81')
+    session.send('CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP')
+    for table in PROTECTED_TABLES:
+        if table != 'flyway_schema_history':
+            session.send(f"INSERT INTO pg_temp.demo_reset_keep SELECT {lit(table)},id FROM public.{table}")
+    session.send("INSERT INTO pg_temp.demo_reset_keep SELECT 'categories',c.id FROM public.categories c JOIN public.category_safety_rules r ON r.category_slug=c.slug ON CONFLICT DO NOTHING")
+    refs = protected_references(reviewed)
+    keep_parents(session, refs)
+    protected_users = set(session.query("SELECT coalesce(json_agg(id),'[]'::json) FROM pg_temp.demo_reset_keep WHERE table_name='users'"))
+    require(not protected_users.intersection(u['id'] for u in base_rows['users']),
+            'Protected fixture account conflict; credentials will not be overwritten')
+    keep_immutable_sales(session, refs, base_rows)
+    # --replace recreates demo accounts with the supplied credential. V39 requires
+    # retaining some of these rows in place. Never touch a configuration account.
+    retained = set(session.query("SELECT coalesce(json_agg(id),'[]'::json) FROM pg_temp.demo_reset_keep WHERE table_name='users'"))
+    import bcrypt
+    for user in base_rows['users']:
+        if user['id'] not in retained - protected_users:
+            continue
+        require(user['email'].endswith('@danasea.test'), 'Expected a Legacy fixture identity')
+        identity = (f"id={lit(user['id'])}::uuid AND email={lit(user['email'])} "
+                    f"AND role={lit(user['role'])} AND full_name={lit(user['full_name'])}")
+        old = session.query(f"SELECT to_json(password_hash) FROM users WHERE {identity}")
+        require(bool(old), 'Refusing to provision unrelated or OAuth-only account')
+        if not bcrypt.checkpw(demo_password.encode(), old.encode()):
+            replacement = bcrypt.hashpw(demo_password.encode(), bcrypt.gensalt(10, prefix=b'2a')).decode()
+            session.send(f"UPDATE users SET password_hash={lit(replacement)} WHERE {identity}")
     protected_tables = session.query("SELECT coalesce(json_agg(DISTINCT table_name),'[]'::json) FROM pg_temp.demo_reset_keep")
     snapshot_tables = sorted(set(PROTECTED_TABLES) | set(protected_tables))
     before = protected_snapshot(session, snapshot_tables)
@@ -1910,16 +1966,11 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
     protected_ids = {(r['table'], r['id']) for r in keep}
     require(not any((c['table'], c['id']) in protected_ids for c in audit['fatalConflicts']),
             'Protected fixture conflict; configuration will not be overwritten')
-    require(not any(t == 'users' and i in {u['id'] for u in base_rows['users']} for t, i in protected_ids),
-            'Protected fixture account conflict; credentials will not be overwritten')
     for table, column in (('users', 'email'), ('categories', 'slug'), ('vendors', 'user_id')):
         fixtures = dict(base_rows, **trans_rows)[table]
         collision = session.query(f"SELECT to_json(count(*)) FROM public.{table} t JOIN pg_temp.demo_reset_keep k ON k.table_name={lit(table)} AND k.id=t.id "
                                   f"JOIN {source(table, fixtures)} e ON t.\"{column}\"=e.\"{column}\" WHERE t.id<>e.id")
         require(collision == 0, 'Protected fixture natural-key conflict in ' + table)
-    # This reviewed business trigger forbids deletion of enabled/cancelled promotions.
-    # Disable only this named trigger transactionally, with its full definition already checked.
-    session.send('ALTER TABLE public.flash_sales DISABLE TRIGGER flash_sale_terms_immutable')
     remaining = set(tables) - set(PROTECTED_TABLES)
     dependencies = {(fk['child'].removeprefix('public.'), fk['parent'].removeprefix('public.')) for fk in reviewed['schema']['foreignKeys']}
     deleted = {}
@@ -1930,7 +1981,6 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
             condition = f" WHERE NOT EXISTS(SELECT 1 FROM pg_temp.demo_reset_keep k WHERE k.table_name={lit(table)} AND k.id=t.id)" if table in protected_tables else ''
             deleted[table] = session.query(f'WITH removed AS (DELETE FROM public.{table} t' + condition + ' RETURNING 1) SELECT to_json(count(*)) FROM removed')
             remaining.remove(table)
-    session.send('ALTER TABLE public.flash_sales ENABLE TRIGGER flash_sale_terms_immutable')
     rebase_reschedule_fixtures(base_rows, trans_rows, db_now_vn(session))
     clean_audit = preflight_audit(session, base_rows, trans_rows)
     result = execute_sync(session, base_rows, trans_rows, clean_audit, demo_password)
@@ -1978,6 +2028,8 @@ def write_pending_receipt(path, receipt):
 
 
 def validate_modes(args):
+    require(not args.database.startswith('danasea_unified_') or args.validate_only,
+            'An isolated unified database requires --unified')
     require(not args.replace or ((args.dry_run or args.apply) and not args.cleanup and not args.validate_only),
             '--replace requires --dry-run or --apply and cannot be combined with cleanup/preflight')
     require(not args.cleanup or args.dry_run or args.apply, 'Cleanup requires --dry-run or --apply')
@@ -2051,6 +2103,14 @@ def execute_cleanup(session, base_rows, trans_rows, ownership=None):
     for ext_key in ('extendedOwned', 'scheduleOwned'):
         for table, records in ownership.get(ext_key, {}).items():
             owned_by_table.setdefault(table, set()).update(records)
+    # A receipt conveys ownership, not permission to delete immutable sale history.
+    # Preserve its full parent closure even after the first import on a fresh DB.
+    session.send('CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP')
+    reviewed = json.loads((ROOT / 'expected_database_schema.json').read_bytes())
+    keep_immutable_sales(session, protected_references(reviewed), base_rows)
+    pinned = session.query("SELECT coalesce(json_agg(json_build_array(table_name,id)),'[]'::json) FROM pg_temp.demo_reset_keep")
+    for table, key in pinned:
+        owned_by_table.get(table,set()).discard(key)
     all_owned_ids = {i for records in owned_by_table.values() for i in records}
 
     # Explicitly inspect cascading references, including tables outside this package.
@@ -2091,22 +2151,18 @@ def execute_cleanup(session, base_rows, trans_rows, ownership=None):
             combined.extend(ext_owned.get(table, {}))
         if table in sched_owned:
             combined.extend(sched_owned.get(table, {}))
-        target_ids = list(dict.fromkeys(combined))
+        target_ids = [key for key in dict.fromkeys(combined) if key in owned_by_table[table]]
         if not target_ids:
             continue
         pk = pk_col(table)
         id_list = ','.join(lit(i) + '::uuid' for i in target_ids)
-        if table == 'flash_sales':
-            session.send('ALTER TABLE public.flash_sales DISABLE TRIGGER flash_sale_terms_immutable')
         deleted = session.query(
             f'WITH removed AS (DELETE FROM public.{table} WHERE "{pk}" IN ({id_list}) RETURNING "{pk}") '
             f'SELECT to_json(count(*)) FROM removed')
-        if table == 'flash_sales':
-            session.send('ALTER TABLE public.flash_sales ENABLE TRIGGER flash_sale_terms_immutable')
         deleted_counts[table] = deleted_counts.get(table, 0) + deleted
 
     for table in REVERSE_CLEANUP_ORDER:
-        target_ids = [i for i in ownership['owned'][table]
+        target_ids = [i for i in owned_by_table[table]
                       if table != 'categories' or i not in FLYWAY_BASELINE_CATEGORIES]
 
         if not target_ids:
@@ -2179,12 +2235,24 @@ def build_parser():
     return parser
 
 
+def validate_host_profile(args, profile):
+    # Never silently switch a signed legacy replacement to the unified dataset.
+    if profile is None:
+        return
+    require(profile in ('legacy', 'unified'), 'Unsupported DANASEA_DEMO_PROFILE')
+    require((profile == 'unified') == args.unified,
+            'DANASEA_DEMO_PROFILE conflicts with the requested import mode')
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    validate_host_profile(args, os.environ.get('DANASEA_DEMO_PROFILE'))
 
     if args.unified:
         manifest()
+        # -I excludes the script directory in the signed demo runtime.
+        sys.path.insert(0, str(ROOT))
         from unified_v81 import run
         run(args)
         return
@@ -2276,7 +2344,7 @@ def main():
         result = execute_replace(session, base_rows, trans_rows, demo_password) if args.replace else execute_sync(session, base_rows, trans_rows, audit, demo_password)
         if args.apply:
             require(result['applyReadiness'] == 'READY',
-                    f"Apply blocked: {result['reviewParents']['unexpectedOrphan']} reviews outside the approved showcase set")
+                    f"Apply blocked: {result['reviewParents']['unexpectedOrphan']} reviews without a verified parent")
         protected_ids = result.pop('_protectedIds', set())
         owned = {t: {} if args.replace else dict(ownership.get('owned', {}).get(t, {})) for t in ALL_TABLES}
         for t, ids in result.pop('insertedIds').items():

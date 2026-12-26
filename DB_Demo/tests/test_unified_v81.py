@@ -24,7 +24,7 @@ class UnifiedV81(unittest.TestCase):
         self.assertEqual(set(loader.TABLES),set(self.rows))
         self.assertEqual(len(self.rows),47)
         self.assertEqual({k:loader.digest(v) for k,v in self.rows.items()},self.meta['checksums'])
-        self.assertEqual(sum(map(len,self.rows.values())),31092)
+        self.assertEqual(sum(map(len,self.rows.values())),31205)
         for table,records in self.rows.items():
             if 'id' in records[0]:
                 self.assertEqual(len(records),len({r['id'] for r in records}),table)
@@ -46,7 +46,7 @@ class UnifiedV81(unittest.TestCase):
         self.assertEqual(sum(r['email'].endswith('@danasea.com') for r in users),34)
         self.assertTrue(all('password_hash' not in r and r['is_email_verified'] for r in users))
         self.assertEqual({r['user_id'] for r in self.rows['vendors']},{r['id'] for r in users if r['role']=='VENDOR'})
-        self.assertEqual([r['id'] for r in users if r['email']=='${DEMO_DANABEACH_EMAIL}'],['865a115c-d7f9-5ebd-a36b-1834a590177a'])
+        self.assertEqual([r['id'] for r in users if r['email']=='vender_1@danasea.test'],['865a115c-d7f9-5ebd-a36b-1834a590177a'])
 
     def test_departures(self):
         slots={s['id']:s for s in self.rows['service_slots']}
@@ -67,25 +67,31 @@ class UnifiedV81(unittest.TestCase):
             self.assertFalse(skipped & {r['slot_id'] for r in self.rows[t]})
 
     def test_finances(self):
-        self.assertEqual([len(self.rows[k]) for k in ('master_orders','sub_orders','settlements','settlement_line_items','payout_requests')],[298,358,38,338,27])
+        self.assertEqual([len(self.rows[k]) for k in ('master_orders','sub_orders','settlements','settlement_line_items','payout_requests')],[298,358,38,359,27])
         self.assertEqual(sum(r['total_amount'] for r in self.rows['master_orders']),441932500)
-        self.assertEqual(sum(r['amount'] for r in self.rows['payments'] if r['paid_at'] and r['is_canonical']),408602500)
+        self.assertEqual(sum(r['amount'] for r in self.rows['payments'] if r['paid_at'] and r['is_canonical']),412192500)
         self.assertEqual(sum(r['amount'] for r in self.rows['refunds'] if r['status']=='PROCESSED'),28175000)
-        self.assertEqual(sum(r['net_payable_amount'] for r in self.rows['settlements']),324029000)
+        self.assertEqual(sum(r['net_payable_amount'] for r in self.rows['settlements']),326406500)
         active=[r['sub_order_id'] for r in self.rows['settlement_line_items'] if r['excluded_reason'] in (None,'NONE')]
         self.assertEqual(len(active),len(set(active)))
 
     def test_reviews(self):
         subs={i['id']for i in self.rows['sub_orders']}
         reviews=self.rows['reviews']
-        missing=sorted([[r['id'],r['sub_order_id']] for r in reviews if r['sub_order_id'] not in subs])
-        self.assertEqual(missing,self.meta['showcase'])
-        self.assertEqual([len(reviews),len(missing)],[601,435])
+        archive = json.loads((ROOT/'transactions/reviews.json').read_bytes())['showcase_unified']
+        self.assertEqual(loader.digest(archive),self.meta['archive_sha256'])
+        self.assertEqual([len(reviews),len(archive)], [214,435])
+        self.assertTrue(all(r['sub_order_id'] in subs for r in reviews))
+        self.assertTrue(all(r['sub_order_id'] not in subs for r in archive))
+        self.assertEqual(len({r['id'] for r in archive+reviews}),649)
+        original=json.loads((ROOT/'transactions/reviews.json').read_text(encoding='utf8'))['showcase_reviews']
+        def content(rows):
+            return {r['id']:(r['sub_order_id'],r['comment'],r['rating']) for r in rows}
+        self.assertEqual(content(original),content(archive))
         for table,key in [('services','service_id'),('vendors','vendor_id')]:
             counts=collections.Counter(r[key] for r in reviews if r['is_visible'])
             for r in self.rows[table]:
-                if r['id'] in counts:
-                    self.assertEqual(counts[r['id']],r['rating_count'])
+                self.assertEqual(counts[r['id']],r['rating_count'])
 
     def test_promotions(self):
         active=[r for r in self.rows['flash_sales'] if r['status']=='ENABLED']
