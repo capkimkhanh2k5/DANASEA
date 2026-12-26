@@ -3,7 +3,10 @@ package com.danasea.backend.modules.service.infrastructure.persistence.repositor
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,15 +36,21 @@ public class EquipmentStore {
     }
 
     public record Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity,
-                            String status) {
+                            String status, List<String> assignedServices) {
+        public Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity,
+                         String status) {
+            this(id, equipmentCode, name, compatibilityGroup, capacity, status, List.of());
+        }
+
         public Equipment(UUID id, String equipmentCode, String name, String compatibilityGroup, int capacity) {
-            this(id, equipmentCode, name, compatibilityGroup, capacity, null);
+            this(id, equipmentCode, name, compatibilityGroup, capacity, null, List.of());
         }
 
         public Equipment {
             if ((equipmentCode == null || equipmentCode.isBlank()) && id != null) {
                 equipmentCode = DisplayCodeFormatter.format(id, DisplayCodeFormatter.PREFIX_EQUIPMENT);
             }
+            assignedServices = assignedServices == null ? List.of() : List.copyOf(assignedServices);
         }
 
         public Equipment(UUID id, String name, String compatibilityGroup, int capacity) {
@@ -75,6 +84,22 @@ public class EquipmentStore {
     }
 
     List<Equipment> listAt(UUID vendorId, LocalDateTime now) {
+        Map<UUID, List<String>> assignedByEquipment = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT DISTINCT ssu.equipment_id, s.name
+                FROM service_slot_units ssu
+                JOIN service_slots sl ON sl.id = ssu.slot_id
+                JOIN services s ON s.id = sl.service_id
+                WHERE s.vendor_id = ? AND ssu.equipment_id IS NOT NULL AND sl.status <> 'CANCELLED'
+                ORDER BY s.name
+                """, rs -> {
+            UUID eqId = rs.getObject("equipment_id", UUID.class);
+            String serviceName = rs.getString("name");
+            if (eqId != null && serviceName != null && !serviceName.isBlank()) {
+                assignedByEquipment.computeIfAbsent(eqId, k -> new ArrayList<>()).add(serviceName.trim());
+            }
+        }, vendorId);
+
         return jdbc.query("""
                 SELECT e.id, e.equipment_code, e.name, e.compatibility_group, e.capacity,
                        CASE WHEN EXISTS (
@@ -82,9 +107,18 @@ public class EquipmentStore {
                            WHERE m.equipment_id = e.id AND m.starts_at <= ? AND m.ends_at > ?
                        ) THEN 'MAINTENANCE' ELSE 'OPERATIONAL' END AS status
                 FROM vendor_equipment e WHERE e.vendor_id = ? ORDER BY e.name, e.id
-                """, (rs, i) -> new Equipment(rs.getObject("id", UUID.class), rs.getString("equipment_code"),
-                rs.getString("name"), rs.getString("compatibility_group"), rs.getInt("capacity"),
-                rs.getString("status")), now, now, vendorId);
+                """, (rs, i) -> {
+            UUID id = rs.getObject("id", UUID.class);
+            return new Equipment(
+                    id,
+                    rs.getString("equipment_code"),
+                    rs.getString("name"),
+                    rs.getString("compatibility_group"),
+                    rs.getInt("capacity"),
+                    rs.getString("status"),
+                    assignedByEquipment.getOrDefault(id, List.of())
+            );
+        }, now, now, vendorId);
     }
 
     public Optional<Equipment> equipment(UUID vendorId, UUID id, boolean lock) {

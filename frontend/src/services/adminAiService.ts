@@ -10,6 +10,10 @@ import type {
   CopilotChatRequestDto,
   CopilotChatResponse,
   UpdateConversationMetaDto,
+  AssessmentCase,
+  AssessmentCaseStatus,
+  RiskCaseRequest,
+  AssessmentResolutionRequest,
 } from '../types/adminAi';
 import { AI_TIMEOUT_CONFIG, getAdminAiError } from './adminAiErrors';
 
@@ -166,6 +170,38 @@ export class AdminAiService {
       `/admin/ai/copilot/conversations/${encodeURIComponent(conversationId)}`,
       config
     );
+  }
+
+  // ==================== RISK & ASSESSMENT CASES ====================
+
+  async createRiskCase(payload: RiskCaseRequest): Promise<AssessmentCase> {
+    const response = await apiClient.post<AssessmentCase>('/admin/ai/risk-cases', payload, {
+      timeout: AI_TIMEOUT_CONFIG.EXECUTIVE_DIGEST_MS,
+    });
+    return response.data;
+  }
+
+  async listAssessmentCases(
+    status: AssessmentCaseStatus = 'NEEDS_REVIEW',
+    limit = 50,
+  ): Promise<AssessmentCase[]> {
+    const response = await apiClient.get<AssessmentCase[]>('/admin/ai/assessment-cases', {
+      params: { status, limit },
+      timeout: AI_TIMEOUT_CONFIG.COPILOT_CRUD_MS,
+    });
+    return response.data || [];
+  }
+
+  async resolveAssessmentCase(
+    id: string,
+    payload: AssessmentResolutionRequest,
+  ): Promise<AssessmentCase> {
+    const response = await apiClient.post<AssessmentCase>(
+      `/admin/ai/assessment-cases/${encodeURIComponent(id)}/resolve`,
+      payload,
+      { timeout: AI_TIMEOUT_CONFIG.COPILOT_CRUD_MS },
+    );
+    return response.data;
   }
 }
 

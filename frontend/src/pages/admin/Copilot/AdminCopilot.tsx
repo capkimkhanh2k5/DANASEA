@@ -40,6 +40,7 @@ import { CopilotArtifactRenderer } from './CopilotArtifactRenderer';
 import { MarkdownText } from '../../../components/common/MarkdownText';
 import { AdminCopilotContextPicker, type ContextSummary } from './AdminCopilotContextPicker';
 import { useAuthStore } from '../../../store/useAuthStore';
+import { toast } from '../../../store/useToastStore';
 import {
   getStoredPinnedSession,
   savePinnedSession,
@@ -358,7 +359,7 @@ export const AdminCopilot: React.FC = () => {
       await adminAiService.updateConversation(c.id, { pinned: !c.pinned });
       loadConversations();
     } catch (err) {
-      alert(getAdminAiError(err));
+      toast.error(getAdminAiError(err));
     }
   };
 
@@ -372,7 +373,7 @@ export const AdminCopilot: React.FC = () => {
         handleStartNewChat();
       }
     } catch (err) {
-      alert(getAdminAiError(err));
+      toast.error(getAdminAiError(err));
     }
   };
 
@@ -392,7 +393,7 @@ export const AdminCopilot: React.FC = () => {
       setConversationToDelete(null);
       loadConversations();
     } catch (err) {
-      alert(getAdminAiError(err));
+      toast.error(getAdminAiError(err));
     }
   };
 
@@ -461,7 +462,7 @@ export const AdminCopilot: React.FC = () => {
       setEditingTitleId(null);
       loadConversations();
     } catch (err) {
-      alert(getAdminAiError(err));
+      toast.error(getAdminAiError(err));
     }
   };
 

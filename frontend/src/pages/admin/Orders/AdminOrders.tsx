@@ -70,6 +70,7 @@ export function OrderDetailContent({
   subs,
   payment,
   refunds, errors,
+  onDisruptionRecorded,
 }: {
   master: AdminDisplayOrder;
   customer: ReturnType<typeof customerContact>;
@@ -77,10 +78,42 @@ export function OrderDetailContent({
   payment?: AdminPayment;
   refunds: RefundDetailResponse[];
   errors: DetailErrors;
+  onDisruptionRecorded?: (message: string) => void;
 }) {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [disruptSubId, setDisruptSubId] = useState<string | null>(null);
+  const [disruptReason, setDisruptReason] = useState<'WEATHER' | 'VENDOR_FAULT' | 'SYSTEM_FAULT'>('WEATHER');
+  const [disruptDetails, setDisruptDetails] = useState('');
+  const [disruptSubmitting, setDisruptSubmitting] = useState(false);
+  const [disruptError, setDisruptError] = useState<string | null>(null);
+
+  const handleSubmitDisruption = async () => {
+    if (!disruptSubId || disruptSubmitting) return;
+    const trimmed = disruptDetails.trim();
+    if (!trimmed) {
+      setDisruptError('Vui lòng nhập mô tả lý do gián đoạn.');
+      return;
+    }
+    setDisruptSubmitting(true);
+    setDisruptError(null);
+    try {
+      const res = await adminOrderService.recordSubOrderDisruption(disruptSubId, {
+        reason: disruptReason,
+        details: trimmed,
+      });
+      setDisruptSubId(null);
+      setDisruptDetails('');
+      onDisruptionRecorded?.(
+        `Đã xác nhận gián đoạn đơn con #${formatDisplayCode(res.subOrderId, 'SUB')} (trạng thái: ${res.status}).`,
+      );
+    } catch (err) {
+      setDisruptError(getAdminOrderError(err, 'Không thể xác nhận gián đoạn cho dịch vụ con này.'));
+    } finally {
+      setDisruptSubmitting(false);
+    }
+  };
 
   const copyRawValue = (val: string, labelKey: string) => {
     navigator.clipboard.writeText(val);
@@ -252,6 +285,21 @@ export function OrderDetailContent({
                     <div><dt>Check-in</dt><dd>{sub.checkedInAt ? dateTime(sub.checkedInAt) : 'Chưa ghi nhận'}</dd></div>
                     <div><dt>Miễn trừ trách nhiệm</dt><dd>{waiverLabel(sub.waiverAccepted)}{sub.waiverAcceptedAt && <> · {dateTime(sub.waiverAcceptedAt)}</>}</dd></div>
                   </dl>
+
+                  {sub.status !== 'COMPLETED' && sub.status !== 'CANCELLED' && sub.status !== 'REFUNDED' && (
+                    <div style={{ margin: '8px 0 6px', display: 'flex', justifyContent: 'flex-end' }}>
+                      <AdminButton
+                        onClick={() => {
+                          setDisruptSubId(sub.id);
+                          setDisruptReason('WEATHER');
+                          setDisruptDetails('');
+                          setDisruptError(null);
+                        }}
+                      >
+                        Xác nhận gián đoạn
+                      </AdminButton>
+                    </div>
+                  )}
 
                   <AdminDisclosure title={`Chi tiết đơn liên kết · #${subCode}`}>
                     <dl className="admin-detail-grid">
@@ -450,6 +498,57 @@ export function OrderDetailContent({
             ))}
 
       </section>
+
+      <AdminDialog
+        open={Boolean(disruptSubId)}
+        onClose={() => setDisruptSubId(null)}
+        variant="modal"
+        title="Xác nhận gián đoạn dịch vụ con"
+        description="Ghi nhận sự cố để mở quyền đổi lịch miễn phí hoặc hoàn tiền 100% cho khách hàng"
+        footer={
+          <>
+            <AdminButton disabled={disruptSubmitting} onClick={() => setDisruptSubId(null)}>
+              Hủy bỏ
+            </AdminButton>
+            <AdminButton
+              variant="danger"
+              loading={disruptSubmitting}
+              onClick={() => void handleSubmitDisruption()}
+            >
+              Xác nhận gián đoạn
+            </AdminButton>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {disruptError && (
+            <p role="alert" style={{ margin: 0, color: '#be123c', fontSize: 13 }}>
+              {disruptError}
+            </p>
+          )}
+          <label className="admin-field">
+            <span>Nguyên nhân gián đoạn</span>
+            <select
+              value={disruptReason}
+              onChange={(e) => setDisruptReason(e.target.value as 'WEATHER' | 'VENDOR_FAULT' | 'SYSTEM_FAULT')}
+            >
+              <option value="WEATHER">Thời tiết biển nguy hiểm</option>
+              <option value="VENDOR_FAULT">Lỗi vận hành từ đối tác</option>
+              <option value="SYSTEM_FAULT">Sự cố hệ thống</option>
+            </select>
+          </label>
+          <label className="admin-field">
+            <span>Mô tả chi tiết</span>
+            <textarea
+              rows={3}
+              maxLength={2000}
+              value={disruptDetails}
+              onChange={(e) => setDisruptDetails(e.target.value)}
+              placeholder="Ghi rõ biên bản cảnh báo thời tiết hoặc sự cố vận hành..."
+            />
+          </label>
+        </div>
+      </AdminDialog>
     </div>
   );
 }
@@ -914,6 +1013,43 @@ export function AdminOrders() {
             payment={selectedPayment}
             refunds={refunds}
             errors={errors}
+            onDisruptionRecorded={(msg) => {
+              setNotice(msg);
+              setLoadedId(undefined);
+              void adminOrderService.getOrder(selectedMaster.id).then((orderRes) => {
+                if (orderRes?.id === selectedMaster.id && Array.isArray(orderRes.items)) {
+                  setLiveSubOrders(orderRes.items.map(item => {
+                    const itemSnapshot = item as typeof item & {
+                      commissionRate?: number | null;
+                      commissionAmount?: number | null;
+                      vendorPayoutAmount?: number | null;
+                      qrSecret?: string | null;
+                      qrToken?: string | null;
+                      checkInCode?: string | null;
+                    };
+                    return {
+                      id: item.id,
+                      subOrderCode: (item as { subOrderCode?: string | null }).subOrderCode ?? null,
+                      masterOrderId: selectedMaster.id,
+                      vendorId: item.vendorId,
+                      serviceId: item.serviceId,
+                      slotId: item.slotId,
+                      quantity: item.quantity,
+                      unitPrice: item.unitPrice,
+                      subtotalAmount: item.subtotalAmount,
+                      status: item.status as unknown as SubOrder['status'],
+                      commissionRate: itemSnapshot.commissionRate ?? null,
+                      commissionAmount: itemSnapshot.commissionAmount ?? null,
+                      vendorPayoutAmount: itemSnapshot.vendorPayoutAmount ?? null,
+                      waiverAccepted: item.waiverAccepted,
+                      waiverAcceptedAt: item.waiverAcceptedAt,
+                      qrSecret: itemSnapshot.qrSecret || itemSnapshot.qrToken || itemSnapshot.checkInCode || undefined,
+                    };
+                  }));
+                }
+                setLoadedId(selectedMaster.id);
+              }).catch(() => setLoadedId(selectedMaster.id));
+            }}
           />
         )}
       </AdminDialog>

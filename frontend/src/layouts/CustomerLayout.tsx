@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { useWishlistStore } from "../store/useWishlistStore";
 import { useCartStore } from "../store/useCartStore";
 import { useAuthStore } from "../store/useAuthStore";
-import { communicationService } from "../services/communicationService";
+import { communicationService, type MessageItem } from "../services/communicationService";
+import { realtimeService } from "../services/realtimeService";
 
 // Định nghĩa thứ tự các trang chính để xác định hướng trượt
 const PAGE_ORDER: Record<string, number> = {
@@ -73,10 +74,23 @@ export function CustomerLayout() {
         refreshUnread();
       }
     };
+    const unsubChat = realtimeService.subscribe<MessageItem>("chat.message", (msg) => {
+      const currentUserId = useAuthStore.getState().user?.id;
+      if (msg && msg.senderId && currentUserId && msg.senderId !== currentUserId) {
+        setUnreadMessagesCount((prev) => prev + 1);
+      } else {
+        refreshUnread();
+      }
+    });
+    const unsubConnected = realtimeService.subscribe("connected", () => {
+      refreshUnread();
+    });
     window.addEventListener("danasea:messages-read", handleMessagesRead);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       active = false;
+      unsubChat();
+      unsubConnected();
       window.removeEventListener("danasea:messages-read", handleMessagesRead);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };

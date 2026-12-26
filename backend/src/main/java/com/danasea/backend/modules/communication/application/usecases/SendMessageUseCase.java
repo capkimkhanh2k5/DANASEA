@@ -3,6 +3,7 @@ package com.danasea.backend.modules.communication.application.usecases;
 import com.danasea.backend.modules.communication.application.dtos.MessageResponse;
 import com.danasea.backend.modules.communication.application.dtos.SendMessageRequest;
 import com.danasea.backend.modules.communication.application.mappers.CommunicationMapper;
+import com.danasea.backend.modules.communication.application.realtime.RealtimeChatMessageEvent;
 import com.danasea.backend.modules.communication.domain.exceptions.ConversationNotFoundException;
 import com.danasea.backend.modules.communication.domain.exceptions.UnauthorizedChatAccessException;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.ConversationJpaEntity;
@@ -17,6 +18,8 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +31,9 @@ public class SendMessageUseCase {
     private final JpaConversationRepository conversationRepository;
     private final JpaMessageRepository messageRepository;
     private final VendorInternalApi vendorInternalApi;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public MessageResponse execute(UUID conversationId, SendMessageRequest request) {
@@ -71,6 +77,17 @@ public class SendMessageUseCase {
         conv.setUpdatedAt(OffsetDateTime.now());
         conversationRepository.save(conv);
 
-        return CommunicationMapper.toMessageResponse(message);
+        MessageResponse response = CommunicationMapper.toMessageResponse(message);
+        if (eventPublisher != null) {
+            UUID vendorUserId = vendorInternalApi.findById(conv.getVendorId())
+                    .map(Vendor::getUserId)
+                    .orElse(null);
+            eventPublisher.publishEvent(new RealtimeChatMessageEvent(
+                    conv.getCustomerId(),
+                    vendorUserId,
+                    response
+            ));
+        }
+        return response;
     }
 }

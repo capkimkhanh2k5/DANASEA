@@ -22,7 +22,6 @@ import {
   AtlasSegmentedTabs,
   AtlasPagination,
 } from "../../../components/vendor/atlas/AtlasDesignSystem";
-import { vendorService } from "../../../services/vendorService";
 import { vendorEquipmentService, type BackendEquipment } from "../../../services/vendorEquipmentService";
 import { equipmentStatus } from "../Dashboard/fleetStats";
 import { toast } from "../../../store/useToastStore";
@@ -73,27 +72,10 @@ function inferCategory(groupRaw?: string, nameRaw?: string): EquipmentItem["cate
   return "VESSEL";
 }
 
-function mapBackendEquipment(
-  eq: BackendEquipment,
-  svcList: { id: string; name: string }[],
-): EquipmentItem {
-  const group = (eq.compatibilityGroup || "").toUpperCase();
-  const nameLower = (eq.name || "").toLowerCase();
-
-  const matched = svcList.find((s) => {
-    const sLow = s.name.toLowerCase();
-    if (group.includes("JET_SKI") || nameLower.includes("mô tô")) return sLow.includes("mô tô");
-    if (nameLower.includes("dù bay")) return sLow.includes("dù bay");
-    if (nameLower.includes("phao chuối")) return sLow.includes("phao chuối");
-    if (nameLower.includes("câu cá")) return sLow.includes("câu cá");
-    if (nameLower.includes("lặn")) return sLow.includes("lặn");
-    if (group.includes("SUP") || nameLower.includes("sup")) return sLow.includes("sup");
-    if (group.includes("KAYAK") || nameLower.includes("kayak")) return sLow.includes("kayak");
-    if (group.includes("SURF") || nameLower.includes("lướt sóng")) return sLow.includes("lướt sóng");
-    if (group.includes("FISHING") || nameLower.includes("câu mực")) return sLow.includes("câu mực");
-    if (group.includes("SPEEDBOAT") || nameLower.includes("cano")) return sLow.includes("cano") || sLow.includes("dù bay") || sLow.includes("phao chuối");
-    return false;
-  });
+function mapBackendEquipment(eq: BackendEquipment): EquipmentItem {
+  const assignedList = (eq.assignedServices || [])
+    .map((name) => name.trim())
+    .filter(Boolean);
 
   const eqCode = eq.equipmentCode || formatDisplayCode(eq.id, "EQP");
   return {
@@ -103,7 +85,7 @@ function mapBackendEquipment(
     category: inferCategory(eq.compatibilityGroup, eq.name),
     compatibilityGroup: eq.compatibilityGroup || "VESSEL",
     capacity: eq.capacity ?? 0,
-    assignedService: matched ? matched.name.split("–")[0]?.trim() || matched.name : "Chưa gắn dịch vụ",
+    assignedService: assignedList.length > 0 ? assignedList.join(", ") : "Chưa gán ca chạy",
     status: equipmentStatus(eq.status),
   };
 }
@@ -128,7 +110,6 @@ function generateUuidV4(): string {
 
 export function Equipment() {
   const [items, setItems] = useState<EquipmentItem[]>([]);
-  const [vendorServices, setVendorServices] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -142,13 +123,8 @@ export function Equipment() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [servicesRes, backendList] = await Promise.all([
-        vendorService.getMyServices().catch(() => []),
-        vendorEquipmentService.fetchEquipment(),
-      ]);
-      const svcList = (servicesRes || []).map((s) => ({ id: s.id, name: s.name }));
-      setVendorServices(svcList);
-      setItems((backendList || []).map((eq) => mapBackendEquipment(eq, svcList)));
+      const backendList = await vendorEquipmentService.fetchEquipment();
+      setItems((backendList || []).map((eq) => mapBackendEquipment(eq)));
     } catch (err) {
       setItems([]);
       setLoadError(extractErrorMessage(err, "Không thể tải danh sách thiết bị từ máy chủ."));
@@ -214,7 +190,7 @@ export function Equipment() {
       );
       try {
         const refreshed = await vendorEquipmentService.fetchEquipment();
-        setItems((refreshed || []).map((eq) => mapBackendEquipment(eq, vendorServices)));
+        setItems((refreshed || []).map((eq) => mapBackendEquipment(eq)));
       } catch {
         // Preserve success notice even if background list refresh fails
       }
@@ -295,7 +271,7 @@ export function Equipment() {
         compatibilityGroup: newCategory === "VESSEL" ? newCompatibilityGroup : newCategory,
         capacity,
       });
-      setItems((prev) => [mapBackendEquipment(created, vendorServices), ...prev]);
+      setItems((prev) => [mapBackendEquipment(created), ...prev]);
       toast.success("Đã thêm thiết bị mới.");
       setIsModalOpen(false);
     } catch (err) {

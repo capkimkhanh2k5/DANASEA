@@ -48,9 +48,19 @@ export const VendorCopilotDrawer: React.FC = () => {
 
   const [showSessions, setShowSessions] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renamingTitle, setRenamingTitle] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const commitRename = (id: string) => {
+    const trimmed = renamingTitle.trim();
+    setRenamingId(null);
+    if (trimmed) {
+      void renameConversation(id, trimmed);
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -161,7 +171,28 @@ export const VendorCopilotDrawer: React.FC = () => {
                 >
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
                     {c.pinned && <Pin className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />}
-                    <span className="truncate text-[11px]">{formatTextWithDisplayCodes(c.title) || 'Đoạn chat không tên'}</span>
+                    {renamingId === c.id ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={renamingTitle}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenamingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitRename(c.id);
+                          } else if (e.key === 'Escape') {
+                            setRenamingId(null);
+                          }
+                        }}
+                        onBlur={() => commitRename(c.id)}
+                        aria-label="Tên mới cho hội thoại"
+                        className="w-full px-1.5 py-0.5 text-[11px] bg-white border border-sky-400 rounded focus:outline-none"
+                      />
+                    ) : (
+                      <span className="truncate text-[11px]">{formatTextWithDisplayCodes(c.title) || 'Đoạn chat không tên'}</span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 ml-1 shrink-0">
@@ -200,10 +231,8 @@ export const VendorCopilotDrawer: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          const nextTitle = window.prompt('Nhập tên mới cho hội thoại:', c.title || '');
-                          if (nextTitle && nextTitle.trim()) {
-                            void renameConversation(c.id, nextTitle.trim());
-                          }
+                          setRenamingId(c.id);
+                          setRenamingTitle(c.title || '');
                           setActiveMenuId(null);
                         }}
                         className="w-full px-2.5 py-1.5 text-left flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer text-[11px] font-normal"

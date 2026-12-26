@@ -21,6 +21,7 @@ import { AttachedContextCard } from './AttachedContextCard';
 import { parseMessageAttachment } from '../../utils/messageAttachment';
 import { communicationService, type ConversationItem, type MessageItem } from '../../services/communicationService';
 import { disputeService } from '../../services/disputeService';
+import { realtimeService } from '../../services/realtimeService';
 
 interface MessagesPopupProps {
   isOpen: boolean;
@@ -104,6 +105,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     void loadMessages(activeConvId, true);
 
     const pollIfVisible = () => {
+      if (realtimeService.isConnected()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       void loadMessages(activeConvId, false);
     };
@@ -114,11 +116,41 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
+    const unsubChat = realtimeService.subscribe<MessageItem>('chat.message', (incoming) => {
+      if (!incoming?.id || !incoming.conversationId) return;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === incoming.conversationId
+            ? {
+                ...c,
+                lastMessage: incoming,
+                updatedAt: incoming.createdAt,
+                unreadCount:
+                  incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+                    ? (Number(c.unreadCount) || 0) + 1
+                    : c.unreadCount,
+              }
+            : c,
+        ),
+      );
+      if (incoming.conversationId === activeConvIdRef.current) {
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+      }
+    });
+
+    const unsubConnected = realtimeService.subscribe('connected', () => {
+      if (activeConvIdRef.current) {
+        void loadMessages(activeConvIdRef.current, false);
+      }
+    });
+
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      unsubChat();
+      unsubConnected();
     };
-  }, [activeConvId, isOpen, loadMessages]);
+  }, [activeConvId, isOpen, loadMessages, user?.id]);
 
   // Auto-scroll on new messages
   useEffect(() => {

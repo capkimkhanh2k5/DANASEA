@@ -4,6 +4,7 @@ import { notificationService } from "../../../services/notificationService";
 import type { NotificationResponse } from "../../../types/notification";
 import { communicationService, type ConversationItem, type MessageItem } from "../../../services/communicationService";
 import { disputeService } from "../../../services/disputeService";
+import { realtimeService } from "../../../services/realtimeService";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
@@ -173,6 +174,7 @@ export function Inbox() {
     void loadMessages(activeConvId, false);
 
     const pollIfVisible = () => {
+      if (realtimeService.isConnected()) return;
       if (typeof document !== "undefined" && document.hidden) return;
       void loadMessages(activeConvId, true);
     };
@@ -183,11 +185,53 @@ export function Inbox() {
     };
     document.addEventListener("visibilitychange", handleVisibility);
 
+    const unsubChat = realtimeService.subscribe<MessageItem>("chat.message", (incoming) => {
+      if (!incoming?.id || !incoming.conversationId) return;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === incoming.conversationId
+            ? {
+                ...c,
+                lastMessage: incoming,
+                updatedAt: incoming.createdAt,
+                unreadCount:
+                  incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+                    ? (Number(c.unreadCount) || 0) + 1
+                    : c.unreadCount,
+              }
+            : c,
+        ),
+      );
+      if (incoming.conversationId === activeConvIdRef.current) {
+        lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+      }
+    });
+
+    const unsubConnected = realtimeService.subscribe("connected", () => {
+      if (activeConvIdRef.current) {
+        void loadMessages(activeConvIdRef.current, true);
+      }
+    });
+
     return () => {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibility);
+      unsubChat();
+      unsubConnected();
     };
-  }, [activeConvId, activeTab, loadMessages]);
+  }, [activeConvId, activeTab, loadMessages, user?.id]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsubNotif = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
+      if (!incoming?.id) return;
+      setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
+    });
+    return () => {
+      unsubNotif();
+    };
+  }, [isAuthenticated]);
 
   const handleMarkNotificationRead = async (notifId: string) => {
     try {
