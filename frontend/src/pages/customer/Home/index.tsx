@@ -124,7 +124,7 @@ export function Home() {
               actualDiscountPercent: activeMatchedFs.discountPercentage,
               startsAt: activeMatchedFs.startTime,
               endsAt: activeMatchedFs.endTime,
-              remainingQuota: activeMatchedFs.stockAllocated,
+              remainingQuota: activeMatchedFs.remainingQuota,
               availability: 'AVAILABLE' as const,
               currency: 'VND',
             }]

@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { VerificationStatus } from '../../../types';
 import { AdminBadge } from '../../../components/admin/AdminUI';
-import { AdminDisclosure } from '../../../components/admin/AdminWorkspace';
+import { AdminButton, AdminDisclosure } from '../../../components/admin/AdminWorkspace';
+import { AdminDialog } from '../../../components/admin/AdminDialog';
 import { getBadgeTierLabel, getBadgeTierTone } from '../../../utils/badgeTier';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import { vendorRating, formatTaxCode, type VendorRecord } from './vendorApprovalModel';
@@ -25,6 +27,16 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
   onRejectDoc?: (docId: string, reason: string) => Promise<void>;
   isSubmitting?: boolean;
 }) {
+  const [rejectDocId, setRejectDocId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const handleConfirmRejectDoc = async () => {
+    if (!rejectDocId || !onRejectDoc || !rejectReason.trim()) return;
+    await onRejectDoc(rejectDocId, rejectReason.trim());
+    setRejectDocId(null);
+    setRejectReason('');
+  };
+
   return <div className="admin-vendors-profile">
     <section className="admin-detail-section admin-vendors-profile-summary" aria-label="Thông tin chính">
       <div className="admin-vendors-profile-heading"><img src={vendor.avatarUrl} alt="" width="56" height="56" /><div><span className="admin-vendors-mono">#{formatDisplayCode((vendor as { vendorCode?: string }).vendorCode || vendor.id, 'VEN')}</span>
@@ -92,8 +104,8 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
                         type="button"
                         disabled={isSubmitting}
                         onClick={() => {
-                          const reason = window.prompt('Nhập lý do từ chối / yêu cầu bổ sung chứng từ:');
-                          if (reason) onRejectDoc(doc.id, reason);
+                          setRejectDocId(doc.id);
+                          setRejectReason('');
                         }}
                         style={{ background: '#f43f5e', color: '#fff', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer' }}
                       >
@@ -141,5 +153,37 @@ export function VendorProfile({ vendor, onPreview, onApproveDoc, onRejectDoc, is
         </div>
       </div>
     </section>
+
+    <AdminDialog
+      open={Boolean(rejectDocId)}
+      onClose={() => setRejectDocId(null)}
+      variant="modal"
+      title="Từ chối chứng từ đối tác"
+      description="Nhập lý do từ chối hoặc yêu cầu đối tác bổ sung lại chứng từ hợp lệ"
+      footer={
+        <>
+          <AdminButton disabled={isSubmitting} onClick={() => setRejectDocId(null)}>
+            Hủy bỏ
+          </AdminButton>
+          <AdminButton
+            variant="danger"
+            disabled={isSubmitting || !rejectReason.trim()}
+            onClick={() => void handleConfirmRejectDoc()}
+          >
+            {isSubmitting ? 'Đang gửi...' : 'Xác nhận từ chối'}
+          </AdminButton>
+        </>
+      }
+    >
+      <label className="admin-field">
+        <span>Lý do từ chối</span>
+        <textarea
+          rows={3}
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          placeholder="Ví dụ: Ảnh chụp giấy phép bị mờ, thiếu dấu mộc..."
+        />
+      </label>
+    </AdminDialog>
   </div>;
 }

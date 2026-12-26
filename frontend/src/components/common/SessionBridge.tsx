@@ -11,6 +11,7 @@ import {
   registerSessionNavigator,
 } from '../../services/sessionEvents';
 import { syncProfile } from '../../services/sessionService';
+import { realtimeService } from '../../services/realtimeService';
 
 const AUTH_PERSIST_KEY = 'danasea_auth_storage';
 const PROFILE_RESYNC_MS = 5 * 60_000;
@@ -33,11 +34,21 @@ export function SessionBridge() {
     if (loggedIn) {
       clearAuthTransitionState();
       void useAiModalStore.getState().syncAfterLogin();
+      realtimeService.start();
     } else if (wasAuthenticatedRef.current) {
+      realtimeService.stop();
       useAiModalStore.getState().resetForLogout();
+    } else {
+      realtimeService.stop();
     }
     wasAuthenticatedRef.current = loggedIn;
   }, [isAuthenticated, accessToken]);
+
+  useEffect(() => {
+    return () => {
+      realtimeService.stop();
+    };
+  }, []);
 
   useEffect(() => {
     registerSessionNavigator((to, options) => navigate(to, options));

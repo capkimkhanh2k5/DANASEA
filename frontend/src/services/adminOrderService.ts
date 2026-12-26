@@ -58,6 +58,30 @@ export const adminOrderService = {
     return response.data;
   },
 
+  // POST /api/admin/sub-orders/{id}/disruptions - Xác nhận gián đoạn sub-order
+  async recordSubOrderDisruption(
+    subOrderId: string,
+    payload: { reason: 'WEATHER' | 'VENDOR_FAULT' | 'SYSTEM_FAULT'; details: string },
+  ): Promise<{
+    id: string;
+    subOrderId: string;
+    reason: string;
+    status: string;
+    originalSlotId: string;
+    originalDepartureAt: string;
+    decisionDeadline: string;
+    refundId?: string | null;
+    details: string;
+  }> {
+    const idempotencyKey = `disrupt-${subOrderId}-${Date.now()}`;
+    const response = await apiClient.post(
+      `/admin/sub-orders/${encodeURIComponent(subOrderId)}/disruptions`,
+      payload,
+      { headers: { 'Idempotency-Key': idempotencyKey } },
+    );
+    return response.data;
+  },
+
   // GET /api/orders/{id}/receipt?format=pdf - Chứng từ thanh toán nội bộ dạng PDF
   async downloadOrderReceiptPdf(orderId: string, officialOrderCode?: string | null): Promise<{ blob: Blob; filename: string }> {
     let response;

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import { adminUserService, getAdminUserError } from '../../../services/adminUserService';
-import type { Role, User } from '../../../types';
+import type { User } from '../../../types';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import {
   AdminButton,
@@ -127,20 +127,6 @@ export function Users() {
           createdAt: u.createdAt,
           updatedAt: u.updatedAt,
         }));
-        try {
-          const lockedMap: Record<string, { id: string; email: string; fullName: string; reason?: string }> = {};
-          (res.content || []).forEach(u => {
-            if (u.isLocked) {
-              lockedMap[u.email.toLowerCase()] = {
-                id: u.id,
-                email: u.email.toLowerCase(),
-                fullName: u.fullName || u.email,
-                reason: 'Tài khoản đã bị khóa bởi Quản trị viên',
-              };
-            }
-          });
-          localStorage.setItem('danasea_locked_users', JSON.stringify(lockedMap));
-        } catch (err) { console.debug("[Users] Local storage sync ignored:", err); }
         setUsers(mapped);
         setLoading(false);
       })
@@ -206,15 +192,6 @@ export function Users() {
     setIsDrawerOpen(true);
   };
 
-  const handleRoleChange = (newRole: Role) => {
-    if (!selectedUser) return;
-    if (newRole === 'VENDOR' && selectedUser.role === 'CUSTOMER') {
-      setNotice('Không thể gán quyền VENDOR trực tiếp: Khách hàng bắt buộc phải gửi đơn Hợp tác doanh nghiệp và được thẩm định qua mục "Duyệt vai trò".');
-      return;
-    }
-    setNotice('Hệ thống không hỗ trợ đổi vai trò tài khoản tùy ý. Quy trình chuyển vai trò sang VENDOR phải thông qua "Duyệt vai trò".');
-  };
-
   const promptLockToggle = (user: User, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (isCurrentUser(user)) {
@@ -239,23 +216,8 @@ export function Users() {
       setIsSubmittingLock(true);
       if (lockTarget.isLocked) {
         await adminUserService.unlockUser(lockTarget.id);
-        try {
-          const lockedMap = JSON.parse(localStorage.getItem('danasea_locked_users') || '{}');
-          delete lockedMap[lockTarget.email.toLowerCase()];
-          localStorage.setItem('danasea_locked_users', JSON.stringify(lockedMap));
-        } catch (err) { console.debug("[Users] Local storage sync ignored:", err); }
       } else {
         await adminUserService.lockUser(lockTarget.id, lockReason);
-        try {
-          const lockedMap = JSON.parse(localStorage.getItem('danasea_locked_users') || '{}');
-          lockedMap[lockTarget.email.toLowerCase()] = {
-            id: lockTarget.id,
-            email: lockTarget.email.toLowerCase(),
-            fullName: lockTarget.fullName,
-            reason: lockReason.trim() || 'Tài khoản vi phạm điều khoản hoặc bị tạm ngưng bởi Ban Quản trị DANASEA',
-          };
-          localStorage.setItem('danasea_locked_users', JSON.stringify(lockedMap));
-        } catch (err) { console.debug("[Users] Local storage sync ignored:", err); }
       }
       const nextLocked = !lockTarget.isLocked;
       const updatedList = users.map(u =>
@@ -675,41 +637,22 @@ export function Users() {
               </dl>
             </section>
 
-            {/* Role Switcher Section */}
+            {/* Role Info Section (Read-only) */}
             <section className="admin-detail-section">
               <h4>Vai trò tài khoản</h4>
-              <div className="admin-users-role-selector">
-                {[
-                  {
-                    role: 'CUSTOMER' as const,
-                    title: 'CUSTOMER',
-                    desc: 'Du khách đặt dịch vụ, thanh toán và gửi đánh giá.',
-                  },
-                  {
-                    role: 'VENDOR' as const,
-                    title: 'VENDOR',
-                    desc: 'Nhà cung cấp dịch vụ du lịch biển.',
-                  },
-                  {
-                    role: 'ADMIN' as const,
-                    title: 'ADMIN',
-                    desc: 'Quản trị viên toàn quyền duyệt hồ sơ và điều hành sàn.',
-                  },
-                ].map(item => {
-                  const isCurrent = selectedUser.role === item.role;
-                  return (
-                    <button
-                      key={item.role}
-                      type="button"
-                      className="admin-users-role-opt"
-                      data-selected={isCurrent}
-                      onClick={() => handleRoleChange(item.role)}
-                    >
-                      <strong>{item.title}</strong>
-                      <small>{item.desc}</small>
-                    </button>
-                  );
-                })}
+              <div className="admin-detail-note">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                  <AdminBadge tone={selectedUser.role === 'ADMIN' ? 'rose' : selectedUser.role === 'VENDOR' ? 'amber' : 'teal'}>
+                    {selectedUser.role === 'ADMIN' ? 'Quản trị viên' : selectedUser.role === 'VENDOR' ? 'Đối tác' : 'Khách hàng'}
+                  </AdminBadge>
+                </div>
+                <p style={{ margin: 0, fontSize: 12.5, color: '#475569' }}>
+                  {selectedUser.role === 'CUSTOMER'
+                    ? 'Du khách đặt dịch vụ, thanh toán và gửi đánh giá. Nâng cấp lên Đối tác thực hiện qua mục Duyệt vai trò.'
+                    : selectedUser.role === 'VENDOR'
+                    ? 'Nhà cung cấp dịch vụ du lịch biển đã được thẩm định hồ sơ đối tác.'
+                    : 'Quản trị viên toàn quyền duyệt hồ sơ và điều hành sàn.'}
+                </p>
               </div>
             </section>
           </div>
@@ -746,15 +689,17 @@ export function Users() {
                 ? 'Khi mở khóa, tài khoản sẽ có thể đăng nhập và tiếp tục thực hiện giao dịch bình thường.'
                 : 'Khi khóa, người dùng sẽ bị tạm dừng quyền truy cập và thực hiện thao tác trên hệ thống.'}
             </p>
-            <label className="admin-field">
-              <span>Lý do thao tác (ghi nhận cục bộ)</span>
-              <textarea
-                value={lockReason}
-                onChange={e => setLockReason(e.target.value)}
-                placeholder="Nhập lý do khóa hoặc mở khóa..."
-                rows={3}
-              />
-            </label>
+            {!lockTarget.isLocked && (
+              <label className="admin-field">
+                <span>Lý do khóa tài khoản (tùy chọn)</span>
+                <textarea
+                  value={lockReason}
+                  onChange={e => setLockReason(e.target.value)}
+                  placeholder="Nhập lý do khóa tài khoản..."
+                  rows={3}
+                />
+              </label>
+            )}
           </div>
         )}
       </AdminDialog>

@@ -53,10 +53,14 @@ public class GoogleTokenVerifierAdapter implements GoogleTokenVerifierPort {
                 throw new InvalidCredentialsException("Invalid Google ID token: " + desc);
             }
 
-            // Verify audience against configured Client ID
+            // Verify audience against configured Client ID (fail-closed if unconfigured)
             String aud = root.path("aud").asText();
             String expectedClientId = googleProperties.clientId();
-            if (expectedClientId != null && !expectedClientId.isBlank() && !expectedClientId.equals(aud)) {
+            if (expectedClientId == null || expectedClientId.isBlank()) {
+                log.error("Google OAuth2 client ID is not configured; rejecting Google token verification.");
+                throw new InvalidCredentialsException("Google OAuth2 is not configured");
+            }
+            if (!expectedClientId.equals(aud)) {
                 log.warn("Google token audience mismatch. Expected: {}, Got: {}", expectedClientId, aud);
                 throw new InvalidCredentialsException("Google token audience mismatch");
             }

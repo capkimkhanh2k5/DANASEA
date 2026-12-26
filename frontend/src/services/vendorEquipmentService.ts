@@ -7,6 +7,7 @@ export interface BackendEquipment {
   name: string;
   compatibilityGroup: string;
   capacity: number;
+  assignedServices?: string[];
 }
 
 export interface CreateBackendEquipmentRequest {

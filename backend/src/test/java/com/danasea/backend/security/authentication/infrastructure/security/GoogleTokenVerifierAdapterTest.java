@@ -161,4 +161,35 @@ class GoogleTokenVerifierAdapterTest {
         assertEquals("Failed to verify Google ID token", ex.getMessage());
         mockServer.verify();
     }
+
+    @Test
+    void shouldRejectWhenGoogleClientIdIsBlank() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer localMockServer = MockRestServiceServer.bindTo(builder).build();
+        GoogleTokenVerifierAdapter blankClientAdapter = new GoogleTokenVerifierAdapter(
+                builder,
+                new GoogleOAuth2Properties("   ", null),
+                JsonMapper.builder().build()
+        );
+
+        String validJson = """
+            {
+                "sub": "google-user-123",
+                "email": "user@gmail.com",
+                "email_verified": true,
+                "aud": "any-other-app.apps.googleusercontent.com"
+            }
+            """;
+
+        localMockServer.expect(requestTo("https://oauth2.googleapis.com/tokeninfo?id_token=any-token"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(validJson, MediaType.APPLICATION_JSON));
+
+        InvalidCredentialsException ex = assertThrows(
+                InvalidCredentialsException.class,
+                () -> blankClientAdapter.verify("any-token")
+        );
+        assertEquals("Google OAuth2 is not configured", ex.getMessage());
+        localMockServer.verify();
+    }
 }

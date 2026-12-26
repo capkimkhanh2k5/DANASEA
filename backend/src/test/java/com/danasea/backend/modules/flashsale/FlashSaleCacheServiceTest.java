@@ -63,7 +63,8 @@ class FlashSaleCacheServiceTest {
                 10,
                 "AVAILABLE",
                 "VND",
-                2
+                2,
+                25
         );
 
         String serialized = mapper.writeValueAsString(List.of(offer));
@@ -90,6 +91,7 @@ class FlashSaleCacheServiceTest {
         assertThat(hit).hasSize(1);
         assertThat(hit.get(0).flashSaleId()).isEqualTo(offer.flashSaleId());
         assertThat(hit.get(0).maxPerUser()).isEqualTo(2);
+        assertThat(hit.get(0).totalQuota()).isEqualTo(25);
         assertThat(loaderCalls.get()).isEqualTo(1);
     }
 

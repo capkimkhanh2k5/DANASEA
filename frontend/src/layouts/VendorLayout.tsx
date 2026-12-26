@@ -4,6 +4,7 @@ import { useAuthHydrated } from "../hooks/useAuthHydrated";
 import { createPortal } from "react-dom";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { notificationService } from "../services/notificationService";
+import { realtimeService } from "../services/realtimeService";
 import { vendorProfileService } from "../services/vendorProfileService";
 import { logoutSession } from "../services/sessionService";
 import { buildUnauthenticatedAuthState } from "../services/sessionEvents";
@@ -270,7 +271,58 @@ export function VendorLayout() {
   };
 
   useEffect(() => {
-    if (isAuthorizedVendor) void loadNotifications();
+    if (!isAuthorizedVendor) return;
+    void loadNotifications();
+
+    const unsubCreated = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
+      if (!incoming?.id) return;
+      notificationRevision.current++;
+      setNotifications((prev) => {
+        if (prev.some((n) => n.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+      if (!incoming.isRead) {
+        setUnreadCount((prev) => prev + 1);
+      }
+    });
+
+    const unsubRead = realtimeService.subscribe<{ notificationId?: string; readAll?: boolean }>(
+      "notification.read",
+      (payload) => {
+        if (payload?.readAll) {
+          notificationRevision.current++;
+          setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+          setUnreadCount(0);
+          return;
+        }
+        if (payload?.notificationId) {
+          notificationRevision.current++;
+          let wasUnread = false;
+          setNotifications((prev) =>
+            prev.map((n) => {
+              if (n.id === payload.notificationId) {
+                if (!n.isRead) wasUnread = true;
+                return { ...n, isRead: true };
+              }
+              return n;
+            }),
+          );
+          if (wasUnread) {
+            setUnreadCount((prev) => Math.max(0, prev - 1));
+          }
+        }
+      },
+    );
+
+    const unsubConnected = realtimeService.subscribe("connected", () => {
+      void loadNotifications();
+    });
+
+    return () => {
+      unsubCreated();
+      unsubRead();
+      unsubConnected();
+    };
   }, [isAuthorizedVendor, loadNotifications]);
 
   useEffect(() => {

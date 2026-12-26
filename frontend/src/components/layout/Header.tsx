@@ -5,6 +5,7 @@ import { useCartStore } from "../../store/useCartStore";
 import { useWishlistStore } from "../../store/useWishlistStore";
 import { useLanguageStore } from "../../store/useLanguageStore";
 import { notificationService } from "../../services/notificationService";
+import { realtimeService } from "../../services/realtimeService";
 import { authService } from "../../services/authService";
 import { logoutSession } from "../../services/sessionService";
 import { localizeNotificationTitle, localizeNotificationBody } from "../../utils/notificationLocalization";
@@ -398,11 +399,55 @@ export function Header() {
       }
     };
     void fetchUnread();
-    const interval = setInterval(fetchUnread, 15000);
+    const interval = setInterval(() => {
+      if (realtimeService.isConnected()) return;
+      void fetchUnread();
+    }, 15000);
+    const unsubCreated = realtimeService.subscribe<NotificationResponse>('notification.created', (incoming) => {
+      if (!incoming?.id) return;
+      setNotifList((prev) => {
+        if (prev.length === 0 || prev.some((n) => n.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+      if (!incoming.isRead) {
+        setUnreadNotifs((prev) => prev + 1);
+      }
+    });
+    const unsubRead = realtimeService.subscribe<{ notificationId?: string; readAll?: boolean }>(
+      'notification.read',
+      (payload) => {
+        if (payload?.readAll) {
+          setNotifList((prev) => prev.map((n) => ({ ...n, isRead: true })));
+          setUnreadNotifs(0);
+          return;
+        }
+        if (payload?.notificationId) {
+          let wasUnread = false;
+          setNotifList((prev) =>
+            prev.map((n) => {
+              if (n.id === payload.notificationId) {
+                if (!n.isRead) wasUnread = true;
+                return { ...n, isRead: true };
+              }
+              return n;
+            }),
+          );
+          if (wasUnread) {
+            setUnreadNotifs((prev) => Math.max(0, prev - 1));
+          }
+        }
+      },
+    );
+    const unsubConnected = realtimeService.subscribe('connected', () => {
+      void fetchUnread();
+    });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       ignore = true;
       clearInterval(interval);
+      unsubCreated();
+      unsubRead();
+      unsubConnected();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [isAuthenticated]);

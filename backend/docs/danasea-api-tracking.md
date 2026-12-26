@@ -108,10 +108,12 @@
 ### User Module — API
 - [x] GET /api/users/me
 - [x] PATCH /api/users/me
+- [x] POST /api/users/me/avatar
 - [x] POST /api/users/me/change-password
 
 ### User Module — Test
 - [x] UpdateProfileUseCaseTest (thành công, chống mass assignment)
+- [x] UploadAvatarUseCaseTest (upload ảnh hợp lệ, user không tồn tại, file không hợp lệ)
 - [x] ChangePasswordUseCaseTest (thành công, sai mật khẩu cũ, trùng mật khẩu mới, revoke toàn bộ token)
 - [x] UserControllerTest: xác nhận token cũ vô hiệu ngay sau đổi mật khẩu (test ở tầng controller/integration)
 
@@ -752,6 +754,7 @@ Chính sách hiện tại: khách sửa review trong 7 ngày; chưa cung cấp A
 - [x] GET /api/notifications/unread-count (số thông báo chưa đọc của user hiện tại)
 - [x] PATCH /api/notifications/{id}/read (chỉ chủ thông báo; đánh dấu đọc idempotent)
 - [x] PATCH /api/notifications/read-all (chỉ đánh dấu thông báo của user hiện tại)
+- [x] GET /api/realtime/stream (Authenticated SSE stream phát sự kiện realtime chat & thông báo trên Web)
 
 ### Discovery, notification & receipt — Bảo đảm nghiệp vụ
 - [x] Search lọc ca tương lai còn đủ chỗ trước phân trang/count; trừ hold Redis còn hiệu lực và kiểm tra đơn vị dùng chung/gói riêng.

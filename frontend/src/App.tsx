@@ -68,6 +68,9 @@ const Disputes = lazy(() => import("./pages/admin/Disputes/Disputes").then((m) =
 const Settings = lazy(() => import("./pages/admin/Settings/Settings").then((m) => ({ default: m.Settings })));
 const SafetyRules = lazy(() => import("./pages/admin/SafetyRules/SafetyRules").then((m) => ({ default: m.SafetyRules })));
 const Logs = lazy(() => import("./pages/admin/Logs/Logs").then((m) => ({ default: m.Logs })));
+const AdminReviews = lazy(() => import("./pages/admin/Reviews/AdminReviews").then((m) => ({ default: m.AdminReviews })));
+const AdminSupportRequests = lazy(() => import("./pages/admin/SupportRequests/AdminSupportRequests").then((m) => ({ default: m.AdminSupportRequests })));
+const AdminWeatherAlerts = lazy(() => import("./pages/admin/WeatherAlerts/AdminWeatherAlerts").then((m) => ({ default: m.AdminWeatherAlerts })));
 
 function App() {
   return (
@@ -163,7 +166,9 @@ function App() {
             <Route path="flash-sales" element={<AdminFlashSales />} />
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="disputes" element={<Disputes />} />
-            <Route path="weather-alerts" element={<Navigate to="/admin/orders" replace />} />
+            <Route path="reviews" element={<AdminReviews />} />
+            <Route path="support-requests" element={<AdminSupportRequests />} />
+            <Route path="weather-alerts" element={<AdminWeatherAlerts />} />
             <Route path="ai-monitor" element={<AdminAiMonitor />} />
             <Route path="settings" element={<Settings />} />
             <Route path="safety-rules" element={<SafetyRules />} />

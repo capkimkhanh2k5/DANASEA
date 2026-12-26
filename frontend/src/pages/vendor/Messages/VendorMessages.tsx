@@ -20,6 +20,7 @@ import {
 import { useAuthStore } from '../../../store/useAuthStore';
 import { communicationService, type ConversationItem, type MessageItem } from '../../../services/communicationService';
 import { disputeService } from '../../../services/disputeService';
+import { realtimeService } from '../../../services/realtimeService';
 import { vendorOrderService } from '../../../services/vendorOrderService';
 import type { VendorSubOrderDto } from '../../../types/vendorOrder';
 import { formatDisplayCode } from '../../../utils/displayCode';
@@ -195,12 +196,49 @@ export function VendorMessages() {
   useEffect(() => {
     void loadConversations(false);
     const interval = setInterval(() => {
+      if (realtimeService.isConnected()) return;
       if (document.visibilityState === 'visible') {
         void loadConversations(true);
       }
     }, 15000);
-    return () => clearInterval(interval);
-  }, [loadConversations]);
+
+    const unsubChat = realtimeService.subscribe<MessageItem>('chat.message', (incoming) => {
+      if (!incoming?.id || !incoming.conversationId) return;
+      let knownConv = false;
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== incoming.conversationId) return c;
+          knownConv = true;
+          return {
+            ...c,
+            lastMessage: incoming,
+            updatedAt: incoming.createdAt,
+            unreadCount:
+              incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+                ? (Number(c.unreadCount) || 0) + 1
+                : c.unreadCount,
+          };
+        }),
+      );
+      if (!knownConv) {
+        void loadConversations(true);
+      }
+      if (incoming.conversationId === activeConvIdRef.current) {
+        lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+      }
+    });
+
+    const unsubConnected = realtimeService.subscribe('connected', () => {
+      void loadConversations(true);
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubChat();
+      unsubConnected();
+    };
+  }, [loadConversations, user?.id]);
 
   // Load message history (supports incremental delta via afterSequence and guards stale switches)
   const loadMessages = useCallback(async (convId: string, incremental = false) => {
@@ -255,12 +293,22 @@ export function VendorMessages() {
     void loadMessages(activeConvId, false);
 
     const interval = setInterval(() => {
+      if (realtimeService.isConnected()) return;
       if (document.visibilityState === 'visible') {
         void loadMessages(activeConvId, true);
       }
     }, 3500);
 
-    return () => clearInterval(interval);
+    const unsubConnected = realtimeService.subscribe('connected', () => {
+      if (activeConvIdRef.current === activeConvId) {
+        void loadMessages(activeConvId, true);
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubConnected();
+    };
   }, [activeConvId, loadMessages]);
 
   // Auto-scroll to bottom on message change (only scrolls internal container, never jumps page)

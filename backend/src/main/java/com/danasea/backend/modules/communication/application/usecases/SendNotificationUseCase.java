@@ -4,16 +4,20 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.danasea.backend.configs.RabbitMQConfig;
 import com.danasea.backend.modules.account.application.api.AccountInternalApi;
 import com.danasea.backend.modules.communication.application.dtos.NotificationCommand;
+import com.danasea.backend.modules.communication.application.realtime.RealtimeNotificationEvent;
 import com.danasea.backend.modules.communication.domain.events.NotificationEmailEvent;
 import com.danasea.backend.modules.communication.domain.models.NotificationChannel;
 import com.danasea.backend.modules.communication.domain.models.NotificationStatus;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.NotificationJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaNotificationRepository;
+import com.danasea.backend.modules.communication.presentation.dtos.NotificationResponse;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +32,9 @@ public class SendNotificationUseCase {
     private final RabbitTemplate rabbitTemplate;
     private final AccountInternalApi accountInternalApi;
     private final LocalizedMessageService messages;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public NotificationJpaEntity execute(NotificationCommand command) {
@@ -78,6 +85,10 @@ public class SendNotificationUseCase {
 
         NotificationJpaEntity saved = notificationRepository.save(entity);
 
+        if (saved.getChannel() == NotificationChannel.IN_APP) {
+            publishRealtimeNotification(saved);
+        }
+
         if (entity.getChannel() == NotificationChannel.EMAIL && recipientEmail != null && !recipientEmail.isBlank()) {
             try {
                 NotificationEmailEvent event = new NotificationEmailEvent(
@@ -108,7 +119,34 @@ public class SendNotificationUseCase {
                 messages.get(command.title().key(), language, command.title().args()),
                 messages.get(command.body().key(), language, command.body().args()), language.code(),
                 command.relatedEntityType(), command.relatedEntityId(), OffsetDateTime.now(), idempotencyKey);
-        return inserted == 1 ? notificationRepository.findByIdempotencyKey(idempotencyKey) : Optional.empty();
+        if (inserted != 1) {
+            return Optional.empty();
+        }
+        Optional<NotificationJpaEntity> created = notificationRepository.findByIdempotencyKey(idempotencyKey);
+        created.ifPresent(this::publishRealtimeNotification);
+        return created;
+    }
+
+    private void publishRealtimeNotification(NotificationJpaEntity entity) {
+        if (eventPublisher == null || entity == null || entity.getUserId() == null) {
+            return;
+        }
+        NotificationResponse dto = NotificationResponse.builder()
+                .id(entity.getId())
+                .userId(entity.getUserId())
+                .type(entity.getType())
+                .channel(entity.getChannel())
+                .title(entity.getTitle())
+                .body(entity.getBody())
+                .relatedEntityType(entity.getRelatedEntityType())
+                .relatedEntityId(entity.getRelatedEntityId())
+                .status(entity.getStatus())
+                .sentAt(entity.getSentAt())
+                .createdAt(entity.getCreatedAt())
+                .isRead(entity.isRead())
+                .readAt(entity.getReadAt())
+                .build();
+        eventPublisher.publishEvent(new RealtimeNotificationEvent(entity.getUserId(), dto));
     }
 
     private SupportedLanguage resolveLanguage(UUID userId) {

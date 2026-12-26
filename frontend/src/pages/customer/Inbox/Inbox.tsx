@@ -3,6 +3,8 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react
 import { notificationService } from "../../../services/notificationService";
 import type { NotificationResponse } from "../../../types/notification";
 import { communicationService, type ConversationItem, type MessageItem } from "../../../services/communicationService";
+import { disputeService } from "../../../services/disputeService";
+import { realtimeService } from "../../../services/realtimeService";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
@@ -27,6 +29,7 @@ import {
   Check,
   CheckCheck,
   Paperclip,
+  Image as ImageIcon,
 } from "lucide-react";
 
 const SUPPORT_HOTLINE_DISPLAY = "1900 6868";
@@ -64,6 +67,7 @@ export function Inbox() {
   const [loadingConv, setLoadingConv] = useState(false);
   const [convError, setConvError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
@@ -71,6 +75,7 @@ export function Inbox() {
   const [notifRetryNonce, setNotifRetryNonce] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load notifications
   useEffect(() => {
@@ -169,6 +174,7 @@ export function Inbox() {
     void loadMessages(activeConvId, false);
 
     const pollIfVisible = () => {
+      if (realtimeService.isConnected()) return;
       if (typeof document !== "undefined" && document.hidden) return;
       void loadMessages(activeConvId, true);
     };
@@ -179,11 +185,53 @@ export function Inbox() {
     };
     document.addEventListener("visibilitychange", handleVisibility);
 
+    const unsubChat = realtimeService.subscribe<MessageItem>("chat.message", (incoming) => {
+      if (!incoming?.id || !incoming.conversationId) return;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === incoming.conversationId
+            ? {
+                ...c,
+                lastMessage: incoming,
+                updatedAt: incoming.createdAt,
+                unreadCount:
+                  incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+                    ? (Number(c.unreadCount) || 0) + 1
+                    : c.unreadCount,
+              }
+            : c,
+        ),
+      );
+      if (incoming.conversationId === activeConvIdRef.current) {
+        lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+      }
+    });
+
+    const unsubConnected = realtimeService.subscribe("connected", () => {
+      if (activeConvIdRef.current) {
+        void loadMessages(activeConvIdRef.current, true);
+      }
+    });
+
     return () => {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibility);
+      unsubChat();
+      unsubConnected();
     };
-  }, [activeConvId, activeTab, loadMessages]);
+  }, [activeConvId, activeTab, loadMessages, user?.id]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsubNotif = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
+      if (!incoming?.id) return;
+      setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
+    });
+    return () => {
+      unsubNotif();
+    };
+  }, [isAuthenticated]);
 
   const handleMarkNotificationRead = async (notifId: string) => {
     try {
@@ -268,6 +316,51 @@ export function Inbox() {
       toast.error(isEn ? "Could not send reaction. Please try again." : "Không thể gửi biểu cảm. Vui lòng thử lại.");
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeConvId || sending || uploadingImage) return;
+
+    const allowedTypes = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+    if (!allowedTypes.has(file.type)) {
+      toast.error(isEn ? "Please choose a JPG, PNG, or WebP image." : "Vui lòng chọn ảnh định dạng JPG, PNG hoặc WebP.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(isEn ? "Maximum image size is 5MB." : "Kích thước ảnh tối đa là 5MB.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingImage(true);
+    try {
+      const uploadRes = await disputeService.uploadEvidence(file);
+      const attachmentUrl = uploadRes.fileUrl;
+      if (!attachmentUrl) {
+        toast.error(isEn ? "Image upload failed. Please try again." : "Tải ảnh thất bại. Vui lòng thử lại.");
+        return;
+      }
+
+      const textPayload = inputMessage.trim() || (isEn ? "[Image]" : "[Hình ảnh]");
+      setInputMessage("");
+      const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
+      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? { ...c, lastMessage: saved, updatedAt: saved.createdAt }
+            : c
+        )
+      );
+    } catch {
+      toast.error(isEn ? "Image upload failed. Please try again." : "Tải ảnh thất bại. Vui lòng thử lại.");
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -601,7 +694,28 @@ export function Inbox() {
 
                     {/* Chat Composer */}
                     <div className="p-3 bg-white border-t border-slate-100">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/jpg,image/webp"
+                        onChange={handleImageSelect}
+                        className="hidden"
+                      />
                       <form className="flex items-center gap-2" onSubmit={handleSendMessage}>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploadingImage || sending}
+                          className="w-9 h-9 rounded-full text-slate-500 hover:text-[#0084ff] hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                          title={isEn ? "Send image" : "Gửi hình ảnh"}
+                          aria-label={isEn ? "Send image" : "Gửi hình ảnh"}
+                        >
+                          {uploadingImage ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-[#0084ff]" />
+                          ) : (
+                            <ImageIcon className="w-4 h-4" />
+                          )}
+                        </button>
                         <div className="flex-1 relative flex items-center">
                           <input
                             className="w-full h-10 px-4 rounded-full bg-[#f0f2f5] text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:bg-[#e4e6eb] transition-colors border-0"

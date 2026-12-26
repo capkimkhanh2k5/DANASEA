@@ -9,7 +9,9 @@ import {
   ThumbsUp, 
   CheckCheck,
   ShoppingBag,
-  Compass 
+  Compass,
+  Image as ImageIcon,
+  Paperclip,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
@@ -18,6 +20,8 @@ import { CustomerContextPinButton, type CustomerPinnedContext } from './Customer
 import { AttachedContextCard } from './AttachedContextCard';
 import { parseMessageAttachment } from '../../utils/messageAttachment';
 import { communicationService, type ConversationItem, type MessageItem } from '../../services/communicationService';
+import { disputeService } from '../../services/disputeService';
+import { realtimeService } from '../../services/realtimeService';
 
 interface MessagesPopupProps {
   isOpen: boolean;
@@ -42,7 +46,9 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // Load conversations when opened and authenticated
@@ -100,6 +106,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     void loadMessages(activeConvId, true);
 
     const pollIfVisible = () => {
+      if (realtimeService.isConnected()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       void loadMessages(activeConvId, false);
     };
@@ -110,11 +117,41 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
+    const unsubChat = realtimeService.subscribe<MessageItem>('chat.message', (incoming) => {
+      if (!incoming?.id || !incoming.conversationId) return;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === incoming.conversationId
+            ? {
+                ...c,
+                lastMessage: incoming,
+                updatedAt: incoming.createdAt,
+                unreadCount:
+                  incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+                    ? (Number(c.unreadCount) || 0) + 1
+                    : c.unreadCount,
+              }
+            : c,
+        ),
+      );
+      if (incoming.conversationId === activeConvIdRef.current) {
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+      }
+    });
+
+    const unsubConnected = realtimeService.subscribe('connected', () => {
+      if (activeConvIdRef.current) {
+        void loadMessages(activeConvIdRef.current, false);
+      }
+    });
+
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      unsubChat();
+      unsubConnected();
     };
-  }, [activeConvId, isOpen, loadMessages]);
+  }, [activeConvId, isOpen, loadMessages, user?.id]);
 
   // Auto-scroll inside message container on new messages
   useEffect(() => {
@@ -176,6 +213,50 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
 
   const handleSendLike = () => {
     executeSend('\uD83D\uDC4D');
+  };
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeConvId || sending || uploadingImage) return;
+
+    const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+    if (!allowedTypes.has(file.type)) {
+      toast.error(isEn ? 'Please choose a JPG, PNG, or WebP image.' : 'Vui lòng chọn ảnh định dạng JPG, PNG hoặc WebP.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(isEn ? 'Maximum image size is 5MB.' : 'Kích thước ảnh tối đa là 5MB.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    setUploadingImage(true);
+    try {
+      const uploadRes = await disputeService.uploadEvidence(file);
+      const attachmentUrl = uploadRes.fileUrl;
+      if (!attachmentUrl) {
+        toast.error(isEn ? 'Image upload failed. Please try again.' : 'Tải ảnh thất bại. Vui lòng thử lại.');
+        return;
+      }
+
+      const textPayload = inputMessage.trim() || (isEn ? '[Image]' : '[Hình ảnh]');
+      setInputMessage('');
+      const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? { ...c, lastMessage: saved, updatedAt: saved.createdAt }
+            : c
+        )
+      );
+    } catch {
+      toast.error(isEn ? 'Image upload failed. Please try again.' : 'Tải ảnh thất bại. Vui lòng thử lại.');
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const formatMessageTime = (isoString?: string) => {
@@ -398,7 +479,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
                           {attachment && (
                             <AttachedContextCard attachment={attachment} language={isEn ? 'en' : 'vi'} />
                           )}
-                          {text && (
+                          {(text || m.attachmentUrl) && (
                             <div
                               className={`px-3.5 py-2 text-[13px] leading-relaxed break-words select-text ${
                                 isUser
@@ -406,7 +487,29 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
                                   : 'bg-[#f0f2f5] text-slate-900 rounded-2xl rounded-bl-xs'
                               }`}
                             >
-                              {text}
+                              {text && <p className="whitespace-pre-wrap break-words">{text}</p>}
+                              {m.attachmentUrl && (
+                                /\.(png|jpe?g|webp|gif)(\?|$)/i.test(m.attachmentUrl) ? (
+                                  <a href={m.attachmentUrl} target="_blank" rel="noopener noreferrer" className="block mt-2">
+                                    <img
+                                      src={m.attachmentUrl}
+                                      alt={isEn ? 'Message attachment' : 'Ảnh đính kèm'}
+                                      className="max-w-[210px] max-h-52 rounded-xl object-cover border border-black/10"
+                                      loading="lazy"
+                                    />
+                                  </a>
+                                ) : (
+                                  <a
+                                    href={m.attachmentUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`mt-1.5 inline-flex items-center gap-1.5 text-xs underline ${isUser ? 'text-white' : 'text-sky-700'}`}
+                                  >
+                                    <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{isEn ? 'Open attachment' : 'Mở tệp đính kèm'}</span>
+                                  </a>
+                                )
+                              )}
                             </div>
                           )}
                           <span className="text-[9.5px] text-slate-400 mt-0.5 px-1 opacity-70">
@@ -493,6 +596,13 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
           )}
 
           {/* ==================== MESSENGER INPUT DOCK ==================== */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/jpg,image/webp"
+            onChange={handleImageSelect}
+            className="hidden"
+          />
           <form
             onSubmit={handleSendMessage}
             className="p-2.5 bg-white border-t border-slate-100 flex items-center gap-2 shrink-0"
@@ -502,6 +612,21 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
               onPin={setPinnedContext}
               language={isEn ? 'en' : 'vi'}
             />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingImage || sending}
+              title={isEn ? 'Send image' : 'Gửi hình ảnh'}
+              aria-label={isEn ? 'Send image' : 'Gửi hình ảnh'}
+              className="w-7 h-7 rounded-full text-slate-500 hover:text-[#0084ff] hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {uploadingImage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0084ff]" />
+              ) : (
+                <ImageIcon className="w-4 h-4" />
+              )}
+            </button>
 
             {/* Pill-shaped Input Field */}
             <input

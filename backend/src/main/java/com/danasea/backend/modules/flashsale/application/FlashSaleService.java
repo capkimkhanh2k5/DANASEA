@@ -100,12 +100,19 @@ public class FlashSaleService implements FlashSaleBookingPort {
             OffsetDateTime startsAt, OffsetDateTime endsAt, List<CampaignItemRequest> items) {}
     public record PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
             BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
-            Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser) {
+            Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser,
+            int totalQuota) {
         public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
                 BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
                 Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency) {
             this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
-                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,null);
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,null,remainingQuota);
+        }
+        public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
+                BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
+                Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser) {
+            this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,maxPerUser,remainingQuota);
         }
     }
     public record AdminDetail(FlashSale flashSale,Snapshot financialPreview,FlashSaleStore.Usage usage,String policyIssue) {}
@@ -457,7 +464,8 @@ public class FlashSaleService implements FlashSaleBookingPort {
                 .divide(s.unitSubsidy(),0,RoundingMode.FLOOR).min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
         return new PublicOffer(s.id(),s.serviceId(),s.optionId(),localizeServiceName(o),o.image(),s.originalUnitPrice(),
                 s.originalUnitPrice().subtract(s.unitSubsidy()),s.unitSubsidy(),s.unitSubsidy().multiply(BigDecimal.valueOf(100))
-                .divide(s.originalUnitPrice(),4,RoundingMode.HALF_UP),s.startsAt(),s.endsAt(),remaining,remaining>0?"AVAILABLE":"SOLD_OUT","VND",s.maxPerUser());
+                .divide(s.originalUnitPrice(),4,RoundingMode.HALF_UP),s.startsAt(),s.endsAt(),remaining,
+                remaining>0?"AVAILABLE":"SOLD_OUT","VND",s.maxPerUser(),s.quota());
     }
 
     private SupportedLanguage resolveLanguage() {

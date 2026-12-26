@@ -46,7 +46,7 @@ public class OtpEmailConsumer {
 
     @RabbitListener(queues = RabbitMQConfig.NOTIFICATION_OTP_EMAIL_QUEUE)
     public void handleOtpEmailRequestedEvent(OtpEmailRequestedEvent event) {
-        log.info("Received OtpEmailRequestedEvent for email: {}. OTP code is: {}", event.email(), event.otpCode());
+        log.info("Received OtpEmailRequestedEvent for email: {}", event.email());
         if (mailProperties == null || mailProperties.getUsername() == null || mailProperties.getUsername().isBlank()) {
             log.error("Cannot send OTP email to {}: spring.mail.username is not configured", event.email());
             throw new AmqpRejectAndDontRequeueException("spring.mail.username is not configured");

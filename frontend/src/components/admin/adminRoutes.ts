@@ -1,4 +1,4 @@
-import { Activity, BarChart3, Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, TicketPercent, UserCheck, Users, Wallet, Waves, Zap } from 'lucide-react';
+import { Activity, BarChart3, CloudLightning, LifeBuoy, Sparkles, Building2, FolderKanban, LayoutDashboard, Scale, ScrollText, Settings2, ShieldCheck, ShoppingBag, Star, TicketPercent, UserCheck, Users, Wallet, Waves, Zap } from 'lucide-react';
 
 export const adminNavigation = [
   {
@@ -14,12 +14,15 @@ export const adminNavigation = [
       { to: '/admin/vendor-approval', label: 'Phê duyệt đối tác', pageTitle: 'Phê duyệt đối tác', icon: Building2 },
       { to: '/admin/service-approval', label: 'Kiểm duyệt dịch vụ', pageTitle: 'Kiểm duyệt dịch vụ', icon: ShieldCheck },
       { to: '/admin/categories', label: 'Danh mục trải nghiệm', pageTitle: 'Danh mục trải nghiệm', icon: FolderKanban },
+      { to: '/admin/reviews', label: 'Kiểm duyệt đánh giá', pageTitle: 'Kiểm duyệt đánh giá', icon: Star },
     ]
   },
   {
     id: 'transactions', label: 'Giao dịch & khách hàng', icon: ShoppingBag, items: [
       { to: '/admin/orders', label: 'Đơn hàng & thanh toán', pageTitle: 'Đơn hàng & thanh toán', icon: ShoppingBag },
       { to: '/admin/users', label: 'Người dùng & vai trò', pageTitle: 'Người dùng & vai trò', icon: Users },
+      { to: '/admin/support-requests', label: 'Yêu cầu hỗ trợ', pageTitle: 'Yêu cầu hỗ trợ thủ công', icon: LifeBuoy },
+      { to: '/admin/weather-alerts', label: 'Cảnh báo thời tiết', pageTitle: 'Cảnh báo thời tiết biển', icon: CloudLightning },
       { to: '/admin/promotions', label: 'Khuyến mãi', pageTitle: 'Khuyến mãi', icon: TicketPercent },
       { to: '/admin/flash-sales', label: 'Flash Sale', pageTitle: 'Quản lý Flash Sale', icon: Zap },
     ]
