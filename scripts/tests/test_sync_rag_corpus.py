@@ -100,6 +100,25 @@ class SyncRagCorpusTest(unittest.TestCase):
             self.assertEqual(doc["canonicalUrl"], "/policy/privacy")
             self.assertEqual(doc["sectionIds"], ["account-security", "data-categories", "data-requests"])
 
+        waiver_docs = [doc for doc in docs if doc["id"] == "customer-liability-waiver"]
+        self.assertEqual(len(waiver_docs), 2)
+        for doc in waiver_docs:
+            self.assertEqual(doc["status"], "approved")
+            self.assertTrue(doc["indexable"], "customer-liability-waiver must be indexable")
+            self.assertEqual(doc["canonicalUrl"], "/policy/waiver")
+            self.assertEqual(
+                doc["sectionIds"],
+                [
+                    "platform-scope-and-operators",
+                    "inherent-marine-risks",
+                    "health-and-companion-commitments",
+                    "onsite-safety-compliance",
+                    "weather-and-force-majeure",
+                    "liability-scope-and-legal-limits",
+                    "electronic-acceptance-records",
+                ],
+            )
+
         target = self.repo_root / "backend" / "src" / "main" / "resources" / "rag"
         if target.is_dir():
             ok, errors = self.module.verify_corpus_sync(source, target)
