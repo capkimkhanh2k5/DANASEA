@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, Mail, Phone, Search, User as UserIcon } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import {
   AdminButton,
@@ -12,7 +12,10 @@ import {
   type AdminSupportRequest,
   type AdminSupportStatus,
 } from '../../../services/adminSupportService';
-import { getAdminOrderError } from '../../../services/adminOrderService';
+import { adminOrderService, getAdminOrderError } from '../../../services/adminOrderService';
+import { adminUserService } from '../../../services/adminUserService';
+import type { OrderResponse } from '../../../types/adminOrder';
+import type { AdminUserDetailDto } from '../../../types/adminUser';
 import { formatDisplayCode } from '../../../utils/displayCode';
 import '../../../components/admin/admin.css';
 import '../../../components/admin/adminInteractions.css';
@@ -56,17 +59,66 @@ function formatDateTime(value?: string | null): string {
     : d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 }
 
+function formatMoney(value?: number | null): string {
+  return `${Math.round(Number(value ?? 0)).toLocaleString('vi-VN')} đ`;
+}
+
+function getOrderStatusLabel(status?: string | null): string {
+  switch (status) {
+    case 'PENDING_PAYMENT':
+      return 'Chờ thanh toán';
+    case 'PAID':
+      return 'Đã thanh toán';
+    case 'PARTIALLY_COMPLETED':
+      return 'Hoàn tất một phần';
+    case 'COMPLETED':
+      return 'Hoàn tất';
+    case 'CANCELLED':
+      return 'Đã hủy';
+    default:
+      return status || '—';
+  }
+}
+
 export function AdminSupportRequests() {
   const [statusTab, setStatusTab] = useState<AdminSupportStatus>('WAITING_REVIEW');
   const [items, setItems] = useState<AdminSupportRequest[]>([]);
+  const [customerMap, setCustomerMap] = useState<Record<string, AdminUserDetailDto>>({});
+  const fetchedCustomerIdsRef = useRef<Set<string>>(new Set());
+  const detailReqIdRef = useRef(0);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<AdminSupportRequest | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [responseNote, setResponseNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const fetchMissingCustomers = useCallback(async (ownerIds: string[]) => {
+    const missing = Array.from(
+      new Set(ownerIds.filter((id) => Boolean(id) && !fetchedCustomerIdsRef.current.has(id))),
+    );
+    if (missing.length === 0) return;
+
+    const settled = await Promise.allSettled(
+      missing.map((id) => adminUserService.getUserDetail(id)),
+    );
+    const nextPatch: Record<string, AdminUserDetailDto> = {};
+    settled.forEach((result, idx) => {
+      if (result.status === 'fulfilled' && result.value) {
+        const uid = missing[idx];
+        fetchedCustomerIdsRef.current.add(uid);
+        nextPatch[uid] = result.value;
+      }
+    });
+    if (Object.keys(nextPatch).length > 0) {
+      setCustomerMap((prev) => ({ ...prev, ...nextPatch }));
+    }
+  }, []);
 
   const loadRequests = useCallback(async (targetStatus: AdminSupportStatus) => {
     setLoading(true);
@@ -74,13 +126,14 @@ export function AdminSupportRequests() {
     try {
       const list = await adminSupportService.listSupportRequests(targetStatus, 50);
       setItems(list);
+      void fetchMissingCustomers(list.map((r) => r.ownerId));
     } catch (err) {
       setItems([]);
       setErrorMessage(getAdminOrderError(err, 'Không thể tải danh sách yêu cầu hỗ trợ.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchMissingCustomers]);
 
   useEffect(() => {
     void loadRequests(statusTab);
@@ -92,25 +145,50 @@ export function AdminSupportRequests() {
     return items.filter((req) => {
       const reqCode = formatDisplayCode(req.id, 'SUP').toLowerCase();
       const ordCode = formatDisplayCode(req.orderId, 'ORD').toLowerCase();
+      const cust = customerMap[req.ownerId];
+      const custName = (cust?.fullName || '').toLowerCase();
+      const custEmail = (cust?.email || '').toLowerCase();
+      const custPhone = (cust?.phone || '').toLowerCase();
       return (
         reqCode.includes(q) ||
         ordCode.includes(q) ||
+        custName.includes(q) ||
+        custEmail.includes(q) ||
+        custPhone.includes(q) ||
         req.message.toLowerCase().includes(q) ||
         (req.responseNote || '').toLowerCase().includes(q)
       );
     });
-  }, [items, searchQuery]);
+  }, [items, customerMap, searchQuery]);
 
   const openDetail = async (item: AdminSupportRequest) => {
+    const seq = ++detailReqIdRef.current;
     setSelected(item);
+    setSelectedOrder(null);
     setResponseNote(item.responseNote || '');
-    try {
-      const latest = await adminSupportService.getSupportRequest(item.id);
-      setSelected(latest);
-      setResponseNote(latest.responseNote || '');
-    } catch {
-      // Keep list snapshot if detail refresh fails
+    setDetailLoading(true);
+
+    const existingCustomer = customerMap[item.ownerId];
+    const [reqRes, custRes, ordRes] = await Promise.allSettled([
+      adminSupportService.getSupportRequest(item.id),
+      existingCustomer ? Promise.resolve(existingCustomer) : adminUserService.getUserDetail(item.ownerId),
+      adminOrderService.getOrder(item.orderId),
+    ]);
+
+    if (detailReqIdRef.current !== seq) return;
+
+    if (reqRes.status === 'fulfilled' && reqRes.value) {
+      setSelected(reqRes.value);
+      setResponseNote(reqRes.value.responseNote || '');
     }
+    if (custRes.status === 'fulfilled' && custRes.value) {
+      fetchedCustomerIdsRef.current.add(item.ownerId);
+      setCustomerMap((prev) => ({ ...prev, [item.ownerId]: custRes.value }));
+    }
+    if (ordRes.status === 'fulfilled' && ordRes.value) {
+      setSelectedOrder(ordRes.value);
+    }
+    setDetailLoading(false);
   };
 
   const handleTransition = async (nextStatus: 'IN_REVIEW' | 'RESOLVED' | 'DECLINED') => {
@@ -155,7 +233,7 @@ export function AdminSupportRequests() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo mã yêu cầu, mã đơn hàng hoặc nội dung..."
+            placeholder="Tìm theo mã yêu cầu, mã đơn, tên, SĐT, email khách hàng..."
             aria-label="Tìm kiếm yêu cầu hỗ trợ"
           />
         </label>
@@ -192,6 +270,7 @@ export function AdminSupportRequests() {
               <thead>
                 <tr>
                   <th scope="col">Mã yêu cầu</th>
+                  <th scope="col">Khách hàng</th>
                   <th scope="col">Đơn hàng</th>
                   <th scope="col">Phân loại</th>
                   <th scope="col">Nội dung yêu cầu</th>
@@ -204,12 +283,19 @@ export function AdminSupportRequests() {
               <tbody>
                 {filteredItems.map((req) => {
                   const meta = getStatusMeta(req.status);
+                  const customer = customerMap[req.ownerId];
+                  const customerPrimary = customer?.fullName || customer?.email || `#${formatDisplayCode(req.ownerId, 'USR')}`;
+                  const customerSub = customer?.phone || customer?.email || `#${formatDisplayCode(req.ownerId, 'USR')}`;
                   return (
                     <tr key={req.id}>
                       <td><strong>#{formatDisplayCode(req.id, 'SUP')}</strong></td>
+                      <td>
+                        <strong>{customerPrimary}</strong>
+                        <small style={{ display: 'block', color: '#64748b' }}>{customerSub}</small>
+                      </td>
                       <td><code>#{formatDisplayCode(req.orderId, 'ORD')}</code></td>
                       <td>{getKindLabel(req.kind)}</td>
-                      <td style={{ maxWidth: 320 }}>
+                      <td style={{ maxWidth: 280 }}>
                         <p style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {req.message}
                         </p>
@@ -288,24 +374,82 @@ export function AdminSupportRequests() {
           )
         }
       >
-        {selected && (
+        {selected && (() => {
+          const customer = customerMap[selected.ownerId];
+          return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <section className="admin-detail-section">
+              <h4>Thông tin khách hàng</h4>
+              <dl className="admin-detail-grid">
+                <div>
+                  <dt>Họ và tên</dt>
+                  <dd style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <UserIcon size={14} aria-hidden="true" />
+                    <strong>{customer?.fullName || (detailLoading ? 'Đang tải...' : 'Chưa cập nhật')}</strong>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Mã tài khoản</dt>
+                  <dd style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <code>#{formatDisplayCode(selected.ownerId, 'USR')}</code>
+                    {customer && (
+                      <AdminBadge tone={customer.isLocked ? 'rose' : 'teal'}>
+                        {customer.isLocked ? 'Đã khóa' : 'Đang hoạt động'}
+                      </AdminBadge>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Số điện thoại</dt>
+                  <dd>
+                    {customer?.phone ? (
+                      <a href={`tel:${customer.phone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#0369a1', fontWeight: 600 }}>
+                        <Phone size={13} aria-hidden="true" />
+                        {customer.phone}
+                      </a>
+                    ) : (detailLoading ? 'Đang tải...' : 'Chưa cung cấp')}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Email liên hệ</dt>
+                  <dd>
+                    {customer?.email ? (
+                      <a href={`mailto:${customer.email}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#0369a1', wordBreak: 'break-all' }}>
+                        <Mail size={13} aria-hidden="true" />
+                        {customer.email}
+                      </a>
+                    ) : (detailLoading ? 'Đang tải...' : '—')}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="admin-detail-section">
+              <h4>Thông tin yêu cầu &amp; đơn hàng liên quan</h4>
               <dl className="admin-detail-grid">
                 <div>
                   <dt>Đơn hàng liên quan</dt>
                   <dd><code>#{formatDisplayCode(selected.orderId, 'ORD')}</code></dd>
                 </div>
                 <div>
-                  <dt>Tài khoản khách</dt>
-                  <dd><code>#{formatDisplayCode(selected.ownerId, 'USR')}</code></dd>
+                  <dt>Trạng thái đơn &amp; Giá trị</dt>
+                  <dd>
+                    {selectedOrder ? (
+                      <>
+                        <strong>{getOrderStatusLabel(selectedOrder.status)}</strong>
+                        {' · '}
+                        {formatMoney(selectedOrder.totalAmount)}
+                        {` (${selectedOrder.items?.length ?? 0} dịch vụ)`}
+                      </>
+                    ) : (detailLoading ? 'Đang tải thông tin đơn...' : 'Không tìm thấy chi tiết đơn')}
+                  </dd>
                 </div>
                 <div>
                   <dt>Loại yêu cầu</dt>
                   <dd>{getKindLabel(selected.kind)}</dd>
                 </div>
                 <div>
-                  <dt>Trạng thái hiện tại</dt>
+                  <dt>Trạng thái xử lý</dt>
                   <dd>
                     <AdminBadge tone={getStatusMeta(selected.status).tone}>
                       {getStatusMeta(selected.status).label}
@@ -349,7 +493,8 @@ export function AdminSupportRequests() {
               )}
             </section>
           </div>
-        )}
+          );
+        })()}
       </AdminDialog>
     </main>
   );

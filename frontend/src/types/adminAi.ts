@@ -168,35 +168,3 @@ export interface UpdateConversationMetaDto {
   archived?: boolean;
 }
 
-// ==================== RISK & ASSESSMENT CASES ====================
-
-export type AssessmentCaseStatus =
-  | 'NEEDS_REVIEW'
-  | 'NO_RULE_SIGNAL'
-  | 'REVIEWED'
-  | 'DISMISSED'
-  | string;
-
-export interface AssessmentCase {
-  id: string;
-  kind: string;
-  sourceId: string;
-  requestedBy: string;
-  status: AssessmentCaseStatus;
-  evidence: Record<string, unknown>;
-  decisions: Record<string, unknown>;
-  resolvedBy: string | null;
-  resolutionNote: string | null;
-  createdAt: string;
-}
-
-export interface RiskCaseRequest {
-  orderId: string;
-  complaint?: string | null;
-}
-
-export interface AssessmentResolutionRequest {
-  resolution: 'REVIEWED' | 'DISMISSED';
-  note: string;
-}
-
