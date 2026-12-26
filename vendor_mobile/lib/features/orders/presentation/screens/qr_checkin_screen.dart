@@ -308,18 +308,16 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   // Status Header Banner
                   if (hasPending)
                     _buildStatusBanner(
-                      icon: Icons.check_circle,
+                      icon: Icons.check_circle_rounded,
                       iconColor: AppColors.secondary,
-                      bgColor: AppColors.secondaryContainer,
                       title: 'Đã tìm thấy đơn hàng',
                       subtitle: 'Vui lòng quét mã QR của khách để xác nhận check-in.',
                       subtitleColor: AppColors.secondary,
                     )
                   else if (isAllUsed)
                     _buildStatusBanner(
-                      icon: Icons.history,
-                      iconColor: AppColors.primary,
-                      bgColor: AppColors.primaryFixed,
+                      icon: Icons.history_rounded,
+                      iconColor: AppColors.tertiary,
                       title: 'Vé này đã được sử dụng',
                       subtitle: 'Tất cả các dịch vụ của khách đã được check-in trước đó',
                       subtitleColor: AppColors.primary,
@@ -327,8 +325,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   else if (isBelongingToAnotherVendor)
                     _buildStatusBanner(
                       icon: Icons.security_rounded,
-                      iconColor: const Color(0xFFE65100),
-                      bgColor: const Color(0xFFFFF3E0),
+                      iconColor: AppColors.iconWarning,
                       title: 'Dịch vụ thuộc đối tác khác',
                       subtitle: 'Đơn hàng này không có dịch vụ nào thuộc $vendorName (Bảo mật đa bên)',
                       subtitleColor: const Color(0xFFE65100),
@@ -336,17 +333,15 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   else if (isFound)
                     _buildStatusBanner(
                       icon: Icons.hourglass_top_rounded,
-                      iconColor: const Color(0xFFE65100),
-                      bgColor: const Color(0xFFFFF3E0),
+                      iconColor: AppColors.iconWarning,
                       title: 'Đơn không chờ check-in',
                       subtitle: 'Vui lòng kiểm tra trạng thái dịch vụ trong chi tiết đơn.',
                       subtitleColor: const Color(0xFFE65100),
                     )
                   else
                     _buildStatusBanner(
-                      icon: Icons.error_outline,
+                      icon: Icons.error_rounded,
                       iconColor: AppColors.error,
-                      bgColor: AppColors.errorContainer,
                       title: 'Mã QR không hợp lệ',
                       subtitle: 'Không tìm thấy vé trong hệ thống đối tác của $vendorName',
                       subtitleColor: AppColors.error,
@@ -371,7 +366,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                               children: [
                                 Row(
                                   children: [
-                                    const Icon(Icons.person, size: 15, color: AppColors.secondary),
+                                    const Icon(Icons.person_rounded, size: 22, color: AppColors.tertiary),
                                     const SizedBox(width: 6),
                                     Flexible(
                                       child: Text(
@@ -438,7 +433,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     // Title of activities list
                     const Row(
                       children: [
-                        Icon(Icons.format_list_bulleted_rounded, size: 14, color: AppColors.secondary),
+                        Icon(Icons.format_list_bulleted_rounded, size: 22, color: AppColors.secondary),
                         SizedBox(width: 6),
                         Text(
                           'Dịch vụ của khách tại cơ sở bạn:',
@@ -502,7 +497,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                                       const SizedBox(height: 3),
                                       Row(
                                         children: [
-                                          const Icon(Icons.schedule, size: 12, color: AppColors.secondary),
+                                          const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                                           const SizedBox(width: 4),
                                           Text(
                                             order.slotTime,
@@ -564,7 +559,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
 
                       VendorButton(
                         text: 'Tiếp tục quét mã khác',
-                        icon: Icons.qr_code_scanner,
+                        icon: Icons.qr_code_scanner_rounded,
                         onPressed: () => Navigator.pop(bottomSheetContext),
                       ),
 
@@ -580,7 +575,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                           ),
                         );
                       },
-                      icon: const Icon(Icons.receipt_long, size: 16, color: AppColors.secondary),
+                      icon: const Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.secondary),
                       label: const Text(
                         'Xem chi tiết đơn hàng',
                         style: TextStyle(fontSize: 13, color: AppColors.secondary),
@@ -619,7 +614,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     const SizedBox(height: 18),
                     VendorButton(
                       text: 'Tiếp tục quét mã khác',
-                      icon: Icons.qr_code_scanner,
+                      icon: Icons.qr_code_scanner_rounded,
                       onPressed: () => Navigator.pop(bottomSheetContext),
                     ),
                     const SizedBox(height: 8),
@@ -628,7 +623,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                         Navigator.pop(bottomSheetContext);
                         _openManualCodeDialog();
                       },
-                      icon: const Icon(Icons.keyboard, size: 16, color: AppColors.secondary),
+                      icon: const Icon(Icons.keyboard_rounded, size: 22, color: AppColors.secondary),
                       label: const Text(
                         'Nhập mã vé thủ công',
                         style: TextStyle(fontSize: 13, color: AppColors.secondary),
@@ -653,18 +648,16 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
   Widget _buildStatusBanner({
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required String title,
     required String subtitle,
     required Color subtitleColor,
   }) {
     return Row(
       children: [
-        Container(
+        SizedBox(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: bgColor),
-          child: Icon(icon, color: iconColor, size: 26),
+          child: Icon(icon, color: iconColor, size: 24),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -696,7 +689,15 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
   }
 
   void _openManualCodeDialog() {
-    final controller = TextEditingController();
+    final field = GlobalKey<FormFieldState<String>>();
+    void submit(BuildContext ctx) {
+      final state = field.currentState;
+      if (state == null || !state.validate()) return;
+      final code = state.value!.trim();
+      Navigator.pop(ctx);
+      _handleCode(code);
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -746,13 +747,17 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
-                TextField(
-                  controller: controller,
+                TextFormField(
+                  key: field,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (value) => (value ?? '').trim().isEmpty
+                      ? 'Vui lòng nhập mã vé.'
+                      : null,
                   autofocus: true,
                   textCapitalization: TextCapitalization.characters,
                   decoration: InputDecoration(
                     hintText: 'SUB-00020036 hoặc 4-8 ký tự cuối (VD: 0036)...',
-                    prefixIcon: const Icon(Icons.pin, color: AppColors.secondary),
+                    prefixIcon: const Icon(Icons.pin_rounded, color: AppColors.tertiary),
                     filled: true,
                     fillColor: AppColors.surfaceContainerLow,
                     border: OutlineInputBorder(
@@ -760,23 +765,13 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                       borderSide: BorderSide.none,
                     ),
                   ),
-                  onSubmitted: (val) {
-                    if (val.trim().isNotEmpty) {
-                      Navigator.pop(ctx);
-                      _handleCode(val);
-                    }
-                  },
+                  onFieldSubmitted: (_) => submit(ctx),
                 ),
                 const SizedBox(height: 16),
                 VendorButton(
                   text: 'Kiểm tra mã vé',
-                  icon: Icons.search,
-                  onPressed: () {
-                    if (controller.text.trim().isNotEmpty) {
-                      Navigator.pop(ctx);
-                      _handleCode(controller.text);
-                    }
-                  },
+                  icon: Icons.search_rounded,
+                  onPressed: () => submit(ctx),
                 ),
               ],
             ),
@@ -787,7 +782,19 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
   }
 
   void _openPendingOrdersSheet() {
-    final pendingOrders = _db.subOrders.where((o) => o.pendingCheckin).toList();
+    final today = DateUtils.dateOnly(DateTime.now());
+    final pendingOrders = _db.subOrders.where((o) => o.pendingCheckin).map((o) {
+      final date = DateTime.tryParse(o.slotDate);
+      final day = date == null ? null : DateUtils.dateOnly(date);
+      final group = day == null ? 3 : day == today ? 0 : day.isAfter(today) ? 1 : 2;
+      return (order: o, day: day, group: group);
+    }).toList()
+      ..sort((a, b) {
+        final group = a.group.compareTo(b.group);
+        if (group != 0) return group;
+        final date = (a.day ?? today).compareTo(b.day ?? today);
+        return date != 0 ? date : a.order.slotTime.compareTo(b.order.slotTime);
+      });
 
     showModalBottomSheet(
       context: context,
@@ -872,7 +879,14 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     itemCount: pendingOrders.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, index) {
-                      final o = pendingOrders[index];
+                      final entry = pendingOrders[index];
+                      final o = entry.order;
+                      final day = entry.day;
+                      final dateLabel = day == null
+                          ? o.slotDate
+                          : '${day.day.toString().padLeft(2, '0')}/'
+                              '${day.month.toString().padLeft(2, '0')}/${day.year}';
+                      const groups = ['Hôm nay', 'Sắp tới', 'Đã qua', 'Chưa rõ ngày'];
                       return InkWell(
                         onTap: () {
                           Navigator.pop(ctx);
@@ -888,53 +902,36 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                           ),
                           child: Row(
                             children: [
-                              Container(
+                              SizedBox(
                                 width: 40,
                                 height: 40,
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.confirmation_number,
-                                    color: AppColors.secondary, size: 20),
+                                child: const Icon(Icons.confirmation_number_rounded,
+                                    color: AppColors.secondary, size: 22),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            o.customerName.isNotEmpty ? o.customerName : 'Khách hàng',
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.onSurface,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.secondaryContainer.withValues(alpha: 0.6),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            _formatSlotTime(o.slotTime),
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.secondary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                    Text(
+                                      o.customerName.isNotEmpty ? o.customerName : 'Khách hàng',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.onSurface,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      [groups[entry.group], dateLabel, _formatSlotTime(o.slotTime)]
+                                          .where((part) => part.isNotEmpty).join(' • '),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.secondary,
+                                      ),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
@@ -951,8 +948,8 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              const Icon(Icons.chevron_right,
-                                  color: AppColors.tertiary, size: 20),
+                              const Icon(Icons.chevron_right_rounded,
+                                  color: AppColors.tertiary, size: 22),
                             ],
                           ),
                         ),
@@ -1003,8 +1000,8 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.videocam_off,
-                          size: 60, color: Colors.white60),
+                      const Icon(Icons.videocam_off_rounded,
+                          size: 24, color: Colors.white),
                       const SizedBox(height: 16),
                       const Text(
                         'Không thể khởi động Camera',
@@ -1026,7 +1023,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                       const SizedBox(height: 20),
                       ElevatedButton.icon(
                         onPressed: _openManualCodeDialog,
-                        icon: const Icon(Icons.keyboard),
+                        icon: const Icon(Icons.keyboard_rounded),
                         label: const Text('Nhập mã vé thủ công'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.secondary,
@@ -1074,7 +1071,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                   const SizedBox(width: 4),
@@ -1090,14 +1087,14 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                   ),
                   IconButton(
                     icon: Icon(
-                      _isTorchOn ? Icons.flash_on : Icons.flash_off,
+                      _isTorchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
                       color: _isTorchOn ? Colors.amber : Colors.white,
                     ),
                     onPressed: _toggleTorch,
                     tooltip: 'Bật/tắt đèn flash',
                   ),
                   IconButton(
-                    icon: const Icon(Icons.flip_camera_ios, color: Colors.white),
+                    icon: const Icon(Icons.flip_camera_ios_rounded, color: Colors.white),
                     onPressed: _switchCamera,
                     tooltip: 'Đổi camera',
                   ),
@@ -1143,8 +1140,8 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.qr_code_scanner,
-                            size: 15, color: Colors.white70),
+                        Icon(Icons.qr_code_scanner_rounded,
+                            size: 22, color: Colors.white70),
                         SizedBox(width: 8),
                         Text(
                           'Hướng camera vào mã QR vé của khách',
@@ -1188,7 +1185,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                             child: const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.keyboard_alt_outlined, size: 19, color: Colors.white),
+                                Icon(Icons.keyboard_alt_rounded, size: 22, color: Colors.white),
                                 SizedBox(width: 8),
                                 Text(
                                   'Nhập mã số',
@@ -1230,7 +1227,7 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.confirmation_number_outlined, size: 18, color: Colors.white),
+                                const Icon(Icons.confirmation_number_rounded, size: 22, color: Colors.white),
                                 const SizedBox(width: 8),
                                 Text(
                                   'Vé chờ ($pendingCount)',

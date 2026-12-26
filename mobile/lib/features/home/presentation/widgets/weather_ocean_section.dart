@@ -171,7 +171,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close),
+                          icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                           onPressed: () => Navigator.pop(sheetContext),
                         ),
                       ],
@@ -217,7 +217,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                           setSheetState(() => selectedDate = picked);
                         }
                       },
-                      icon: const Icon(Icons.calendar_today, size: 16),
+                      icon: const Icon(Icons.calendar_today_rounded, size: 22, color: AppColors.tertiary),
                       label: Text(
                         '${tr(sheetContext, 'Ngày dự kiến')}: ${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
                       ),
@@ -240,7 +240,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.verified_user_outlined),
+                            : const Icon(Icons.verified_user_rounded),
                         label: const LocalizedText(
                           'Phân tích điều kiện an toàn',
                         ),
@@ -270,12 +270,14 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                               children: [
                                 Icon(
                                   checkResult!.isSafe
-                                      ? Icons.check_circle
-                                      : Icons.warning_amber_rounded,
+                                      ? Icons.check_circle_rounded
+                                      : Icons.warning_rounded,
                                   color: checkResult!.alertLevel == 'RED'
                                       ? AppColors.error
-                                      : AppColors.secondary,
-                                  size: 18,
+                                      : checkResult!.isSafe
+                                          ? AppColors.secondary
+                                          : AppColors.iconWarning,
+                                  size: 22,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -354,7 +356,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                 child: Row(
                   children: [
                     const Icon(
-                      Icons.waves,
+                      Icons.waves_rounded,
                       color: AppColors.secondary,
                       size: 22,
                     ),
@@ -410,7 +412,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
             children: [
               Expanded(
                 child: _buildMetricCard(
-                  icon: Icons.air,
+                  icon: Icons.air_rounded,
                   value: windVal,
                   label: _windDescription(
                     _snapshot?.windSpeed,
@@ -421,7 +423,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
               const SizedBox(width: 8),
               Expanded(
                 child: _buildMetricCard(
-                  icon: Icons.tsunami,
+                  icon: Icons.tsunami_rounded,
                   value: waveVal,
                   label: _waveDescription(
                     _snapshot?.waveHeight,
@@ -432,7 +434,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
               const SizedBox(width: 8),
               Expanded(
                 child: _buildMetricCard(
-                  icon: Icons.water_drop_outlined,
+                  icon: Icons.water_drop_rounded,
                   value: rainVal,
                   label: _rainDescription(
                     _snapshot?.precipitation,
@@ -458,9 +460,9 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
-                    Icons.warning_amber_rounded,
-                    color: AppColors.secondary,
-                    size: 20,
+                    Icons.warning_rounded,
+                    color: AppColors.iconWarning,
+                    size: 22,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -535,7 +537,7 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
       ),
       child: Column(
         children: [
-          Icon(icon, size: 20, color: AppColors.secondary),
+          Icon(icon, size: 22, color: AppColors.secondary),
           const SizedBox(height: 4),
           LocalizedText(
             value,

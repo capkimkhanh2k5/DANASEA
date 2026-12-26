@@ -299,6 +299,25 @@ class OrderRepository {
     }
   }
 
+  static final _timePattern = RegExp(
+    r'^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$',
+  );
+
+  static ({DateTime? date, String time})? _schedule(
+    Object? date, Object? start, Object? end,
+  ) {
+    if (start is! String || end is! String ||
+        !_timePattern.hasMatch(start) || !_timePattern.hasMatch(end)) {
+      return null;
+    }
+    final parsed = date is String ? DateTime.tryParse(date) : null;
+    final validDate = parsed != null && parsed.toIso8601String().split('T').first == date;
+    return (
+      date: validDate ? parsed : null,
+      time: '${start.substring(0, 5)} - ${end.substring(0, 5)}',
+    );
+  }
+
   Future<MasterOrderModel> _parseOrder(Map<String, dynamic> json) async {
     if (json['id'] is! String ||
         json['customerId'] is! String ||
@@ -340,28 +359,23 @@ class OrderRepository {
         }
       }
 
-      final slotDate = matchedSlot != null
-          ? (DateTime.tryParse(matchedSlot.date) ?? createdAt)
-          : createdAt;
-      final slotObj = item['slot'] as Map<String, dynamic>? ??
-          item['serviceSlot'] as Map<String, dynamic>?;
-      final rawSlotStart = slotObj?['startTime']?.toString() ??
-          item['slotStartTime']?.toString() ??
-          '';
-      final rawSlotEnd = slotObj?['endTime']?.toString() ??
-          item['slotEndTime']?.toString() ??
-          '';
-
-      final slotTime =
-          matchedSlot != null &&
-              matchedSlot.startTime.isNotEmpty &&
-              matchedSlot.endTime.isNotEmpty
-          ? '${matchedSlot.startTime} - ${matchedSlot.endTime}'
-          : (rawSlotStart.isNotEmpty && rawSlotEnd.isNotEmpty
-              ? '$rawSlotStart - $rawSlotEnd'
-              : (slotId.isNotEmpty
-                  ? formatDisplayCodeWithHash(slotId, prefix: DisplayCodePrefix.slot)
-                  : 'Theo lịch đặt'));
+      final departure = item['departure'];
+      final saved = departure is Map &&
+              departure['slotId'] is String &&
+              (departure['slotId'] as String).isNotEmpty &&
+              (slotId.isEmpty || departure['slotId'] == slotId)
+          ? _schedule(departure['date'], departure['startTime'], departure['endTime'])
+          : null;
+      final slot = item['slot'] ?? item['serviceSlot'];
+      final nested = slot is Map ? slot : null;
+      final schedule = saved?.date != null
+          ? saved
+          : _schedule(matchedSlot?.date, matchedSlot?.startTime, matchedSlot?.endTime) ??
+              _schedule(
+                nested?['date'] ?? item['slotDate'],
+                nested?['startTime'] ?? item['slotStartTime'],
+                nested?['endTime'] ?? item['slotEndTime'],
+              );
 
       final rawStatus = item['status']?.toString() ?? 'PENDING';
       final unitPrice = ((item['unitPrice'] as num?) ?? 0).round();
@@ -392,8 +406,8 @@ class OrderRepository {
             ? service.locationName
             : 'Đà Nẵng',
         slotId: slotId,
-        slotDate: slotDate,
-        slotTime: slotTime,
+        slotDate: schedule?.date,
+        slotTime: schedule?.time ?? 'Chưa có thông tin',
         quantity: (item['quantity'] as num?)?.toInt() ?? 1,
         unitPrice: unitPrice,
         subtotalAmount: subtotal,

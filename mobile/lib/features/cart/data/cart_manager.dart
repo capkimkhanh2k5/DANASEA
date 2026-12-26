@@ -14,22 +14,33 @@ class CartManager extends ChangeNotifier {
   int remainingFor(String serviceId, String slotId, int capacity, {String? editingId}) {
     final used = _items.where((item) => item.service.id == serviceId &&
         item.slot.id == slotId && item.id != editingId)
-        .fold<int>(0, (sum,item) => sum + item.quantity);
+        .fold<int>(0, (sum,item) => sum + item.units);
     return capacity > used ? capacity - used : 0;
+  }
+
+  int availableUnits(int capacity, FlashSaleModel? sale, {String? editingId}) {
+    if (sale == null) return capacity;
+    final used = _items.where((i) => i.id != editingId && i.flashSaleId == sale.flashSaleId)
+        .fold<int>(0, (sum, i) => sum + i.units);
+    return (sale.purchaseLimit - used).clamp(0, capacity);
   }
 
   bool addItem({
     required ServiceModel service,
     required CatalogSlot slot,
     required int quantity,
+    int? packageCount,
     String? optionId,
     bool allowSplit = false,
     String? flashSaleId,
     int? unitPrice,
     int? originalUnitPrice,
   }) {
-    if (!slot.bookable || quantity < 1 || quantity > remainingFor(
-      service.id,slot.id,slot.availableCapacity ?? service.capacityPerSlot)) return false;
+    final sale = service.flashSales.where((s) => s.flashSaleId == flashSaleId).firstOrNull;
+    final remaining = remainingFor(service.id, slot.id, slot.availableCapacity ?? service.capacityPerSlot);
+    final units = slot.pricingUnit == 'PER_PACKAGE' ? packageCount ?? slot.unitsFor(quantity) : quantity;
+    if (!slot.bookable || quantity < 1 || units < slot.unitsFor(quantity) ||
+        units > availableUnits(remaining, sale)) return false;
     final selectedOption = optionId ?? slot.optionId ??
         (service.options.length == 1 ? service.options.first.id : null);
     final existingIndex = _items.indexWhere(
@@ -38,7 +49,9 @@ class CartManager extends ChangeNotifier {
           item.flashSaleId == flashSaleId,
     );
     if (existingIndex >= 0) {
-      _items[existingIndex].quantity += quantity;
+      final item = _items[existingIndex];
+      item.packageCount = item.units + units;
+      item.quantity += quantity;
     } else {
       _items.add(
         CartItemData(
@@ -46,6 +59,8 @@ class CartManager extends ChangeNotifier {
           service: service,
           slot: ServiceSlotModel(
             id: slot.id,
+            pricingUnit: slot.pricingUnit,
+            maxPaxPerPackage: slot.maxPaxPerPackage,
             serviceId: service.id,
             date: DateTime.tryParse(slot.date) ?? DateTime.now(),
             startTime: slot.startTime,
@@ -54,6 +69,7 @@ class CartManager extends ChangeNotifier {
             bookedCount: 0,
           ),
           quantity: quantity,
+          packageCount: units,
           optionId: selectedOption,
           allowSplit: allowSplit,
           flashSaleId: flashSaleId,

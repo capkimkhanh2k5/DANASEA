@@ -1,3 +1,5 @@
+import '../widgets/payment_logo.dart';
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -207,20 +209,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         throw AuthFailure('Chưa xác định được kết quả giữ chỗ. Vui lòng kiểm tra mục Đặt chỗ của tôi trước khi thử lại.');
       }
       if (_cartHold == null) {
-        final items = widget.selectedItems.map((item) {
+        final items = widget.selectedItems.expand((item) {
           final optionId = item.optionId;
           if (optionId == null || optionId.isEmpty) {
             throw AuthFailure('Vui lòng chọn lại gói dịch vụ và khung giờ trong giỏ hàng.');
           }
-          return <String, dynamic>{
-            'slotId': item.slot.id,
-            'optionId': optionId,
-            'quantity': item.quantity,
-            'participantsCount': item.quantity,
-            'allowSplit': item.allowSplit,
-            if (item.flashSaleId != null && item.flashSaleId!.isNotEmpty)
-              'flashSaleId': item.flashSaleId,
-          };
+          return BookingRepository.holdRows(
+            slotId: item.slot.id,
+            optionId: optionId,
+            units: item.units,
+            guests: item.quantity,
+            perPackage: item.slot.perPackage,
+            allowSplit: item.allowSplit,
+            flashSaleId: item.flashSaleId,
+          );
         }).toList();
         try {
           _cartHold = await _bookingRepository.holdItems(
@@ -255,7 +257,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ServicePromotionHelper.computeItemFlashSaleSavings(
             service: item.service,
             effectiveUnitPrice: item.effectiveUnitPrice,
-            quantity: item.quantity,
+            quantity: item.units,
             optionId: item.optionId,
             flashSaleId: item.flashSaleId,
             originalUnitPrice: item.originalUnitPrice,
@@ -367,7 +369,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               Row(
                 children: [
                   const Icon(
-                    Icons.wallet_giftcard_rounded,
+                    Icons.confirmation_number_rounded,
                     color: AppColors.secondary,
                     size: 24,
                   ),
@@ -416,7 +418,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                       child: Column(
                         children: [
-                          const Icon(Icons.confirmation_number_outlined, size: 36, color: AppColors.outline),
+                          const Icon(Icons.confirmation_number_rounded, size: 24, color: AppColors.secondary),
                           const SizedBox(height: 8),
                           LocalizedText(
                             'Bạn chưa có mã ưu đãi cá nhân nào trong ví.',
@@ -464,13 +466,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primary.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(Icons.storefront_rounded, color: AppColors.primary, size: 22),
+                                    const Padding(
+                                      padding: EdgeInsets.all(10),
+                                      child: Icon(Icons.storefront_rounded, color: AppColors.secondary, size: 22),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -550,13 +548,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.secondary.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(Icons.discount_rounded, color: AppColors.secondary, size: 22),
+                                    const Padding(
+                                      padding: EdgeInsets.all(10),
+                                      child: Icon(Icons.local_offer_rounded, color: AppColors.secondary, size: 22),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -628,24 +622,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!_canDiscount || _previewingDiscount || _submitting) return;
     final code = _discountController.text.trim();
     if (code.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng nhập mã giảm giá để kiểm tra.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập mã giảm giá để kiểm tra.');
       return;
     }
     final bookingId = _targetBookingId;
     if (bookingId == null || bookingId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Không tìm thấy mã giữ chỗ (bookingId) để xem trước mã giảm giá.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, 'Không tìm thấy mã giữ chỗ (bookingId) để xem trước mã giảm giá.');
       return;
     }
     setState(() {
@@ -663,43 +645,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _discountPreview = preview;
       });
       if (preview.valid) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(
-              preview.message ??
-                  'Áp dụng mã ${preview.code} (-${_formatPrice(preview.totalDiscountAmount)})!',
-            ),
-            backgroundColor: AppColors.secondary,
-          ),
-        );
+        FeedbackDialog.success.show(context, preview.message ??
+                  'Áp dụng mã ${preview.code} (-${_formatPrice(preview.totalDiscountAmount)})!');
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(
-              _friendlyDiscountError(
+        FeedbackDialog.warning.show(context, _friendlyDiscountError(
                 preview.message ?? 'Mã giảm giá không hợp lệ hoặc đã hết hạn.',
-              ),
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+              ));
       }
     } on AuthFailure catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(_friendlyDiscountError(e.message)),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, _friendlyDiscountError(e.message));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Không thể kiểm tra mã giảm giá. Vui lòng thử lại.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, 'Không thể kiểm tra mã giảm giá. Vui lòng thử lại.');
     } finally {
       if (mounted) {
         setState(() => _previewingDiscount = false);
@@ -753,27 +711,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _processPayment() async {
     if (_submitting || !_canCheckout) return;
     if (_uncertainProviders.contains(_selectedProvider)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Chưa xác định được kết quả tạo thanh toán trước đó. Vui lòng bấm làm mới trạng thái thanh toán trước khi thử lại.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Chưa xác định được kết quả tạo thanh toán trước đó. Vui lòng bấm làm mới trạng thái thanh toán trước khi thử lại.');
       return;
     }
 
     final order = _order;
     if (order == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Cần có đơn hàng thực tế từ giữ chỗ để khởi tạo thanh toán trên máy chủ.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Cần có đơn hàng thực tế từ giữ chỗ để khởi tạo thanh toán trên máy chủ.');
       return;
     }
 
@@ -797,14 +741,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
 
     if (!_waiverAccepted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Vui lòng xác nhận Cam kết miễn trừ trách nhiệm trước khi thanh toán.',
-          ),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng xác nhận Cam kết miễn trừ trách nhiệm trước khi thanh toán.');
       return;
     }
 
@@ -872,27 +809,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           if (!launched) {
             Clipboard.setData(ClipboardData(text: redirectUrl));
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: LocalizedText(
-                    'Không thể tự mở trình duyệt. Đã sao chép liên kết thanh toán!',
-                  ),
-                  backgroundColor: AppColors.secondary,
-                ),
-              );
+              FeedbackDialog.warning.show(context, 'Không thể tự mở trình duyệt. Đã sao chép liên kết thanh toán!');
             }
           }
         } catch (_) {
           Clipboard.setData(ClipboardData(text: redirectUrl));
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: LocalizedText(
-                  'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!',
-                ),
-                backgroundColor: AppColors.secondary,
-              ),
-            );
+            FeedbackDialog.success.show(context, 'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!');
           }
         }
 
@@ -951,12 +874,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _uncertainProviders.add(_selectedProvider);
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(message),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, message);
     } catch (_) {
       if (!mounted) return;
       const msg =
@@ -965,12 +883,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _error = msg;
         _uncertainProviders.add(_selectedProvider);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(msg),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, msg);
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -995,7 +908,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: _submitting
               ? null
               : () {
@@ -1011,7 +924,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         actions: [
           if (_targetOrderId != null || widget.selectedItems.isNotEmpty)
             IconButton(
-              icon: const Icon(Icons.refresh, color: AppColors.secondary),
+              icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
               onPressed: (_loadingOrder || _submitting)
                   ? null
                   : () {
@@ -1022,7 +935,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           else
             const Padding(
               padding: EdgeInsets.only(right: 16),
-              child: Icon(Icons.lock_outline, color: AppColors.secondary),
+              child: Icon(Icons.lock_rounded, color: AppColors.tertiary),
             ),
         ],
       ),
@@ -1056,19 +969,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Container(
+                        SizedBox(
                           width: 36,
                           height: 36,
-                          decoration: BoxDecoration(
-                            color: _holdRemaining.inMinutes < 3
-                                ? const Color(0xFFFF9800)
-                                : AppColors.secondary,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.timer_outlined,
-                            size: 20,
-                            color: Colors.white,
+                          child: Icon(
+                            Icons.timer_rounded,
+                            size: 22,
+                            color: _holdRemaining.inMinutes < 3 ? AppColors.error : AppColors.secondary,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -1150,9 +1057,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               child: Row(
                                 children: [
                                   const Icon(
-                                    Icons.badge_outlined,
-                                    size: 18,
-                                    color: AppColors.secondary,
+                                    Icons.badge_rounded,
+                                    size: 22,
+                                    color: AppColors.tertiary,
                                   ),
                                   const SizedBox(width: 6),
                                   Flexible(
@@ -1187,7 +1094,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           child: Column(
                             children: [
                               _buildContactRow(
-                                Icons.person,
+                                Icons.person_rounded,
                                 fullName.isNotEmpty
                                     ? fullName
                                     : (order != null
@@ -1196,11 +1103,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                               if (phone.isNotEmpty) ...[
                                 const SizedBox(height: 6),
-                                _buildContactRow(Icons.phone, phone),
+                                _buildContactRow(Icons.phone_rounded, phone),
                               ],
                               if (email.isNotEmpty) ...[
                                 const SizedBox(height: 6),
-                                _buildContactRow(Icons.email, email),
+                                _buildContactRow(Icons.mail_rounded, email),
                               ],
                             ],
                           ),
@@ -1228,8 +1135,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               child: Row(
                                 children: [
                                   const Icon(
-                                    Icons.sailing,
-                                    size: 18,
+                                    Icons.sailing_rounded,
+                                    size: 22,
                                     color: AppColors.secondary,
                                   ),
                                   const SizedBox(width: 6),
@@ -1280,8 +1187,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                                     color: AppColors
                                                         .surfaceContainerHigh,
                                                     child: const Icon(
-                                                      Icons.sailing,
-                                                      size: 20,
+                                                      Icons.sailing_rounded,
+                                                      size: 22,
                                                       color:
                                                           AppColors.secondary,
                                                     ),
@@ -1291,8 +1198,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                               color: AppColors
                                                   .surfaceContainerHigh,
                                               child: const Icon(
-                                                Icons.sailing,
-                                                size: 20,
+                                                Icons.sailing_rounded,
+                                                size: 22,
                                                 color: AppColors.secondary,
                                               ),
                                             ),
@@ -1330,12 +1237,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                               children: [
                                                 Icon(
                                                   sub.waiverAccepted
-                                                      ? Icons.verified_user
-                                                      : Icons.assignment_late_outlined,
-                                                  size: 13,
+                                                      ? Icons.verified_user_rounded
+                                                      : Icons.assignment_late_rounded,
+                                                  size: 22,
                                                   color: sub.waiverAccepted
                                                       ? AppColors.secondary
-                                                      : AppColors.primary,
+                                                      : AppColors.iconWarning,
                                                 ),
                                                 const SizedBox(width: 4),
                                                 Flexible(
@@ -1445,8 +1352,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.confirmation_number_outlined,
-                          size: 20,
+                          Icons.confirmation_number_rounded,
+                          size: 22,
                           color: AppColors.secondary,
                         ),
                         const SizedBox(width: 8),
@@ -1478,8 +1385,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         IconButton(
                           tooltip: tr(context, 'Ví voucher của tôi'),
                           icon: const Icon(
-                            Icons.wallet_giftcard_rounded,
-                            size: 20,
+                            Icons.account_balance_wallet_rounded,
+                            size: 22,
                             color: AppColors.secondary,
                           ),
                           onPressed: (!_canDiscount || _previewingDiscount || _submitting)
@@ -1532,8 +1439,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         Row(
                           children: [
                             const Icon(
-                              Icons.payment,
-                              size: 18,
+                              Icons.payment_rounded,
+                              size: 22,
                               color: AppColors.secondary,
                             ),
                             const SizedBox(width: 6),
@@ -1550,7 +1457,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         const SizedBox(height: 10),
                         if (_loadingProviders) const LinearProgressIndicator()
                         else if (_providerError) TextButton.icon(
-                          icon: const Icon(Icons.refresh),
+                          icon: const Icon(Icons.refresh_rounded),
                           label: Text(Localizations.localeOf(context).languageCode=='en'?'Payment methods unavailable · Retry':'Chưa tải được cổng thanh toán · Thử lại'),
                           onPressed: _loadAvailableProviders,
                         ) else ..._availableProviders.map((p) {
@@ -1561,7 +1468,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 title: 'VNPAY Cổng thanh toán',
                                 subtitle:
                                     'Hỗ trợ thẻ ATM nội địa, QR Pay, Visa/Mastercard',
-                                icon: Icons.credit_card,
                               );
                             case PaymentProvider.payos:
                               return _buildPaymentRadio(
@@ -1569,7 +1475,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 title: 'PayOS (VietQR)',
                                 subtitle:
                                     'Quét mã VietQR chuyển khoản nhanh qua 30+ ngân hàng',
-                                icon: Icons.qr_code_2,
                                 badge: 'Phổ biến',
                               );
                             case PaymentProvider.zalopay:
@@ -1578,7 +1483,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 title: 'Ví điện tử ZaloPay',
                                 subtitle:
                                     'Thanh toán trực tiếp qua ví ZaloPay hoặc thẻ',
-                                icon: Icons.account_balance_wallet,
                               );
                             case PaymentProvider.paypal:
                               return _buildPaymentRadio(
@@ -1586,21 +1490,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 title: 'PayPal Quốc tế',
                                 subtitle:
                                     'Thanh toán quốc tế an toàn qua tài khoản PayPal',
-                                icon: Icons.public,
                               );
                             case PaymentProvider.momo:
                               return _buildPaymentRadio(
                                 provider: PaymentProvider.momo,
                                 title: 'Ví điện tử MoMo',
                                 subtitle: 'Thanh toán tức thì qua ứng dụng MoMo',
-                                icon: Icons.account_balance_wallet_outlined,
                               );
                             case PaymentProvider.sepay:
                               return _buildPaymentRadio(
                                 provider: PaymentProvider.sepay,
                                 title: 'VietQR (SePay)',
                                 subtitle: 'Chuyển khoản VietQR tự động nhận diện',
-                                icon: Icons.qr_code,
                               );
                           }
                         }),
@@ -1783,7 +1684,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                       onPressed: () => Navigator.pop(sheetContext, false),
                     ),
                   ],
@@ -1862,31 +1763,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       await _loadOrderAndPaymentStatus();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã xác nhận cam kết miễn trừ trách nhiệm!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã xác nhận cam kết miễn trừ trách nhiệm!');
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể ghi nhận cam kết miễn trừ. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể ghi nhận cam kết miễn trừ. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _acceptingWaiver = false);
@@ -1896,7 +1780,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _buildContactRow(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: AppColors.tertiary),
+        Icon(icon, size: 22, color: AppColors.secondary),
         const SizedBox(width: 8),
         Expanded(
           child: LocalizedText(
@@ -1917,7 +1801,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     required PaymentProvider provider,
     required String title,
     required String subtitle,
-    required IconData icon,
     String? badge,
   }) {
     final isSelected = _selectedProvider == provider;
@@ -1967,7 +1850,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     : null,
               ),
             ),
-            Icon(icon, size: 20, color: AppColors.secondary),
+            PaymentLogo(provider),
             const SizedBox(width: 8),
             Expanded(
               child: Column(

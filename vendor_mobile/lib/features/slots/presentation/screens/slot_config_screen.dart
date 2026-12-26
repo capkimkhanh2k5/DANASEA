@@ -1,10 +1,10 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/widgets/alarm_wheel_picker.dart';
 
 class SlotConfigScreen extends StatefulWidget {
@@ -261,8 +261,20 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
             widget.initialDate ??
             DateTime.now().toIso8601String().split('T').first,
       );
-      _startTimeController = TextEditingController(text: '05:00');
-      _endTimeController = TextEditingController(text: '07:00');
+      final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+      final firstStart = DateTime.tryParse('${_dateController.text} 05:00');
+      var hour = 5;
+      if (_creationMode == 0 && (firstStart == null ||
+          !DateTime.utc(firstStart.year, firstStart.month, firstStart.day, 5).isAfter(now))) {
+        if (now.hour >= 21) {
+          _dateController.text = now.add(const Duration(days: 1)).toIso8601String().split('T').first;
+        } else {
+          _dateController.text = now.toIso8601String().split('T').first;
+          hour = now.hour + 1;
+        }
+      }
+      _startTimeController = TextEditingController(text: '${hour.toString().padLeft(2, '0')}:00');
+      _endTimeController = TextEditingController(text: '${(hour + 2).toString().padLeft(2, '0')}:00');
       _capacity = service != null && service.capacityPerSlot > 0
           ? service.capacityPerSlot
           : 10;
@@ -281,32 +293,21 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         .firstOrNull;
     final sName = (service?.name ?? '').toLowerCase();
 
-    VendorEquipmentModel? match;
-    if (sName.contains('phao chuối') || sName.contains('banana')) {
-      match = _warehouseEquipment.firstWhere(
-        (e) =>
-            e.name.toLowerCase().contains('phao chuối') ||
-            e.name.toLowerCase().contains('banana'),
-        orElse: () => _warehouseEquipment.firstWhere(
-          (e) => e.name.toLowerCase().contains('cano'),
-          orElse: () => _warehouseEquipment.first,
-        ),
-      );
-    } else if (sName.contains('mô tô') || sName.contains('jetski')) {
-      match = _warehouseEquipment.firstWhere(
-        (e) =>
-            e.name.toLowerCase().contains('mô tô') ||
-            e.compatibilityGroup == 'JET_SKI',
-        orElse: () => _warehouseEquipment.first,
-      );
-    } else if (sName.contains('sup') || sName.contains('kayak')) {
-      match = _warehouseEquipment.firstWhere(
-        (e) =>
-            e.compatibilityGroup == 'SUP' ||
-            e.name.toLowerCase().contains('sup'),
-        orElse: () => _warehouseEquipment.first,
-      );
-    }
+    // Never attach unrelated stock when no matching equipment exists.
+    final match = _warehouseEquipment.where((e) {
+      final name = e.name.toLowerCase();
+      if (sName.contains('sup')) {
+        return e.compatibilityGroup == 'SUP' || RegExp(r'\bsup\b').hasMatch(name);
+      }
+      if (sName.contains('kayak')) return name.contains('kayak');
+      if (sName.contains('phao chuối') || sName.contains('banana')) {
+        return name.contains('phao chuối') || name.contains('banana');
+      }
+      if (sName.contains('mô tô') || sName.contains('jetski')) {
+        return e.compatibilityGroup == 'JET_SKI' || name.contains('mô tô');
+      }
+      return false;
+    }).firstOrNull;
 
     if (match != null) {
       _assignedEquipment.add(match);
@@ -345,9 +346,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     });
 
     try {
-      final opts = await _serviceRepo.getServiceOptions(
-        widget.serviceId,
-      );
+      final opts = await _serviceRepo.getServiceOptions(widget.serviceId);
       if (!mounted) return;
 
       setState(() {
@@ -393,8 +392,12 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       final items = await _equipmentRepo.listEquipment();
       if (mounted) {
         setState(() {
-          _equipmentLoadFailed = items.any((e) => e.capacity <= 0 || e.id.isEmpty);
-          _warehouseEquipment = items.where((e) => e.capacity > 0 && e.id.isNotEmpty).toList();
+          _equipmentLoadFailed = items.any(
+            (e) => e.capacity <= 0 || e.id.isEmpty,
+          );
+          _warehouseEquipment = items
+              .where((e) => e.capacity > 0 && e.id.isNotEmpty)
+              .toList();
           _isLoadingEquipment = false;
           if (_inventoryType == 'SHARED_CAPACITY_UNITS' &&
               _assignedEquipment.isEmpty &&
@@ -424,16 +427,17 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() {
-        _equipmentLoadFailed = true;
-        _isLoadingEquipment = false;
-      });
+      if (mounted)
+        setState(() {
+          _equipmentLoadFailed = true;
+          _isLoadingEquipment = false;
+        });
     }
   }
 
   Future<void> _openAssignEquipmentSheet() async {
     if (_warehouseEquipment.isEmpty && _isLoadingEquipment) {
-      ToastNotification.showInfo(
+      FeedbackDialog.info.show(
         context,
         'Đang tải danh sách thiết bị từ kho...',
       );
@@ -441,12 +445,15 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
 
     if (_warehouseEquipment.isEmpty && _equipmentLoadFailed) {
-      ToastNotification.showError(context, 'Không tải được dữ liệu thiết bị hợp lệ. Đang thử lại.');
+      FeedbackDialog.error.show(
+        context,
+        'Không tải được dữ liệu thiết bị hợp lệ. Đang thử lại.',
+      );
       await _loadWarehouseEquipment();
       return;
     }
     if (_warehouseEquipment.isEmpty) {
-      ToastNotification.showInfo(
+      FeedbackDialog.warning.show(
         context,
         'Kho hiện chưa có thiết bị nào. Vui lòng thêm thiết bị trong Quản lý thiết bị.',
       );
@@ -454,6 +461,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
 
     final selectedIds = _assignedEquipment.map((e) => e.id).toSet();
+    final privateOptions = _activeOptions.where((option) =>
+        option.optionType == 'PRIVATE' || option.pricingUnit == 'PER_PACKAGE');
 
     await showModalBottomSheet<void>(
       context: context,
@@ -520,7 +529,11 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                           ],
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close, size: 20),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 22,
+                            color: AppColors.tertiary,
+                          ),
                           onPressed: () => Navigator.of(ctx).pop(),
                         ),
                       ],
@@ -582,18 +595,12 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                                     });
                                   },
                                 ),
-                                Container(
+                                SizedBox(
                                   width: 36,
                                   height: 36,
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? const Color(0xFFCCFBF1)
-                                        : const Color(0xFFE0F2FE),
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
-                                    Icons.directions_boat,
-                                    size: 18,
+                                    Icons.directions_boat_rounded,
+                                    size: 22,
                                     color: AppColors.secondary,
                                   ),
                                 ),
@@ -621,6 +628,16 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                                           color: AppColors.tertiary,
                                         ),
                                       ),
+                                      for (final option in privateOptions)
+                                        if (eq.capacity < (option.maxPaxPerPackage ?? 1))
+                                          Text(
+                                            'Không đủ chỗ cho ${option.name} '
+                                            '(cần ${option.maxPaxPerPackage} chỗ).',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Theme.of(context).colorScheme.error,
+                                            ),
+                                          ),
                                     ],
                                   ),
                                 ),
@@ -688,7 +705,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     final unitNumber = (unit['unitNumber'] as num?)?.toInt() ?? (unitIndex + 1);
     final unitCapacity = (unit['capacity'] as num?)?.toInt() ?? 0;
     if (unitCapacity <= 0) {
-      ToastNotification.showError(context, 'Thiếu dữ liệu sức chứa của phương tiện.');
+      FeedbackDialog.error.show(
+        context,
+        'Thiếu dữ liệu sức chứa của phương tiện.',
+      );
       return;
     }
     final currentEqId = unit['equipmentId']?.toString();
@@ -797,8 +817,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                         child: Row(
                           children: [
                             const Icon(
-                              Icons.directions_boat,
-                              size: 20,
+                              Icons.directions_boat_rounded,
+                              size: 22,
                               color: AppColors.secondary,
                             ),
                             const SizedBox(width: 10),
@@ -882,14 +902,14 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
           _editingUnits[unitIndex]['equipmentId'] = newEquipment.id;
           _editingUnits[unitIndex]['equipmentName'] = newEquipment.name;
         });
-        ToastNotification.showSuccess(
+        FeedbackDialog.success.show(
           context,
           'Đã đổi sang: ${newEquipment.name} cho Đơn vị #$unitNumber',
         );
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Không thể đổi phương tiện: $e');
+        FeedbackDialog.error.show(context, 'Không thể đổi phương tiện: $e');
       }
     }
   }
@@ -908,8 +928,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
           title: const Row(
             children: [
               Icon(
-                Icons.warning_amber_rounded,
-                color: AppColors.error,
+                Icons.warning_rounded,
+                color: AppColors.iconWarning,
                 size: 24,
               ),
               SizedBox(width: 8),
@@ -990,7 +1010,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                   : () async {
                       final reason = reasonController.text.trim();
                       if (reason.isEmpty) {
-                        ToastNotification.showError(
+                        FeedbackDialog.warning.show(
                           ctx,
                           'Vui lòng nhập lý do hủy ca',
                         );
@@ -1006,7 +1026,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (mounted) {
-                          ToastNotification.showSuccess(
+                          FeedbackDialog.success.show(
                             context,
                             'Đã gửi yêu cầu hủy ca khẩn cấp thành công',
                           );
@@ -1015,7 +1035,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
                       } catch (e) {
                         setDialogState(() => isSubmitting = false);
                         if (ctx.mounted) {
-                          ToastNotification.showError(ctx, 'Lỗi hủy ca: $e');
+                          FeedbackDialog.error.show(ctx, 'Lỗi hủy ca: $e');
                         }
                       }
                     },
@@ -1055,7 +1075,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   void _changeCapacity(int delta) {
     final newCap = _capacity + delta;
     if (newCap < _minAllowedCapacity) {
-      ToastNotification.showError(
+      FeedbackDialog.error.show(
         context,
         'Không thể giảm sức chứa dưới tổng số khách đã đặt & tạm giữ ($_minAllowedCapacity khách)',
       );
@@ -1124,7 +1144,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         .map((o) => o.id)
         .toSet();
     if (compatibleIds.isEmpty) {
-      ToastNotification.showError(
+      FeedbackDialog.warning.show(
         context,
         'Cấu hình ca hiện tại không phù hợp với bất kỳ gói bán nào của dịch vụ. Vui lòng điều chỉnh lại sức chứa hoặc phương tiện.',
       );
@@ -1135,7 +1155,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         .map((o) => o.id)
         .toList();
     if (selected.isEmpty) {
-      ToastNotification.showError(
+      FeedbackDialog.warning.show(
         context,
         'Vui lòng chọn ít nhất 1 gói bán tương thích cho ca này.',
       );
@@ -1144,17 +1164,22 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     return selected;
   }
 
-  List<({ServiceSlotModel slot, int unitNumber, VendorEquipmentModel equipment})>
-      _findMissingEquipmentLinks(List<ServiceSlotModel> slots) {
+  List<
+    ({ServiceSlotModel slot, int unitNumber, VendorEquipmentModel equipment})
+  >
+  _findMissingEquipmentLinks(List<ServiceSlotModel> slots) {
     if (_inventoryType != 'SHARED_CAPACITY_UNITS' ||
         _assignedEquipment.isEmpty) {
       return const [];
     }
-    final missing = <({
-      ServiceSlotModel slot,
-      int unitNumber,
-      VendorEquipmentModel equipment,
-    })>[];
+    final missing =
+        <
+          ({
+            ServiceSlotModel slot,
+            int unitNumber,
+            VendorEquipmentModel equipment,
+          })
+        >[];
     for (final s in slots) {
       for (int i = 0; i < _assignedEquipment.length; i++) {
         final unitNumber = i + 1;
@@ -1211,7 +1236,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
   }
 
   Future<void> _retryPendingEquipmentAttachments() async {
-    final slots = _pendingBatchCreatedSlots ??
+    final slots =
+        _pendingBatchCreatedSlots ??
         (_pendingSingleCreatedSlot != null
             ? [_pendingSingleCreatedSlot!]
             : const <ServiceSlotModel>[]);
@@ -1229,7 +1255,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
             _equipmentLinkWarning =
                 'Đã tạo ${slots.length} ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
           });
-          ToastNotification.showError(
+          FeedbackDialog.warning.show(
             context,
             'Còn ${failures.length} đơn vị chưa gắn được thiết bị. Vui lòng thử gắn lại.',
           );
@@ -1240,7 +1266,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       _pendingBatchCreatedSlots = null;
       _equipmentLinkWarning = null;
       if (mounted) {
-        ToastNotification.showSuccess(
+        FeedbackDialog.success.show(
           context,
           'Đã gắn đủ thiết bị cho ${slots.length} ca chạy.',
         );
@@ -1251,9 +1277,19 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
   }
 
+  bool get _pastStart {
+    if (_isEdit || _creationMode != 0) return false;
+    final begin = DateTime.tryParse('${_dateController.text}T${_startTimeController.text}+07:00');
+    return begin == null || !begin.isAfter(DateTime.now());
+  }
+
   Future<void> _saveSlot() async {
     if (_hasPendingEquipmentAttachment) {
       await _retryPendingEquipmentAttachments();
+      return;
+    }
+    if (_pastStart) {
+      FeedbackDialog.warning.show(context, 'Vui lòng chọn giờ bắt đầu trong tương lai.');
       return;
     }
     final date = _dateController.text.trim();
@@ -1268,7 +1304,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       final eH = int.tryParse(endParts[0]) ?? 0;
       final eM = int.tryParse(endParts[1]) ?? 0;
       if (sH * 60 + sM >= eH * 60 + eM) {
-        ToastNotification.showError(
+        FeedbackDialog.warning.show(
           context,
           'Giờ bắt đầu ($start) phải trước giờ kết thúc ($end)',
         );
@@ -1280,8 +1316,12 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     int totalEffectiveCap = _capacity;
     if (_isEdit) {
       if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
-        if (_editingUnits.isEmpty || _effectiveUnitCapacities.any((c) => c <= 0)) {
-          ToastNotification.showError(context, 'Thiếu dữ liệu sức chứa của phương tiện.');
+        if (_editingUnits.isEmpty ||
+            _effectiveUnitCapacities.any((c) => c <= 0)) {
+          FeedbackDialog.error.show(
+            context,
+            'Thiếu dữ liệu sức chứa của phương tiện.',
+          );
           return;
         }
         units.addAll(_editingUnits);
@@ -1289,7 +1329,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       }
     } else if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
       if (_assignedEquipment.isEmpty) {
-        ToastNotification.showError(
+        FeedbackDialog.warning.show(
           context,
           'Vui lòng gán ít nhất một phương tiện từ kho cho ca này',
         );
@@ -1309,7 +1349,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
 
     if (totalEffectiveCap < _minAllowedCapacity) {
-      ToastNotification.showError(
+      FeedbackDialog.warning.show(
         context,
         'Sức chứa tối thiểu phải từ $_minAllowedCapacity khách trở lên (đã có $_bookedCount khách đặt)',
       );
@@ -1347,7 +1387,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     );
 
     try {
-      final saved = _pendingSingleCreatedSlot ?? await _slotRepo.saveSlot(newSlot);
+      final saved =
+          _pendingSingleCreatedSlot ?? await _slotRepo.saveSlot(newSlot);
       if (!_isEdit && _inventoryType == 'SHARED_CAPACITY_UNITS') {
         final failures = await _attachMissingEquipmentLinks([saved]);
         if (failures.isNotEmpty) {
@@ -1357,7 +1398,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
               _equipmentLinkWarning =
                   'Đã tạo ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
             });
-            ToastNotification.showError(
+            FeedbackDialog.warning.show(
               context,
               'Đã tạo ca nhưng chưa gắn đủ thiết bị (${failures.length} đơn vị lỗi). Bấm Lưu lại để chỉ gắn tiếp phần còn thiếu.',
             );
@@ -1368,12 +1409,12 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       _pendingSingleCreatedSlot = null;
       _equipmentLinkWarning = null;
       if (mounted) {
-        ToastNotification.showSuccess(context, 'Đã lưu ca chạy thành công');
+        FeedbackDialog.success.show(context, 'Đã lưu ca chạy thành công');
         Navigator.of(context).maybePop();
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Lỗi lưu ca chạy: $e');
+        FeedbackDialog.error.show(context, 'Lỗi lưu ca chạy: $e');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -1396,7 +1437,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       final eH = int.tryParse(endParts[0]) ?? 0;
       final eM = int.tryParse(endParts[1]) ?? 0;
       if (sH * 60 + sM >= eH * 60 + eM) {
-        ToastNotification.showError(
+        FeedbackDialog.warning.show(
           context,
           'Giờ bắt đầu ($start) phải trước giờ kết thúc ($end)',
         );
@@ -1405,7 +1446,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
 
     if (_selectedBatchDays.isEmpty) {
-      ToastNotification.showError(
+      FeedbackDialog.warning.show(
         context,
         'Vui lòng chọn ít nhất 1 thứ trong tuần',
       );
@@ -1419,7 +1460,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     int totalEffectiveCap = _capacity;
     if (_inventoryType == 'SHARED_CAPACITY_UNITS') {
       if (_assignedEquipment.isEmpty) {
-        ToastNotification.showError(
+        FeedbackDialog.warning.show(
           context,
           'Vui lòng gán ít nhất một phương tiện từ kho cho ca này',
         );
@@ -1475,7 +1516,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
               _equipmentLinkWarning =
                   'Đã tạo ${created.length} ca nhưng còn thiếu liên kết thiết bị:\n${failures.join('\n')}';
             });
-            ToastNotification.showError(
+            FeedbackDialog.error.show(
               context,
               'Đã tạo ${created.length} ca nhưng còn ${failures.length} đơn vị chưa gắn được thiết bị. Bấm Tạo ca lại để chỉ gắn tiếp phần còn thiếu.',
             );
@@ -1486,7 +1527,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       _pendingBatchCreatedSlots = null;
       _equipmentLinkWarning = null;
       if (mounted) {
-        ToastNotification.showSuccess(
+        FeedbackDialog.success.show(
           context,
           'Đã tạo thành công ${created.length} ca chạy theo lịch tuần',
         );
@@ -1494,7 +1535,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Lỗi tạo ca hàng loạt: $e');
+        FeedbackDialog.error.show(context, 'Lỗi tạo ca hàng loạt: $e');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -1515,7 +1556,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: LocalizedText(
@@ -1532,419 +1573,98 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 40.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: _slotForm(service),
+        ),
+      ),
+    );
+  }
+
+  void _selectGuestCapacity() {
+    if (_isEdit) {
+      FeedbackDialog.warning.show(
+        context,
+        'Không thể đổi loại sức chứa của ca đã lưu.',
+      );
+      return;
+    }
+    if (_isPrivateRequirementEnforced) {
+      FeedbackDialog.info.show(
+        context,
+        'Dịch vụ có gói bao trọn đang hoạt động. Gói bao trọn cần một phương tiện/thiết bị riêng cho mỗi lượt đặt.',
+      );
+      return;
+    }
+    if (_hasPendingEquipmentAttachment) return;
+    setState(() {
+      _userManuallySelectedInventoryType = true;
+      _inventoryType = 'PERSON_LIMIT';
+      _syncSelectedOptionsWithCompatibility();
+    });
+  }
+
+  void _selectVehicleCapacity() {
+    if (_isEdit) {
+      FeedbackDialog.warning.show(
+        context,
+        'Không thể đổi loại sức chứa của ca đã lưu.',
+      );
+      return;
+    }
+    if (_hasPendingEquipmentAttachment) return;
+    setState(() {
+      _userManuallySelectedInventoryType = true;
+      _inventoryType = 'SHARED_CAPACITY_UNITS';
+      if (_assignedEquipment.isEmpty) {
+        _autoAssignEquipmentForService();
+      }
+      _syncSelectedOptionsWithCompatibility();
+    });
+  }
+
+  void _removeVehicle(int idx) => setState(() {
+    _assignedEquipment.removeAt(idx);
+    if (_assignedEquipment.isNotEmpty) {
+      _capacity = _assignedEquipment.fold<int>(0, (s, e) => s + e.capacity);
+    }
+    _syncSelectedOptionsWithCompatibility();
+  });
+
+  static const _sectionStyle = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    color: AppColors.onSurface,
+  );
+  static const _hintStyle = TextStyle(
+    fontSize: 13,
+    height: 1.4,
+    color: AppColors.tertiary,
+  );
+  static const _rule = Divider(
+    height: 36,
+    thickness: 1,
+    color: AppColors.surfaceContainerHigh,
+  );
+
+  Widget _slotField(String value, VoidCallback onTap, {bool calendar = false}) {
+    return Material(
+      color: AppColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 50),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
             children: [
-              // Service Header Info
-              _buildServiceHeader(service),
-              const SizedBox(height: 16),
-
-              if (_isEdit)
-                _buildEditSlotForm(service)
-              else if (_creationMode == 1)
-                _buildBatchWeeklyForm()
-              else ...[
-                // CARD 1: Date
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x06102F3A),
-                        blurRadius: 8,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.calendar_today,
-                                size: 18,
-                                color: AppColors.secondary,
-                              ),
-                              SizedBox(width: 8),
-                              LocalizedText(
-                                'Ngày áp dụng',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Row(
-                            children: [
-                              InkWell(
-                                onTap: _setDateToday,
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _isDateToday
-                                        ? AppColors.secondary
-                                        : AppColors.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: LocalizedText(
-                                    'Hôm nay',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: _isDateToday
-                                          ? Colors.white
-                                          : AppColors.tertiary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              InkWell(
-                                onTap: _setDateTomorrow,
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _isDateTomorrow
-                                        ? AppColors.secondary
-                                        : AppColors.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: LocalizedText(
-                                    'Ngày mai',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: _isDateTomorrow
-                                          ? Colors.white
-                                          : AppColors.tertiary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      InkWell(
-                        onTap: _pickDate,
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.event,
-                                size: 20,
-                                color: AppColors.tertiary,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  _dateController.text,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.onSurface,
-                                  ),
-                                ),
-                              ),
-                              const Icon(
-                                Icons.edit_calendar,
-                                size: 18,
-                                color: AppColors.secondary,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          children: const [
-                            Icon(
-                              Icons.info_outline,
-                              size: 15,
-                              color: AppColors.secondary,
-                            ),
-                            SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Ca chạy này được tạo cho riêng ngày đã chọn. Để cài đặt khung giờ tự động lặp lại cả tuần, cấu hình tại Lịch định kỳ.',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.tertiary,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // CARD 3: Operating Time
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x06102F3A),
-                        blurRadius: 8,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.schedule,
-                                size: 18,
-                                color: AppColors.secondary,
-                              ),
-                              SizedBox(width: 8),
-                              LocalizedText(
-                                'Khung giờ hoạt động',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondaryContainer.withValues(
-                                alpha: 0.6,
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'Khung: ${_slotDurationMinutes >= 60 ? "${_slotDurationMinutes ~/ 60}h${_slotDurationMinutes % 60 > 0 ? '${_slotDurationMinutes % 60}p' : ''}" : "$_slotDurationMinutes phút"}${(service?.durationMinutes ?? 0) > 0 ? ' • ${service!.durationMinutes}p/lượt' : ''}',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.secondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const LocalizedText(
-                                  'Giờ bắt đầu',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.tertiary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                InkWell(
-                                  onTap: () => _pickTime(isStart: true),
-                                  borderRadius: BorderRadius.circular(24),
-                                  child: Container(
-                                    height: 48,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.wb_twilight,
-                                          size: 18,
-                                          color: AppColors.secondary,
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            _startTimeController.text,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.onSurface,
-                                            ),
-                                          ),
-                                        ),
-                                        const Icon(
-                                          Icons.unfold_more,
-                                          size: 16,
-                                          color: AppColors.outline,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const LocalizedText(
-                                  'Giờ kết thúc',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.tertiary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                InkWell(
-                                  onTap: () => _pickTime(isStart: false),
-                                  borderRadius: BorderRadius.circular(24),
-                                  child: Container(
-                                    height: 48,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfaceContainerLow,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.wb_sunny,
-                                          size: 18,
-                                          color: Color(0xFF0284C7),
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            _endTimeController.text,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.onSurface,
-                                            ),
-                                          ),
-                                        ),
-                                        const Icon(
-                                          Icons.unfold_more,
-                                          size: 16,
-                                          color: AppColors.outline,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // CARD 3: Hình thức quản lý & Sức chứa ca chạy
-                _buildCapacityAndEquipmentCard(),
-                const SizedBox(height: 16),
-
-                // CARD 4: Gói dịch vụ phù hợp với cấu hình
-                _buildPackageCompatibilityCard(),
-                const SizedBox(height: 16),
-
-                // CARD 5: Tóm tắt trước khi tạo
-                _buildSummaryCard(isBatch: false),
-                const SizedBox(height: 20),
-                // Action button: Tạo ca chạy ngay
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: _isSaving ? null : _saveSlot,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.add_circle_outline, size: 18),
-                    label: const Text(
-                      'Tạo ca chạy ngay',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-              ],
+              Expanded(child: Text(value, style: _sectionStyle)),
+              Icon(
+                calendar
+                    ? Icons.calendar_month_rounded
+                    : Icons.unfold_more_rounded,
+                size: 21,
+                color: AppColors.secondary,
+              ),
             ],
           ),
         ),
@@ -1952,1316 +1672,8 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     );
   }
 
-  Widget _buildServiceHeader(dynamic service) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06102F3A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.kayaking,
-                  color: AppColors.onSecondaryContainer,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondaryContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const LocalizedText(
-                        'DỊCH VỤ ĐANG CHỌN',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    LocalizedText(
-                      service?.nameVi ?? 'Dịch vụ trải nghiệm biển',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.onSurface,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on,
-                          size: 12,
-                          color: AppColors.secondary,
-                        ),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: LocalizedText(
-                            service?.meetingPointName ?? 'Chưa có điểm hẹn',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.tertiary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: Color(0xFFF1F5F9)),
-          const SizedBox(height: 10),
-          if (_isLoadingOptions)
-            Row(
-              children: const [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.secondary,
-                  ),
-                ),
-                SizedBox(width: 8),
-                Text(
-                  'Đang tải danh sách gói dịch vụ...',
-                  style: TextStyle(fontSize: 12, color: AppColors.tertiary),
-                ),
-              ],
-            )
-          else if (_optionsLoadError != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    size: 16,
-                    color: AppColors.error,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Lỗi tải gói dịch vụ: $_optionsLoadError',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF991B1B),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: _detectServicePackageMode,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.error),
-                      ),
-                      child: const Text(
-                        'Thử lại',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.error,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else if (_activeOptions.isEmpty)
-            Row(
-              children: const [
-                Icon(Icons.info_outline, size: 14, color: AppColors.tertiary),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Dịch vụ chưa có gói bán cấu hình riêng. Ca áp dụng cấu hình sức chứa chung.',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.tertiary),
-                  ),
-                ),
-              ],
-            )
-          else ...[
-            Row(
-              children: [
-                const Icon(
-                  Icons.local_offer_outlined,
-                  size: 14,
-                  color: AppColors.secondary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Các gói đang mở bán (${_activeOptions.length} gói tham khảo):',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _activeOptions.map((opt) {
-                final isPrivate =
-                    opt.optionType == 'PRIVATE' ||
-                    opt.pricingUnit == 'PER_PACKAGE';
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isPrivate
-                        ? const Color(0xFFFFFBEB)
-                        : const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isPrivate
-                          ? const Color(0xFFFCD34D)
-                          : const Color(0xFFBFDBFE),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isPrivate ? Icons.directions_boat : Icons.groups,
-                        size: 13,
-                        color: isPrivate
-                            ? const Color(0xFFB45309)
-                            : const Color(0xFF1D4ED8),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        opt.name,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isPrivate
-                              ? const Color(0xFF92400E)
-                              : const Color(0xFF1E40AF),
-                        ),
-                      ),
-                      Text(
-                        isPrivate
-                            ? ' • Bao trọn (≤${opt.maxPaxPerPackage ?? 1} khách)'
-                            : ' • Ghép',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: isPrivate
-                              ? const Color(0xFFB45309)
-                              : const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCapacityAndEquipmentCard() {
-    final isUnits = _inventoryType == 'SHARED_CAPACITY_UNITS';
-    final isEnforced = _isPrivateRequirementEnforced;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06102F3A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isUnits
-                        ? Icons.directions_boat_outlined
-                        : Icons.groups_outlined,
-                    size: 18,
-                    color: AppColors.secondary,
-                  ),
-                  const SizedBox(width: 8),
-                  const LocalizedText(
-                    'Cấu hình sức chứa ca chạy',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: isUnits
-                      ? const Color(0xFFF0FDFA)
-                      : const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isUnits
-                        ? const Color(0xFF99F6E4)
-                        : const Color(0xFFBFDBFE),
-                  ),
-                ),
-                child: Text(
-                  isUnits ? 'Theo từng phương tiện' : 'Theo tổng số khách',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isUnits
-                        ? AppColors.secondary
-                        : const Color(0xFF2563EB),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Chọn cách quản lý sức chứa phù hợp với quy trình vận hành của dịch vụ:',
-            style: TextStyle(fontSize: 11.5, color: AppColors.tertiary),
-          ),
-          const SizedBox(height: 12),
-
-          // Enforced private package notice
-          if (isEnforced) ...[
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFCD34D)),
-              ),
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: Color(0xFFB45309)),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Gói bao trọn cần một phương tiện/thiết bị riêng cho mỗi lượt đặt.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF92400E),
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          // Segmented selector for capacity management mode
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                // Option 1: Theo tổng số khách (PERSON_LIMIT)
-                Expanded(
-                  child: InkWell(
-                    onTap: () {
-                      if (_isEdit) {
-                        ToastNotification.showInfo(
-                          context,
-                          'Không thể đổi loại sức chứa của ca đã lưu.',
-                        );
-                        return;
-                      }
-                      if (isEnforced) {
-                        ToastNotification.showInfo(
-                          context,
-                          'Dịch vụ có gói bao trọn đang hoạt động. Gói bao trọn cần một phương tiện/thiết bị riêng cho mỗi lượt đặt.',
-                        );
-                        return;
-                      }
-                      if (_hasPendingEquipmentAttachment) return;
-                      setState(() {
-                        _userManuallySelectedInventoryType = true;
-                        _inventoryType = 'PERSON_LIMIT';
-                        _syncSelectedOptionsWithCompatibility();
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: !isUnits ? Colors.white : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: !isUnits
-                            ? const [
-                                BoxShadow(
-                                  color: Color(0x0A000000),
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.groups,
-                            size: 16,
-                            color: !isUnits
-                                ? const Color(0xFF2563EB)
-                                : AppColors.tertiary,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'Theo tổng số khách',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: !isUnits
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color: !isUnits
-                                    ? const Color(0xFF2563EB)
-                                    : AppColors.tertiary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-
-                // Option 2: Theo từng phương tiện / thiết bị (SHARED_CAPACITY_UNITS)
-                Expanded(
-                  child: InkWell(
-                    onTap: () {
-                      if (_isEdit) {
-                        ToastNotification.showInfo(
-                          context,
-                          'Không thể đổi loại sức chứa của ca đã lưu.',
-                        );
-                        return;
-                      }
-                      if (_hasPendingEquipmentAttachment) return;
-                      setState(() {
-                        _userManuallySelectedInventoryType = true;
-                        _inventoryType = 'SHARED_CAPACITY_UNITS';
-                        if (_assignedEquipment.isEmpty) {
-                          _autoAssignEquipmentForService();
-                        }
-                        _syncSelectedOptionsWithCompatibility();
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isUnits ? Colors.white : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: isUnits
-                            ? const [
-                                BoxShadow(
-                                  color: Color(0x0A000000),
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.directions_boat,
-                            size: 16,
-                            color: isUnits
-                                ? AppColors.secondary
-                                : AppColors.tertiary,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'Theo từng phương tiện',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: isUnits
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                color: isUnits
-                                    ? AppColors.secondary
-                                    : AppColors.tertiary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Detail inputs based on selected inventoryType
-          if (_inventoryType == 'PERSON_LIMIT') ...[
-            const LocalizedText(
-              'Sức chứa tối đa (khách)',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: AppColors.onSurface,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                InkWell(
-                  onTap: () => _changeCapacity(-1),
-                  borderRadius: BorderRadius.circular(22),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.surfaceContainerLow,
-                    ),
-                    child: const Icon(
-                      Icons.remove,
-                      color: AppColors.onSurface,
-                      size: 20,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          '$_capacity',
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.onSurface,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        const LocalizedText(
-                          'khách / ca',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.tertiary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: () => _changeCapacity(1),
-                  borderRadius: BorderRadius.circular(22),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.secondaryContainer,
-                    ),
-                    child: const Icon(
-                      Icons.add,
-                      color: AppColors.onSecondaryContainer,
-                      size: 20,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Áp dụng số khách tối đa chung cho ca. Đặt vé ghép sẽ trừ trực tiếp vào số chỗ trống này.',
-              style: TextStyle(fontSize: 11, color: AppColors.tertiary),
-            ),
-          ] else ...[
-            // SHARED_CAPACITY_UNITS
-            if (_assignedEquipment.isEmpty) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 20,
-                  horizontal: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  children: [
-                    const Icon(
-                      Icons.directions_boat_outlined,
-                      size: 36,
-                      color: AppColors.tertiary,
-                    ),
-                    const SizedBox(height: 8),
-                    const LocalizedText(
-                      'Chưa gán phương tiện nào cho ca này',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const LocalizedText(
-                      'Vui lòng chọn cano / mô tô nước / phao chuối từ kho thiết bị để tính tổng sức chứa ca',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.tertiary,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(
-                      onPressed: _hasPendingEquipmentAttachment
-                          ? null
-                          : _openAssignEquipmentSheet,
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const LocalizedText('Gán phương tiện từ kho'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.secondary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ] else ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  LocalizedText(
-                    'Phương tiện vận hành (${_assignedEquipment.length})',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDFA),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF99F6E4)),
-                    ),
-                    child: Text(
-                      'Tổng: ${_assignedEquipment.fold<int>(0, (s, e) => s + e.capacity)} khách',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.secondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ..._assignedEquipment.asMap().entries.map((entry) {
-                final idx = entry.key;
-                final eq = entry.value;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFE0F2FE),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.directions_boat,
-                          size: 18,
-                          color: AppColors.secondary,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              eq.name,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.onSurface,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Sức chứa: ${eq.capacity} khách (Cố định)',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.tertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          size: 18,
-                          color: AppColors.error,
-                        ),
-                        onPressed: _hasPendingEquipmentAttachment
-                            ? null
-                            : () => setState(() {
-                                  _assignedEquipment.removeAt(idx);
-                                  if (_assignedEquipment.isNotEmpty) {
-                                    _capacity = _assignedEquipment.fold<int>(
-                                      0,
-                                      (s, e) => s + e.capacity,
-                                    );
-                                  }
-                                  _syncSelectedOptionsWithCompatibility();
-                                }),
-                        tooltip: 'Gỡ thiết bị',
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: _hasPendingEquipmentAttachment
-                    ? null
-                    : _openAssignEquipmentSheet,
-                icon: const Icon(Icons.add, size: 16),
-                label: const LocalizedText(
-                  'Gán thêm phương tiện từ kho',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.secondary,
-                  side: const BorderSide(color: Color(0xFF99F6E4)),
-                  backgroundColor: const Color(0xFFF0FDFA),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPackageCompatibilityCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06102F3A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.rule_folder_outlined,
-                size: 18,
-                color: AppColors.secondary,
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Gói dịch vụ phù hợp với cấu hình',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Hệ thống tự động đánh giá tính tương thích giữa cấu hình ca và các gói mở bán:',
-            style: TextStyle(fontSize: 11.5, color: AppColors.tertiary),
-          ),
-          const SizedBox(height: 12),
-          if (_isLoadingOptions)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.secondary,
-                  ),
-                ),
-              ),
-            )
-          else if (_optionsLoadError != null)
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    size: 16,
-                    color: AppColors.error,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Không thể tải gói dịch vụ: $_optionsLoadError',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF991B1B),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: _detectServicePackageMode,
-                    child: const Text(
-                      'Thử lại',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.secondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else if (_activeOptions.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: AppColors.tertiary),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Dịch vụ chưa có gói bán cấu hình riêng. Ca áp dụng sức chứa cấu hình ở trên.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.tertiary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            ..._activeOptions.map((opt) {
-              final eval = _evaluateOptionCompatibility(opt);
-              final isCompat = eval.isCompatible;
-              final isSelected = isCompat && _selectedOptionIds.contains(opt.id);
-
-              final canToggleOption =
-                  isCompat && !_hasPendingEquipmentAttachment;
-
-              void toggleOption(bool? next) {
-                if (!canToggleOption) return;
-                setState(() {
-                  if (next ?? !isSelected) {
-                    _selectedOptionIds.add(opt.id);
-                  } else {
-                    _selectedOptionIds.remove(opt.id);
-                  }
-                });
-              }
-
-              return InkWell(
-                onTap: canToggleOption ? () => toggleOption(!isSelected) : null,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isCompat
-                        ? (isSelected
-                            ? const Color(0xFFF0FDF4)
-                            : Colors.white)
-                        : const Color(0xFFFFFBEB),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isCompat
-                          ? (isSelected
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFBBF7D0))
-                          : const Color(0xFFFDE68A),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: Checkbox(
-                          key: Key('option-checkbox-${opt.id}'),
-                          value: isSelected,
-                          onChanged: canToggleOption ? toggleOption : null,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    opt.name,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.onSurface,
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isCompat
-                                        ? const Color(0xFFDCFCE7)
-                                        : const Color(0xFFFEF3C7),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    isCompat ? 'Phù hợp' : 'Chưa phù hợp',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: isCompat
-                                          ? const Color(0xFF15803D)
-                                          : const Color(0xFFB45309),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              eval.reason,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isCompat
-                                    ? const Color(0xFF15803D)
-                                    : const Color(0xFFB45309),
-                                height: 1.25,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-            if (_selectedOptionIds.isEmpty)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFFECACA)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      size: 16,
-                      color: Color(0xFFDC2626),
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Vui lòng chọn ít nhất 1 gói bán tương thích cho ca này.',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF991B1B),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (_equipmentLinkWarning != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFFCD34D)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          size: 16,
-                          color: Color(0xFFD97706),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _equipmentLinkWarning!,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xFF92400E),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        key: const Key('retry-attach-equipment-btn'),
-                        onPressed:
-                            _isSaving ? null : _retryPendingEquipmentAttachments,
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Thử gắn lại thiết bị'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF92400E),
-                          side: const BorderSide(color: Color(0xFFD97706)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 4),
-            const Row(
-              children: [
-                Icon(Icons.info_outline, size: 12, color: AppColors.tertiary),
-                SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    'Đánh giá cấu hình ca chạy (không phải cam kết chỗ trống thời gian thực)',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.tertiary,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard({bool isBatch = false}) {
-    final activeOpts = _activeOptions;
-    final compatibleCount = activeOpts
-        .where((o) => _evaluateOptionCompatibility(o).isCompatible)
-        .length;
-    final totalExpectedSlots = _selectedBatchDays.length * _batchWeeks;
-    final hasBothTypes =
-        activeOpts.any((o) => o.optionType == 'PRIVATE') &&
-        activeOpts.any((o) => o.optionType == 'SHARED');
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06102F3A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.summarize_outlined,
-                size: 18,
-                color: AppColors.secondary,
-              ),
-              SizedBox(width: 8),
-              Text(
-                'Tóm tắt ca chạy',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Row 1: Thời gian / Lịch
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.schedule, size: 15, color: AppColors.tertiary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isBatch
-                      ? 'Dự kiến $totalExpectedSlots ca (${_selectedBatchDays.length} thứ/tuần × $_batchWeeks tuần) • ${_startTimeController.text} - ${_endTimeController.text}'
-                      : '${_dateController.text} • ${_startTimeController.text} - ${_endTimeController.text}',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Row 2: Cách quản lý sức chứa
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                _inventoryType == 'SHARED_CAPACITY_UNITS'
-                    ? Icons.directions_boat
-                    : Icons.groups,
-                size: 15,
-                color: AppColors.tertiary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _inventoryType == 'SHARED_CAPACITY_UNITS'
-                      ? 'Quản lý theo từng phương tiện/thiết bị (${_effectiveUnitCapacities.length} đơn vị • Tổng $_effectiveTotalCapacity khách)'
-                      : 'Quản lý theo tổng số khách ($_capacity khách tối đa)',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          // Row 3: Gói bán phù hợp
-          if (activeOpts.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.check_circle_outline,
-                  size: 15,
-                  color: Color(0xFF16A34A),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$compatibleCount / ${activeOpts.length} gói mở bán phù hợp với cấu hình ca này',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: compatibleCount > 0
-                          ? const Color(0xFF15803D)
-                          : AppColors.error,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-
-          // Shared & Private explanation if service serves both
-          if (hasBothTypes) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 14,
-                    color: AppColors.secondary,
-                  ),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Các gói dùng chung sức chứa của ca. Đặt ghép sử dụng số chỗ; đặt bao trọn sử dụng toàn bộ một phương tiện/thiết bị.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF334155),
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBatchWeeklyForm() {
-    final days = [
+  Widget _weeklySchedule() {
+    const days = [
       {'key': 'MONDAY', 'label': 'T2'},
       {'key': 'TUESDAY', 'label': 'T3'},
       {'key': 'WEDNESDAY', 'label': 'T4'},
@@ -3270,908 +1682,597 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
       {'key': 'SATURDAY', 'label': 'T7'},
       {'key': 'SUNDAY', 'label': 'CN'},
     ];
-    final totalExpectedSlots = _selectedBatchDays.length * _batchWeeks;
 
+    Widget dayButton(Map<String, String> day) {
+      final key = day['key']!;
+      final active = _selectedBatchDays.contains(key);
+      return Semantics(
+        selected: active,
+        child: TextButton(
+          onPressed: () => setState(() {
+            if (active) {
+              if (_selectedBatchDays.length > 1) _selectedBatchDays.remove(key);
+            } else {
+              _selectedBatchDays.add(key);
+            }
+          }),
+          style: TextButton.styleFrom(
+            foregroundColor: active ? Colors.white : AppColors.tertiary,
+            backgroundColor: active
+                ? AppColors.secondary
+                : AppColors.surfaceContainerLow,
+            minimumSize: const Size(40, 44),
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          child: Text(day['label']!),
+        ),
+      );
+    }
+
+    Widget preset(String title, Iterable<String> keys, {bool replace = true}) =>
+        TextButton(
+          onPressed: () => setState(() {
+            if (replace) _selectedBatchDays.clear();
+            _selectedBatchDays.addAll(keys);
+          }),
+          style: TextButton.styleFrom(foregroundColor: AppColors.secondary),
+          child: LocalizedText(title),
+        );
+    final keys = days.map((day) => day['key']!);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // CARD B1: Chọn các thứ
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06102F3A),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.calendar_view_week,
-                    size: 18,
-                    color: AppColors.secondary,
+        const LocalizedText('Chọn các thứ áp dụng', style: _sectionStyle),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final gap = constraints.maxWidth >= 304 ? 4.0 : 1.0;
+            final width = (constraints.maxWidth - 6 * gap) / 7;
+            return Wrap(
+              spacing: gap,
+              runSpacing: 4,
+              children: [
+                for (final day in days)
+                  SizedBox(
+                    width: width < 40 ? 44 : width,
+                    child: dayButton(day),
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Chọn các thứ áp dụng',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: days.map((d) {
-                  final key = d['key']!;
-                  final isSel = _selectedBatchDays.contains(key);
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (isSel) {
-                          if (_selectedBatchDays.length > 1)
-                            _selectedBatchDays.remove(key);
-                        } else {
-                          _selectedBatchDays.add(key);
-                        }
-                      });
-                    },
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isSel
-                            ? AppColors.secondary
-                            : AppColors.surfaceContainerLow,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isSel
-                              ? AppColors.secondary
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: Text(
-                        d['label']!,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: isSel
-                              ? Colors.white
-                              : AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: const Text(
-                      'Cả tuần',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    backgroundColor: AppColors.surfaceContainerLow,
-                    onPressed: () => setState(
-                      () =>
-                          _selectedBatchDays.addAll(days.map((e) => e['key']!)),
-                    ),
-                  ),
-                  ActionChip(
-                    label: const Text(
-                      'T2 - T6',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    backgroundColor: AppColors.surfaceContainerLow,
-                    onPressed: () => setState(() {
-                      _selectedBatchDays.clear();
-                      _selectedBatchDays.addAll([
-                        'MONDAY',
-                        'TUESDAY',
-                        'WEDNESDAY',
-                        'THURSDAY',
-                        'FRIDAY',
-                      ]);
-                    }),
-                  ),
-                  ActionChip(
-                    label: const Text(
-                      'Cuối tuần (T7, CN)',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    backgroundColor: AppColors.surfaceContainerLow,
-                    onPressed: () => setState(() {
-                      _selectedBatchDays.clear();
-                      _selectedBatchDays.addAll(['SATURDAY', 'SUNDAY']);
-                    }),
-                  ),
-                ],
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 16),
-
-        // CARD B2: Khoảng thời gian
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06102F3A),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.date_range_outlined,
-                    size: 18,
-                    color: AppColors.secondary,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Thời gian áp dụng',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [1, 2, 4].map((w) {
-                  final isSel = _batchWeeks == w;
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: OutlinedButton(
-                        onPressed: () => setState(() => _batchWeeks = w),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: isSel
-                              ? const Color(0xFFF0FDFA)
-                              : AppColors.surfaceContainerLow,
-                          foregroundColor: isSel
-                              ? AppColors.secondary
-                              : AppColors.onSurfaceVariant,
-                          side: BorderSide(
-                            color: isSel
-                                ? AppColors.secondary
-                                : Colors.transparent,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                        ),
-                        child: Text(
-                          '$w tuần tới',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: isSel
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            preset('Cả tuần', keys, replace: false),
+            preset('T2 - T6', keys.take(5)),
+            preset('Cuối tuần (T7, CN)', keys.skip(5)),
+          ],
         ),
-        const SizedBox(height: 16),
-
-        // CARD B3: Khung giờ chạy
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06102F3A),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.schedule, size: 18, color: AppColors.secondary),
-                  SizedBox(width: 8),
-                  Text(
-                    'Khung giờ chạy mỗi ca',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => _pickTime(isStart: true),
-                      child: Container(
-                        height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.wb_twilight,
-                              size: 18,
-                              color: AppColors.secondary,
-                            ),
-                            Expanded(
-                              child: Text(
-                                _startTimeController.text,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => _pickTime(isStart: false),
-                      child: Container(
-                        height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.wb_sunny,
-                              size: 18,
-                              color: Color(0xFF0284C7),
-                            ),
-                            Expanded(
-                              child: Text(
-                                _endTimeController.text,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // CARD B4: Hình thức quản lý & Sức chứa ca chạy
-        _buildCapacityAndEquipmentCard(),
-        const SizedBox(height: 16),
-
-        // CARD B5: Gói dịch vụ phù hợp với cấu hình
-        _buildPackageCompatibilityCard(),
-        const SizedBox(height: 16),
-
-        // CARD B6: Tóm tắt trước khi tạo
-        _buildSummaryCard(isBatch: true),
-        const SizedBox(height: 20),
-
-        // Batch Create Button
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: ElevatedButton.icon(
-            onPressed: _isSaving ? null : _saveBatchSlots,
-            icon: _isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.auto_awesome, size: 18),
-            label: Text(
-              'Tạo hàng loạt $totalExpectedSlots ca chạy',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+        const SizedBox(height: 8),
+        const LocalizedText('Thời gian áp dụng', style: _sectionStyle),
+        const SizedBox(height: 10),
+        _segments([
+          for (final weeks in const [1, 2, 4])
+            _mode(
+              '$weeks tuần tới',
+              _batchWeeks == weeks,
+              () => setState(() => _batchWeeks = weeks),
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.secondary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
+        ]),
       ],
     );
   }
 
-  Widget _buildEditSlotForm(dynamic service) {
-    final slot = widget.slot!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _editingVehicle(int idx) {
+    final u = _editingUnits[idx];
+    final uNum = (u['unitNumber'] as num?)?.toInt() ?? (idx + 1);
+    final uCap = (u['capacity'] as num?)?.toInt() ?? 0;
+    final eqId = u['equipmentId']?.toString();
+
+    String displayName = u['equipmentName']?.toString() ?? '';
+    if (displayName.isEmpty && eqId != null && eqId.isNotEmpty) {
+      final matchedEq = _warehouseEquipment.firstWhere(
+        (e) => e.id == eqId,
+        orElse: () => VendorEquipmentModel(
+          id: eqId,
+          name: '',
+          compatibilityGroup: '',
+          capacity: uCap,
+        ),
+      );
+      if (matchedEq.name.isNotEmpty) {
+        displayName = matchedEq.name;
+      }
+    }
+    if (displayName.isEmpty) {
+      displayName = 'Đơn vị #$uNum';
+    }
+
+    return Row(
       children: [
-        // CARD 1: Thông tin ca tóm tắt (Giống Web: Thời gian, Số khách đã đặt)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06102F3A),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 18,
-                    color: AppColors.secondary,
-                  ),
-                  SizedBox(width: 8),
-                  LocalizedText(
-                    'Thông tin ca vận hành',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
+              Text(
+                uCap > 0
+                    ? '$displayName ($uCap chỗ)'
+                    : '$displayName (chưa rõ sức chứa)',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.schedule,
-                    size: 16,
-                    color: AppColors.tertiary,
-                  ),
-                  const SizedBox(width: 8),
-                  LocalizedText(
-                    'Thời gian: ${slot.startTime.length >= 5 ? slot.startTime.substring(0, 5) : slot.startTime} - ${slot.endTime.length >= 5 ? slot.endTime.substring(0, 5) : slot.endTime} (${slot.slotDate})',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
+              LocalizedText(
+                eqId != null
+                    ? 'Đã gán phương tiện từ kho'
+                    : 'Chưa liên kết phương tiện cụ thể',
+                style: _hintStyle,
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.people_outline,
-                    size: 16,
-                    color: Color(0xFF059669),
-                  ),
-                  const SizedBox(width: 8),
-                  LocalizedText(
-                    'Số khách đã đặt: $_bookedCount khách',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF059669),
-                    ),
-                  ),
-                ],
-              ),
-              if (_inventoryType == 'SHARED_CAPACITY_UNITS') ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.directions_boat_outlined,
-                      size: 16,
-                      color: AppColors.secondary,
-                    ),
-                    const SizedBox(width: 8),
-                    LocalizedText(
-                      'Sức chứa thiết bị cố định: $_capacity khách',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.tertiary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        TextButton(
+          onPressed: () => _openChangeEquipmentDialog(idx),
+          style: TextButton.styleFrom(foregroundColor: AppColors.secondary),
+          child: LocalizedText(eqId != null ? 'Đổi' : 'Gán'),
+        ),
+      ],
+    );
+  }
 
-        // CARD 2: Trạng thái ca vận hành (OPEN / CLOSED)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x06102F3A),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
+  Widget _segments(List<Widget> children) => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: AppColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(children: children),
+  );
+
+  Widget _mode(String label, bool active, VoidCallback onTap) => Expanded(
+    child: Semantics(
+      selected: active,
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: active ? Colors.white : AppColors.tertiary,
+          backgroundColor: active ? AppColors.secondary : Colors.transparent,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        child: LocalizedText(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
+  );
+
+  Widget _slotForm(ServiceModel? service) {
+    final weekly = !_isEdit && _creationMode == 1;
+    final single = !_isEdit && !weekly;
+    final totalExpectedSlots = _selectedBatchDays.length * _batchWeeks;
+    // Keep the ISO date used by the picker and the booking API unchanged.
+    final date = _dateController.text.split('-').reversed.join('/');
+    final start = _startTimeController.text;
+    final end = _endTimeController.text;
+    final units = _inventoryType == 'SHARED_CAPACITY_UNITS';
+    final missingVehicle = units && _effectiveUnitCapacities.isEmpty;
+    final hasCompatibleOption = _activeOptions.any(
+      (option) => _evaluateOptionCompatibility(option).isCompatible,
+    );
+    final duration = service?.durationMinutes ?? 0;
+
+    Widget shortcut(String label, bool selected, VoidCallback onTap) =>
+        TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.secondary,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(48, 44),
+            backgroundColor: selected
+                ? AppColors.secondary.withValues(alpha: 0.09)
+                : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: LocalizedText(
+            label,
+            style: TextStyle(
+              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+            ),
+          ),
+        );
+
+    Widget timeField(String title, String time, bool isStart) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LocalizedText(title, style: _hintStyle),
+          const SizedBox(height: 6),
+          _slotField(time, () => _pickTime(isStart: isStart)),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LocalizedText('Dịch vụ', style: _hintStyle),
+        const SizedBox(height: 4),
+        Text(
+          service?.nameVi ?? 'Dịch vụ trải nghiệm biển',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: _sectionStyle.copyWith(fontSize: 18, height: 1.35),
+        ),
+        if (service?.meetingPointName.isNotEmpty ?? false) ...[
+          const SizedBox(height: 4),
+          Text(service!.meetingPointName, style: _hintStyle),
+        ],
+        _rule,
+
+        if (_isEdit) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.toggle_on_outlined,
-                    size: 20,
-                    color: AppColors.secondary,
-                  ),
-                  SizedBox(width: 8),
-                  LocalizedText(
-                    'Trạng thái ca vận hành',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<bool>(
-                initialValue: _isBlocked,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: AppColors.surfaceContainerLow,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
+              Text(date, style: _sectionStyle),
+              Text('$start – $end', style: _sectionStyle),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Đã đặt: $_bookedCount khách${_heldCount > 0 ? ' · Tạm giữ: $_heldCount khách' : ''}',
+            style: _hintStyle,
+          ),
+          _rule,
+          const LocalizedText('Trạng thái ca', style: _sectionStyle),
+          const SizedBox(height: 10),
+          _segments([
+            _mode(
+              'Mở đón khách',
+              !_isBlocked,
+              () => setState(() => _isBlocked = false),
+            ),
+            _mode(
+              'Tạm đóng ca',
+              _isBlocked,
+              () => setState(() => _isBlocked = true),
+            ),
+          ]),
+        ] else ...[
+          if (weekly)
+            _weeklySchedule()
+          else ...[
+            Row(
+              children: [
+                const Expanded(
+                  child: LocalizedText('Ngày', style: _sectionStyle),
                 ),
-                items: const [
-                  DropdownMenuItem(
-                    value: false,
-                    child: LocalizedText('Mở đón khách'),
-                  ),
-                  DropdownMenuItem(
-                    value: true,
-                    child: LocalizedText('Tạm đóng ca'),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _isBlocked = val);
-                },
+                shortcut('Hôm nay', _isDateToday, _setDateToday),
+                shortcut('Ngày mai', _isDateTomorrow, _setDateTomorrow),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _slotField(date, _pickDate, calendar: true),
+          ],
+          const SizedBox(height: 22),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              const LocalizedText('Giờ', style: _sectionStyle),
+              Text(
+                '$_slotDurationMinutes phút${duration > 0 ? ' · $duration phút/lượt' : ''}',
+                style: _hintStyle,
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 16),
-
-        // CARD 3A: Danh sách phương tiện vận hành trong ca (khi là SHARED_CAPACITY_UNITS)
-        if (_inventoryType == 'SHARED_CAPACITY_UNITS' &&
-            _editingUnits.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x06102F3A),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.directions_boat,
-                          size: 18,
-                          color: AppColors.secondary,
-                        ),
-                        SizedBox(width: 8),
-                        LocalizedText(
-                          'Phương tiện đang chạy ca',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: LocalizedText(
-                        '${_editingUnits.length} phương tiện',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0369A1),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _editingUnits.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, idx) {
-                    final u = _editingUnits[idx];
-                    final uNum =
-                        (u['unitNumber'] as num?)?.toInt() ?? (idx + 1);
-                    final uCap = (u['capacity'] as num?)?.toInt() ?? 0;
-                    final eqId = u['equipmentId']?.toString();
-
-                    String displayName = u['equipmentName']?.toString() ?? '';
-                    if (displayName.isEmpty &&
-                        eqId != null &&
-                        eqId.isNotEmpty) {
-                      final matchedEq = _warehouseEquipment.firstWhere(
-                        (e) => e.id == eqId,
-                        orElse: () => VendorEquipmentModel(
-                          id: eqId,
-                          name: '',
-                          compatibilityGroup: '',
-                          capacity: uCap,
-                        ),
-                      );
-                      if (matchedEq.name.isNotEmpty) {
-                        displayName = matchedEq.name;
-                      }
-                    }
-                    if (displayName.isEmpty) {
-                      displayName = 'Đơn vị #$uNum';
-                    }
-
-                    return Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE0F2FE),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.directions_boat_filled,
-                              size: 18,
-                              color: Color(0xFF0369A1),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                LocalizedText(
-                                  uCap > 0 ? '$displayName ($uCap chỗ)' : '$displayName (chưa rõ sức chứa)',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.navyAnchor,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                LocalizedText(
-                                  eqId != null
-                                      ? 'Đã gán phương tiện từ kho'
-                                      : 'Chưa liên kết phương tiện cụ thể',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: eqId != null
-                                        ? const Color(0xFF059669)
-                                        : AppColors.tertiary,
-                                    fontWeight: eqId != null
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _openChangeEquipmentDialog(idx),
-                            icon: const Icon(Icons.swap_horiz, size: 14),
-                            label: LocalizedText(
-                              eqId != null ? 'Đổi' : 'Gán',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.secondary,
-                              side: const BorderSide(
-                                color: AppColors.secondary,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              timeField('Bắt đầu', start, true),
+              const SizedBox(width: 12),
+              timeField('Kết thúc', end, false),
+            ],
           ),
-          const SizedBox(height: 16),
         ],
-
-        // CARD 3: Chỉ cho sửa sức chứa nếu là PERSON_LIMIT (Theo đầu người)
-        if (_inventoryType == 'PERSON_LIMIT') ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x06102F3A),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.groups, size: 18, color: AppColors.secondary),
-                    SizedBox(width: 8),
-                    LocalizedText(
-                      'Tổng sức chứa mới',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    InkWell(
-                      onTap: () => _changeCapacity(-1),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.surfaceContainerLow,
-                        ),
-                        child: const Icon(Icons.remove, size: 20),
-                      ),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              '$_capacity',
-                              style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const LocalizedText(
-                              'khách',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.tertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => _changeCapacity(1),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.secondaryContainer,
-                        ),
-                        child: const Icon(
-                          Icons.add,
-                          size: 20,
-                          color: AppColors.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                LocalizedText(
-                  'Không thể đặt nhỏ hơn số khách đã đặt ($_bookedCount khách).',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.tertiary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-
-        const SizedBox(height: 16),
-        _buildPackageCompatibilityCard(),
-        const SizedBox(height: 16),
-        _buildSummaryCard(isBatch: false),
-        const SizedBox(height: 20),
-
-        // Action Button: Lưu thay đổi ca chạy
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: ElevatedButton.icon(
-            onPressed: _isSaving ? null : _saveSlot,
-            icon: _isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.save_outlined, size: 18),
-            label: const LocalizedText(
-              'Lưu thay đổi ca chạy',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.secondary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-        ),
+        _rule,
+        const LocalizedText('Sức chứa', style: _sectionStyle),
         const SizedBox(height: 12),
-
-        // Action Button: Hủy ca chạy khẩn cấp
-        SizedBox(
-          width: double.infinity,
-          height: 46,
-          child: OutlinedButton.icon(
-            onPressed: _showCancelSlotEmergencyDialog,
-            icon: const Icon(
-              Icons.warning_amber_rounded,
-              size: 18,
-              color: AppColors.error,
+        if (!_isEdit) ...[
+          _segments([
+            _mode('Tổng số khách', !units, _selectGuestCapacity),
+            _mode('Từng phương tiện', units, _selectVehicleCapacity),
+          ]),
+          const SizedBox(height: 14),
+          if (_isPrivateRequirementEnforced && !missingVehicle)
+            const LocalizedText(
+              'Mỗi lượt đặt bao trọn cần một phương tiện riêng.',
+              style: _hintStyle,
             ),
+        ],
+        if (_isEdit && units) ...[
+          if (missingVehicle)
+            Text(
+              'Ca này thiếu dữ liệu phương tiện.',
+              style: _hintStyle.copyWith(color: AppColors.iconWarning),
+            )
+          else
+            Text('Cố định: $_capacity khách', style: _hintStyle),
+          for (int idx = 0; idx < _editingUnits.length; idx++) ...[
+            const SizedBox(height: 10),
+            _editingVehicle(idx),
+          ],
+        ] else if (!_isEdit || _inventoryType == 'PERSON_LIMIT') ...[
+          if (!units)
+            Row(
+              children: [
+                IconButton.outlined(
+                  onPressed: () => _changeCapacity(-1),
+                  tooltip: 'Giảm số khách',
+                  icon: const Icon(Icons.remove_rounded),
+                  style: _stepStyle,
+                ),
+                Expanded(
+                  child: Text(
+                    '$_capacity khách / ca',
+                    textAlign: TextAlign.center,
+                    style: _sectionStyle.copyWith(fontSize: 18),
+                  ),
+                ),
+                IconButton.outlined(
+                  onPressed: () => _changeCapacity(1),
+                  tooltip: 'Tăng số khách',
+                  icon: const Icon(Icons.add_rounded),
+                  style: _stepStyle,
+                ),
+              ],
+            )
+          else ...[
+            for (final entry in _assignedEquipment.asMap().entries)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.value.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Text('${entry.value.capacity} khách', style: _hintStyle),
+                  IconButton(
+                    tooltip: 'Gỡ thiết bị',
+                    onPressed: _hasPendingEquipmentAttachment
+                        ? null
+                        : () => _removeVehicle(entry.key),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            OutlinedButton.icon(
+              onPressed: _hasPendingEquipmentAttachment
+                  ? null
+                  : _openAssignEquipmentSheet,
+              icon: const Icon(Icons.add_rounded),
+              label: LocalizedText(
+                _assignedEquipment.isEmpty
+                    ? 'Gán phương tiện từ kho'
+                    : 'Gán thêm phương tiện từ kho',
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.secondary,
+                minimumSize: const Size(0, 48),
+                side: const BorderSide(color: AppColors.secondary),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+
+          if (missingVehicle) ...[
+            const SizedBox(height: 8),
+            LocalizedText(
+              _isPrivateRequirementEnforced
+                  ? 'Hãy gán phương tiện. Mỗi lượt đặt bao trọn cần một phương tiện riêng.'
+                  : 'Hãy gán phương tiện để xác định sức chứa.',
+              style: _hintStyle.copyWith(color: AppColors.iconWarning),
+            ),
+          ],
+          if (_isEdit && _minAllowedCapacity > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Tối thiểu $_minAllowedCapacity khách.',
+              style: _hintStyle,
+            ),
+          ],
+        ],
+        _rule,
+        const LocalizedText('Kiểm tra gói', style: _sectionStyle),
+        const SizedBox(height: 8),
+        if (_isLoadingOptions)
+          const Center(child: CircularProgressIndicator())
+        else if (_optionsLoadError != null) ...[
+          Text(
+            'Không thể tải gói dịch vụ: $_optionsLoadError',
+            style: _hintStyle,
+          ),
+          TextButton(
+            onPressed: _detectServicePackageMode,
+            child: const LocalizedText('Thử lại'),
+          ),
+        ] else if (_activeOptions.isEmpty)
+          const LocalizedText(
+            'Chưa có gói riêng. Ca dùng sức chứa đã chọn.',
+            style: _hintStyle,
+          )
+        else ...[
+          for (final opt in _activeOptions)
+            _optionRow(opt, showReason: !missingVehicle),
+          if (_selectedOptionIds.isEmpty &&
+              !missingVehicle &&
+              (single || hasCompatibleOption))
+            const LocalizedText(
+              'Chọn ít nhất 1 gói phù hợp.',
+              style: TextStyle(color: AppColors.iconWarning),
+            ),
+          if (_equipmentLinkWarning != null) ...[
+            Text(
+              _equipmentLinkWarning!,
+              style: const TextStyle(color: AppColors.iconWarning),
+            ),
+            OutlinedButton(
+              key: const Key('retry-attach-equipment-btn'),
+              onPressed: _isSaving ? null : _retryPendingEquipmentAttachments,
+              child: const Text('Thử gắn lại thiết bị'),
+            ),
+          ],
+        ],
+        if (!missingVehicle && (single || hasCompatibleOption)) ...[
+          const SizedBox(height: 8),
+          const LocalizedText(
+            'Gói phù hợp không đảm bảo còn chỗ thực tế.',
+            style: _hintStyle,
+          ),
+        ],
+        if (!_isEdit && units && !missingVehicle) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Tổng sức chứa: $_effectiveTotalCapacity khách',
+            style: _sectionStyle,
+          ),
+        ],
+        const SizedBox(height: 14),
+        if (_pastStart && !_hasPendingEquipmentAttachment)
+          const Text('Vui lòng chọn giờ bắt đầu trong tương lai.'),
+        ElevatedButton(
+          onPressed: _isSaving || (!_hasPendingEquipmentAttachment && !_isEdit &&
+              (_pastStart || _isLoadingOptions || missingVehicle || _effectiveTotalCapacity <= 0 ||
+              start.compareTo(end) >= 0 || (_activeOptions.isNotEmpty &&
+              (!hasCompatibleOption || _selectedOptionIds.isEmpty))))
+              ? null : (weekly ? _saveBatchSlots : _saveSlot),
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            backgroundColor: AppColors.secondary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: _isSaving
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : LocalizedText(
+                  _isEdit
+                      ? 'Lưu thay đổi ca chạy'
+                      : weekly
+                      ? 'Tạo hàng loạt $totalExpectedSlots ca chạy'
+                      : 'Tạo ca',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+        ),
+        if (_isEdit) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _showCancelSlotEmergencyDialog,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.error,
+              side: const BorderSide(color: AppColors.error),
+              minimumSize: const Size(0, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.warning_rounded, size: 22),
             label: const LocalizedText(
               'Hủy ca chạy khẩn cấp (Hoàn tiền khách)',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: AppColors.error,
-              ),
-            ),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: AppColors.error),
-              foregroundColor: AppColors.error,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
+              textAlign: TextAlign.center,
             ),
           ),
-        ),
-        const SizedBox(height: 20),
+        ],
       ],
+    );
+  }
+
+  static final _stepStyle = IconButton.styleFrom(
+    minimumSize: const Size.square(48),
+    foregroundColor: AppColors.secondary,
+    side: const BorderSide(color: AppColors.surfaceContainerHighest),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  );
+
+  Widget _optionRow(VendorServiceOptionModel opt, {required bool showReason}) {
+    final eval = _evaluateOptionCompatibility(opt);
+    final isCompat = eval.isCompatible;
+    final isSelected = isCompat && _selectedOptionIds.contains(opt.id);
+
+    final canToggleOption = isCompat && !_hasPendingEquipmentAttachment;
+
+    void toggleOption(bool? next) {
+      if (!canToggleOption) return;
+      setState(() {
+        if (next ?? !isSelected) {
+          _selectedOptionIds.add(opt.id);
+        } else {
+          _selectedOptionIds.remove(opt.id);
+        }
+      });
+    }
+
+    const green = Color(0xFF15803D);
+    return InkWell(
+      onTap: canToggleOption ? () => toggleOption(!isSelected) : null,
+      child: Row(
+        children: [
+          Checkbox(
+            key: Key('option-checkbox-${opt.id}'),
+            value: isSelected,
+            onChanged: canToggleOption ? toggleOption : null,
+            activeColor: AppColors.secondary,
+            checkColor: Colors.white,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  opt.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (!isCompat && showReason)
+                  Text(
+                    eval.reason,
+                    style: _hintStyle.copyWith(color: AppColors.iconWarning),
+                  ),
+              ],
+            ),
+          ),
+          if (isCompat)
+            const Icon(
+              Icons.check_circle_rounded,
+              color: green,
+              size: 22,
+              semanticLabel: 'Phù hợp',
+            ),
+        ],
+      ),
     );
   }
 }

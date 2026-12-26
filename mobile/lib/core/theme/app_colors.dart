@@ -69,6 +69,13 @@ class AppColors {
   static const Color errorContainer = Color(0xFFFFDAD6);
   static const Color onErrorContainer = Color(0xFF93000A);
 
+  // Icon accents shared across screens.
+  static const Color iconFavorite = Color(0xFFEF4444);
+  static const Color iconFavoriteOutline = Color(0xFF64748B);
+  static const Color iconWarning = Color(0xFFD65A00);
+  static const Color iconRating = Color(0xFFE8AD00);
+  static const Color iconNavInactive = Color(0xFF717981);
+
   // Specific Functional Accents
   static const Color starRating = Color(0xFFAA3524);
   static const Color badgeTeal = Color(0xFF006874);

@@ -138,7 +138,7 @@ class StatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 14, color: fg),
+            Icon(icon, size: 22, color: fg),
             const SizedBox(width: 4),
           ],
           Flexible(

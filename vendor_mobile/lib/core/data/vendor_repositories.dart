@@ -521,7 +521,8 @@ class VendorServiceRepository implements IVendorServiceRepository {
           'descriptionEn': service.descriptionEn,
           'price': service.price,
           'durationMinutes': service.durationMinutes,
-          'capacityPerSlot': service.capacityPerSlot,
+          if (service.capacityPerSlot > 0)
+            'capacityPerSlot': service.capacityPerSlot,
           'locationName': service.locationName,
           'address': service.address,
           'latitude': service.latitude,
@@ -672,6 +673,48 @@ class VendorServiceRepository implements IVendorServiceRepository {
     _db.serviceSafetyDocs.add(doc);
     _db.notifyStoreChanged();
     return doc;
+  }
+
+  String _safetyDocumentPath(ServiceSafetyDocumentModel doc) {
+    if (doc.id.isEmpty || doc.serviceId.isEmpty ||
+        doc.status == DocumentReviewStatus.approved) {
+      throw AuthFailure('Không thể thay đổi chứng chỉ này.');
+    }
+    return '/api/vendor/services/${doc.serviceId}/safety-documents/${doc.id}';
+  }
+
+  @override
+  Future<void> withdrawSafetyDocument(ServiceSafetyDocumentModel doc) =>
+      _removeSafetyDocument(doc, delete: false);
+
+  @override
+  Future<void> deleteSafetyDocument(ServiceSafetyDocumentModel doc) =>
+      _removeSafetyDocument(doc, delete: true);
+
+  Future<void> _removeSafetyDocument(ServiceSafetyDocumentModel doc, {required bool delete}) async {
+    final path = _safetyDocumentPath(doc);
+    final res = await _session.request(
+      delete ? path : '$path/withdraw',
+      method: delete ? 'DELETE' : 'POST',
+    );
+    // Both endpoints return the withdrawn record.
+    if (res['id'] != doc.id || res['serviceId'] != doc.serviceId ||
+        res['status'] != 'WITHDRAWN') {
+      throw AuthFailure('Máy chủ chưa xác nhận việc gỡ chứng chỉ.');
+    }
+  }
+
+  @override
+  Future<void> replaceSafetyDocument(ServiceSafetyDocumentModel doc, String filePath) async {
+    final res = await _session.requestMultipartFromPath(
+      '${_safetyDocumentPath(doc)}/replace',
+      filePath: filePath,
+    );
+    if (res['serviceId'] != doc.serviceId || res['id'] == doc.id ||
+        res['status'] != 'PENDING') {
+      throw AuthFailure('Máy chủ chưa xác nhận chứng chỉ thay thế.');
+    }
+    _documentUrl(res);
   }
 
   Future<List<Map<String, String>>> getServiceImagesWithIds(
@@ -1642,6 +1685,13 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
   final AuthSession _session = AuthSession.instance;
 
   static SettlementModel parseSettlement(Map<String, dynamic> json) {
+    final lines = json['lineItems'];
+    final included = lines is List ? lines.whereType<Map>().where((row) =>
+        row['isExcluded'] != true && row['excluded'] != true &&
+        row['subOrderId'] != null).map((row) => (
+          id: row['subOrderId'].toString(),
+          net: (row['netAmount'] as num?)?.toDouble(),
+        )).toList() : null;
     SettlementStatus status = SettlementStatus.pending;
     final stStr = (json['status'] ?? '').toString().toUpperCase();
     if (stStr == 'PAID' || stStr == 'COMPLETED') {
@@ -1691,7 +1741,8 @@ class VendorSettlementRepository implements IVendorSettlementRepository {
       netPayableAmount: netPayable,
       status: status,
       generatedAt: createdAt,
-      orderCount: (json['orderCount'] as num?)?.toInt() ?? 0,
+      orderCount: included?.map((o) => o.id).toSet().length ?? (json['orderCount'] as num?)?.toInt(),
+      includedOrders: included,
       safetyRebateQualified: json['safetyRebateQualified'] == true,
       safetyRebateAmount: (json['safetyRebateAmount'] as num?)?.toDouble() ?? 0.0,
       safetyRebateNote: json['safetyRebateNote']?.toString(),

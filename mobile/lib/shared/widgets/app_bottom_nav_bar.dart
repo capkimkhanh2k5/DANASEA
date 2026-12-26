@@ -57,22 +57,22 @@ class AppBottomNavBar extends StatelessWidget {
               children: [
                 _buildNavItem(
                   index: 0,
-                  icon: Icons.surfing,
+                  icon: Icons.surfing_rounded,
                 ),
                 _buildNavItem(
                   index: 1,
-                  icon: Icons.favorite_border,
-                  activeIcon: Icons.favorite,
+                  icon: Icons.favorite_border_rounded,
+                  activeIcon: Icons.favorite_rounded,
                 ),
                 _buildNavItem(
                   index: 2,
                   icon: Icons.receipt_long_outlined,
-                  activeIcon: Icons.receipt_long,
+                  activeIcon: Icons.receipt_long_rounded,
                 ),
                 _buildNavItem(
                   index: 3,
                   icon: Icons.account_circle_outlined,
-                  activeIcon: Icons.account_circle,
+                  activeIcon: Icons.account_circle_rounded,
                 ),
               ],
             ),
@@ -136,7 +136,7 @@ class AppBottomNavBar extends StatelessWidget {
                 isSelected && activeIcon != null ? activeIcon : icon,
                 color: isSelected
                     ? AppColors.secondary
-                    : Colors.black,
+                    : AppColors.iconNavInactive,
                 size: isSelected ? 26 : 24,
               ),
             ),

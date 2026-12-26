@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -165,6 +166,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   List<ServiceSlotModel> _availableSlots = [];
   ServiceSlotModel? _selectedSlot;
   int _guestCount = 1;
+  int _packages = 1;
+  int get _units => _selectedSlot?.perPackage == true ? _packages : _guestCount;
   bool _isBookingSubmitting = false;
   final GlobalKey _scheduleSectionKey = GlobalKey();
 
@@ -340,7 +343,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                         onPressed: () => Navigator.pop(sheetContext, false),
                       ),
                     ],
@@ -352,10 +355,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                       return IconButton(
                         icon: Icon(
                           star <= selectedRating
-                              ? Icons.star
-                              : Icons.star_border,
-                          color: AppColors.starRating,
-                          size: 28,
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: AppColors.iconRating,
+                          size: 24,
                         ),
                         onPressed: () =>
                             setSheetState(() => selectedRating = star),
@@ -406,32 +409,15 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         images: rev.images,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã cập nhật đánh giá trải nghiệm biển!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã cập nhật đánh giá trải nghiệm biển!');
       _loadReviews();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể cập nhật đánh giá. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể cập nhật đánh giá. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _reviewActionBusy = false);
@@ -479,12 +465,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     if (submitted != true || !mounted) return;
     final reason = reasonCtrl.text.trim();
     if (reason.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng nhập lý do báo cáo đánh giá.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập lý do báo cáo đánh giá.');
       return;
     }
 
@@ -492,34 +473,15 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     try {
       await _reviewRepository.flagReview(reviewId: rev.id, reason: reason);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Đã gửi báo cáo đánh giá cho bộ phận kiểm duyệt.',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã gửi báo cáo đánh giá cho bộ phận kiểm duyệt.');
       _loadReviews();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể gửi báo cáo đánh giá. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể gửi báo cáo đánh giá. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _reviewActionBusy = false);
@@ -596,6 +558,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         final cap = cs.availableCapacity ?? widget.service.capacityPerSlot;
         return ServiceSlotModel(
           id: cs.id,
+          pricingUnit: cs.pricingUnit,
+          maxPaxPerPackage: cs.maxPaxPerPackage,
           optionId: cs.optionId,
           serviceId: widget.service.id,
           date: date,
@@ -614,10 +578,21 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     });
   }
 
+  int _guestLimit(ServiceSlotModel slot) {
+    final sale = ServicePromotionHelper.resolveOptionFlashSale(
+      widget.service.flashSales, slot.optionId ?? widget.service.options.firstOrNull?.id);
+    final cart = CartManager.instance;
+    final left = cart.remainingFor(widget.service.id, slot.id, slot.remainingSlots);
+    return cart.availableUnits(left, sale) * slot.guestsPerUnit;
+  }
+
   void _selectSlot(ServiceSlotModel? slot) {
     _selectedSlot = slot;
-    if (slot == null || _guestCount <= slot.remainingSlots) return;
-    _guestCount = slot.remainingSlots;
+    if (slot == null) return;
+    final limit = _guestLimit(slot);
+    _packages = slot.unitsFor(_guestCount.clamp(1, limit > 0 ? limit : 1));
+    if (limit == 0 || _guestCount <= limit) return;
+    _guestCount = limit;
     final count = _guestCount;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -628,11 +603,11 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   void _notify(String text) {
-    ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content:Text(text)));
+    FeedbackDialog.warning.show(context, text);
   }
 
   bool get _canBook => _selectedSlot?.isAvailable == true &&
-      _guestCount <= _selectedSlot!.remainingSlots;
+      _units * _selectedSlot!.guestsPerUnit <= _guestLimit(_selectedSlot!);
 
   void _cartLimit() => _notify(Localizations.localeOf(context).languageCode == 'en'
       ? 'Cart quantity exceeds the remaining spots for this slot.'
@@ -642,12 +617,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     if (!requireCustomerAccount(context)) return;
     final slot = _selectedSlot;
     if (slot == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng chọn suất biển trước khi đặt!'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng chọn suất biển trước khi đặt!');
       if (_scheduleSectionKey.currentContext != null) {
         Scrollable.ensureVisible(
           _scheduleSectionKey.currentContext!,
@@ -666,6 +636,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       } else {
         final catalogSlot = CatalogSlot(
           id: slot.id,
+          pricingUnit: slot.pricingUnit,
+          maxPaxPerPackage: slot.maxPaxPerPackage,
           optionId: slot.optionId,
           date:
               '${slot.date.year}-${slot.date.month.toString().padLeft(2, '0')}-${slot.date.day.toString().padLeft(2, '0')}',
@@ -687,6 +659,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           service: widget.service,
           slot: catalogSlot,
           quantity: _guestCount,
+          packageCount: _packages,
           optionId: optId,
           flashSaleId: promo.bestFlashSale?.flashSaleId,
           unitPrice: promo.effectivePrice,
@@ -694,14 +667,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         );
         if (!added) { _cartLimit(); return; }
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            'Đã thêm ${widget.service.name} ($_guestCount khách) vào giỏ hàng!',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã thêm ${widget.service.name} ($_guestCount khách) vào giỏ hàng!');
       return;
     }
 
@@ -724,18 +690,21 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         overrideBasePrice: _resolveSlotPrice(slot),
       );
       final flashSaleId = promo.bestFlashSale?.flashSaleId;
-      final signature = '${slot.id}|$optId|$_guestCount|${flashSaleId ?? ''}';
+      final signature = '${slot.id}|$optId|$_units|$_guestCount|${flashSaleId ?? ''}';
       if (_bookNowHoldSignature != signature || _bookNowHoldKey == null) {
         _bookNowHoldSignature = signature;
         _bookNowHoldKey = OrderRepository.generateIdempotencyKey('hold');
       }
       final holdKey = _bookNowHoldKey!;
-      final hold = await _bookingRepository.hold(
-        slotId: slot.id,
-        optionId: optId,
-        quantity: _guestCount,
-        participantsCount: _guestCount,
-        flashSaleId: flashSaleId,
+      final hold = await _bookingRepository.holdItems(
+        BookingRepository.holdRows(
+          slotId: slot.id,
+          optionId: optId,
+          units: _units,
+          guests: _guestCount,
+          perPackage: slot.perPackage,
+          flashSaleId: flashSaleId,
+        ),
         idempotencyKey: holdKey,
       );
       _bookNowHoldKey = null;
@@ -751,6 +720,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 service: widget.service,
                 slot: slot,
                 quantity: _guestCount,
+                packageCount: _packages,
                 optionId: optId,
                 flashSaleId: flashSaleId,
                 unitPrice: promo.effectivePrice,
@@ -762,22 +732,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       );
     } on AuthFailure catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(e.message),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, e.message);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Chưa xác định được kết quả đặt chỗ. Vui lòng kiểm tra mục Đặt chỗ của tôi trước khi thử lại.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Chưa xác định được kết quả đặt chỗ. Vui lòng kiểm tra mục Đặt chỗ của tôi trước khi thử lại.');
     } finally {
       if (mounted) setState(() => _isBookingSubmitting = false);
     }
@@ -787,12 +745,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     if (!requireCustomerAccount(context)) return;
     final slot = _selectedSlot;
     if (slot == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng chọn suất biển trước khi thêm vào giỏ!'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng chọn suất biển trước khi thêm vào giỏ!');
       if (_scheduleSectionKey.currentContext != null) {
         Scrollable.ensureVisible(
           _scheduleSectionKey.currentContext!,
@@ -806,7 +759,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
     if (!_canBook) return;
     final quantity = _guestCount;
-    if (quantity > CartManager.instance.remainingFor(widget.service.id, slot.id, slot.remainingSlots)) {
+    final packages = _packages;
+    if (quantity > _guestLimit(slot)) {
       _cartLimit();
       return;
     }
@@ -826,6 +780,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
         final catalogSlot = CatalogSlot(
           id: slot.id,
+          pricingUnit: slot.pricingUnit,
+          maxPaxPerPackage: slot.maxPaxPerPackage,
           optionId: slot.optionId,
           date:
               '${slot.date.year}-${slot.date.month.toString().padLeft(2, '0')}-${slot.date.day.toString().padLeft(2, '0')}',
@@ -848,6 +804,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           service: widget.service,
           slot: catalogSlot,
           quantity: quantity,
+          packageCount: packages,
           optionId: optId,
           flashSaleId: promo.bestFlashSale?.flashSaleId,
           unitPrice: promo.effectivePrice,
@@ -888,8 +845,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           ),
           child: Icon(
             icon,
-            size: 16,
-            color: enabled ? AppColors.onSurface : AppColors.outline,
+            size: 22,
+            color: enabled ? AppColors.secondary : AppColors.tertiary,
           ),
         ),
       ),
@@ -902,7 +859,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         : '${service.durationMinutes} phút';
     final capacity = service.capacityPerSlot > 0
         ? service.capacityPerSlot
-        : _selectedSlot?.remainingSlots;
+        : _selectedSlot == null ? null : _guestLimit(_selectedSlot!);
     final guestsText = capacity == null ? '—' : '$capacity khách';
     final cancellationText = service.cancellationPolicy.trim();
 
@@ -927,21 +884,21 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           children: [
             Expanded(
               child: _buildMetricCell(
-                icon: Icons.timer_outlined,
+                icon: Icons.timer_rounded,
                 value: durationText,
               ),
             ),
             _buildMetricDivider(),
             Expanded(
               child: _buildMetricCell(
-                icon: Icons.groups_outlined,
+                icon: Icons.groups_rounded,
                 value: guestsText,
               ),
             ),
             _buildMetricDivider(),
             Expanded(
               child: _buildMetricCell(
-                icon: Icons.health_and_safety_outlined,
+                icon: Icons.health_and_safety_rounded,
                 value: service.weatherSensitive ? 'An toàn biển' : 'Tiêu chuẩn',
               ),
             ),
@@ -949,7 +906,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
               _buildMetricDivider(),
               Expanded(
                 child: _buildMetricCell(
-                  icon: Icons.verified_user_outlined,
+                  icon: Icons.verified_user_rounded,
                   value: cancellationText,
                 ),
               ),
@@ -980,8 +937,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         children: [
           Icon(
             icon,
-            size: 20,
-            color: const Color(0xFF374151),
+            size: 22,
+            color: AppColors.secondary,
           ),
           const SizedBox(height: 6),
           Text(
@@ -1001,9 +958,16 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   Widget _buildInlineScheduleSection() {
-    final maxAllowed = (_selectedSlot != null && _selectedSlot!.remainingSlots > 0)
-        ? _selectedSlot!.remainingSlots
-        : 0;
+    final slot = _selectedSlot;
+    final options = widget.service.options;
+    final optionId = slot?.optionId ?? (options.length == 1 ? options.single.id : null);
+    final optionName = options.where((o) => o.id == optionId).firstOrNull?.name.trim();
+    final english = Localizations.localeOf(context).languageCode == 'en';
+    final available = slot == null ? 0 : _guestLimit(slot);
+    final sale = slot == null ? null : ServicePromotionHelper.resolveOptionFlashSale(
+        widget.service.flashSales, slot.optionId ?? widget.service.options.firstOrNull?.id);
+    final maxAllowed = slot?.perPackage == true
+        ? (_packages * slot!.guestsPerUnit).clamp(0, available) : available;
 
     return Container(
       key: _scheduleSectionKey,
@@ -1121,6 +1085,61 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
 
           const SizedBox(height: 2),
 
+          if (optionName != null && optionName.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.secondary.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(english ? 'Service package' : 'Gói dịch vụ',
+                      style: AppTypography.bodySm(color: AppColors.onSurfaceVariant)),
+                  const SizedBox(height: 4),
+                  Text(optionName, style: AppTypography.labelLg(
+                    color: AppColors.onSurface, fontWeight: FontWeight.w700,
+                  )),
+                  if (slot != null && slot.perPackage) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      _formatPrice(ServicePromotionHelper.summarize(
+                        widget.service,
+                        optionId: slot.optionId,
+                        overrideBasePrice: _resolveSlotPrice(slot),
+                      ).effectivePrice) + (english
+                          ? '/package · ${available ~/ slot.guestsPerUnit} available'
+                          : '/gói · Còn ${available ~/ slot.guestsPerUnit} gói'),
+                      style: AppTypography.bodySm(color: AppColors.secondary),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+          if (slot != null && slot.perPackage)
+            Row(children: [
+              const Expanded(child: LocalizedText('Số gói')),
+              _buildCounterButton(icon: Icons.remove_rounded, enabled: _packages > 1,
+                onTap: () => setState(() {
+                  _packages--;
+                  _guestCount = _guestCount.clamp(1, _packages * slot.guestsPerUnit);
+                })),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$_packages')),
+              _buildCounterButton(icon: Icons.add_rounded,
+                enabled: _packages * slot.guestsPerUnit < available,
+                onTap: () => setState(() {
+                  _packages++;
+                  if (_guestCount < _packages) _guestCount = _packages;
+                })),
+            ]),
+          if (sale != null)
+            Text('Flash Sale • Còn ${sale.remainingQuota} suất'
+                '${sale.maxPerUser == null ? "" : " • Tối đa ${sale.maxPerUser} suất/tài khoản"}',
+                style: AppTypography.bodySm(color: AppColors.primary)),
           // 3. GUEST COUNTER ROW
           Container(
             margin: const EdgeInsets.only(top: 10),
@@ -1143,9 +1162,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
             child: Row(
               children: [
                 const Icon(
-                  Icons.people_outline,
-                  size: 18,
-                  color: AppColors.secondary,
+                  Icons.people_rounded,
+                  size: 22,
+                  color: AppColors.tertiary,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1162,7 +1181,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                       ),
                       if (_selectedSlot != null)
                         LocalizedText(
-                          '${_selectedSlot!.remainingSlots} chỗ còn lại',
+                          _selectedSlot!.perPackage
+                              ? 'Tối đa ${_selectedSlot!.guestsPerUnit} khách/gói'
+                              : 'Tối đa $maxAllowed khách',
                           style: AppTypography.bodySm(
                             color: AppColors.onSurfaceVariant,
                           ).copyWith(fontSize: 11),
@@ -1171,10 +1192,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   ),
                 ),
                 _buildCounterButton(
-                  icon: Icons.remove,
-                  enabled: _guestCount > 1,
+                  icon: Icons.remove_rounded,
+                  enabled: _guestCount > (_selectedSlot?.perPackage == true ? _packages : 1),
                   onTap: () {
-                    if (_guestCount > 1) {
+                    if (_guestCount > (_selectedSlot?.perPackage == true ? _packages : 1)) {
                       setState(() => _guestCount--);
                     }
                   },
@@ -1190,7 +1211,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   ),
                 ),
                 _buildCounterButton(
-                  icon: Icons.add,
+                  icon: Icons.add_rounded,
                   enabled: _guestCount < maxAllowed,
                   onTap: () {
                     if (_guestCount < maxAllowed) {
@@ -1209,6 +1230,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   @override
   Widget build(BuildContext context) {
     final service = widget.service;
+    final favorite = widget.onToggleFavorite != null ? service.isFavorite : _isFavorite;
     final images = service.imageUrls.where((url) => url.trim().isNotEmpty).toList();
 
     return Scaffold(
@@ -1241,8 +1263,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                 Container(
                               color: AppColors.secondaryContainer,
                               child: const Center(
-                                child: Icon(Icons.beach_access,
-                                    size: 48, color: Colors.white),
+                                child: Icon(Icons.beach_access_rounded,
+                                    size: 24, color: Colors.white),
                               ),
                             ),
                           );
@@ -1344,8 +1366,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                         ).copyWith(fontSize: 13.5),
                                       ),
                                       const SizedBox(width: 3),
-                                      const Icon(Icons.star,
-                                          color: Colors.amber, size: 14),
+                                      const Icon(Icons.star_rounded,
+                                          color: AppColors.iconRating, size: 22),
                                     ],
                                   ),
                                   const SizedBox(height: 2),
@@ -1366,9 +1388,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         Row(
                           children: [
                             const Icon(
-                              Icons.location_on_outlined,
-                              size: 14,
-                              color: AppColors.secondary,
+                              Icons.location_on_rounded,
+                              size: 22,
+                              color: AppColors.tertiary,
                             ),
                             const SizedBox(width: 4),
                             Expanded(
@@ -1393,8 +1415,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                             child: Row(
                               children: [
                                 const Icon(
-                                  Icons.storefront_outlined,
-                                  size: 14,
+                                  Icons.storefront_rounded,
+                                  size: 22,
                                   color: AppColors.secondary,
                                 ),
                                 const SizedBox(width: 4),
@@ -1430,12 +1452,12 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                       children: [
                                         Icon(
                                           service.vendorBadge == VendorBadgeTier.topRated
-                                              ? Icons.workspace_premium
-                                              : Icons.verified,
-                                          size: 11,
+                                              ? Icons.workspace_premium_rounded
+                                              : Icons.verified_rounded,
+                                          size: 22,
                                           color: service.vendorBadge == VendorBadgeTier.topRated
-                                              ? const Color(0xFFD97706)
-                                              : const Color(0xFF059669),
+                                              ? AppColors.iconRating
+                                              : AppColors.secondary,
                                         ),
                                         const SizedBox(width: 3),
                                         LocalizedText(
@@ -1492,7 +1514,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                         ).copyWith(fontSize: 20),
                                       ),
                                       TextSpan(
-                                        text: ' /khách',
+                                        text: _selectedSlot?.perPackage == true ? ' /gói' : ' /khách',
                                         style: AppTypography.bodySm(
                                           color: AppColors.onSurfaceVariant,
                                         ),
@@ -1588,10 +1610,10 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                   const SizedBox(width: 4),
                                   Icon(
                                     _isDescriptionExpanded
-                                        ? Icons.keyboard_arrow_up
-                                        : Icons.keyboard_arrow_down,
-                                    size: 16,
-                                    color: AppColors.secondary,
+                                        ? Icons.keyboard_arrow_up_rounded
+                                        : Icons.keyboard_arrow_down_rounded,
+                                    size: 22,
+                                    color: AppColors.tertiary,
                                   ),
                                 ],
                               ),
@@ -1672,8 +1694,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.star,
-                                  color: AppColors.starRating, size: 16),
+                              const Icon(Icons.star_rounded,
+                                  color: AppColors.iconRating, size: 22),
                               const SizedBox(width: 4),
                               LocalizedText(
                                 service.avgRating.toStringAsFixed(1),
@@ -1716,7 +1738,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                               const SizedBox(height: 8),
                               TextButton.icon(
                                 onPressed: _loadReviews,
-                                icon: const Icon(Icons.refresh, size: 16),
+                                icon: const Icon(Icons.refresh_rounded, size: 22),
                                 label: const LocalizedText('Thử lại'),
                               ),
                             ],
@@ -1799,9 +1821,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                       children: List.generate(
                                         rev.rating,
                                         (_) => const Icon(
-                                          Icons.star,
-                                          size: 14,
-                                          color: AppColors.starRating,
+                                          Icons.star_rounded,
+                                          size: 22,
+                                          color: AppColors.iconRating,
                                         ),
                                       ),
                                     ),
@@ -1833,8 +1855,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                             color:
                                                 AppColors.surfaceContainerHigh,
                                             child: const Icon(
-                                              Icons.image_outlined,
-                                              size: 18,
+                                              Icons.image_rounded,
+                                              size: 22,
                                             ),
                                           ),
                                         ),
@@ -1887,8 +1909,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                             ? null
                                             : () => _openEditReviewDialog(rev),
                                         icon: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 14,
+                                          Icons.edit_rounded,
+                                          size: 22,
                                           color: AppColors.secondary,
                                         ),
                                         label: LocalizedText(
@@ -1907,13 +1929,11 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                                           ? null
                                           : () => _openFlagReviewDialog(rev),
                                       icon: Icon(
-                                        rev.isFlagged
-                                            ? Icons.flag
-                                            : Icons.flag_outlined,
-                                        size: 14,
+                                        Icons.flag_rounded,
+                                        size: 22,
                                         color: rev.isFlagged
                                             ? AppColors.error
-                                            : AppColors.onSurfaceVariant,
+                                            : AppColors.tertiary,
                                       ),
                                       label: LocalizedText(
                                         rev.isFlagged
@@ -1991,7 +2011,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   child: Row(
                     children: [
                       _buildTopNavButton(
-                        icon: Icons.arrow_back,
+                        icon: Icons.arrow_back_rounded,
                         onTap: () => Navigator.pop(context),
                       ),
                       if (_isScrolled) ...[
@@ -2018,27 +2038,19 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                           _buildTopCartButton(),
                           const SizedBox(width: 8),
                           _buildTopNavButton(
-                            icon: Icons.share_outlined,
+                            icon: Icons.share_rounded,
                             onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: LocalizedText(
-                                        'Đã sao chép liên kết chia sẻ!')),
-                              );
+                              FeedbackDialog.success.show(context, 'Đã sao chép liên kết chia sẻ!');
                             },
                           ),
                           const SizedBox(width: 8),
                           _buildTopNavButton(
-                            icon: (widget.onToggleFavorite != null
-                                    ? widget.service.isFavorite
-                                    : _isFavorite)
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            iconColor: (widget.onToggleFavorite != null
-                                    ? widget.service.isFavorite
-                                    : _isFavorite)
-                                ? const Color(0xFFEF4444)
-                                : const Color(0xFF111827),
+                            icon: favorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            iconColor: favorite
+                                ? AppColors.iconFavorite
+                                : AppColors.iconFavoriteOutline,
                             onTap: widget.favoriteBusy
                                 ? null
                                 : () async {
@@ -2105,7 +2117,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                           _formatPrice(ServicePromotionHelper.summarize(
                             service, optionId: _selectedSlot?.optionId,
                             overrideBasePrice: _selectedSlot == null ? null : _resolveSlotPrice(_selectedSlot!),
-                          ).effectivePrice * _guestCount),
+                          ).effectivePrice * _units),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -2138,7 +2150,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                       alignment: Alignment.center,
                       child: const Icon(
                         Icons.add_shopping_cart_rounded,
-                        size: 20,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                     ),
@@ -2179,7 +2191,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                             ),
                           ),
                           const SizedBox(width: 6),
-                          const Icon(Icons.arrow_forward, size: 15, color: Colors.white),
+                          const Icon(Icons.arrow_forward_rounded, size: 22, color: Colors.white),
                         ],
                       ),
                     ),
@@ -2236,8 +2248,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         child: Row(
           children: [
             const Icon(
-              Icons.auto_awesome,
-              size: 18,
+              Icons.smart_toy_rounded,
+              size: 22,
               color: AppColors.secondary,
             ),
             const SizedBox(width: 8),
@@ -2345,15 +2357,11 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         children: [
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.secondary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
                 child: const Icon(
-                  Icons.auto_awesome,
-                  size: 16,
+                  Icons.smart_toy_rounded,
+                  size: 22,
                   color: AppColors.secondary,
                 ),
               ),
@@ -2399,9 +2407,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.thumb_up_alt_outlined,
-                        size: 14,
-                        color: Color(0xFF059669),
+                        Icons.thumb_up_alt_rounded,
+                        size: 22,
+                        color: AppColors.secondary,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -2429,9 +2437,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.info_outline,
-                        size: 14,
-                        color: Color(0xFFD97706),
+                        Icons.info_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -2494,9 +2502,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                     const Padding(
                       padding: EdgeInsets.only(top: 2),
                       child: Icon(
-                        Icons.check_circle,
-                        size: 13,
-                        color: Color(0xFF059669),
+                        Icons.check_circle_rounded,
+                        size: 22,
+                        color: AppColors.secondary,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -2534,9 +2542,9 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                     const Padding(
                       padding: EdgeInsets.only(top: 2),
                       child: Icon(
-                        Icons.warning_amber_rounded,
-                        size: 13,
-                        color: Color(0xFFD97706),
+                        Icons.warning_rounded,
+                        size: 22,
+                        color: AppColors.iconWarning,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -2572,11 +2580,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           Container(
             margin: const EdgeInsets.only(top: 2),
             padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.secondary.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, size: 14, color: AppColors.secondary),
+            child: const Icon(Icons.check_rounded, size: 22, color: AppColors.secondary),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -2620,7 +2624,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
               clipBehavior: Clip.none,
               children: [
                 _buildTopNavButton(
-                  icon: Icons.shopping_bag_outlined,
+                  icon: Icons.shopping_bag_rounded,
                   onTap: () {
                     if (!requireCustomerAccount(context)) return;
                     Navigator.push(
@@ -2702,7 +2706,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
       ),
       child: IconButton(
         padding: EdgeInsets.zero,
-        icon: Icon(icon, color: iconColor ?? AppColors.onSurface, size: 18),
+        icon: Icon(icon, color: iconColor ?? AppColors.secondary, size: 22),
         onPressed: onTap,
       ),
     );

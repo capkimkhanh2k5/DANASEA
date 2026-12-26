@@ -1,3 +1,5 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
+import 'package:mobile/shared/widgets/voucher_label.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -62,14 +64,12 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _debounce;
   int _generation = 0;
 
-  // Live weather & AI Nearby / Compare state
+  // Live weather & AI Nearby state
   WeatherSnapshotModel? _weatherSnapshot;
   bool _aiNearbyActive = false;
   bool _loadingAiNearby = false;
   Map<String, double> _aiDistanceByServiceId = {};
   Map<String, int> _aiQuoteByServiceId = {};
-  final Set<String> _compareServiceIds = <String>{};
-  bool _loadingAiCompare = false;
 
   @override
   void initState() {
@@ -197,90 +197,16 @@ class _SearchScreenState extends State<SearchScreen> {
     } on AuthFailure catch (e) {
       if (mounted) {
         setState(() => _aiNearbyActive = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
         setState(() => _aiNearbyActive = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải gợi ý AI gần bạn. Vui lòng đăng nhập và thử lại.',
-            ),
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải gợi ý AI gần bạn. Vui lòng đăng nhập và thử lại.');
       }
     } finally {
       if (mounted) {
         setState(() => _loadingAiNearby = false);
-      }
-    }
-  }
-
-  void _toggleCompareSelection(String serviceId) {
-    setState(() {
-      if (_compareServiceIds.contains(serviceId)) {
-        _compareServiceIds.remove(serviceId);
-      } else {
-        if (_compareServiceIds.length >= 4) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: LocalizedText('Chỉ có thể chọn tối đa 4 dịch vụ để so sánh AI.'),
-            ),
-          );
-          return;
-        }
-        _compareServiceIds.add(serviceId);
-      }
-    });
-  }
-
-  Future<void> _openAiComparisonSheet() async {
-    if (!requireCustomerAccount(context)) return;
-    if (_compareServiceIds.length < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng chọn từ 2 đến 4 dịch vụ để AI so sánh.'),
-        ),
-      );
-      return;
-    }
-    setState(() => _loadingAiCompare = true);
-    try {
-      final (lat, lng) = _resolveCoordinatesForLocation(_selectedLocation);
-      final queryText = _searchController.text.trim().isNotEmpty
-          ? _searchController.text.trim()
-          : 'So sánh dịch vụ biển phù hợp nhất';
-      final result = await AssistantRepository.instance.compareServices(
-        serviceIds: _compareServiceIds.toList(),
-        partySize: _guests,
-        query: queryText,
-        latitude: lat,
-        longitude: lng,
-      );
-      if (!mounted) return;
-      await _showAiCompareResultModal(result);
-    } on AuthFailure catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể thực hiện so sánh AI lúc này. Vui lòng thử lại.',
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _loadingAiCompare = false);
       }
     }
   }
@@ -527,7 +453,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             spacing: 8,
                             children: [
                               ActionChip(
-                                avatar: const Icon(Icons.event_outlined),
+                                avatar: const Icon(Icons.event_rounded, color: AppColors.tertiary),
                                 label: Text(
                                   _date == null
                                       ? tr(context, 'Ngày khởi hành')
@@ -738,9 +664,9 @@ class _SearchScreenState extends State<SearchScreen> {
                           const SizedBox(height: 8),
                           ChoiceChip(
                             avatar: const Icon(
-                              Icons.workspace_premium,
-                              size: 16,
-                              color: Color(0xFFD97706),
+                              Icons.workspace_premium_rounded,
+                              size: 22,
+                              color: AppColors.secondary,
                             ),
                             label: const LocalizedText('Đối tác hàng đầu'),
                             selected: _onlyTopRatedVendors,
@@ -872,7 +798,7 @@ class _SearchScreenState extends State<SearchScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         titleSpacing: 0,
@@ -893,13 +819,13 @@ class _SearchScreenState extends State<SearchScreen> {
               hintText: tr(context, 'Tìm hoạt động, bãi biển, nhà cung cấp...'),
               hintStyle: AppTypography.bodySm(color: AppColors.outline),
               prefixIcon: const Icon(
-                Icons.search,
-                size: 20,
+                Icons.search_rounded,
+                size: 22,
                 color: AppColors.secondary,
               ),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.close, size: 18),
+                      icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                       onPressed: () {
                         _searchController.clear();
                         setState(() {});
@@ -917,7 +843,7 @@ class _SearchScreenState extends State<SearchScreen> {
             clipBehavior: Clip.none,
             children: [
               IconButton(
-                icon: const Icon(Icons.tune, color: AppColors.onSurface),
+                icon: const Icon(Icons.tune_rounded, color: AppColors.secondary),
                 onPressed: _openFilterModal,
               ),
               if (_activeFilterCount > 0)
@@ -966,8 +892,9 @@ class _SearchScreenState extends State<SearchScreen> {
                   padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
                   child: FilterChip(
                     selected: _onlyOnSale,
+                    avatar: Icon(Icons.bolt_rounded, size: 22, color: _onlyOnSale ? Colors.white : AppColors.secondary),
                     label: LocalizedText(
-                      '⚡ Đang ưu đãi',
+                      'Đang ưu đãi',
                       style: AppTypography.labelSm(
                         color: _onlyOnSale
                             ? Colors.white
@@ -1035,8 +962,8 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.confirmation_number_outlined,
-                    size: 16,
+                    Icons.confirmation_number_rounded,
+                    size: 22,
                     color: AppColors.secondary,
                   ),
                   const SizedBox(width: 8),
@@ -1056,14 +983,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       Clipboard.setData(
                         ClipboardData(text: _myVouchers.first.code),
                       );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: LocalizedText(
-                            'Đã sao chép mã ${_myVouchers.first.code}',
-                          ),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
+                      FeedbackDialog.success.show(context, 'Đã sao chép mã ${_myVouchers.first.code}');
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1245,8 +1165,8 @@ class _SearchScreenState extends State<SearchScreen> {
                           )
                         else
                           Icon(
-                            Icons.near_me_outlined,
-                            size: 14,
+                            Icons.near_me_rounded,
+                            size: 22,
                             color: _aiNearbyActive
                                 ? Colors.white
                                 : AppColors.secondary,
@@ -1270,71 +1190,6 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
 
           if (_loading) const LinearProgressIndicator(minHeight: 2),
-
-          if (_compareServiceIds.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.symmetric(
-                horizontal: AppShapes.gutterMobile,
-                vertical: 4,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.secondary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppColors.secondary.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.compare_arrows,
-                    size: 18,
-                    color: AppColors.secondary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: LocalizedText(
-                      'Đã chọn ${_compareServiceIds.length}/4 dịch vụ để so sánh AI',
-                      style: AppTypography.labelSm(
-                        color: AppColors.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() => _compareServiceIds.clear()),
-                    child: const LocalizedText('Bỏ chọn'),
-                  ),
-                  const SizedBox(width: 4),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary,
-                      foregroundColor: Colors.white,
-                      visualDensity: VisualDensity.compact,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    onPressed:
-                        (_compareServiceIds.length < 2 || _loadingAiCompare)
-                        ? null
-                        : _openAiComparisonSheet,
-                    icon: _loadingAiCompare
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.auto_awesome, size: 14),
-                    label: const LocalizedText('So sánh AI'),
-                  ),
-                ],
-              ),
-            ),
 
           // CONTENT: LIST
           Expanded(
@@ -1391,9 +1246,9 @@ class _SearchScreenState extends State<SearchScreen> {
           InkWell(
             onTap: onRemove,
             child: const Icon(
-              Icons.close,
-              size: 14,
-              color: AppColors.onSecondaryContainer,
+              Icons.close_rounded,
+              size: 22,
+              color: AppColors.tertiary,
             ),
           ),
         ],
@@ -1445,7 +1300,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       errorBuilder: (_, _, _) => Container(
                         color: AppColors.surfaceContainerHigh,
                         child: const Icon(
-                          Icons.waves,
+                          Icons.waves_rounded,
                           color: AppColors.secondary,
                         ),
                       ),
@@ -1470,9 +1325,9 @@ class _SearchScreenState extends State<SearchScreen> {
                           children: [
                             Icon(
                               srv.vendorBadge == VendorBadgeTier.topRated
-                                  ? Icons.workspace_premium
-                                  : Icons.verified,
-                              size: 12,
+                                  ? Icons.workspace_premium_rounded
+                                  : Icons.verified_rounded,
+                              size: 22,
                               color: Colors.white,
                             ),
                             const SizedBox(width: 4),
@@ -1514,8 +1369,8 @@ class _SearchScreenState extends State<SearchScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(
-                                  Icons.waves,
-                                  size: 12,
+                                  Icons.waves_rounded,
+                                  size: 22,
                                   color: AppColors.secondary,
                                 ),
                                 const SizedBox(width: 4),
@@ -1560,50 +1415,6 @@ class _SearchScreenState extends State<SearchScreen> {
                       ],
                     ),
                   ),
-                  // AI Compare toggle badge
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: InkWell(
-                      onTap: () => _toggleCompareSelection(srv.id),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _compareServiceIds.contains(srv.id)
-                              ? AppColors.primary
-                              : Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _compareServiceIds.contains(srv.id)
-                                  ? Icons.check_circle
-                                  : Icons.compare_arrows,
-                              size: 13,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _compareServiceIds.contains(srv.id)
-                                  ? 'Đã chọn so sánh'
-                                  : 'So sánh AI',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1619,9 +1430,9 @@ class _SearchScreenState extends State<SearchScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.star,
-                            size: 15,
-                            color: AppColors.starRating,
+                            Icons.star_rounded,
+                            size: 22,
+                            color: AppColors.iconRating,
                           ),
                           const SizedBox(width: 4),
                           LocalizedText(
@@ -1670,8 +1481,8 @@ class _SearchScreenState extends State<SearchScreen> {
                   Row(
                     children: [
                       const Icon(
-                        Icons.location_on,
-                        size: 14,
+                        Icons.location_on_rounded,
+                        size: 22,
                         color: AppColors.tertiary,
                       ),
                       const SizedBox(width: 4),
@@ -1692,8 +1503,8 @@ class _SearchScreenState extends State<SearchScreen> {
                       if (srv.durationMinutes > 0) ...[
                         const SizedBox(width: 8),
                         const Icon(
-                          Icons.schedule,
-                          size: 14,
+                          Icons.schedule_rounded,
+                          size: 22,
                           color: AppColors.tertiary,
                         ),
                         const SizedBox(width: 4),
@@ -1764,16 +1575,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                     color: AppColors.primary.withValues(alpha: 0.25),
                                   ),
                                 ),
-                                child: LocalizedText(
+                                child: VoucherLabel(
                                   promo.voucherConditionLabel != null
-                                      ? '🎟️ ${promo.voucherBadgeLabel} • ${promo.voucherConditionLabel}'
-                                      : '🎟️ ${promo.voucherBadgeLabel}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.labelSm(
-                                    color: AppColors.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ).copyWith(fontSize: 10.5),
+                                      ? '${promo.voucherBadgeLabel} • ${promo.voucherConditionLabel}'
+                                      : '${promo.voucherBadgeLabel}',
                                 ),
                               ),
                               if (promo.estimatedAfterVoucherPrice != null)
@@ -1834,283 +1639,6 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Future<void> _showAiCompareResultModal(Map<String, dynamic> result) async {
-    final matrixRaw = result['matrix'];
-    final rows = matrixRaw is List
-        ? matrixRaw
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-        : <Map<String, dynamic>>[];
-    final bestFit = result['bestFit'] is Map
-        ? Map<String, dynamic>.from(result['bestFit'] as Map)
-        : null;
-    final bestServiceId = bestFit?['serviceId']?.toString() ?? '';
-    final diffRaw = result['keyDifferences'];
-    final diffs = diffRaw is List
-        ? diffRaw
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-        : <Map<String, dynamic>>[];
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        return Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
-          ),
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.all(AppShapes.gutterMobile),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome,
-                      color: AppColors.secondary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: LocalizedText(
-                      'AI So sánh dịch vụ biển (${rows.length})',
-                      style: AppTypography.headlineSm(
-                        color: AppColors.onSurface,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(sheetCtx),
-                  ),
-                ],
-              ),
-              const Divider(height: 16),
-              Flexible(
-                child: rows.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: LocalizedText(
-                            'Chưa có dữ liệu so sánh từ hệ thống cho các dịch vụ đã chọn.',
-                            style: AppTypography.bodySm(
-                              color: AppColors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      )
-                    : ListView(
-                        shrinkWrap: true,
-                        children: [
-                          ...rows.map((row) {
-                            final srvId = row['serviceId']?.toString() ?? '';
-                            final isBest =
-                                bestServiceId.isNotEmpty &&
-                                srvId == bestServiceId;
-                            final name =
-                                row['serviceName']?.toString() ?? 'Dịch vụ';
-                            final partyTotal =
-                                (row['partyTotal'] as num?)?.toInt() ??
-                                (row['unitPrice'] as num?)?.toInt() ??
-                                0;
-                            final duration =
-                                (row['durationMinutes'] as num?)?.toInt() ?? 0;
-                            final rating =
-                                (row['rating'] as num?)?.toDouble() ?? 0.0;
-                            final reviews =
-                                (row['reviewCount'] as num?)?.toInt() ?? 0;
-                            final slots =
-                                (row['bookableSlots'] as num?)?.toInt() ?? 0;
-                            final dist = (row['distanceKm'] as num?)
-                                ?.toDouble();
-                            final benefits =
-                                row['benefits']?.toString().trim() ?? '';
-
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: isBest
-                                    ? AppColors.secondary.withValues(
-                                        alpha: 0.07,
-                                      )
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: isBest
-                                      ? AppColors.secondary
-                                      : AppColors.borderSubtle,
-                                  width: isBest ? 1.5 : 1,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          name,
-                                          style: AppTypography.labelLg(
-                                            color: AppColors.onSurface,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isBest)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.secondary,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'AI Đề xuất tối ưu',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 12,
-                                    runSpacing: 6,
-                                    children: [
-                                      Text(
-                                        'Giá: ${_formatPrice(partyTotal)}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.primary,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Đánh giá: ${rating.toStringAsFixed(1)}★ ($reviews)',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.onSurface,
-                                        ),
-                                      ),
-                                      if (duration > 0)
-                                        Text(
-                                          'Thời lượng: ${duration}p',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      Text(
-                                        'Ca trống: $slots',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.secondary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      if (dist != null)
-                                        Text(
-                                          'Khoảng cách: ${dist.toStringAsFixed(1)} km',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  if (benefits.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Quyền lợi gói: $benefits',
-                                      style: AppTypography.bodySm(
-                                        color: AppColors.onSurfaceVariant,
-                                      ).copyWith(fontSize: 11.5),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            );
-                          }),
-                          if (diffs.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            LocalizedText(
-                              'Điểm khác biệt chính (từ dữ liệu Catalog thực tế):',
-                              style: AppTypography.labelMd(
-                                color: AppColors.onSurface,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: diffs.map((d) {
-                                final field = d['field']?.toString() ?? '';
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    tr(context, switch (field) {
-                                      'partyTotal' => 'Tổng giá cho nhóm',
-                                      'distanceKm' => 'Khoảng cách',
-                                      'reviewCount' => 'Số đánh giá',
-                                      'averageRating' => 'Điểm đánh giá',
-                                      'durationMinutes' => 'Thời lượng',
-                                      'bookableSlots' => 'Khung giờ có thể đặt',
-                                      'pricingUnit' => 'Đơn vị tính',
-                                      'benefits' => 'Quyền lợi',
-                                      _ => field,
-                                    }),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ],
-                      ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildEmptyState() {
     return Center(
       child: SingleChildScrollView(
@@ -2118,17 +1646,13 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
+            SizedBox(
               width: 72,
               height: 72,
-              decoration: const BoxDecoration(
-                color: AppColors.surfaceContainerHigh,
-                shape: BoxShape.circle,
-              ),
               child: const Icon(
-                Icons.search_off,
-                size: 36,
-                color: AppColors.outline,
+                Icons.search_off_rounded,
+                size: 24,
+                color: AppColors.tertiary,
               ),
             ),
             const SizedBox(height: 16),

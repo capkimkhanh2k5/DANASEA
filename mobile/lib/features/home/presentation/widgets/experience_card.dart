@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/voucher_label.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import '../../../../core/models/danasea_models.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -68,7 +69,7 @@ class ExperienceCard extends StatelessWidget {
                         return Container(
                           color: AppColors.surfaceContainerHighest,
                           child: const Center(
-                            child: Icon(Icons.broken_image, color: AppColors.outline),
+                            child: Icon(Icons.broken_image_rounded, color: AppColors.tertiary),
                           ),
                         );
                       },
@@ -90,9 +91,9 @@ class ExperienceCard extends StatelessWidget {
                           children: [
                             Icon(
                               item.vendorBadge == VendorBadgeTier.topRated
-                                  ? Icons.workspace_premium
-                                  : Icons.verified,
-                              size: 14,
+                                  ? Icons.workspace_premium_rounded
+                                  : Icons.verified_rounded,
+                              size: 22,
                               color: Colors.white,
                             ),
                             const SizedBox(width: 4),
@@ -116,17 +117,15 @@ class ExperienceCard extends StatelessWidget {
                     child: InkWell(
                       onTap: onFavoriteToggle,
                       borderRadius: BorderRadius.circular(18),
-                      child: Container(
+                      child: SizedBox(
                         width: 36,
                         height: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLowest.withValues(alpha: 0.85),
-                          shape: BoxShape.circle,
-                        ),
                         child: Icon(
-                          item.isFavorite ? Icons.favorite : Icons.favorite_border,
-                          size: 20,
-                          color: item.isFavorite ? AppColors.primary : AppColors.onSurface,
+                          item.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          size: 22,
+                          color: item.isFavorite
+                              ? AppColors.iconFavorite
+                              : AppColors.iconFavoriteOutline,
                         ),
                       ),
                     ),
@@ -146,7 +145,7 @@ class ExperienceCard extends StatelessWidget {
                           borderRadius: AppShapes.radiusFull,
                         ),
                         child: LocalizedText(
-                          '⚡ Flash Sale -${item.flashSaleDiscountPercent}%',
+                          'Flash Sale -${item.flashSaleDiscountPercent}%',
                           style: AppTypography.labelSm(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
@@ -184,9 +183,9 @@ class ExperienceCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.star,
-                            size: 16,
-                            color: AppColors.primary,
+                            Icons.star_rounded,
+                            size: 22,
+                            color: AppColors.iconRating,
                           ),
                           const SizedBox(width: 3),
                           LocalizedText(
@@ -277,16 +276,10 @@ class ExperienceCard extends StatelessWidget {
                                     color: AppColors.primary.withValues(alpha: 0.28),
                                   ),
                                 ),
-                                child: LocalizedText(
+                                child: VoucherLabel(
                                   item.voucherConditionLabel != null
-                                      ? '🎟️ ${item.voucherBadgeLabel} • ${item.voucherConditionLabel}'
-                                      : '🎟️ ${item.voucherBadgeLabel}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.labelSm(
-                                    color: AppColors.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ).copyWith(fontSize: 10.5),
+                                      ? '${item.voucherBadgeLabel} • ${item.voucherConditionLabel}'
+                                      : '${item.voucherBadgeLabel}',
                                 ),
                               ),
                               if (item.estimatedAfterVoucherPrice != null)

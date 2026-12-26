@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/auth/google_login.dart';
 import '../../../../core/auth/auth_session.dart';
 import 'verify_email_screen.dart';
@@ -150,9 +151,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
     }
   }
 
-  void _error(String text) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: LocalizedText(text)));
+  void _error(String text) => FeedbackDialog.error.show(context, text);
 
   @override
   Widget build(BuildContext context) {
@@ -300,13 +299,9 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                                 const SizedBox(width: 18),
                                 _social(
                                   'Google',
-                                  const Text(
-                                    'G',
-                                    style: TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF4285F4),
-                                    ),
+                                  Image.asset(
+                                    'assets/brands/google.png',
+                                    width: 24, height: 24, fit: BoxFit.contain,
                                   ),
                                 ),
                               ],
@@ -321,7 +316,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                             ),
                             if (_isLogin && widget.showGuestChat)
                               TextButton.icon(
-                                icon: const Icon(Icons.auto_awesome_outlined),
+                                icon: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary),
                                 label: Text(
                                   Localizations.localeOf(
                                             context,
@@ -590,10 +585,10 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                       setState(() => _obscurePassword = !_obscurePassword),
                   icon: Icon(
                     _obscurePassword
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 20,
-                    color: AppColors.outline,
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                 )
               : null,

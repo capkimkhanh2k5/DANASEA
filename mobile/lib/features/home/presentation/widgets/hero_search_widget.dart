@@ -103,8 +103,8 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                 Row(
                   children: [
                     const Icon(
-                      Icons.location_on,
-                      color: AppColors.secondary,
+                      Icons.location_on_rounded,
+                      color: AppColors.tertiary,
                       size: 22,
                     ),
                     const SizedBox(width: 8),
@@ -156,20 +156,12 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                       ),
                       child: Row(
                         children: [
-                          Container(
+                          Padding(
                             padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? AppColors.secondary
-                                  : const Color(0xFFE0F2F1),
-                              shape: BoxShape.circle,
-                            ),
                             child: Icon(
-                              Icons.beach_access,
-                              size: 16,
-                              color: isSelected
-                                  ? Colors.white
-                                  : AppColors.secondary,
+                              Icons.beach_access_rounded,
+                              size: 22,
+                              color: AppColors.secondary,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -202,7 +194,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                             const Icon(
                               Icons.check_circle_rounded,
                               color: AppColors.secondary,
-                              size: 20,
+                              size: 22,
                             ),
                         ],
                       ),
@@ -305,8 +297,8 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                     Row(
                       children: [
                         const Icon(
-                          Icons.group,
-                          color: AppColors.secondary,
+                          Icons.group_rounded,
+                          color: AppColors.tertiary,
                           size: 22,
                         ),
                         const SizedBox(width: 8),
@@ -376,10 +368,10 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                                   shape: const CircleBorder(),
                                 ),
                                 icon: Icon(
-                                  Icons.remove,
+                                  Icons.remove_rounded,
                                   color: tempGuests > 1
-                                      ? AppColors.primary
-                                      : const Color(0xFF94A3B8),
+                                      ? AppColors.secondary
+                                      : AppColors.tertiary,
                                 ),
                                 onPressed: tempGuests > 1
                                     ? () {
@@ -407,8 +399,8 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                                   shape: const CircleBorder(),
                                 ),
                                 icon: const Icon(
-                                  Icons.add,
-                                  color: AppColors.primary,
+                                  Icons.add_rounded,
+                                  color: AppColors.secondary,
                                 ),
                                 onPressed: tempGuests < 30
                                     ? () {
@@ -464,7 +456,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                   return Container(
                     color: AppColors.secondary.withValues(alpha: 0.8),
                     child: const Center(
-                      child: Icon(Icons.beach_access, size: 64, color: Colors.white),
+                      child: Icon(Icons.beach_access_rounded, size: 24, color: Colors.white),
                     ),
                   );
                 },
@@ -513,7 +505,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.waves, size: 14, color: AppColors.onSecondary),
+                        const Icon(Icons.waves_rounded, size: 22, color: AppColors.onSecondary),
                         const SizedBox(width: 6),
                         Flexible(
                           child: LocalizedText(
@@ -557,7 +549,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                   AppPillButton(
                     label: 'Khám phá trải nghiệm',
                     variant: AppButtonVariant.primary,
-                    trailingIcon: Icons.arrow_forward,
+                    trailingIcon: Icons.arrow_forward_rounded,
                     width: double.infinity,
                     onPressed: widget.onExploreTap,
                   ),
@@ -566,7 +558,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                   AppPillButton(
                     label: 'Gợi ý lịch trình cho tôi',
                     variant: AppButtonVariant.frosted,
-                    leadingIcon: Icons.auto_awesome,
+                    leadingIcon: Icons.smart_toy_rounded,
                     width: double.infinity,
                     onPressed: widget.onAiSuggestTap,
                   ),
@@ -610,17 +602,13 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                       ),
                       child: Row(
                         children: [
-                          Container(
+                          SizedBox(
                             width: 36,
                             height: 36,
-                            decoration: const BoxDecoration(
-                              color: AppColors.secondaryContainer,
-                              shape: BoxShape.circle,
-                            ),
                             child: const Icon(
-                              Icons.location_on,
-                              color: AppColors.onSecondaryContainer,
-                              size: 20,
+                              Icons.location_on_rounded,
+                              color: AppColors.tertiary,
+                              size: 22,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -648,9 +636,9 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                             ),
                           ),
                           const Icon(
-                            Icons.expand_more,
-                            color: AppColors.outline,
-                            size: 20,
+                            Icons.expand_more_rounded,
+                            color: AppColors.tertiary,
+                            size: 22,
                           ),
                         ],
                       ),
@@ -678,17 +666,13 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                             ),
                             child: Row(
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 32,
                                   height: 32,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.secondaryContainer,
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
-                                    Icons.calendar_today,
-                                    color: AppColors.onSecondaryContainer,
-                                    size: 16,
+                                    Icons.calendar_today_rounded,
+                                    color: AppColors.tertiary,
+                                    size: 22,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -738,17 +722,13 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                             ),
                             child: Row(
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 32,
                                   height: 32,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.secondaryContainer,
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
-                                    Icons.group,
-                                    color: AppColors.onSecondaryContainer,
-                                    size: 18,
+                                    Icons.group_rounded,
+                                    color: AppColors.tertiary,
+                                    size: 22,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -788,7 +768,7 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                   AppPillButton(
                     label: 'Tìm trải nghiệm',
                     variant: AppButtonVariant.primary,
-                    leadingIcon: Icons.search,
+                    leadingIcon: Icons.search_rounded,
                     width: double.infinity,
                     onPressed: () {
                       if (widget.onSearchTap != null) {

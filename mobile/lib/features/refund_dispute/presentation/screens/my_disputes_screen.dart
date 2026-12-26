@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -131,7 +132,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                         onPressed: () => Navigator.pop(sheetContext),
                       ),
                     ],
@@ -248,23 +249,11 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
       );
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải chi tiết khiếu nại. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải chi tiết khiếu nại. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _loadingDetail = false);
@@ -322,7 +311,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -333,7 +322,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
         actions: [
           IconButton(
             icon: const Icon(
-              Icons.add_circle_outline,
+              Icons.add_circle_rounded,
               color: AppColors.secondary,
             ),
             tooltip: tr(context, 'Gửi khiếu nại'),
@@ -369,8 +358,8 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
-                    Icons.shield_outlined,
-                    size: 20,
+                    Icons.shield_rounded,
+                    size: 22,
                     color: AppColors.secondary,
                   ),
                   const SizedBox(width: 8),
@@ -466,7 +455,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                         Center(
                           child: OutlinedButton.icon(
                             onPressed: _loadDisputes,
-                            icon: const Icon(Icons.refresh, size: 16),
+                            icon: const Icon(Icons.refresh_rounded, size: 22),
                             label: const LocalizedText('Thử lại'),
                           ),
                         ),
@@ -643,9 +632,9 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
                                       children: [
                                         Icon(
                                           disp.status == DisputeStatus.rejected
-                                              ? Icons.cancel_outlined
-                                              : Icons.verified,
-                                          size: 16,
+                                              ? Icons.cancel_rounded
+                                              : Icons.verified_rounded,
+                                          size: 22,
                                           color: disp.status ==
                                                   DisputeStatus.rejected
                                               ? AppColors.error
@@ -706,7 +695,7 @@ class _MyDisputesScreenState extends State<MyDisputesScreen> {
             _loadDisputes();
           }
         },
-        icon: const Icon(Icons.add, color: Colors.white),
+        icon: const Icon(Icons.add_rounded, color: Colors.white),
         label: const LocalizedText(
           'Gửi khiếu nại',
           style: TextStyle(color: Colors.white),

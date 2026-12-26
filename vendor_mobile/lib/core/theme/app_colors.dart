@@ -73,6 +73,11 @@ class AppColors {
   static const Color success = Color(0xFF006874);
   static const Color successContainer = Color(0xFF95F1FF);
 
+  // Icon accents shared across screens.
+  static const Color iconWarning = Color(0xFFD65A00);
+  static const Color iconRating = Color(0xFFE8AD00);
+  static const Color iconNavInactive = Color(0xFF717981);
+
   // Specific Functional Accents
   static const Color starRating = Color(0xFFAA3524);
   static const Color badgeTeal = Color(0xFF006874);

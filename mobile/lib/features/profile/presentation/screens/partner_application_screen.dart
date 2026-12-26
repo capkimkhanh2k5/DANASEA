@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/partner_application_repository.dart';
 import '../../../../core/theme/app_shapes.dart';
@@ -81,9 +82,7 @@ class _PartnerApplicationScreenState extends State<PartnerApplicationScreen> {
       FocusScope.of(context).unfocus();
     } catch (e) {
       if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        FeedbackDialog.error.show(context, e.toString());
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -109,7 +108,7 @@ class _PartnerApplicationScreenState extends State<PartnerApplicationScreen> {
           if (locked)
             IconButton(
               onPressed: loading ? null : _load,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh_rounded),
             ),
         ],
       ),
@@ -123,7 +122,7 @@ class _PartnerApplicationScreenState extends State<PartnerApplicationScreen> {
                 ? Center(
                     child: TextButton.icon(
                       onPressed: _load,
-                      icon: const Icon(Icons.refresh),
+                      icon: const Icon(Icons.refresh_rounded),
                       label: Text(
                         en
                             ? 'Unable to load · Retry'

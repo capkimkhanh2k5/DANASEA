@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -64,7 +65,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
           TextButton(onPressed: () {
             final uri = Uri.tryParse(link);
             if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Liên kết HTTPS không hợp lệ.')));
+              FeedbackDialog.warning.show(context, 'Liên kết HTTPS không hợp lệ.');
               return;
             }
             Navigator.pop(ctx, link);
@@ -122,7 +123,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       if (_msgController.text == text) _msgController.clear();
       _scrollToBottom();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Không gửi được tin nhắn: $error')));
+      if (mounted) FeedbackDialog.error.show(context, 'Không gửi được tin nhắn: $error');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -142,7 +143,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Row(
@@ -181,7 +182,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         actions: [
           IconButton(
             tooltip: 'Xem số điện thoại',
-            icon: const Icon(Icons.contact_phone_outlined),
+            icon: const Icon(Icons.contact_phone_rounded),
             onPressed: phone.isEmpty ? null : () => showDialog<void>(
               context: context,
               builder: (ctx) => AlertDialog(
@@ -206,14 +207,10 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
               ),
               child: Row(
                 children: [
-                  Container(
+                  SizedBox(
                     width: 36,
                     height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.surfing, color: AppColors.onSecondaryContainer, size: 20),
+                    child: const Icon(Icons.surfing_rounded, color: AppColors.secondary, size: 22),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -255,7 +252,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         LocalizedText('Xem đơn', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.onSecondaryContainer)),
-                        Icon(Icons.chevron_right, size: 14, color: AppColors.onSecondaryContainer),
+                        Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.tertiary),
                       ],
                     ),
                   ),
@@ -327,7 +324,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.add_link, color: AppColors.secondary, size: 22),
+                    icon: const Icon(Icons.add_link_rounded, color: AppColors.secondary, size: 22),
                     tooltip: 'Gửi liên kết ảnh',
                     onPressed: _attachLink,
                   ),
@@ -361,7 +358,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                         shape: BoxShape.circle,
                         color: AppColors.secondary,
                       ),
-                      child: const Icon(Icons.send, color: Colors.white, size: 18),
+                      child: const Icon(Icons.send_rounded, color: Colors.white, size: 22),
                     ),
                   ),
                 ],
@@ -398,14 +395,10 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
+            SizedBox(
               width: 30,
               height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primaryContainer.withValues(alpha: 0.6),
-              ),
-              child: const Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 18),
+              child: const Icon(Icons.check_circle_rounded, color: AppColors.secondary, size: 22),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -540,8 +533,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       if (isMe) ...[
                         const SizedBox(width: 4),
                         Icon(
-                          msg.isRead ? Icons.done_all : Icons.done,
-                          size: 13,
+                          msg.isRead ? Icons.done_all_rounded : Icons.done_rounded,
+                          size: 22,
                           color: Colors.white70,
                         ),
                       ],
@@ -575,7 +568,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.flash_on, size: 13, color: AppColors.secondary),
+            const Icon(Icons.flash_on_rounded, size: 22, color: AppColors.secondary),
             const SizedBox(width: 4),
             LocalizedText(title, style: const TextStyle(fontSize: 11, color: AppColors.onSurface)),
           ],

@@ -1,3 +1,4 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,7 +45,7 @@ class HelpScreen extends StatelessWidget {
                     final doc = docs[i];
                     return ListTile(
                       title: Text(doc['label']),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.tertiary),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => _Document(doc: doc)),

@@ -196,7 +196,7 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.cancel, color: Color(0xFFDC2626), size: 24),
+                  Icon(Icons.cancel_rounded, color: AppColors.error, size: 24),
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -231,16 +231,12 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                     children: [
                       Row(
                         children: [
-                          Container(
+                          Padding(
                             padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFFBEB),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
                             child: const Icon(
                               Icons.hourglass_top_rounded,
-                              color: Color(0xFFD97706),
-                              size: 20,
+                              color: AppColors.iconWarning,
+                              size: 22,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -349,7 +345,7 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
                   ),
                 );
               },
-              icon: const Icon(Icons.file_copy_outlined, size: 18),
+              icon: const Icon(Icons.file_copy_rounded, size: 22),
               label: const Text(
                 'Bổ sung Giấy phép pháp lý & An toàn biển',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
@@ -420,7 +416,7 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
               ),
               alignment: Alignment.center,
               child: isDone
-                  ? const Icon(Icons.check, size: 14, color: Colors.white)
+                  ? const Icon(Icons.check_rounded, size: 22, color: Colors.white)
                   : Text(
                       step,
                       style: TextStyle(

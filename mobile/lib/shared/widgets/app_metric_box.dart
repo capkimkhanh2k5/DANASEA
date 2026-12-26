@@ -61,7 +61,7 @@ class _AppMetricBoxState extends State<AppMetricBox> {
               children: [
                 Icon(
                   widget.icon,
-                  size: 19,
+                  size: 22,
                   color: widget.iconColor ?? AppColors.secondary,
                 ),
                 const SizedBox(height: 6),
