@@ -1,4 +1,4 @@
-ALTER TABLE public.settlement_line_items
+ALTER TABLE settlement_line_items
     DROP CONSTRAINT chk_settlement_line_items_exclusion,
     ADD CONSTRAINT chk_settlement_line_items_exclusion CHECK (
         excluded_reason IS NULL OR excluded_reason IN (
