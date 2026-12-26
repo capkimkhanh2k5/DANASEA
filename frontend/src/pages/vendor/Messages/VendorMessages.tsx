@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   MessageSquare, 
   Send, 
@@ -9,13 +10,53 @@ import {
   Image as ImageIcon,
   Check,
   CheckCheck,
+  X,
+  Phone,
+  Mail,
+  Calendar,
+  Users,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { communicationService, type ConversationItem, type MessageItem } from '../../../services/communicationService';
 import { disputeService } from '../../../services/disputeService';
 import { vendorOrderService } from '../../../services/vendorOrderService';
+import type { VendorSubOrderDto } from '../../../types/vendorOrder';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { parseMessageAttachment } from '../../../utils/messageAttachment';
 import { toast } from '../../../store/useToastStore';
+
+const SUB_ORDER_STATUS_META: Record<string, { label: string; badgeClass: string }> = {
+  HOLD: { label: 'Đang giữ chỗ', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' },
+  PENDING: { label: 'Chờ xác nhận', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
+  PENDING_PAYMENT: { label: 'Chờ thanh toán', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
+  CONFIRMED: { label: 'Đã xác nhận', badgeClass: 'bg-sky-50 text-sky-800 border-sky-200' },
+  CHECKED_IN: { label: 'Đã soát vé', badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  IN_PROGRESS: { label: 'Đang thực hiện', badgeClass: 'bg-sky-50 text-sky-800 border-sky-200' },
+  COMPLETED: { label: 'Hoàn thành', badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  NO_SHOW: { label: 'Khách không đến', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' },
+  REJECTED: { label: 'Đã từ chối', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' },
+  CANCELLED: { label: 'Đã hủy', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' },
+  REFUNDED: { label: 'Đã hoàn tiền', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' },
+  PARTIALLY_REFUNDED: { label: 'Hoàn tiền một phần', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
+};
+
+function formatVnd(amount?: number | null): string {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return '0 đ';
+  return `${Math.round(num).toLocaleString('vi-VN')} đ`;
+}
+
+function getCustomerInitials(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return 'KH';
+  if (trimmed.startsWith('Khách hàng #')) return 'KH';
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
 
 export function VendorMessages() {
   const { user } = useAuthStore();
@@ -28,53 +69,124 @@ export function VendorMessages() {
   const [sending, setSending] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [customerNames, setCustomerNames] = useState<Record<string, string>>({});
+  const [ordersByMasterId, setOrdersByMasterId] = useState<Record<string, VendorSubOrderDto[]>>({});
+  const [orderBySubId, setOrderBySubId] = useState<Record<string, VendorSubOrderDto>>({});
+  const [orderModalMasterId, setOrderModalMasterId] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeConvIdRef = useRef<string | null>(activeConvId);
+  const ordersByMasterIdRef = useRef<Record<string, VendorSubOrderDto[]>>({});
+  const enrichedOrderIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     activeConvIdRef.current = activeConvId;
   }, [activeConvId]);
+  useEffect(() => {
+    ordersByMasterIdRef.current = ordersByMasterId;
+  }, [ordersByMasterId]);
   const lastSequenceRef = useRef<number>(0);
 
-  // Load Vendor Conversations & Order metadata to match customer names
+  // Close order detail popup with Escape key
+  useEffect(() => {
+    if (!orderModalMasterId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOrderModalMasterId(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [orderModalMasterId]);
+
+  // Load Vendor Conversations & enrich real customer names + order details via /vendor/sub-orders/{id}
   const loadConversations = useCallback(async (silent = false) => {
     try {
       if (!silent) setLoading(true);
       setLoadError(null);
-      const [convRes, orderRes] = await Promise.allSettled([
-        communicationService.getConversations(0, 50),
-        vendorOrderService.getVendorOrders(0, 50),
-      ]);
+      const convRes = await communicationService.getConversations(0, 50);
 
-      if (convRes.status === 'rejected') {
-        if (!silent) {
-          setConversations([]);
-          setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
-        }
-        return;
-      }
-
-      const items = convRes.value.content || [];
+      const items = convRes.content || [];
       setConversations(items);
-
-      // Build customer name map from orders (key by both masterOrderId and sub-order id)
-      const nameMap: Record<string, string> = {};
-      if (orderRes.status === 'fulfilled' && orderRes.value.content) {
-        orderRes.value.content.forEach((ord) => {
-          if (ord.customerName) {
-            if (ord.masterOrderId) nameMap[ord.masterOrderId] = ord.customerName;
-            nameMap[ord.id] = ord.customerName;
-          }
-        });
-      }
-      setCustomerNames(nameMap);
-
-      // Select first conversation only when none is selected yet
       setActiveConvId((prev) => prev ?? (items.length > 0 ? items[0].id : null));
+
+      const neededMasterIds = new Set(
+        items
+          .map((c) => c.masterOrderId)
+          .filter((id): id is string => Boolean(id))
+      );
+      const hasMissingMaster = Array.from(neededMasterIds).some(
+        (id) => !ordersByMasterIdRef.current[id]?.length
+      );
+
+      if (!silent || hasMissingMaster) {
+        try {
+          const orderRes = await vendorOrderService.getVendorOrders(0, 50);
+          const summaryOrders = orderRes.content || [];
+          const toFetch = summaryOrders.filter((so) => !enrichedOrderIdsRef.current.has(so.id));
+          const fetchedDetails: VendorSubOrderDto[] = [];
+          const matchedMasterIds = new Set(Object.keys(ordersByMasterIdRef.current));
+
+          const BATCH_SIZE = 8;
+          for (let i = 0; i < toFetch.length; i += BATCH_SIZE) {
+            const batch = toFetch.slice(i, i + BATCH_SIZE);
+            const settled = await Promise.allSettled(
+              batch.map((so) => vendorOrderService.getSubOrder(so.id))
+            );
+            settled.forEach((res, idx) => {
+              const id = batch[idx].id;
+              if (res.status === 'fulfilled' && res.value) {
+                enrichedOrderIdsRef.current.add(id);
+                fetchedDetails.push(res.value);
+                if (res.value.masterOrderId) {
+                  matchedMasterIds.add(res.value.masterOrderId);
+                }
+              }
+            });
+            const allNeededMatched =
+              neededMasterIds.size > 0 &&
+              Array.from(neededMasterIds).every((id) => matchedMasterIds.has(id));
+            if (silent && allNeededMatched) break;
+          }
+
+          if (fetchedDetails.length > 0) {
+            setCustomerNames((prev) => {
+              const next = { ...prev };
+              fetchedDetails.forEach((detail) => {
+                if (!detail.customerName) return;
+                if (detail.masterOrderId) next[detail.masterOrderId] = detail.customerName;
+                if (detail.id) next[detail.id] = detail.customerName;
+                if (detail.customerId) next[detail.customerId] = detail.customerName;
+              });
+              return next;
+            });
+
+            setOrderBySubId((prev) => {
+              const next = { ...prev };
+              fetchedDetails.forEach((detail) => {
+                next[detail.id] = detail;
+              });
+              return next;
+            });
+
+            setOrdersByMasterId((prev) => {
+              const next: Record<string, VendorSubOrderDto[]> = { ...prev };
+              fetchedDetails.forEach((detail) => {
+                if (!detail.masterOrderId) return;
+                const existing = next[detail.masterOrderId] || [];
+                const filtered = existing.filter((x) => x.id !== detail.id);
+                next[detail.masterOrderId] = [...filtered, detail];
+              });
+              return next;
+            });
+          }
+        } catch {
+          // Keep conversation list usable even if order enrichment fails
+        }
+      }
     } catch {
-      if (!silent) setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
+      if (!silent) {
+        setConversations([]);
+        setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -259,6 +371,9 @@ export function VendorMessages() {
     if (conv.masterOrderId && customerNames[conv.masterOrderId]) {
       return customerNames[conv.masterOrderId];
     }
+    if (conv.customerId && customerNames[conv.customerId]) {
+      return customerNames[conv.customerId];
+    }
     return conv.customerId
       ? `Khách hàng #${formatDisplayCode(conv.customerId, 'USR')}`
       : 'Khách hàng';
@@ -331,7 +446,12 @@ export function VendorMessages() {
             filteredConversations.map((conv) => {
               const isActive = conv.id === activeConvId;
               const customerLabel = getCustomerLabel(conv);
-              const lastSnippet = conv.lastMessage?.content || 'Chưa có tin nhắn';
+              const parsedLast = parseMessageAttachment(conv.lastMessage?.content || '');
+              const lastSnippet =
+                parsedLast.text ||
+                parsedLast.attachment?.code ||
+                parsedLast.attachment?.title ||
+                'Chưa có tin nhắn';
               const timeStr = formatMessageTime(conv.lastMessage?.createdAt || conv.updatedAt);
 
               return (
@@ -344,14 +464,14 @@ export function VendorMessages() {
                       prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
                     );
                   }}
-                  className={`p-3 rounded-xl cursor-pointer transition-all flex items-center gap-3 border ${
+                  className={`p-3 rounded-xl cursor-pointer transition-colors flex items-center gap-3 border ${
                     isActive
-                      ? 'bg-white border-slate-200 shadow-2xs'
+                      ? 'bg-white border-slate-200'
                       : 'border-transparent hover:bg-white hover:border-slate-100'
                   }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-800 flex items-center justify-center font-bold text-xs shrink-0">
-                    {customerLabel.slice(0, 2).toUpperCase()}
+                    {getCustomerInitials(customerLabel)}
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -401,10 +521,10 @@ export function VendorMessages() {
         ) : (
           <>
             {/* Chat Thread Header - FROZEN STICKY TOP */}
-            <div className="h-14 px-6 border-b border-slate-200/80 flex items-center justify-between shrink-0 bg-white sticky top-0 z-10">
+            <div className="h-14 px-6 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0 bg-white sticky top-0 z-10">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 flex items-center justify-center font-bold text-xs shrink-0">
-                  {getCustomerLabel(activeConversation).slice(0, 2).toUpperCase()}
+                  {getCustomerInitials(getCustomerLabel(activeConversation))}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -419,6 +539,17 @@ export function VendorMessages() {
                   </div>
                 </div>
               </div>
+
+              {activeConversation.masterOrderId && (
+                <button
+                  type="button"
+                  onClick={() => setOrderModalMasterId(activeConversation.masterOrderId!)}
+                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                >
+                  <Ticket className="w-3.5 h-3.5 text-sky-600" aria-hidden="true" />
+                  <span>Xem thông tin đơn</span>
+                </button>
+              )}
             </div>
 
             {/* Message Thread - ONLY THIS CONTAINER SCROLLS */}
@@ -441,7 +572,17 @@ export function VendorMessages() {
               ) : (
                 messages.map((m) => {
                   const isVendor = m.senderId === user?.id;
-                  const isLikeEmoji = m.content === '\u{1F44D}'; // taste-skill-ignore
+                  const { attachment, text: displayContent } = parseMessageAttachment(m.content);
+                  const isLikeEmoji = !attachment && displayContent === '\u{1F44D}'; // taste-skill-ignore
+                  const matchedOrder =
+                    attachment?.type === 'ORDER' && attachment.id
+                      ? ordersByMasterId[attachment.id]?.[0] || orderBySubId[attachment.id]
+                      : undefined;
+                  const targetModalMasterId =
+                    matchedOrder?.masterOrderId ||
+                    (attachment?.type === 'ORDER' ? attachment.id : undefined) ||
+                    activeConversation.masterOrderId ||
+                    null;
 
                   return (
                     <div
@@ -454,13 +595,65 @@ export function VendorMessages() {
                         </span>
                       ) : (
                         <div
-                          className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-2xs ${
+                          className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
                             isVendor
                               ? 'bg-slate-900 text-white rounded-tr-xs font-normal'
                               : 'bg-slate-100/90 text-slate-900 rounded-tl-xs'
                           }`}
                         >
-                          <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                          {attachment && (() => {
+                            const rawTitle = (matchedOrder?.serviceName || matchedOrder?.serviceTitle || attachment.title || '').trim();
+                            const isGenericFallback =
+                              rawTitle === 'Trải nghiệm biển' || rawTitle === 'Marine Activity';
+                            const resolvedTitle =
+                              rawTitle && !(isGenericFallback && attachment.code) ? rawTitle : '';
+
+                            return attachment.type === 'ORDER' ? (
+                              <button
+                                type="button"
+                                onClick={() => targetModalMasterId && setOrderModalMasterId(targetModalMasterId)}
+                                className={`block w-full text-left rounded-xl border px-2.5 py-1.5 cursor-pointer transition-colors ${
+                                  displayContent ? 'mb-1.5' : ''
+                                } ${
+                                  isVendor
+                                    ? 'bg-white/10 border-white/25 hover:bg-white/20 text-white'
+                                    : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-900'
+                                }`}
+                              >
+                                <div className={`inline-flex items-center gap-1 text-[11px] font-semibold font-mono tabular-nums ${isVendor ? 'text-sky-200' : 'text-sky-700'}`}>
+                                  <Ticket className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>{attachment.code || resolvedTitle}</span>
+                                </div>
+                                {resolvedTitle && resolvedTitle !== attachment.code && (
+                                  <p className="mt-0.5 text-xs font-bold leading-snug">{resolvedTitle}</p>
+                                )}
+                              </button>
+                            ) : (
+                              <div
+                                className={`rounded-xl border px-2.5 py-1.5 ${
+                                  displayContent ? 'mb-1.5' : ''
+                                } ${
+                                  isVendor
+                                    ? 'bg-white/10 border-white/25 text-white'
+                                    : 'bg-white border-slate-200 text-slate-900'
+                                }`}
+                              >
+                                {attachment.code && (
+                                  <div className={`text-[11px] font-semibold font-mono tabular-nums ${isVendor ? 'text-sky-200' : 'text-sky-700'}`}>
+                                    {attachment.code}
+                                  </div>
+                                )}
+                                {resolvedTitle && resolvedTitle !== attachment.code && (
+                                  <p className={`${attachment.code ? 'mt-0.5 ' : ''}text-xs font-bold leading-snug`}>
+                                    {resolvedTitle}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          {displayContent && (
+                            <p className="whitespace-pre-wrap break-words">{displayContent}</p>
+                          )}
                           {m.attachmentUrl && (
                             <div className="mt-2 rounded-xl overflow-hidden border border-slate-200/50 bg-slate-100 max-w-[280px]">
                               <img
@@ -557,6 +750,156 @@ export function VendorMessages() {
           </>
         )}
       </div>
+
+      {/* Order Detail Popup */}
+      {orderModalMasterId && (() => {
+        const modalOrders =
+          ordersByMasterId[orderModalMasterId] ??
+          (orderBySubId[orderModalMasterId] ? [orderBySubId[orderModalMasterId]] : []);
+        const primary = modalOrders[0];
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/40 flex items-center justify-center p-4"
+            onClick={() => setOrderModalMasterId(null)}
+            role="presentation"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="vendor-chat-order-modal-title"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-lg w-full rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[85vh]"
+            >
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Ticket className="w-4 h-4 text-sky-600 shrink-0" aria-hidden="true" />
+                  <h2 id="vendor-chat-order-modal-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                    Thông tin đơn hàng #{formatDisplayCode(orderModalMasterId, 'ORD')}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOrderModalMasterId(null)}
+                  aria-label="Đóng"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-sm">
+                {modalOrders.length === 0 ? (
+                  <p className="text-slate-600 text-sm py-6 text-center">
+                    Không tìm thấy chi tiết đơn hàng này trong danh sách đơn gần đây của bạn.
+                  </p>
+                ) : (
+                  <>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1.5 text-xs">
+                      <p className="text-sm font-bold text-slate-900">
+                        {primary.customerName || 'Chưa cập nhật tên khách'}
+                      </p>
+                      {primary.customerPhone && (
+                        <p className="flex items-center gap-2 text-slate-700 tabular-nums">
+                          <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                          <span>{primary.customerPhone}</span>
+                        </p>
+                      )}
+                      {primary.customerEmail && (
+                        <p className="flex items-center gap-2 text-slate-700 break-all">
+                          <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                          <span>{primary.customerEmail}</span>
+                        </p>
+                      )}
+                      {primary.customerNotes && (
+                        <p className="pt-1 text-slate-600">
+                          <span className="font-semibold text-slate-800">Ghi chú:</span> {primary.customerNotes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {modalOrders.map((so) => {
+                        const statusMeta = SUB_ORDER_STATUS_META[so.status] ?? {
+                          label: so.status,
+                          badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+                        };
+                        const timeLabel =
+                          so.bookingTime && so.endTime
+                            ? `${so.bookingTime.slice(0, 5)} - ${so.endTime.slice(0, 5)}`
+                            : so.bookingTime
+                              ? so.bookingTime.slice(0, 5)
+                              : 'Chưa cập nhật';
+                        const totalVal = so.finalAmount ?? so.subtotalAmount;
+
+                        return (
+                          <div
+                            key={so.id}
+                            className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 text-sm">
+                                  {so.serviceName || so.serviceTitle || 'Dịch vụ biển'}
+                                </p>
+                                {so.optionName && (
+                                  <p className="text-slate-500 mt-0.5">{so.optionName}</p>
+                                )}
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${statusMeta.badgeClass}`}>
+                                {statusMeta.label}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 tabular-nums">
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                {so.bookingDate || 'Chưa cập nhật'} · {timeLabel}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Users className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                {so.quantity} khách
+                              </span>
+                            </div>
+
+                            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 tabular-nums">
+                              <span className="text-slate-600">
+                                Tổng đơn: <strong className="text-slate-900">{formatVnd(totalVal)}</strong>
+                              </span>
+                              {so.vendorPayoutAmount != null && (
+                                <span className="text-slate-600">
+                                  Thực nhận: <strong className="text-emerald-700">{formatVnd(so.vendorPayoutAmount)}</strong>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOrderModalMasterId(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <Link
+                  to="/vendor/orders"
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <span>Mở trang Đơn hàng</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
