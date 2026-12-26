@@ -64,13 +64,37 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
         }
         const res = await orderService.getMyOrders(0, 30);
         const list = res?.content || [];
+        const missingServiceIds = Array.from(
+          new Set(
+            list.flatMap((o) =>
+              (o.items || o.subOrders || [])
+                .filter((sub) => !sub.serviceName && sub.serviceId)
+                .map((sub) => sub.serviceId)
+            )
+          )
+        ).slice(0, 100);
+        const serviceNameMap: Record<string, string> = {};
+        const serviceImageMap: Record<string, string> = {};
+        if (missingServiceIds.length > 0) {
+          const srvRes = await serviceCatalogService
+            .getServices({ ids: missingServiceIds, size: missingServiceIds.length })
+            .catch(() => null);
+          (srvRes?.content || []).forEach((s) => {
+            serviceNameMap[s.id] = isEn && s.nameEn ? s.nameEn : s.name;
+            if (s.primaryImageUrl) serviceImageMap[s.id] = s.primaryImageUrl;
+          });
+        }
         setItems(
           list.map((o) => {
             const subOrders = o.items || o.subOrders || [];
             const firstItem = subOrders[0];
             const resolvedServiceName =
               firstItem?.serviceName ||
+              (firstItem?.serviceId ? serviceNameMap[firstItem.serviceId] : undefined) ||
               (isEn ? 'Marine Activity' : 'Trải nghiệm biển');
+            const resolvedThumbnail =
+              firstItem?.serviceThumbnail ||
+              (firstItem?.serviceId ? serviceImageMap[firstItem.serviceId] : undefined);
             const extraCount = subOrders.length > 1 ? ` (+${subOrders.length - 1})` : '';
             const title = `${resolvedServiceName}${extraCount}`;
             const codeStr = `#${formatDisplayCode(o.id, 'ORD')}`;
@@ -83,7 +107,7 @@ export const CustomerContextPinButton: React.FC<CustomerContextPinButtonProps> =
               label: `${title} (${codeStr})`,
               title,
               subtitle,
-              imageUrl: firstItem?.serviceThumbnail,
+              imageUrl: resolvedThumbnail,
               price: o.totalAmount,
               code: formatDisplayCode(o.id, 'ORD'),
             };
