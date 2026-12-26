@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/widgets/toast_notification.dart';
 
 class AnalyticsDashboardScreen extends StatefulWidget {
   const AnalyticsDashboardScreen({super.key});
@@ -56,7 +56,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
       case '7d':
         return (now.subtract(const Duration(days: 6)), now);
       case '90d':
-        return (now.subtract(const Duration(days: 89)), now);
+        return (DateTime(now.year, ((now.month - 1) ~/ 3) * 3 + 1, 1), now);
       case '12m':
         return (now.subtract(const Duration(days: 364)), now);
       case '30d':
@@ -146,16 +146,10 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
       }
 
       if (savedFilePath != null) {
-        ToastNotification.showSuccess(
-          context,
-          'Đã xuất file CSV thành công vào Thư mục Download',
-        );
+        FeedbackDialog.success.show(context, 'Đã xuất file CSV thành công vào Thư mục Download');
       } else {
         Clipboard.setData(ClipboardData(text: csvText));
-        ToastNotification.showSuccess(
-          context,
-          'Đã sao chép nội dung CSV vào bộ nhớ tạm',
-        );
+        FeedbackDialog.success.show(context, 'Đã sao chép nội dung CSV vào bộ nhớ tạm');
       }
 
       if (!mounted) return;
@@ -199,8 +193,8 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                   const Row(
                     children: [
                       Icon(
-                        Icons.file_download_done,
-                        color: Color(0xFF059669),
+                        Icons.file_download_done_rounded,
+                        color: AppColors.secondary,
                         size: 22,
                       ),
                       SizedBox(width: 8),
@@ -217,12 +211,9 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                   TextButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: csvText));
-                      ToastNotification.showSuccess(
-                        context,
-                        'Đã sao chép dữ liệu CSV vào bộ nhớ tạm',
-                      );
+                      FeedbackDialog.success.show(context, 'Đã sao chép dữ liệu CSV vào bộ nhớ tạm');
                     },
-                    icon: const Icon(Icons.copy, size: 16),
+                    icon: const Icon(Icons.copy_rounded, size: 22),
                     label: const Text('Sao chép CSV'),
                   ),
                 ],
@@ -239,7 +230,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.check_circle, size: 16, color: Color(0xFF059669)),
+                      const Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -282,7 +273,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isExporting = false);
-      ToastNotification.showError(context, 'Lỗi xuất dữ liệu: $e');
+      FeedbackDialog.error.show(context, 'Lỗi xuất dữ liệu: $e');
     }
   }
 
@@ -345,17 +336,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary),
                     )
-                  : Container(
+                  : SizedBox(
                       width: 36,
                       height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDFA),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0xFF99F6E4)),
-                      ),
                       child: const Icon(
-                        Icons.file_download_outlined,
-                        size: 20,
+                        Icons.file_download_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                     ),
@@ -516,8 +502,8 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                           children: const [
                             Icon(
                               Icons.bar_chart_rounded,
-                              size: 36,
-                              color: Color(0xFFCBD5E1),
+                              size: 24,
+                              color: AppColors.secondary,
                             ),
                             SizedBox(height: 8),
                             Text(

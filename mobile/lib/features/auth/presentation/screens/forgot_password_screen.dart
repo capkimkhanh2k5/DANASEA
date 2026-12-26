@@ -1,3 +1,4 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -138,7 +139,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   InputDecoration _decoration(String label, IconData icon, {Widget? suffix}) =>
       InputDecoration(
         hintText: tr(context, label),
-        prefixIcon: Icon(icon, size: 21, color: recoveryMuted),
+        prefixIcon: Icon(icon, size: 22, color: AppColors.secondary),
         suffixIcon: suffix,
         filled: true,
         fillColor: const Color(0xFFF4F6F5),
@@ -195,8 +196,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     mainAxisSize: MainAxisSize.min,
     children: [
       Icon(
-        met ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-        size: 16,
+        met ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+        size: 22,
         color: met ? recoveryTeal : recoveryMuted,
       ),
       const SizedBox(width: 6),
@@ -311,7 +312,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
             autocorrect: false,
-            decoration: _decoration('Email', Icons.mail_outline_rounded),
+            decoration: _decoration('Email', Icons.mail_rounded),
             validator: (v) =>
                 RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v?.trim() ?? '')
                 ? null
@@ -362,16 +363,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           onChanged: (_) => setState(() {}),
           decoration: _decoration(
             'Mật khẩu mới',
-            Icons.lock_outline_rounded,
+            Icons.lock_rounded,
             suffix: IconButton(
               tooltip: tr(context, 'Hiện/ẩn mật khẩu'),
               onPressed: () => setState(() => _obscure = !_obscure),
               icon: Icon(
                 _obscure
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                color: recoveryMuted,
-                size: 21,
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                color: AppColors.tertiary,
+                size: 22,
               ),
             ),
           ),

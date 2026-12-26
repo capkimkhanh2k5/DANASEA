@@ -76,7 +76,7 @@ class CopilotArtifactCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: const [
-                  Icon(Icons.trending_up_rounded, size: 16, color: Color(0xFF0284C7)),
+                  Icon(Icons.trending_up_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Chỉ số kinh doanh gian hàng',
@@ -157,7 +157,7 @@ class CopilotArtifactCard extends StatelessWidget {
                       const SizedBox(height: 3),
                       Row(
                         children: [
-                          const Icon(Icons.star_rounded, size: 14, color: Color(0xFFF59E0B)),
+                          const Icon(Icons.star_rounded, size: 22, color: AppColors.iconRating),
                           const SizedBox(width: 3),
                           Text(
                             ratingAvg.toStringAsFixed(1),
@@ -223,7 +223,7 @@ class CopilotArtifactCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.star_rounded, size: 16, color: Color(0xFFF59E0B)),
+              const Icon(Icons.star_rounded, size: 22, color: AppColors.iconRating),
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
@@ -355,7 +355,7 @@ class CopilotArtifactCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF0284C7)),
+              const Icon(Icons.calendar_month_rounded, size: 22, color: AppColors.secondary),
               const SizedBox(width: 6),
               Text(
                 'Tư vấn ca vận hành ($totalSlots ca rà soát)',
@@ -378,7 +378,7 @@ class CopilotArtifactCard extends StatelessWidget {
               ),
               child: Row(
                 children: const [
-                  Icon(Icons.check_circle_outline_rounded, size: 16, color: Color(0xFF16A34A)),
+                  Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -477,7 +477,7 @@ class CopilotArtifactCard extends StatelessWidget {
             children: [
               Row(
                 children: const [
-                  Icon(Icons.auto_awesome_rounded, size: 16, color: Color(0xFF0284C7)),
+                  Icon(Icons.smart_toy_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Đánh giá tối ưu bài đăng',
@@ -516,7 +516,7 @@ class CopilotArtifactCard extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFD97706)),
+                    const Icon(Icons.warning_rounded, size: 22, color: AppColors.iconWarning),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -561,7 +561,7 @@ class CopilotArtifactCard extends StatelessWidget {
             children: [
               Row(
                 children: const [
-                  Icon(Icons.layers_rounded, size: 16, color: Color(0xFF0284C7)),
+                  Icon(Icons.layers_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Thống kê dịch vụ đối tác',
@@ -658,8 +658,8 @@ class CopilotArtifactCard extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.security_rounded,
-                    size: 16,
-                    color: needsReview ? const Color(0xFFD97706) : const Color(0xFF16A34A),
+                    size: 22,
+                    color: needsReview ? AppColors.iconWarning : AppColors.secondary,
                   ),
                   const SizedBox(width: 6),
                   const Text(
@@ -827,7 +827,7 @@ class CopilotArtifactCard extends StatelessWidget {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.sell_outlined, size: 16, color: Color(0xFF0284C7)),
+                child: Icon(Icons.sell_rounded, size: 22, color: AppColors.secondary),
               ),
               const SizedBox(width: 6),
               Expanded(

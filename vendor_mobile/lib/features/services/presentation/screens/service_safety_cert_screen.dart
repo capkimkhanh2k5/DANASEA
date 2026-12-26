@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 
 import 'package:flutter/material.dart';
@@ -9,23 +10,26 @@ import '../../../../core/theme/app_shapes.dart';
 
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
+import '../../../../core/data/vendor_repository_interfaces.dart';
 import '../../../../core/models/vendor_models.dart';
 
 import '../../../../core/widgets/vendor_button.dart';
 
 import '../../../../core/widgets/status_badge.dart';
 
-import '../../../../core/widgets/toast_notification.dart';
 
 
+
+enum _DocAction { replace, withdraw, delete }
 
 class ServiceSafetyCertScreen extends StatefulWidget {
 
   final ServiceModel service;
+  final IVendorServiceRepository? repository;
 
 
 
-  const ServiceSafetyCertScreen({super.key, required this.service});
+  const ServiceSafetyCertScreen({super.key, required this.service, this.repository});
 
 
 
@@ -40,7 +44,7 @@ class ServiceSafetyCertScreen extends StatefulWidget {
 class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
   final _db = VendorStore.instance;
-  final _serviceRepo = VendorServiceRepository();
+  late final _serviceRepo = widget.repository ?? VendorServiceRepository();
 
 
 
@@ -73,12 +77,17 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
   }
 
   bool _docsFailed = false;
+  bool _docsBusy = false;
   Future<void> _loadSafetyDocs() async {
+    if (_docsBusy) return;
+    setState(() => _docsBusy = true);
     try {
       await _serviceRepo.getServiceSafetyDocuments(widget.service.serviceId);
       if (mounted) setState(() => _docsFailed = false);
     } catch (_) {
       if (mounted) setState(() => _docsFailed = true);
+    } finally {
+      if (mounted) setState(() => _docsBusy = false);
     }
   }
 
@@ -98,7 +107,64 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
 
 
-  Future<void> _uploadSafetyDoc({String? titleHint}) async {
+  Widget _docActions(ServiceSafetyDocumentModel doc) {
+    if (doc.status == DocumentReviewStatus.approved || doc.id.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return PopupMenuButton<_DocAction>(
+      tooltip: 'Quản lý chứng chỉ',
+      enabled: !_docsBusy,
+      onSelected: (action) => _handleDocument(doc, action),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: _DocAction.replace, child: Text('Thay thế')),
+        PopupMenuItem(value: _DocAction.withdraw, child: Text('Rút chứng chỉ')),
+        PopupMenuItem(value: _DocAction.delete, child: Text('Xóa chứng chỉ')),
+      ],
+    );
+  }
+
+  Future<void> _handleDocument(ServiceSafetyDocumentModel doc, _DocAction action) async {
+    if (action == _DocAction.replace) {
+      await _uploadSafetyDoc(replacing: doc);
+      return;
+    }
+    final delete = action == _DocAction.delete;
+    final label = delete ? 'Xóa' : 'Rút';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$label chứng chỉ?'),
+        content: Text(doc.documentName),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(label)),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await _changeDocument(
+      () => delete ? _serviceRepo.deleteSafetyDocument(doc) : _serviceRepo.withdrawSafetyDocument(doc),
+      delete ? 'Đã xóa chứng chỉ' : 'Đã rút chứng chỉ',
+    );
+  }
+
+  Future<void> _changeDocument(Future<void> Function() change, String message) async {
+    if (_docsBusy) return;
+    setState(() => _docsBusy = true);
+    try {
+      await change();
+    } catch (e) {
+      if (mounted) FeedbackDialog.error.show(context, 'Không thể cập nhật chứng chỉ: $e');
+      return;
+    } finally {
+      if (mounted) setState(() => _docsBusy = false);
+    }
+    if (!mounted) return;
+    await _loadSafetyDocs();
+    if (mounted && !_docsFailed) FeedbackDialog.success.show(context, message);
+  }
+
+  Future<void> _uploadSafetyDoc({String? titleHint, ServiceSafetyDocumentModel? replacing}) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: AppColors.surfaceContainerLowest,
@@ -115,19 +181,21 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  titleHint != null
-                      ? 'Tải lên: $titleHint'
-                      : 'Tải lên chứng chỉ an toàn dịch vụ (Cloud)',
+                  replacing != null
+                      ? 'Thay thế: ${replacing.documentName}'
+                      : titleHint != null
+                          ? 'Tải lên: $titleHint'
+                          : 'Tải lên chứng chỉ an toàn dịch vụ (Cloud)',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.secondary),
+                leading: const Icon(Icons.photo_library_rounded, color: AppColors.tertiary),
                 title: const LocalizedText('Chọn tệp ảnh chứng chỉ từ Thư viện'),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
+                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.secondary),
                 title: const LocalizedText('Chụp ảnh chứng chỉ trực tiếp'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
@@ -141,17 +209,20 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
       final picked = await ImagePicker().pickImage(source: source, imageQuality: 85);
       if (picked == null || !mounted) return;
       final finalName = titleHint != null ? '$titleHint - ${picked.name}' : picked.name;
-      await _serviceRepo.uploadServiceSafetyDocument(
-        serviceId: widget.service.serviceId,
-        fileName: finalName,
-        filePath: picked.path,
-      );
-      if (!mounted) return;
-      setState(() {});
-      ToastNotification.showSuccess(context, 'Đã tải chứng chỉ lên thành công');
+      await _changeDocument(() async {
+        if (replacing != null) {
+          await _serviceRepo.replaceSafetyDocument(replacing, picked.path);
+        } else {
+          await _serviceRepo.uploadServiceSafetyDocument(
+            serviceId: widget.service.serviceId,
+            fileName: finalName,
+            filePath: picked.path,
+          );
+        }
+      }, replacing == null ? 'Đã tải chứng chỉ lên thành công' : 'Đã thay thế chứng chỉ');
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.showError(context, 'Lỗi tải chứng chỉ lên Cloud: $e');
+      FeedbackDialog.error.show(context, 'Lỗi tải chứng chỉ lên Cloud: $e');
     }
   }
 
@@ -193,11 +264,11 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
       }
       _db.saveService(saved);
       if (!mounted) return;
-      ToastNotification.showSuccess(context, successMsg);
+      FeedbackDialog.success.show(context, successMsg);
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.showError(context, 'Không thể cập nhật trạng thái dịch vụ: $e');
+      FeedbackDialog.error.show(context, 'Không thể cập nhật trạng thái dịch vụ: $e');
     }
   }
 
@@ -225,7 +296,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
         leading: IconButton(
 
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.secondary, size: 20),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary, size: 22),
 
           onPressed: () => Navigator.of(context).maybePop(),
 
@@ -345,7 +416,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                           child: const Center(
 
-                            child: Icon(Icons.check, size: 14, color: AppColors.onSecondaryFixed),
+                            child: Icon(Icons.check_rounded, size: 22, color: AppColors.secondary),
 
                           ),
 
@@ -435,15 +506,13 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                       children: [
 
-                        Container(
+                        SizedBox(
 
                           width: 36,
 
                           height: 36,
 
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondaryFixed),
-
-                          child: const Icon(Icons.air, color: AppColors.secondary, size: 20),
+                          child: const Icon(Icons.air_rounded, color: AppColors.secondary, size: 22),
 
                         ),
 
@@ -673,7 +742,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                       children: const [
 
-                        Icon(Icons.assignment_turned_in, size: 20, color: AppColors.secondary),
+                        Icon(Icons.assignment_turned_in_rounded, size: 22, color: AppColors.secondary),
 
                         SizedBox(width: 8),
 
@@ -743,7 +812,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                               SizedBox(width: 8),
 
-                              Icon(Icons.lock_outline, size: 14, color: AppColors.tertiary),
+                              Icon(Icons.lock_rounded, size: 22, color: AppColors.tertiary),
 
                             ],
 
@@ -813,7 +882,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                             children: [
 
-                              Icon(Icons.verified_outlined, size: 20, color: AppColors.secondary),
+                              Icon(Icons.verified_rounded, size: 22, color: AppColors.secondary),
 
                               SizedBox(width: 8),
 
@@ -842,8 +911,8 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                         const SizedBox(width: 8),
 
                         OutlinedButton.icon(
-                          onPressed: () => _uploadSafetyDoc(),
-                          icon: const Icon(Icons.cloud_upload_outlined, size: 14),
+                          onPressed: _docsBusy ? null : () => _uploadSafetyDoc(),
+                          icon: const Icon(Icons.cloud_upload_rounded, size: 22),
                           label: const LocalizedText('Tải lên Cloud', style: TextStyle(fontSize: 11)),
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -868,25 +937,25 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                           (
                             title: 'Đăng kiểm & An toàn kỹ thuật phương tiện',
                             desc: 'Giấy chứng nhận an toàn phương tiện cano, thuyền, ván chèo SUP',
-                            icon: Icons.directions_boat_outlined,
+                            icon: Icons.directions_boat_rounded,
                             keyword: 'dang kiem',
                           ),
                           (
                             title: 'Bảo hiểm trách nhiệm dân sự hành khách',
                             desc: 'Hợp đồng bảo hiểm du lịch bắt buộc cho du khách tham gia',
-                            icon: Icons.health_and_safety_outlined,
+                            icon: Icons.health_and_safety_rounded,
                             keyword: 'bao hiem',
                           ),
                           (
                             title: 'Chứng chỉ Cứu hộ bờ biển & Sơ cấp cứu',
                             desc: 'Bằng cấp/chứng chỉ cứu sinh bờ biển, sơ cấp cứu của HDV/thuyền trưởng',
-                            icon: Icons.medical_services_outlined,
+                            icon: Icons.medical_services_rounded,
                             keyword: 'cuu ho',
                           ),
                           (
                             title: 'Phương án ứng phó sự cố hàng hải & Áo phao',
                             desc: 'Quy trình cứu nạn cứu hộ và biên bản kiểm tra áo phao định kỳ',
-                            icon: Icons.warning_amber_rounded,
+                            icon: Icons.warning_rounded,
                             keyword: 'ao phao',
                           ),
                         ];
@@ -930,21 +999,15 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                     Row(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Container(
+                                        SizedBox(
                                           width: 34,
                                           height: 34,
-                                          decoration: BoxDecoration(
-                                            color: isUploaded
-                                                ? const Color(0xFFDCFCE7)
-                                                : const Color(0xFFFFEDD5),
-                                            shape: BoxShape.circle,
-                                          ),
                                           child: Icon(
                                             item.icon,
-                                            size: 18,
-                                            color: isUploaded
-                                                ? const Color(0xFF059669)
-                                                : const Color(0xFFEA580C),
+                                            size: 22,
+                                            color: item.icon == Icons.warning_rounded
+                                                ? AppColors.iconWarning
+                                                : AppColors.secondary,
                                           ),
                                         ),
                                         const SizedBox(width: 10),
@@ -987,8 +1050,8 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                               Icon(
                                                 isUploaded
                                                     ? Icons.check_circle_rounded
-                                                    : Icons.warning_amber_rounded,
-                                                size: 12,
+                                                    : Icons.warning_rounded,
+                                                size: 22,
                                                 color: Colors.white,
                                               ),
                                               const SizedBox(width: 4),
@@ -1024,16 +1087,17 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                             ),
                                           ),
                                           StatusBadge(status: foundDoc.status),
+                                          _docActions(foundDoc),
                                         ],
                                       )
                                     else
                                       SizedBox(
                                         width: double.infinity,
                                         child: OutlinedButton.icon(
-                                          onPressed: () =>
+                                          onPressed: _docsBusy ? null : () =>
                                               _uploadSafetyDoc(titleHint: item.title),
-                                          icon: const Icon(Icons.upload_file_outlined,
-                                              size: 15),
+                                          icon: const Icon(Icons.upload_file_rounded,
+                                              size: 22),
                                           label: const Text(
                                             'Tải ảnh / tài liệu chứng nhận',
                                             style: TextStyle(
@@ -1088,9 +1152,9 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                         ),
                                         child: Row(
                                           children: [
-                                            const Icon(Icons.picture_as_pdf,
-                                                color: Color(0xFF059669),
-                                                size: 20),
+                                            const Icon(Icons.picture_as_pdf_rounded,
+                                                color: AppColors.secondary,
+                                                size: 22),
                                             const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(
@@ -1102,6 +1166,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
                                               ),
                                             ),
                                             StatusBadge(status: doc.status),
+                                            _docActions(doc),
                                           ],
                                         ),
                                       )),
@@ -1127,7 +1192,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                 children: [
 
-                  Icon(Icons.visibility, size: 18, color: AppColors.primary),
+                  Icon(Icons.visibility_rounded, size: 22, color: AppColors.tertiary),
 
                   SizedBox(width: 6),
 
@@ -1189,7 +1254,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                           Center(
 
-                            child: Icon(Icons.surfing, size: 60, color: Colors.white.withOpacity(0.3)),
+                            child: Icon(Icons.surfing_rounded, size: 24, color: Colors.white.withOpacity(0.3)),
 
                           ),
 
@@ -1207,7 +1272,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                               decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
 
-                              child: const Icon(Icons.favorite_border, color: AppColors.primary, size: 18),
+                              child: const Icon(Icons.favorite_border_rounded, color: AppColors.secondary, size: 22),
 
                             ),
 
@@ -1247,7 +1312,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                                       children: [
 
-                                        const Icon(Icons.waves, size: 13, color: AppColors.secondaryContainer),
+                                        const Icon(Icons.waves_rounded, size: 22, color: AppColors.secondary),
 
                                         const SizedBox(width: 4),
 
@@ -1279,7 +1344,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                                       children: [
 
-                                        const Icon(Icons.air, size: 13, color: AppColors.primaryFixed),
+                                        const Icon(Icons.air_rounded, size: 22, color: AppColors.secondary),
 
                                         const SizedBox(width: 4),
 
@@ -1448,7 +1513,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                   children: [
 
-                    Icon(Icons.policy, size: 18, color: AppColors.primary),
+                    Icon(Icons.policy_rounded, size: 22, color: AppColors.secondary),
 
                     SizedBox(width: 8),
 
@@ -1480,9 +1545,9 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                 text: 'Gửi kiểm duyệt',
 
-                icon: Icons.send_time_extension,
+                icon: Icons.send_time_extension_rounded,
 
-                onPressed: () => _save(ServiceStatus.pendingReview, 'Đã gửi dịch vụ lên Ban kiểm duyệt DANASEA'),
+                onPressed: _docsBusy ? null : () => _save(ServiceStatus.pendingReview, 'Đã gửi dịch vụ lên Ban kiểm duyệt DANASEA'),
 
               ),
 
@@ -1496,9 +1561,9 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                     child: OutlinedButton.icon(
 
-                      onPressed: () => _save(ServiceStatus.draft, 'Đã lưu dịch vụ dưới dạng bản nháp'),
+                      onPressed: _docsBusy ? null : () => _save(ServiceStatus.draft, 'Đã lưu dịch vụ dưới dạng bản nháp'),
 
-                      icon: const Icon(Icons.bookmark_border, size: 16),
+                      icon: const Icon(Icons.bookmark_border_rounded, size: 22),
 
                       label: const LocalizedText('Lưu bản nháp', style: TextStyle(fontSize: 12)),
 
@@ -1520,9 +1585,9 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
 
                     child: OutlinedButton.icon(
 
-                      onPressed: () => _save(ServiceStatus.paused, 'Đã tạm dừng nhận khách cho dịch vụ'),
+                      onPressed: _docsBusy ? null : () => _save(ServiceStatus.paused, 'Đã tạm dừng nhận khách cho dịch vụ'),
 
-                      icon: const Icon(Icons.pause_circle_outline, size: 16, color: AppColors.primary),
+                      icon: const Icon(Icons.pause_circle_rounded, size: 22, color: AppColors.secondary),
 
                       label: const LocalizedText('Tạm dừng', style: TextStyle(fontSize: 12, color: AppColors.primary)),
 

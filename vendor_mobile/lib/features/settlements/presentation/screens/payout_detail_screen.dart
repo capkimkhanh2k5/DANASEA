@@ -1,10 +1,10 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/status_badge.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/utils/display_code.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/data/vendor_store.dart';
@@ -26,6 +26,27 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
   final VendorStore _db = VendorStore.instance;
 
   late String _currentSettlementId;
+  SettlementModel? _detail;
+  bool _eligible = false;
+  bool _fetchingDetail = false;
+  Future<void> _loadDetail() async {
+    if (_currentSettlementId.isEmpty || _fetchingDetail) return;
+    _fetchingDetail = true;
+    try {
+      final detail = await _settlementRepo.getSettlementById(_currentSettlementId);
+      if (mounted && detail?.id == _currentSettlementId) _detail = detail;
+      if (detail != null && detail.status == SettlementStatus.finalized) {
+        final eligible = await _settlementRepo.getEligibleSettlements();
+        _eligible = eligible.any((row) => row['settlementId'] == detail.id &&
+            (row['remainingEligibleBalance'] as num?) == detail.netPayableAmount);
+      }
+    } catch (_) {
+      // Keep the summary available if line items cannot be loaded.
+    } finally {
+      if (mounted) setState(() => _fetchingDetail = false);
+    }
+  }
+
   bool _isSubmitting = false;
 
   @override
@@ -34,6 +55,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
     _currentSettlementId = widget.initialSettlementId ??
         (_db.settlements.isNotEmpty ? _db.settlements.first.id : '');
     _db.addListener(_onDbChanged);
+    _loadDetail();
     _settlementRepo.getSettlements();
     _settlementRepo.getPayoutRequests();
   }
@@ -45,7 +67,12 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
   }
 
   void _onDbChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_currentSettlementId.isEmpty && _db.settlements.isNotEmpty) {
+      _currentSettlementId = _db.settlements.first.id;
+      _loadDetail();
+    }
+    setState(() {});
   }
 
   String _formatVnd(double amount) {
@@ -115,7 +142,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, size: 20, color: AppColors.tertiary),
+                        icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                         onPressed: () => Navigator.pop(sheetCtx),
                       ),
                     ],
@@ -312,18 +339,14 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                                 );
                                 if (mounted) {
                                   Navigator.pop(sheetCtx);
-                                  setState(() => _isSubmitting = false);
-                                  ToastNotification.show(
-                                    context,
-                                    message: 'Yêu cầu nhận tiền ${_formatVnd(settlement.netPayableAmount)} đã được gửi thành công!',
-                                    type: ToastType.success,
-                                  );
+                                  setState(() { _isSubmitting = false; _eligible = false; });
+                                  FeedbackDialog.success.show(context, 'Yêu cầu nhận tiền ${_formatVnd(settlement.netPayableAmount)} đã được gửi thành công!');
                                 }
                               } catch (e) {
                                 if (mounted) {
                                   setSheetState(() => _isSubmitting = false);
                                   setState(() => _isSubmitting = false);
-                                  ToastNotification.show(context, message: 'Lỗi: $e', type: ToastType.error);
+                                  FeedbackDialog.error.show(context, 'Lỗi: $e');
                                 }
                               }
                             },
@@ -402,7 +425,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20, color: AppColors.tertiary),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
@@ -530,9 +553,11 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
       (s) => s.id == _currentSettlementId,
       orElse: () => _db.settlements.first,
     );
-    final isPending = currentSettlement.status == SettlementStatus.pending;
-    // The API does not supply settlement membership; do not infer it from cached orders.
-    final settlementOrders = <SubOrderModel>[];
+    final settlementOrders = _detail?.includedOrders;
+    final count = _detail?.orderCount ?? currentSettlement.orderCount;
+    final canRequest = _eligible && currentSettlement.status == SettlementStatus.finalized &&
+        !_db.payoutRequests.any((p) => p.settlementId == currentSettlement.id &&
+            p.status != PayoutRequestStatus.rejected);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -541,18 +566,18 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.maybePop(context),
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.history, color: AppColors.secondary),
+            icon: const Icon(Icons.history_rounded, color: AppColors.tertiary),
             tooltip: 'Lịch sử nhận tiền',
             onPressed: _openPayoutHistorySheet,
           ),
         ],
       ),
-      bottomNavigationBar: isPending
+      bottomNavigationBar: canRequest
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
@@ -561,7 +586,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                   height: 48,
                   child: ElevatedButton.icon(
                     onPressed: () => _openPayoutRequestSheet(currentSettlement),
-                    icon: const Icon(Icons.payments_outlined, size: 18),
+                    icon: const Icon(Icons.payments_rounded, size: 22),
                     label: Text(
                       'Yêu cầu nhận tiền: ${_formatVnd(currentSettlement.netPayableAmount)}',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
@@ -671,14 +696,10 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
+                      SizedBox(
                         width: 44,
                         height: 44,
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryContainer.withAlpha(35),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.account_balance_wallet, color: AppColors.primary, size: 24),
+                        child: const Icon(Icons.account_balance_wallet_rounded, color: AppColors.secondary, size: 24),
                       ),
                     ],
                   ),
@@ -698,7 +719,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               LocalizedText(
-                                'Doanh thu (${currentSettlement.orderCount} đơn)',
+                                count == null ? 'Doanh thu' : 'Doanh thu ($count đơn)',
                                 style: AppTypography.labelSm.copyWith(color: AppColors.tertiary),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -773,11 +794,11 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                         Icon(
                           currentSettlement.safetyRebateQualified
                               ? Icons.verified_rounded
-                              : Icons.info_outline_rounded,
-                          size: 16,
+                              : Icons.info_rounded,
+                          size: 22,
                           color: currentSettlement.safetyRebateQualified
-                              ? const Color(0xFF059669)
-                              : const Color(0xFF64748B),
+                              ? AppColors.secondary
+                              : AppColors.tertiary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -862,7 +883,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
             _buildPayoutProgressStepper(currentSettlement),
 
             // Settlement Status info if paid
-            if (!isPending) ...[
+            if (currentSettlement.paid) ...[
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -872,11 +893,11 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.check_circle, color: AppColors.secondary, size: 20),
+                    const Icon(Icons.check_circle_rounded, color: AppColors.secondary, size: 22),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Kỳ đối soát này đã được chi trả thành công ngày ${currentSettlement.generatedAt.day}/${currentSettlement.generatedAt.month}/${currentSettlement.generatedAt.year}.',
+                        'Kỳ đối soát này đã được thanh toán.',
                         style: const TextStyle(fontSize: 12, color: AppColors.onSurface, fontWeight: FontWeight.w500),
                       ),
                     ),
@@ -892,91 +913,28 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
             LocalizedText('Các đơn đã hoàn thành thực tế được chốt đối soát', style: AppTypography.bodySm.copyWith(color: AppColors.tertiary)),
             const SizedBox(height: 10),
 
-            if (settlementOrders.isEmpty)
-              const Text('Chưa có danh sách đơn thuộc kỳ đối soát từ máy chủ.'),
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: settlementOrders.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, idx) {
-                final o = settlementOrders[idx];
-                return Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SubOrderDetailScreen(subOrder: o),
-                        ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(AppShapes.rMd),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(AppShapes.rMd),
-                        border: Border.all(color: AppColors.outlineVariant),
-                      ),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(AppShapes.rSm),
-                            child: Image.network(
-                              o.serviceImageUrl,
-                              width: 44,
-                              height: 44,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
-                                width: 44,
-                                height: 44,
-                                color: AppColors.surfaceContainerLow,
-                                child: const Icon(Icons.surfing, size: 20, color: AppColors.secondary),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                LocalizedText(
-                                  o.serviceName,
-                                  style: AppTypography.labelMd.copyWith(color: AppColors.onSurface, fontWeight: FontWeight.bold),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                LocalizedText(
-                                  '${_formatShortCode(o.id, prefix: 'SUB')} • ${o.quantity} khách • ${o.slotDate}',
-                                  style: AppTypography.bodySm.copyWith(color: AppColors.tertiary, fontSize: 12),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              LocalizedText(
-                                o.vendorPayoutAmount == null ? '—' : _formatVnd(o.vendorPayoutAmount!),
-                                style: AppTypography.labelLg.copyWith(color: AppColors.secondary, fontWeight: FontWeight.bold),
-                              ),
-                              LocalizedText(
-                                o.commissionAmount == null ? 'Phí —' : 'Phí -${_formatVnd(o.commissionAmount!)}',
-                                style: AppTypography.bodySm.copyWith(color: AppColors.primary, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+            if (_fetchingDetail)
+              const LinearProgressIndicator()
+            else if (settlementOrders == null)
+              TextButton(
+                onPressed: () => setState(() { _loadDetail(); }),
+                child: const Text('Chưa tải được danh sách đơn. Thử lại'),
+              )
+            else if (settlementOrders.isEmpty)
+              const Text('Không có đơn được tính vào kỳ này.')
+            else
+              for (final line in settlementOrders)
+                Builder(builder: (context) {
+                  final order = _db.subOrders.where((o) => o.id == line.id).firstOrNull;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(_formatShortCode(line.id, prefix: 'SUB')),
+                    subtitle: order == null ? null : Text(order.serviceName),
+                    trailing: Text(line.net == null ? '—' : _formatVnd(line.net!)),
+                    onTap: order == null ? null : () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => SubOrderDetailScreen(subOrder: order))),
+                  );
+                }),
             const SizedBox(height: 32),
           ],
         ),
@@ -989,7 +947,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
     // Step 0: Chốt số kỳ (done)
     // Step 1: Đang chờ kế toán duyệt (done if paid, current if pending)
     // Step 2: Đã chuyển khoản ngân hàng (done if paid, next if pending)
-    final currentStep = isPaid ? 2 : 1;
+    final currentStep = isPaid ? 2 : settlement.status == SettlementStatus.finalized ? 1 : 0;
 
     final steps = [
       {
@@ -1000,7 +958,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
       {
         'title': 'Kế toán duyệt',
         'desc': isPaid ? 'Đã phê duyệt' : 'Đang rà soát',
-        'icon': Icons.verified_user_outlined,
+        'icon': Icons.verified_user_rounded,
       },
       {
         'title': 'Chuyển khoản NH',
@@ -1028,7 +986,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.timeline_rounded, size: 16, color: AppColors.secondary),
+                  Icon(Icons.timeline_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Tiến trình giải ngân',
@@ -1076,12 +1034,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
               final isCurrent = currentStep == stepIndex;
               final step = steps[stepIndex];
 
-              final Color circleBg = isDone
-                  ? const Color(0xFF10B981)
-                  : (isCurrent ? AppColors.secondaryContainer : const Color(0xFFF1F5F9));
-              final Color iconColor = isDone
-                  ? Colors.white
-                  : (isCurrent ? AppColors.secondary : const Color(0xFF94A3B8));
+              final Color iconColor = isDone || isCurrent ? AppColors.secondary : AppColors.tertiary;
               final Color textColor = isCurrent
                   ? AppColors.secondary
                   : (isDone ? AppColors.navyAnchor : const Color(0xFF94A3B8));
@@ -1089,19 +1042,12 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
+                  SizedBox(
                     width: 34,
                     height: 34,
-                    decoration: BoxDecoration(
-                      color: circleBg,
-                      shape: BoxShape.circle,
-                      border: isCurrent
-                          ? Border.all(color: AppColors.secondary, width: 2)
-                          : null,
-                    ),
                     child: Icon(
-                      isDone ? Icons.check : (step['icon'] as IconData),
-                      size: 16,
+                      isDone ? Icons.check_rounded : (step['icon'] as IconData),
+                      size: 22,
                       color: iconColor,
                     ),
                   ),

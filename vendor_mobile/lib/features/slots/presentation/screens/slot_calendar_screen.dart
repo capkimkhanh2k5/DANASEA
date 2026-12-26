@@ -1,21 +1,23 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/widgets/partner_account_app_bar_button.dart';
 import 'slot_config_screen.dart';
 
 class SlotCalendarScreen extends StatefulWidget {
   final String? initialServiceId;
+  final DateTime? initialDate;
   final VoidCallback? onOpenNotifications;
   final VoidCallback? onOpenProfile;
 
   const SlotCalendarScreen({
     super.key,
     this.initialServiceId,
+    this.initialDate,
     this.onOpenNotifications,
     this.onOpenProfile,
   });
@@ -35,7 +37,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = widget.initialDate ?? DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day);
     _selectedServiceId = widget.initialServiceId ?? (_db.services.isNotEmpty ? _db.services.first.serviceId : '');
     _db.addListener(_onDbChanged);
@@ -97,7 +99,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleSpacing: 16,
+        titleSpacing: 10,
         title: const LocalizedText(
           'Lịch chạy',
           style: TextStyle(
@@ -109,15 +111,18 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
         actions: [
           IconButton(
             tooltip: 'AI Cố vấn mở ca & thời tiết',
-            icon: const Icon(Icons.auto_awesome, color: AppColors.secondary),
+            icon: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary),
             onPressed: _showSlotAdvisorSheet,
           ),
           IconButton(
             tooltip: 'Lịch hoạt động định kỳ',
-            icon: const Icon(Icons.tune_outlined, color: AppColors.navyAnchor),
+            icon: const Icon(Icons.tune_rounded, color: AppColors.secondary),
             onPressed: _showOperatingScheduleSheet,
           ),
-          PartnerAccountAppBarButton(onPressed: widget.onOpenProfile),
+          PartnerAccountAppBarButton(
+            compact: MediaQuery.sizeOf(context).width < 500,
+            onPressed: widget.onOpenProfile,
+          ),
         ],
       ),
       body: SafeArea(
@@ -159,17 +164,13 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                 padding: const EdgeInsets.symmetric(vertical: 4.0),
                                 child: Row(
                                   children: [
-                                    Container(
+                                    SizedBox(
                                       width: 32,
                                       height: 32,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.secondary.withValues(alpha: 0.1),
-                                        shape: BoxShape.circle,
-                                      ),
                                       child: const Icon(
                                         Icons.surfing_rounded,
                                         color: AppColors.secondary,
-                                        size: 17,
+                                        size: 22,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
@@ -208,8 +209,8 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                       duration: const Duration(milliseconds: 200),
                                       child: const Icon(
                                         Icons.keyboard_arrow_down_rounded,
-                                        size: 20,
-                                        color: AppColors.secondary,
+                                        size: 22,
+                                        color: AppColors.tertiary,
                                       ),
                                     ),
                                   ],
@@ -279,14 +280,14 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                 child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                                    Icon(Icons.add_rounded, size: 22, color: Colors.white),
                                     SizedBox(width: 4),
                                     LocalizedText(
                                       'Thêm ca',
                                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
                                     ),
                                     SizedBox(width: 2),
-                                    Icon(Icons.arrow_drop_down, size: 16, color: Colors.white),
+                                    Icon(Icons.arrow_drop_down_rounded, size: 22, color: Colors.white),
                                   ],
                                 ),
                               ),
@@ -329,17 +330,13 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Container(
+                                      SizedBox(
                                         width: 32,
                                         height: 32,
-                                        decoration: BoxDecoration(
-                                          color: isSelected ? AppColors.secondary : AppColors.surfaceContainerLow,
-                                          shape: BoxShape.circle,
-                                        ),
                                         child: Icon(
-                                          Icons.surfing,
-                                          color: isSelected ? Colors.white : AppColors.secondary,
-                                          size: 16,
+                                          Icons.surfing_rounded,
+                                          color: AppColors.secondary,
+                                          size: 22,
                                         ),
                                       ),
                                       const SizedBox(width: 10),
@@ -356,7 +353,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                                         ),
                                       ),
                                       if (isSelected)
-                                        const Icon(Icons.check_circle, color: AppColors.secondary, size: 18),
+                                        const Icon(Icons.check_circle_rounded, color: AppColors.secondary, size: 22),
                                     ],
                                   ),
                                 ),
@@ -482,7 +479,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                   child: Center(
                     child: Column(
                       children: [
-                        const Icon(Icons.event_busy, size: 40, color: AppColors.tertiary),
+                        const Icon(Icons.event_busy_rounded, size: 24, color: AppColors.iconWarning),
                         const SizedBox(height: 8),
                         const LocalizedText('Chưa có khung giờ nào cho ngày này', style: TextStyle(fontSize: 13, color: AppColors.tertiary)),
                         const SizedBox(height: 10),
@@ -497,7 +494,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.add, size: 16),
+                          icon: const Icon(Icons.add_rounded, size: 22),
                           label: const LocalizedText('Thêm khung giờ ngay', style: TextStyle(fontSize: 12)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.secondary,
@@ -592,16 +589,12 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
           // 1. Header: Time, Status Badge & 3-dot Menu (Tạm khóa / Hủy ca)
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryContainer.withValues(alpha: 0.35),
-                  shape: BoxShape.circle,
-                ),
                 child: const Icon(
-                  Icons.access_time_rounded,
-                  size: 15,
-                  color: AppColors.secondary,
+                  Icons.schedule_rounded,
+                  size: 22,
+                  color: AppColors.tertiary,
                 ),
               ),
               const SizedBox(width: 8),
@@ -637,7 +630,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.block, size: 11, color: AppColors.error),
+                      Icon(Icons.block_rounded, size: 22, color: AppColors.error),
                       SizedBox(width: 3),
                       LocalizedText('TẠM KHÓA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.onErrorContainer)),
                     ],
@@ -710,14 +703,11 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                       try {
                         await _slotRepo.toggleBlockSlot(slot.slotId, !slot.isBlocked);
                       } catch (_) {
-                        if (mounted) ToastNotification.showError(context, 'Không thể cập nhật trạng thái ca.');
+                        if (mounted) FeedbackDialog.error.show(context, 'Không thể cập nhật trạng thái ca.');
                         return;
                       }
                       if (!mounted) return;
-                      ToastNotification.showInfo(
-                        context,
-                        slot.isBlocked ? 'Đã mở khóa ca ${slot.startTime}' : 'Đã tạm khóa ca ${slot.startTime}',
-                      );
+                      FeedbackDialog.info.show(context, slot.isBlocked ? 'Đã mở khóa ca ${slot.startTime}' : 'Đã tạm khóa ca ${slot.startTime}');
                     },
                     style: OutlinedButton.styleFrom(
                       side: BorderSide(
@@ -733,7 +723,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                       children: [
                         Icon(
                           slot.isBlocked ? Icons.lock_open_rounded : Icons.block_rounded,
-                          size: 13,
+                          size: 22,
                           color: slot.isBlocked ? AppColors.secondary : AppColors.tertiary,
                         ),
                         const SizedBox(width: 4),
@@ -770,7 +760,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.event_busy_rounded, size: 13, color: AppColors.error),
+                        Icon(Icons.event_busy_rounded, size: 22, color: AppColors.iconWarning),
                         SizedBox(width: 4),
                         Flexible(
                           child: LocalizedText(
@@ -811,7 +801,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.edit_outlined, size: 13),
+                        Icon(Icons.edit_rounded, size: 22),
                         SizedBox(width: 4),
                         Flexible(
                           child: LocalizedText(
@@ -847,13 +837,13 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
           try {
             slots = await _slotRepo.getSlotsForService(serviceId, DateTime.tryParse(rec.date) ?? _selectedDate);
           } catch (_) {
-            if (mounted) ToastNotification.showError(context, 'Không tải được lịch ca.');
+            if (mounted) FeedbackDialog.error.show(context, 'Không tải được lịch ca.');
             return;
           }
           if (!mounted) return;
           final slot = slots.where((s) => s.slotId == rec.slotId && s.serviceId == serviceId).firstOrNull;
           if (slot == null) {
-            ToastNotification.showError(context, 'Không tìm thấy ca chạy này. Vui lòng tải lại lịch.');
+            FeedbackDialog.error.show(context, 'Không tìm thấy ca chạy này. Vui lòng tải lại lịch.');
             return;
           }
           Navigator.push(
@@ -890,7 +880,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: AppColors.error),
+              Icon(Icons.warning_rounded, color: AppColors.iconWarning),
               SizedBox(width: 8),
               Expanded(
                 child: LocalizedText(
@@ -943,7 +933,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                   : () async {
                       final reason = reasonController.text.trim();
                       if (reason.isEmpty) {
-                        ToastNotification.showError(ctx, 'Vui lòng nhập lý do hủy ca');
+                        FeedbackDialog.warning.show(ctx, 'Vui lòng nhập lý do hủy ca');
                         return;
                       }
                       setDialogState(() => isSubmitting = true);
@@ -955,13 +945,13 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
                         );
                         if (mounted) {
                           Navigator.pop(ctx);
-                          ToastNotification.showSuccess(context, 'Đã gửi yêu cầu hủy ca khẩn cấp thành công');
+                          FeedbackDialog.success.show(context, 'Đã gửi yêu cầu hủy ca khẩn cấp thành công');
                           setState(() {});
                         }
                       } catch (e) {
                         setDialogState(() => isSubmitting = false);
                         if (mounted) {
-                          ToastNotification.showError(ctx, 'Lỗi hủy ca: $e');
+                          FeedbackDialog.error.show(ctx, 'Lỗi hủy ca: $e');
                         }
                       }
                     },
@@ -1117,11 +1107,11 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
         );
         await _loadSchedule();
         if (mounted) {
-          ToastNotification.showSuccess(context, 'Đã thêm ngày nghỉ / ngoại lệ lịch định kỳ');
+          FeedbackDialog.success.show(context, 'Đã thêm ngày nghỉ / ngoại lệ lịch định kỳ');
         }
       } catch (e) {
         if (mounted) {
-          ToastNotification.showError(context, 'Lỗi thêm ngày nghỉ: $e');
+          FeedbackDialog.error.show(context, 'Lỗi thêm ngày nghỉ: $e');
         }
       }
     }
@@ -1132,11 +1122,11 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
       await _slotRepo.removeScheduleException(widget.serviceId, exceptionId);
       await _loadSchedule();
       if (mounted) {
-        ToastNotification.showSuccess(context, 'Đã xóa ngày nghỉ / ngoại lệ');
+        FeedbackDialog.success.show(context, 'Đã xóa ngày nghỉ / ngoại lệ');
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Lỗi xóa ngoại lệ: $e');
+        FeedbackDialog.error.show(context, 'Lỗi xóa ngoại lệ: $e');
       }
     }
   }
@@ -1152,11 +1142,11 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
       });
       if (mounted) {
         Navigator.pop(context);
-        ToastNotification.showSuccess(context, 'Đã cập nhật lịch hoạt động định kỳ');
+        FeedbackDialog.success.show(context, 'Đã cập nhật lịch hoạt động định kỳ');
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Lỗi lưu lịch định kỳ: $e');
+        FeedbackDialog.error.show(context, 'Lỗi lưu lịch định kỳ: $e');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -1224,7 +1214,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline, size: 18, color: AppColors.secondary),
+                        const Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -1255,7 +1245,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
                           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                           visualDensity: VisualDensity.compact,
                         ),
-                        icon: const Icon(Icons.add_circle_outline, size: 16, color: AppColors.secondary),
+                        icon: const Icon(Icons.add_circle_rounded, size: 22, color: AppColors.secondary),
                         label: const Text(
                           'Thêm ngày nghỉ',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondary),
@@ -1287,7 +1277,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.event_busy, size: 16, color: AppColors.error),
+                              const Icon(Icons.event_busy_rounded, size: 22, color: AppColors.iconWarning),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Column(
@@ -1306,7 +1296,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                                icon: const Icon(Icons.delete_rounded, size: 22, color: AppColors.error),
                                 onPressed: () => _deleteException(ex.id),
                               ),
                             ],
@@ -1387,13 +1377,9 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
           children: [
             Row(
               children: [
-                Container(
+                Padding(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.auto_awesome, color: AppColors.secondary, size: 24),
+                  child: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary, size: 24),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -1416,24 +1402,21 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
             const SizedBox(height: 14),
             _buildHelpFeatureItem(
               icon: Icons.waves_rounded,
-              iconColor: const Color(0xFF0F766E),
-              bgColor: const Color(0xFFCCFBF1),
+              iconColor: AppColors.secondary,
               title: 'Phân tích điều kiện biển',
               description: 'Đánh giá cấp gió, độ cao sóng và thủy triều theo dữ liệu khí tượng hải văn thời gian thực.',
             ),
             const SizedBox(height: 10),
             _buildHelpFeatureItem(
               icon: Icons.trending_up_rounded,
-              iconColor: const Color(0xFF2563EB),
-              bgColor: const Color(0xFFDBEAFE),
+              iconColor: AppColors.secondary,
               title: 'Dự báo nhu cầu du khách',
               description: 'Nhận diện các khung giờ cao điểm và cuối tuần để đề xuất tăng công suất đón khách.',
             ),
             const SizedBox(height: 10),
             _buildHelpFeatureItem(
-              icon: Icons.shield_outlined,
-              iconColor: const Color(0xFFDC2626),
-              bgColor: const Color(0xFFFEE2E2),
+              icon: Icons.shield_rounded,
+              iconColor: AppColors.secondary,
               title: 'Cảnh báo rủi ro an toàn',
               description: 'Khuyến nghị tạm đóng hoặc điều chỉnh ca nếu điều kiện biển vượt ngưỡng an toàn của dịch vụ.',
             ),
@@ -1465,20 +1448,15 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
   Widget _buildHelpFeatureItem({
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required String title,
     required String description,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        Padding(
           padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, color: iconColor, size: 18),
+          child: Icon(icon, color: iconColor, size: 22),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -1573,13 +1551,9 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
           ),
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.auto_awesome, color: AppColors.secondary, size: 20),
+                child: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary, size: 22),
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -1589,12 +1563,12 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.help_outline_rounded, size: 20, color: AppColors.tertiary),
+                icon: const Icon(Icons.help_rounded, size: 22, color: AppColors.tertiary),
                 tooltip: 'Trợ giúp về AI Cố vấn',
                 onPressed: _showAdvisorHelpDialog,
               ),
               IconButton(
-                icon: const Icon(Icons.refresh, size: 20, color: AppColors.tertiary),
+                icon: const Icon(Icons.refresh_rounded, size: 22, color: AppColors.tertiary),
                 tooltip: 'Tải lại',
                 onPressed: _isLoading ? null : _loadAdvisor,
               ),
@@ -1628,7 +1602,7 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.wb_sunny_outlined, size: 40, color: AppColors.tertiary),
+                            const Icon(Icons.wb_sunny_rounded, size: 24, color: AppColors.secondary),
                             const SizedBox(height: 8),
                             const Text(
                               'Chưa có khuyến nghị cho các ca trong kỳ này.',
@@ -1668,7 +1642,7 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
                                   children: [
                                     Row(
                                       children: [
-                                        const Icon(Icons.access_time_rounded, size: 14, color: AppColors.secondary),
+                                        const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                                         const SizedBox(width: 4),
                                         Text(
                                           '${rec.startTime.length >= 5 ? rec.startTime.substring(0, 5) : rec.startTime} (${rec.date})',
@@ -1704,7 +1678,7 @@ class _SlotAdvisorModalState extends State<_SlotAdvisorModal> {
                                   alignment: Alignment.centerRight,
                                   child: OutlinedButton.icon(
                                     onPressed: () => widget.onSelectSlot(rec),
-                                    icon: const Icon(Icons.add_circle_outline, size: 14),
+                                    icon: const Icon(Icons.add_circle_rounded, size: 22),
                                     label: const LocalizedText('Cấu hình ca này', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.secondary,

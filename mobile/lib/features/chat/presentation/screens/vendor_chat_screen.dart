@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -98,12 +99,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
           _isLoading = false;
         });
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (!mounted) return;
@@ -200,23 +196,11 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
       _scrollToBottom();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể gửi tin nhắn. Vui lòng kiểm tra kết nối và thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể gửi tin nhắn. Vui lòng kiểm tra kết nối và thử lại.');
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -243,7 +227,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         titleSpacing: 0,
@@ -278,8 +262,8 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                       ),
                       const SizedBox(width: 4),
                       const Icon(
-                        Icons.verified,
-                        size: 13,
+                        Icons.verified_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                     ],
@@ -298,23 +282,17 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
         actions: [
           IconButton(
             tooltip: tr(context, 'Làm mới tin nhắn'),
-            icon: const Icon(Icons.sync, color: AppColors.secondary),
+            icon: const Icon(Icons.sync_rounded, color: AppColors.secondary),
             onPressed:
                 _isLoading ? null : () => _loadMessages(incremental: true),
           ),
           IconButton(
             icon: const Icon(
-              Icons.phone_outlined,
-              color: AppColors.secondary,
+              Icons.phone_rounded,
+              color: AppColors.tertiary,
             ),
             onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: LocalizedText(
-                    'Liên hệ trực tiếp đối tác ${conv.vendorName} qua kênh tin nhắn này',
-                  ),
-                ),
-              );
+              FeedbackDialog.info.show(context, 'Liên hệ trực tiếp đối tác ${conv.vendorName} qua kênh tin nhắn này');
             },
           ),
         ],
@@ -344,8 +322,8 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.sailing,
-                    size: 16,
+                    Icons.sailing_rounded,
+                    size: 22,
                     color: AppColors.secondary,
                   ),
                   const SizedBox(width: 8),
@@ -360,9 +338,9 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                     ),
                   ),
                   const Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: AppColors.outline,
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                 ],
               ),
@@ -382,8 +360,8 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             const Icon(
-                              Icons.error_outline,
-                              size: 44,
+                              Icons.error_rounded,
+                              size: 24,
                               color: AppColors.error,
                             ),
                             const SizedBox(height: 12),
@@ -397,7 +375,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                             const SizedBox(height: 14),
                             ElevatedButton.icon(
                               onPressed: () => _loadMessages(),
-                              icon: const Icon(Icons.refresh, size: 18),
+                              icon: const Icon(Icons.refresh_rounded, size: 22),
                               label: const LocalizedText('Thử lại'),
                             ),
                           ],
@@ -523,8 +501,8 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.attachment,
-                    size: 16,
+                    Icons.attachment_rounded,
+                    size: 22,
                     color: AppColors.secondary,
                   ),
                   const SizedBox(width: 6),
@@ -537,7 +515,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 16),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     onPressed:
@@ -597,9 +575,9 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                 IconButton(
                   icon: Icon(
                     _pendingAttachmentUrl != null
-                        ? Icons.photo_library
-                        : Icons.add_photo_alternate_outlined,
-                    color: AppColors.secondary,
+                        ? Icons.photo_library_rounded
+                        : Icons.add_photo_alternate_rounded,
+                    color: AppColors.tertiary,
                   ),
                   onPressed: _isSending ? null : _promptAttachmentUrl,
                 ),
@@ -647,8 +625,8 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                           )
                           : IconButton(
                             icon: const Icon(
-                              Icons.send,
-                              size: 18,
+                              Icons.send_rounded,
+                              size: 22,
                               color: Colors.white,
                             ),
                             onPressed: () => _sendMessage(),

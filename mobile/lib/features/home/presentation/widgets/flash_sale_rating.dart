@@ -1,7 +1,7 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/models/danasea_models.dart';
-import '../../../../core/theme/app_colors.dart';
 
 class SaleRatings {
   final _catalog = CatalogRepository();
@@ -36,7 +36,7 @@ class FlashSaleRating extends StatelessWidget {
         return const SizedBox.shrink();
       return Row(
         children: [
-          const Icon(Icons.star_rounded, size: 15, color: AppColors.starRating),
+          const Icon(Icons.star_rounded, size: 22, color: AppColors.iconRating),
           const SizedBox(width: 3),
           Flexible(
             child: Text(

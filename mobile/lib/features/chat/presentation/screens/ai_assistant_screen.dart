@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../auth/presentation/screens/login_register_screen.dart';
@@ -57,7 +58,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       if (_guest) {
         setState(() {
           _remaining = prefs.getInt(_quotaKey) ?? 5;
-          _conversationId = prefs.getString(_lastKey);
+          _conversationId = widget.initialPrompt?.trim().isNotEmpty == true ? null : prefs.getString(_lastKey);
         });
         final guestId=_conversationId;
         if(guestId!=null){
@@ -183,9 +184,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     void unavailable() {
       if(!mounted || session!=_voiceSession)return;
       _finishVoice();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(en
+      FeedbackDialog.error.show(context, en
           ? 'Could not recognize speech. Check microphone permission and try again.'
-          : 'Không nhận được giọng nói. Kiểm tra quyền micro và thử lại.')));
+          : 'Không nhận được giọng nói. Kiểm tra quyền micro và thử lại.');
     }
     try {
       final ready=await _speech.initialize(options:[SpeechToText.androidNoBluetooth]);
@@ -374,8 +375,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         try {
           await _repository.saveGuestHistory(_conversationId!,_messages);
         } catch (_) {
-          if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
-            Localizations.localeOf(context).languageCode=='en'?'Unable to save this chat locally.':'Không thể lưu hội thoại trên thiết bị.')));
+          if(mounted) FeedbackDialog.error.show(context, Localizations.localeOf(context).languageCode=='en'?'Unable to save this chat locally.':'Không thể lưu hội thoại trên thiết bị.');
         }
       }
     } catch (e) {
@@ -578,9 +578,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isSending = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi tải lịch sử hội thoại: $e')),
-        );
+        FeedbackDialog.error.show(context, 'Lỗi tải lịch sử hội thoại: $e');
       }
     }
   }
@@ -616,9 +614,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             _messages = [];
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã xóa cuộc trò chuyện.')),
-        );
+        FeedbackDialog.success.show(context, 'Đã xóa cuộc trò chuyện.');
       }
     }
   }
@@ -661,15 +657,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
               child: Row(
                 children: [
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
                     child: const Icon(
                       Icons.history_rounded,
-                      color: AppColors.primary,
+                      color: AppColors.tertiary,
                       size: 22,
                     ),
                   ),
@@ -683,7 +675,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -696,7 +688,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                   Navigator.pop(context);
                   _resetConversation();
                 },
-                icon: const Icon(Icons.add_rounded, size: 20, color: Colors.white),
+                icon: const Icon(Icons.add_rounded, size: 22, color: Colors.white),
                 label: const Text(
                   'Cuộc trò chuyện mới',
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Colors.white),
@@ -721,9 +713,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 48,
-                                  color: Colors.grey.shade300,
+                                  Icons.chat_bubble_rounded,
+                                  size: 24,
+                                  color: AppColors.secondary,
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
@@ -766,10 +758,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                         isSelected
                                             ? Icons.chat_bubble_rounded
                                             : Icons.chat_bubble_outline_rounded,
-                                        size: 18,
+                                        size: 22,
                                         color: isSelected
-                                            ? AppColors.primary
-                                            : AppColors.onSurfaceVariant,
+                                            ? AppColors.secondary
+                                            : AppColors.tertiary,
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
@@ -803,9 +795,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                       ),
                                       IconButton(
                                         icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
-                                          color: AppColors.onSurfaceVariant,
+                                          Icons.delete_rounded,
+                                          size: 22,
+                                          color: AppColors.error,
                                         ),
                                         tooltip: 'Xóa',
                                         onPressed: () => _confirmDeleteConversation(id, displayTitle),
@@ -943,52 +935,28 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Row(
         children: [
-          // Circular Back Button
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // Back Button
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                size: 18,
-                color: AppColors.onSurface,
+                Icons.arrow_back_rounded,
+                size: 22,
+                color: AppColors.tertiary,
               ),
               onPressed: () => Navigator.pop(context),
             ),
           ),
           const SizedBox(width: 8),
-          // Circular History Button (Mở Drawer Lịch sử từ trái qua phải)
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // History Button (Mở Drawer Lịch sử từ trái qua phải)
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               tooltip: 'Lịch sử trò chuyện',
               icon: const Icon(
                 Icons.history_rounded,
-                size: 20,
-                color: AppColors.onSurface,
+                size: 22,
+                color: AppColors.tertiary,
               ),
               onPressed: () {
                 if (_guest) {
@@ -1020,27 +988,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               ],
             ),
           ),
-          // Circular New Chat Button
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // New Chat Button
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               tooltip: 'Cuộc trò chuyện mới',
               icon: const Icon(
                 Icons.add_rounded,
-                size: 20,
-                color: AppColors.onSurface,
+                size: 22,
+                color: AppColors.secondary,
               ),
               onPressed: _confirmResetConversation,
             ),
@@ -1403,7 +1359,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.tertiary),
+                          icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                           onPressed: () => Navigator.pop(sheetCtx),
                         ),
                       ],
@@ -1431,7 +1387,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                     ? 'Nhập mã đơn hoặc tìm kiếm...'
                                     : 'Nhập mã tour hoặc tìm kiếm...',
                                 hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.outline),
-                                prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.tertiary),
+                                prefixIcon: const Icon(Icons.search_rounded, size: 22, color: AppColors.secondary),
                                 border: InputBorder.none,
                                 isDense: true,
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -1548,13 +1504,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                           ),
                                           child: Row(
                                             children: [
-                                              Container(
+                                              Padding(
                                                 padding: const EdgeInsets.all(8),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: const Icon(Icons.receipt_long_outlined, size: 20, color: AppColors.primary),
+                                                child: const Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.secondary),
                                               ),
                                               const SizedBox(width: 10),
                                               Expanded(
@@ -1637,14 +1589,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                                           width: 40,
                                                           height: 40,
                                                           color: AppColors.surfaceContainer,
-                                                          child: const Icon(Icons.surfing, size: 20, color: AppColors.primary),
+                                                          child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                                         ),
                                                       )
                                                     : Container(
                                                         width: 40,
                                                         height: 40,
                                                         color: AppColors.surfaceContainer,
-                                                        child: const Icon(Icons.surfing, size: 20, color: AppColors.primary),
+                                                        child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                                       ),
                                               ),
                                               const SizedBox(width: 10),
@@ -1721,9 +1673,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _pinnedContextType == 'ORDER' ? Icons.receipt_long_outlined : Icons.surfing_outlined,
-                      size: 13,
-                      color: AppColors.primary,
+                      _pinnedContextType == 'ORDER' ? Icons.receipt_long_rounded : Icons.surfing_rounded,
+                      size: 22,
+                      color: AppColors.secondary,
                     ),
                     const SizedBox(width: 5),
                     ConstrainedBox(
@@ -1742,7 +1694,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                         _pinnedContextId = null;
                         _pinnedContextTitle = null;
                       }),
-                      child: const Icon(Icons.close_rounded, size: 14, color: AppColors.primary),
+                      child: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     ),
                   ],
                 ),
@@ -1845,7 +1797,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           Row(
             children: [
               // Pin context paperclip button (📎)
-              _buildToolCircleButton(
+              _buildToolButton(
                 icon: Icons.attach_file_rounded,
                 isActive: _showAttachMenu || _pinnedContextId != null,
                 onTap: () {
@@ -1864,76 +1816,31 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 onLongPressEnd: _onLongPressEnd,
                 onLongPressCancel: _onLongPressCancel,
                 onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Nhấn và giữ để thu âm giọng nói'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
+                  FeedbackDialog.info.show(context, 'Nhấn và giữ để thu âm giọng nói');
                 },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                child: Padding(
                   padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _isRecording
-                        ? (_isCanceling ? const Color(0xFFEF4444) : const Color(0xFF006874))
-                        : AppColors.secondary.withValues(alpha: 0.1),
-                    boxShadow: _isRecording
-                        ? [
-                            BoxShadow(
-                              color: (_isCanceling ? const Color(0xFFEF4444) : const Color(0xFF006874)).withValues(alpha: 0.35),
-                              blurRadius: 8,
-                              spreadRadius: 1,
-                            ),
-                          ]
-                        : null,
-                  ),
                   child: Icon(
-                    _isRecording ? Icons.mic_rounded : Icons.graphic_eq_rounded,
+                    _isRecording ? Icons.graphic_eq_rounded : Icons.mic_rounded,
                     size: 22,
-                    color: _isRecording ? Colors.white : AppColors.secondary,
+                    color: _isRecording && _isCanceling ? AppColors.error : AppColors.secondary,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-
-              // Send button with Gradient and Airplane icon
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [
-                      Color(0xFF006874), // Danasea Secondary Teal
-                      Color(0xFF087F8C),
-                    ],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.secondary.withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
+              SizedBox.square(
+                dimension: 40,
                 child: IconButton(
                   padding: EdgeInsets.zero,
                   icon: _isSending
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
+                      ? const SizedBox.square(
+                          dimension: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: AppColors.onSurface,
                           ),
                         )
-                      : const Icon(
-                          Icons.near_me_rounded,
-                          color: Colors.white,
-                          size: 19,
-                        ),
+                      : const Icon(Icons.send_rounded, color: AppColors.secondary, size: 22),
                   onPressed: () {
                     if (_isRecording) {
                       _stopVoiceRecording();
@@ -1949,7 +1856,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     );
   }
 
-  Widget _buildToolCircleButton({
+  Widget _buildToolButton({
     required IconData icon,
     required VoidCallback onTap,
     bool isActive = false,
@@ -1957,18 +1864,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
-      child: Container(
+      child: SizedBox(
         width: 32,
         height: 32,
-        decoration: BoxDecoration(
-          color: isActive ? AppColors.primary.withValues(alpha: 0.15) : AppColors.surfaceContainerLow,
-          shape: BoxShape.circle,
-          border: isActive ? Border.all(color: AppColors.primary, width: 1.2) : null,
-        ),
         child: Icon(
           icon,
-          size: 17,
-          color: isActive ? AppColors.primary : AppColors.onSurfaceVariant,
+          size: 22,
+          color: isActive ? AppColors.secondary : AppColors.tertiary,
         ),
       ),
     );
@@ -2233,28 +2135,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             onLogin: _login,
           ),
         );
-      } else if (type.contains('COMPARE') || raw['matrix'] is List) {
-        final rows = (raw['matrix'] as List? ?? raw['items'] as List? ?? [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        if (rows.isEmpty && raw['partialData'] != true && card.subtitle.isEmpty) continue;
-        widgets.add(
-          _buildGenericAiCard(
-            icon: Icons.compare_arrows_rounded,
-            accent: AppColors.secondary,
-            title: card.title.isNotEmpty ? card.title : 'So sánh dịch vụ',
-            subtitle: card.subtitle.isNotEmpty
-                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
-                : null,
-            lines: [
-              if (raw['partialData'] == true)
-                '⚠️ Một phần dữ liệu đang được cập nhật.',
-              for (final r in rows.take(4))
-                '• ${r['serviceName'] ?? r['name'] ?? 'Dịch vụ'}: ${r['price'] != null ? '${r['price']} đ' : 'Chưa có giá'}${r['rating'] != null ? ' • ★ ${r['rating']}' : ''}',
-            ],
-          ),
-        );
       } else if (type.contains('WEATHER') ||
           raw['waveHeight'] != null ||
           raw['slots'] is List) {
@@ -2272,8 +2152,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
                 : null,
             lines: [
-              if (stale) '⚠️ Dữ liệu thời tiết cũ — vui lòng kiểm tra lại trước giờ khởi hành.',
-              if (noForecast) 'ℹ️ Chưa có dự báo chi tiết cho khung giờ này.',
+              if (stale) 'Dữ liệu thời tiết cũ — vui lòng kiểm tra lại trước giờ khởi hành.',
+              if (noForecast) 'Chưa có dự báo chi tiết cho khung giờ này.',
               if (raw['waveHeight'] != null) '• Sóng: ${raw['waveHeight']}m',
               if (raw['windSpeed'] != null) '• Gió: ${raw['windSpeed']} km/h',
               for (final s in (raw['slots'] as List? ?? []).whereType<Map>().take(4))
@@ -2382,7 +2262,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         children: [
           Row(
             children: [
-              Icon(icon, size: 17, color: accent),
+              Icon(icon, size: 22, color: icon == Icons.reviews_rounded ? AppColors.iconRating : AppColors.secondary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -2627,9 +2507,7 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
       if (mounted) _load();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     }
   }
@@ -2644,9 +2522,7 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
       if (mounted) _load();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     }
   }
@@ -2660,9 +2536,7 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
       if (mounted) _load();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     }
   }
@@ -2691,7 +2565,7 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
                     style: AppTypography.headlineSm(color: AppColors.onSurface),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -2929,12 +2803,7 @@ class _AiPreferencesSheetState extends State<_AiPreferencesSheet> {
         _saving = false;
       });
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã lưu sở thích cá nhân hoá AI!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã lưu sở thích cá nhân hoá AI!');
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() {
@@ -2973,7 +2842,7 @@ class _AiPreferencesSheetState extends State<_AiPreferencesSheet> {
                   style: AppTypography.headlineSm(color: AppColors.onSurface),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -3193,9 +3062,7 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
       if (mounted) _load();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     }
   }
@@ -3224,7 +3091,7 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                     style: AppTypography.headlineSm(color: AppColors.onSurface),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

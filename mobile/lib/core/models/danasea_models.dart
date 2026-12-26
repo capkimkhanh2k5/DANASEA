@@ -139,6 +139,8 @@ class CatalogSlot {
   final num? price;
   final String? pricingUnit;
   final bool bookable;
+  int get guestsPerUnit => pricingUnit == 'PER_PACKAGE' && (maxPaxPerPackage ?? 0) > 0 ? maxPaxPerPackage! : 1;
+  int unitsFor(int guests) => (guests + guestsPerUnit - 1) ~/ guestsPerUnit;
   const CatalogSlot({
     required this.id,
     this.slotCode,
@@ -300,7 +302,15 @@ class ServiceSlotModel {
   final int bookedCount;
   final SlotStatus status;
 
+  final String? pricingUnit;
+  final int? maxPaxPerPackage;
+  bool get perPackage => pricingUnit == 'PER_PACKAGE';
+  int get guestsPerUnit => perPackage && (maxPaxPerPackage ?? 0) > 0 ? maxPaxPerPackage! : 1;
+  int unitsFor(int guests) => (guests + guestsPerUnit - 1) ~/ guestsPerUnit;
+
   const ServiceSlotModel({
+    this.pricingUnit,
+    this.maxPaxPerPackage,
     required this.id,
     this.optionId,
     required this.serviceId,
@@ -389,7 +399,18 @@ class SubOrderModel {
   final String serviceImageUrl;
   final String locationName;
   final String slotId;
-  final DateTime slotDate;
+  final DateTime? slotDate;
+
+  String get slotDateLabel {
+    final date = slotDate;
+    if (date == null) return 'Chưa có thông tin';
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  String get departureLabel =>
+      slotDate == null ? slotTime : '$slotTime • $slotDateLabel';
+
   final String slotTime; // e.g. "05:00 - 07:00"
   final int quantity;
   final int unitPrice;
@@ -711,6 +732,10 @@ class FlashSaleModel {
   final DateTime startsAt;
   final DateTime endsAt;
   final int remainingQuota;
+  final int? maxPerUser;
+
+  int get purchaseLimit => maxPerUser != null && maxPerUser! < remainingQuota
+      ? maxPerUser! : remainingQuota;
   final String availability;
   final String currency;
 
@@ -728,6 +753,7 @@ class FlashSaleModel {
     required this.startsAt,
     required this.endsAt,
     required this.remainingQuota,
+    this.maxPerUser,
     required this.availability,
     required this.currency,
   });
@@ -755,6 +781,7 @@ class FlashSaleModel {
             (json['endAt'] ?? json['endsAt'])?.toString() ?? '',
           ) ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      maxPerUser: (json['maxPerUser'] as num?)?.toInt(),
       remainingQuota: (json['remainingQuota'] as num?)?.toInt() ?? 0,
       availability: json['availability']?.toString() ?? 'AVAILABLE',
       currency: json['currency']?.toString() ?? 'VND',

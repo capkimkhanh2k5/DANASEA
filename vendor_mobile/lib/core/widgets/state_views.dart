@@ -58,16 +58,12 @@ class VendorEmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
+            SizedBox(
               width: 72,
               height: 72,
-              decoration: BoxDecoration(
-                color: AppColors.secondaryContainer.withAlpha(80),
-                shape: BoxShape.circle,
-              ),
               child: Icon(
                 icon,
-                size: 36,
+                size: 24,
                 color: AppColors.secondary,
               ),
             ),
@@ -128,7 +124,7 @@ class VendorErrorBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(
-            Icons.error_outline_rounded,
+            Icons.error_rounded,
             color: AppColors.error,
             size: 22,
           ),
@@ -175,7 +171,7 @@ class VendorNoticeCard extends StatelessWidget {
 
   const VendorNoticeCard({
     super.key,
-    this.icon = Icons.info_outline_rounded,
+    this.icon = Icons.info_rounded,
     required this.title,
     required this.message,
     this.iconColor,
@@ -196,7 +192,7 @@ class VendorNoticeCard extends StatelessWidget {
           Icon(
             icon,
             color: iconColor ?? AppColors.secondary,
-            size: 20,
+            size: 22,
           ),
           const SizedBox(width: 10),
           Expanded(

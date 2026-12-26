@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/data/library_store.dart';
 import 'package:flutter/material.dart';
 import '../../../auth/presentation/account_access.dart';
@@ -66,9 +67,7 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        FeedbackDialog.error.show(context, e.toString());
       }
     }
   }

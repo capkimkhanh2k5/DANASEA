@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -10,8 +11,6 @@ class HomeFooter extends StatelessWidget {
 
   Widget _buildTrustItem({
     required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
     required String title,
     required String description,
   }) {
@@ -27,14 +26,10 @@ class HomeFooter extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
+          SizedBox(
             width: 38,
             height: 38,
-            decoration: BoxDecoration(
-              color: iconBg,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 20),
+            child: Icon(icon, color: AppColors.secondary, size: 22),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -104,8 +99,8 @@ class HomeFooter extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
-                      Icons.verified,
-                      size: 14,
+                      Icons.verified_rounded,
+                      size: 22,
                       color: AppColors.secondary,
                     ),
                     const SizedBox(width: 4),
@@ -140,27 +135,21 @@ class HomeFooter extends StatelessWidget {
 
           // 2. THREE TRUST BADGES
           _buildTrustItem(
-            icon: Icons.shield_outlined,
-            iconColor: const Color(0xFF0284C7),
-            iconBg: const Color(0xFFE0F2FE),
+            icon: Icons.shield_rounded,
             title: 'Bảo hiểm du lịch trọn gói',
             description:
                 '100% vé trải nghiệm thể thao biển đều kèm gói bảo hiểm tai nạn đường thủy toàn diện.',
           ),
           const SizedBox(height: 10),
           _buildTrustItem(
-            icon: Icons.safety_check_outlined,
-            iconColor: const Color(0xFF0D9488),
-            iconBg: const Color(0xFFCCFBF1),
+            icon: Icons.people_rounded,
             title: 'HLV cứu hộ tiêu chuẩn 1:5',
             description:
                 'Huấn luyện viên sở hữu chứng chỉ cứu hộ biển, trang bị áo phao & ván cứu sinh chuyên dụng.',
           ),
           const SizedBox(height: 10),
           _buildTrustItem(
-            icon: Icons.cloud_sync_outlined,
-            iconColor: const Color(0xFFE11D48),
-            iconBg: const Color(0xFFFFE4E6),
+            icon: Icons.cloud_rounded,
             title: 'Bảo vệ thời tiết & hoàn hủy linh hoạt',
             description:
                 'Miễn phí dời lịch hoặc hoàn tiền 100% khi thời tiết biển động xấu theo cảnh báo an toàn.',
@@ -170,15 +159,7 @@ class HomeFooter extends StatelessWidget {
           // 3. HOTLINE SUPPORT CARD
           InkWell(
             onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: LocalizedText(
-                    'Đang kết nối Tổng đài hỗ trợ biển Đà Nẵng: 1900 8899',
-                  ),
-                  backgroundColor: AppColors.secondary,
-                  duration: Duration(seconds: 2),
-                ),
-              );
+              FeedbackDialog.info.show(context, 'Đang kết nối Tổng đài hỗ trợ biển Đà Nẵng: 1900 8899');
             },
             borderRadius: BorderRadius.circular(14),
             child: Container(
@@ -192,17 +173,13 @@ class HomeFooter extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
+                  SizedBox(
                     width: 36,
                     height: 36,
-                    decoration: const BoxDecoration(
-                      color: AppColors.secondary,
-                      shape: BoxShape.circle,
-                    ),
                     child: const Icon(
-                      Icons.phone_in_talk,
-                      color: AppColors.onSecondary,
-                      size: 18,
+                      Icons.phone_in_talk_rounded,
+                      color: AppColors.tertiary,
+                      size: 22,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -245,8 +222,8 @@ class HomeFooter extends StatelessWidget {
                         ),
                         const SizedBox(width: 2),
                         const Icon(
-                          Icons.arrow_forward_ios,
-                          size: 11,
+                          Icons.arrow_forward_ios_rounded,
+                          size: 22,
                           color: AppColors.onSecondary,
                         ),
                       ],
@@ -271,9 +248,9 @@ class HomeFooter extends StatelessWidget {
               Row(
                 children: [
                   const Icon(
-                    Icons.location_on_outlined,
-                    size: 16,
-                    color: AppColors.onSurfaceVariant,
+                    Icons.location_on_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                   const SizedBox(width: 4),
                   LocalizedText(
@@ -287,9 +264,9 @@ class HomeFooter extends StatelessWidget {
               Row(
                 children: [
                   const Icon(
-                    Icons.language,
-                    size: 15,
-                    color: AppColors.secondary,
+                    Icons.language_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                   const SizedBox(width: 4),
                   LocalizedText(

@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -9,7 +10,6 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/utils/display_code.dart';
 import '../widgets/copilot_artifact_card.dart';
 import '../widgets/copilot_markdown_text.dart';
@@ -278,11 +278,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isSending = false);
-        ToastNotification.show(
-          context,
-          message: 'Lỗi phản hồi từ AI Copilot: $e',
-          type: ToastType.error,
-        );
+        FeedbackDialog.error.show(context, 'Lỗi phản hồi từ AI Copilot: $e');
       }
     }
   }
@@ -380,11 +376,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isSending = false);
-        ToastNotification.show(
-          context,
-          message: 'Lỗi tải lịch sử hội thoại: $e',
-          type: ToastType.error,
-        );
+        FeedbackDialog.error.show(context, 'Lỗi tải lịch sử hội thoại: $e');
       }
     }
   }
@@ -419,11 +411,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
             _messages.clear();
           }
         });
-        ToastNotification.show(
-          context,
-          message: 'Đã xóa cuộc trò chuyện.',
-          type: ToastType.success,
-        );
+        FeedbackDialog.success.show(context, 'Đã xóa cuộc trò chuyện.');
       }
     }
   }
@@ -467,15 +455,11 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
               child: Row(
                 children: [
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF004D56).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
                     child: const Icon(
                       Icons.history_rounded,
-                      color: Color(0xFF004D56),
+                      color: AppColors.tertiary,
                       size: 22,
                     ),
                   ),
@@ -489,7 +473,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -504,7 +488,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                   Navigator.pop(context);
                   _resetConversation();
                 },
-                icon: const Icon(Icons.add_rounded, size: 20, color: Colors.white),
+                icon: const Icon(Icons.add_rounded, size: 22, color: Colors.white),
                 label: const Text(
                   'Cuộc trò chuyện mới',
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Colors.white),
@@ -531,9 +515,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 48,
-                                  color: Colors.grey.shade300,
+                                  Icons.chat_bubble_rounded,
+                                  size: 24,
+                                  color: AppColors.secondary,
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
@@ -576,10 +560,10 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                         isSelected
                                             ? Icons.chat_bubble_rounded
                                             : Icons.chat_bubble_outline_rounded,
-                                        size: 18,
+                                        size: 22,
                                         color: isSelected
-                                            ? const Color(0xFF004D56)
-                                            : AppColors.onSurfaceVariant,
+                                            ? AppColors.secondary
+                                            : AppColors.tertiary,
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
@@ -613,9 +597,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                       ),
                                       IconButton(
                                         icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
-                                          color: AppColors.onSurfaceVariant,
+                                          Icons.delete_rounded,
+                                          size: 22,
+                                          color: AppColors.error,
                                         ),
                                         tooltip: 'Xóa',
                                         onPressed: () => _confirmDeleteConversation(id, displayTitle),
@@ -737,52 +721,28 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Row(
         children: [
-          // Circular Back Button
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // Back Button
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                size: 18,
-                color: AppColors.onSurface,
+                Icons.arrow_back_rounded,
+                size: 22,
+                color: AppColors.tertiary,
               ),
               onPressed: () => Navigator.pop(context),
             ),
           ),
           const SizedBox(width: 8),
-          // Circular History Button (Mở Drawer Lịch sử từ trái qua phải)
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // History Button (Mở Drawer Lịch sử từ trái qua phải)
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               tooltip: 'Lịch sử trò chuyện',
               icon: const Icon(
                 Icons.history_rounded,
-                size: 20,
-                color: AppColors.onSurface,
+                size: 22,
+                color: AppColors.tertiary,
               ),
               onPressed: () {
                 _loadSavedConversations();
@@ -801,27 +761,15 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
               ),
             ),
           ),
-          // Circular Refresh Button
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          // Refresh Button
+          SizedBox.square(
+            dimension: 42,
             child: IconButton(
               tooltip: 'Làm mới cuộc trò chuyện',
               icon: const Icon(
                 Icons.refresh_rounded,
-                size: 20,
-                color: AppColors.onSurface,
+                size: 22,
+                color: AppColors.tertiary,
               ),
               onPressed: _confirmResetConversation,
             ),
@@ -1067,8 +1015,8 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                     children: [
                       Icon(
                         type == 'ORDER' ? Icons.receipt_long_rounded : Icons.surfing_rounded,
-                        size: 13,
-                        color: const Color(0xFF006874),
+                        size: 22,
+                        color: AppColors.secondary,
                       ),
                       const SizedBox(width: 5),
                       Flexible(
@@ -1317,7 +1265,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.tertiary),
+                          icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                           onPressed: () {
                             sheetDisposed = true;
                             Navigator.pop(sheetCtx);
@@ -1350,7 +1298,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                         ? 'Nhập mã hoàn tiền hoặc tìm kiếm...'
                                         : 'Nhập mã dịch vụ hoặc tìm kiếm...'),
                                 hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.outline),
-                                prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.tertiary),
+                                prefixIcon: const Icon(Icons.search_rounded, size: 22, color: AppColors.secondary),
                                 border: InputBorder.none,
                                 isDense: true,
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -1491,13 +1439,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                           ),
                                           child: Row(
                                             children: [
-                                              Container(
+                                              Padding(
                                                 padding: const EdgeInsets.all(8),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: const Icon(Icons.currency_exchange, size: 20, color: Color(0xFF004D56)),
+                                                child: const Icon(Icons.currency_exchange_rounded, size: 22, color: AppColors.secondary),
                                               ),
                                               const SizedBox(width: 10),
                                               Expanded(
@@ -1562,13 +1506,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                       ),
                                       child: Row(
                                         children: [
-                                          Container(
+                                          Padding(
                                             padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: const Icon(Icons.receipt_long_outlined, size: 20, color: Color(0xFF004D56)),
+                                            child: const Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.secondary),
                                           ),
                                           const SizedBox(width: 10),
                                           Expanded(
@@ -1657,14 +1597,14 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                                       width: 40,
                                                       height: 40,
                                                       color: AppColors.surfaceContainer,
-                                                      child: const Icon(Icons.surfing, size: 20, color: AppColors.secondary),
+                                                      child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                                     ),
                                                   )
                                                 : Container(
                                                     width: 40,
                                                     height: 40,
                                                     color: AppColors.surfaceContainer,
-                                                    child: const Icon(Icons.surfing, size: 20, color: AppColors.secondary),
+                                                    child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                                   ),
                                           ),
                                           const SizedBox(width: 10),
@@ -1746,9 +1686,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _pinnedContextType == 'ORDER' ? Icons.receipt_long_outlined : Icons.surfing_outlined,
-                      size: 13,
-                      color: const Color(0xFF004D56),
+                      _pinnedContextType == 'ORDER' ? Icons.receipt_long_rounded : Icons.surfing_rounded,
+                      size: 22,
+                      color: AppColors.secondary,
                     ),
                     const SizedBox(width: 5),
                     ConstrainedBox(
@@ -1768,7 +1708,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                         _pinnedContextId = null;
                         _pinnedContextTitle = null;
                       }),
-                      child: const Icon(Icons.close_rounded, size: 14, color: Color(0xFF004D56)),
+                      child: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     ),
                   ],
                 ),
@@ -1868,7 +1808,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
           Row(
             children: [
               // Pin context paperclip button (📎)
-              _buildToolCircleButton(
+              _buildToolButton(
                 icon: Icons.attach_file_rounded,
                 isActive: _showAttachMenu || _pinnedContextId != null,
                 onTap: () {
@@ -1887,75 +1827,31 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                 onLongPressEnd: _onLongPressEnd,
                 onLongPressCancel: _onLongPressCancel,
                 onTap: () {
-                  ToastNotification.show(
-                    context,
-                    message: 'Nhấn và giữ để thu âm giọng nói',
-                    type: ToastType.info,
-                  );
+                  FeedbackDialog.info.show(context, 'Nhấn và giữ để thu âm giọng nói');
                 },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                child: Padding(
                   padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _isRecording
-                        ? (_isCanceling ? const Color(0xFFEF4444) : const Color(0xFF006874))
-                        : AppColors.secondary.withValues(alpha: 0.1),
-                    boxShadow: _isRecording
-                        ? [
-                            BoxShadow(
-                              color: (_isCanceling ? const Color(0xFFEF4444) : const Color(0xFF006874)).withValues(alpha: 0.35),
-                              blurRadius: 8,
-                              spreadRadius: 1,
-                            ),
-                          ]
-                        : null,
-                  ),
                   child: Icon(
-                    _isRecording ? Icons.mic_rounded : Icons.graphic_eq_rounded,
+                    _isRecording ? Icons.graphic_eq_rounded : Icons.mic_rounded,
                     size: 22,
-                    color: _isRecording ? Colors.white : AppColors.secondary,
+                    color: _isRecording && _isCanceling ? AppColors.error : AppColors.secondary,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-
-              // Send button with Gradient and Airplane icon
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [
-                      Color(0xFF006874), // Danasea Secondary Teal
-                      Color(0xFF087F8C),
-                    ],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.secondary.withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
+              SizedBox.square(
+                dimension: 40,
                 child: IconButton(
                   padding: EdgeInsets.zero,
                   icon: _isSending
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
+                      ? const SizedBox.square(
+                          dimension: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: AppColors.onSurface,
                           ),
                         )
-                      : const Icon(
-                          Icons.near_me_rounded,
-                          color: Colors.white,
-                          size: 19,
-                        ),
+                      : const Icon(Icons.send_rounded, color: AppColors.secondary, size: 22),
                   onPressed: _isSending
                       ? null
                       : () {
@@ -1973,7 +1869,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     );
   }
 
-  Widget _buildToolCircleButton({
+  Widget _buildToolButton({
     required IconData icon,
     required VoidCallback onTap,
     bool isActive = false,
@@ -1981,18 +1877,13 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
-      child: Container(
+      child: SizedBox(
         width: 32,
         height: 32,
-        decoration: BoxDecoration(
-          color: isActive ? const Color(0xFF004D56).withValues(alpha: 0.15) : AppColors.surfaceContainerLow,
-          shape: BoxShape.circle,
-          border: isActive ? Border.all(color: const Color(0xFF004D56), width: 1.2) : null,
-        ),
         child: Icon(
           icon,
-          size: 17,
-          color: isActive ? const Color(0xFF004D56) : AppColors.onSurfaceVariant,
+          size: 22,
+          color: isActive ? AppColors.secondary : AppColors.tertiary,
         ),
       ),
     );

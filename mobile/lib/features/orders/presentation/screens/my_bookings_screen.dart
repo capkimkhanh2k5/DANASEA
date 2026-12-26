@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/booking_repository.dart';
@@ -404,16 +405,12 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
         if (e.status == 0 || e.status >= 500) {
           setState(() => _orderUncertain = true);
         }
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(e.message)));
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (e) {
       if (mounted) {
         setState(() => _orderUncertain = true);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(_error(e))));
+        FeedbackDialog.error.show(context, _error(e));
       }
     } finally {
       if (mounted) setState(() => _creatingOrder = false);
@@ -466,9 +463,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
       await _load();
     } catch (e) {
       if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LocalizedText(_error(e))));
+        FeedbackDialog.error.show(context, _error(e));
     } finally {
       if (mounted) setState(() => _cancelling = false);
     }

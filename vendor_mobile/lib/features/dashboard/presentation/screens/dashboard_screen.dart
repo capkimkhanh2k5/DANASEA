@@ -39,8 +39,6 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final _db = VendorStore.instance;
-  final _dashboardRepo = VendorDashboardRepository();
-  VendorDashboardModel _metrics = const VendorDashboardModel();
   bool _isBalanceVisible = true;
 
   @override
@@ -52,12 +50,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadDashboardData() async {
     try {
-      final metrics = await _dashboardRepo.getDashboardMetrics();
-      if (mounted) {
-        setState(() {
-          _metrics = metrics;
-        });
-      }
       await Future.wait([
         VendorProfileRepository().getVendorProfile().catchError((_) => _db.currentVendor),
         VendorOrderRepository().getSubOrders().catchError((_) => _db.subOrders),
@@ -198,7 +190,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final paid = _db.settlements.where((s) => s.status == SettlementStatus.paid)
         .fold<double>(0, (sum, s) => sum + s.netPayableAmount);
-    final pendingPayout = _db.settlements.where((s) => s.status == SettlementStatus.pending)
+    final pendingPayout = _db.settlements.where((s) => s.status != SettlementStatus.paid)
         .fold<double>(0, (sum, s) => sum + s.netPayableAmount);
     final confirmedCount = subOrders.where((o) => o.pendingCheckin).length;
 
@@ -252,7 +244,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         actions: [
           IconButton(
             tooltip: 'AI Trợ lý Copilot',
-            icon: const Icon(Icons.auto_awesome_rounded, color: Color(0xFF004D56), size: 22),
+            icon: const Icon(Icons.auto_awesome_rounded, color: AppColors.secondary, size: 22),
             onPressed: () {
               Navigator.push(
                 context,
@@ -264,7 +256,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             alignment: Alignment.center,
             children: [
               IconButton(
-                icon: const Icon(Icons.notifications_none_rounded, color: Color(0xFF004D56), size: 24),
+                icon: const Icon(Icons.notifications_none_rounded, color: AppColors.secondary, size: 24),
                 onPressed: _openNotifications,
               ),
               Positioned(
@@ -289,7 +281,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: const CircleAvatar(
                 radius: 18,
                 backgroundColor: Color(0xFFB91C1C),
-                child: Icon(Icons.person, color: Colors.white, size: 22),
+                child: Icon(Icons.person_rounded, color: Colors.white, size: 22),
               ),
             ),
           ),
@@ -339,7 +331,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                                 child: const Icon(
                                   Icons.account_balance_wallet_rounded,
-                                  color: Color(0xFF7DD3FC),
+                                  color: AppColors.secondaryFixed,
                                   size: 16,
                                 ),
                               ),
@@ -360,7 +352,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 child: Padding(
                                   padding: const EdgeInsets.all(4),
                                   child: Icon(
-                                    _isBalanceVisible ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                    _isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                                     size: 17,
                                     color: Colors.white70,
                                   ),
@@ -389,7 +381,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                   ),
                                   SizedBox(width: 2),
-                                  Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                                  Icon(Icons.chevron_right_rounded, size: 14, color: Colors.white),
                                 ],
                               ),
                             ),
@@ -419,7 +411,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF34D399)),
+                            const Icon(Icons.check_circle_rounded, size: 13, color: AppColors.secondaryFixed),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
@@ -435,7 +427,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             Container(width: 1, height: 16, color: Colors.white24),
                             const SizedBox(width: 8),
-                            const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFFBBF24)),
+                            const Icon(Icons.schedule_rounded, size: 13, color: AppColors.onSecondary),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
@@ -487,7 +479,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const Icon(Icons.chevron_right, size: 14, color: Colors.white60),
+                              const Icon(Icons.chevron_right_rounded, size: 14, color: Colors.white60),
                             ],
                           ),
                         ),
@@ -537,8 +529,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Container(width: 1, height: 26, color: const Color(0xFFE2E8F0)),
                           Expanded(
                             child: _buildToDoItem(
-                              count: _metrics.newOrders?.toString() ?? '—',
-                              label: 'Đơn mới',
+                              count: subOrders.where((o) => o.status == SubOrderStatus.pending).length.toString(),
+                              label: 'Chờ duyệt',
                               countColor: const Color(0xFF004D56),
                               onTap: () => _openOrders(filter: 'PENDING'),
                             ),
@@ -582,9 +574,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     Expanded(
                       child: _buildActionTile(
-                        icon: Icons.qr_code_scanner,
+                        icon: Icons.qr_code_scanner_rounded,
                         iconBg: const Color(0xFFE6F4F1),
-                        iconColor: const Color(0xFF004D56),
+                        iconColor: AppColors.secondary,
                         title: 'Quét vé QR',
                         onTap: _openQrScan,
                       ),
@@ -592,9 +584,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _buildActionTile(
-                        icon: Icons.calendar_month_outlined,
+                        icon: Icons.calendar_month_rounded,
                         iconBg: const Color(0xFFE6F4F1),
-                        iconColor: const Color(0xFF004D56),
+                        iconColor: AppColors.secondary,
                         title: 'Lịch ca chạy',
                         onTap: _openSlots,
                       ),
@@ -608,7 +600,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: _buildActionTile(
                         icon: Icons.star_outline_rounded,
                         iconBg: const Color(0xFFE6F4F1),
-                        iconColor: const Color(0xFF004D56),
+                        iconColor: AppColors.iconRating,
                         title: 'Đánh giá',
                         onTap: _openReviews,
                       ),
@@ -618,7 +610,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: _buildActionTile(
                         icon: Icons.bar_chart_rounded,
                         iconBg: const Color(0xFFE6F4F1),
-                        iconColor: const Color(0xFF004D56),
+                        iconColor: AppColors.secondary,
                         title: 'Báo cáo',
                         onTap: () {
                           Navigator.of(context).push(
@@ -685,7 +677,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               color: const Color(0xFFBAE6FD),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(Icons.surfing_rounded, color: Color(0xFF0284C7), size: 22),
+                            child: const Icon(Icons.surfing_rounded, color: AppColors.secondary, size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -803,13 +795,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: ElevatedButton.icon(
                               onPressed: _openQrScan,
                               icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
-                              label: const Flexible(
-                                child: LocalizedText(
-                                  'Soát vé QR ca này',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                              label: const LocalizedText(
+                                'Soát vé QR ca này',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF004D56),
@@ -826,14 +816,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: _openOrders,
-                              icon: const Icon(Icons.people_outline, size: 16),
-                              label: const Flexible(
-                                child: LocalizedText(
-                                  'Danh sách khách',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                              icon: const Icon(Icons.people_rounded, size: 16),
+                              label: const LocalizedText(
+                                'Danh sách khách',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFF004D56),
@@ -1016,7 +1004,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         child: Row(
           children: [
-            const Icon(Icons.pending_actions_rounded, color: Color(0xFFF57F17), size: 22),
+            const Icon(Icons.pending_actions_rounded, color: AppColors.iconWarning, size: 22),
             const SizedBox(width: 10),
             const Expanded(
               child: Column(
