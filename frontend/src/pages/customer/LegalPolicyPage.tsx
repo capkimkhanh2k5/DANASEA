@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { useLanguageStore } from '../../store/useLanguageStore';
 
 export type PolicyTab =
@@ -13,8 +13,6 @@ export type PolicyTab =
 
 interface PolicyMeta {
   id: PolicyTab;
-  labelVi: string;
-  labelEn: string;
   titleVi: string;
   titleEn: string;
 }
@@ -22,50 +20,36 @@ interface PolicyMeta {
 const POLICY_NAV: PolicyMeta[] = [
   {
     id: 'terms',
-    labelVi: 'Điều khoản dịch vụ',
-    labelEn: 'Terms & Conditions',
     titleVi: 'Điều khoản sử dụng và hướng dẫn khám phá dịch vụ DANASEA',
     titleEn: 'DANASEA platform terms of use, discovery & reviews',
   },
   {
     id: 'privacy',
-    labelVi: 'Chính sách quyền riêng tư',
-    labelEn: 'Privacy Notice',
     titleVi: 'Thông báo quyền riêng tư và xử lý dữ liệu cá nhân',
     titleEn: 'Privacy notice & personal data handling',
   },
   {
     id: 'refund',
-    labelVi: 'Chính sách hoàn tiền',
-    labelEn: 'Refund Policy',
     titleVi: 'Hủy đơn, đổi lịch, hoàn tiền và hỗ trợ',
     titleEn: 'Cancellations, changes, refunds and support',
   },
   {
     id: 'safety',
-    labelVi: 'An toàn hàng hải',
-    labelEn: 'Maritime Safety',
     titleVi: 'Hiểu cảnh báo thời tiết và tình trạng ca biển',
     titleEn: 'Reading weather warnings for marine activities',
   },
   {
     id: 'conservation',
-    labelVi: 'Bảo tồn san hô',
-    labelEn: 'Coral Conservation',
     titleVi: 'Tham gia hoạt động biển và bảo vệ môi trường',
     titleEn: 'Marine participation & coral reef conservation',
   },
   {
     id: 'booking-guide',
-    labelVi: 'Hướng dẫn đặt tour',
-    labelEn: 'Booking Guide',
     titleVi: 'Đặt trải nghiệm, cam kết an toàn và check-in',
     titleEn: 'Booking, safety waivers and check-in',
   },
   {
     id: 'about',
-    labelVi: 'Giới thiệu nền tảng',
-    labelEn: 'Platform Overview',
     titleVi: 'Thông tin nền tảng và nguyên tắc vận hành DANASEA',
     titleEn: 'DANASEA platform overview & operating principles',
   },
@@ -109,27 +93,6 @@ export function LegalPolicyPage() {
     <div className="min-h-screen bg-white pt-16 text-slate-800 sm:pt-[68px]">
       <main lang={isEn ? 'en' : 'vi'} className="mx-auto max-w-[848px] px-5 pt-9 pb-16 sm:px-8 sm:py-14 lg:py-16">
         <article className="mx-auto min-w-0 max-w-[784px] [overflow-wrap:anywhere]">
-          <nav
-            aria-label={isEn ? 'Policy sections' : 'Danh mục chính sách'}
-            className="mb-6 flex flex-wrap gap-1.5 border-b border-slate-200 pb-4"
-          >
-            {POLICY_NAV.map((item) => {
-              const isActive = item.id === activeTab;
-              return (
-                <Link
-                  key={item.id}
-                  to={`/policy/${item.id}`}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {isEn ? item.labelEn : item.labelVi}
-                </Link>
-              );
-            })}
-          </nav>
           <h1 className="mb-6 text-[28px] leading-[1.25] font-bold tracking-tight text-balance text-slate-900 sm:mb-8 sm:text-[36px] lg:text-[40px]">
             {isEn ? currentMeta.titleEn : currentMeta.titleVi}
           </h1>
