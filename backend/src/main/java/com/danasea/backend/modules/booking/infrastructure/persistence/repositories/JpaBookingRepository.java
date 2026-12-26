@@ -60,4 +60,9 @@ public interface JpaBookingRepository extends JpaRepository<BookingJpaEntity, UU
            "com.danasea.backend.modules.booking.domain.models.BookingStatus.PENDING_PAYMENT) " +
            "AND (b.holdExpiresAt IS NULL OR b.holdExpiresAt > CURRENT_TIMESTAMP)")
     boolean hasActiveBookings(@Param("customerId") UUID customerId);
+
+    @Query("SELECT COUNT(b) > 0 FROM BookingJpaEntity b WHERE b.customerId = :customerId " +
+           "AND b.status = com.danasea.backend.modules.booking.domain.models.BookingStatus.HOLD " +
+           "AND (b.holdExpiresAt IS NULL OR b.holdExpiresAt > :now)")
+    boolean hasActiveHold(@Param("customerId") UUID customerId, @Param("now") OffsetDateTime now);
 }

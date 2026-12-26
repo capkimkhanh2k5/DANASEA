@@ -23,7 +23,7 @@ import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOp
 import { SEOHead } from "../../../components/common/SEOHead";
 import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
 import { isFlashSaleActive } from "../../../utils/flashSaleCountdown";
-import { buildSearchUrl, getDefaultSearchDateIso, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
+import { buildSearchUrl, getDefaultSearchDateIso, isSearchTimeSlotPast, SEARCH_TIME_OPTIONS } from "../../../utils/searchQuery";
 
 export function Home() {
   const { language, t } = useLanguageStore();
@@ -306,6 +306,9 @@ export function Home() {
     const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
     const dateStr = `${calendarYear}-${pad(calendarMonth + 1)}-${pad(day)}`;
     setSelectedDate(dateStr);
+    if (selectedTime && isSearchTimeSlotPast(dateStr, selectedTime)) {
+      setSelectedTime('');
+    }
     setActiveDropdown(null);
   };
 
@@ -622,18 +625,25 @@ export function Home() {
                       </button>
                       {SEARCH_TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
+                        const isPast = isSearchTimeSlotPast(selectedDate, slot.val);
                         return (
                           <button
                             key={slot.val}
                             type="button"
+                            disabled={isPast}
+                            aria-disabled={isPast}
+                            aria-label={isPast ? `${slot.label} - ${language === 'en' ? 'Time slot has passed' : 'Khung giờ đã qua'}` : undefined}
                             onClick={() => {
+                              if (isPast) return;
                               setSelectedTime(slot.val);
                               setActiveDropdown(null);
                             }}
-                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                              isSelected
-                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
-                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                            className={`flex items-center justify-center py-2 px-3 rounded-xl text-xs font-semibold transition-colors ${
+                              isPast
+                                ? 'bg-slate-50 text-slate-400 border border-slate-100 opacity-50 cursor-not-allowed line-through'
+                                : isSelected
+                                  ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300 cursor-pointer'
+                                  : 'text-slate-700 hover:bg-slate-50 border border-slate-100 cursor-pointer'
                             }`}
                           >
                             <span className="tabular-nums font-semibold">{slot.label}</span>
@@ -999,19 +1009,28 @@ export function Home() {
                       </button>
                       {SEARCH_TIME_OPTIONS.map((slot) => {
                         const isSelected = selectedTime === slot.val;
+                        const isPast = isSearchTimeSlotPast(selectedDate, slot.val);
                         return (
                           <button
                             key={slot.val}
                             type="button"
-                            onClick={() => setSelectedTime(slot.val)}
-                            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                              isSelected
-                                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300'
-                                : 'text-slate-700 hover:bg-slate-50 border border-slate-100'
+                            disabled={isPast}
+                            aria-disabled={isPast}
+                            aria-label={isPast ? `${slot.label} - ${language === 'en' ? 'Time slot has passed' : 'Khung giờ đã qua'}` : undefined}
+                            onClick={() => {
+                              if (isPast) return;
+                              setSelectedTime(slot.val);
+                            }}
+                            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                              isPast
+                                ? 'bg-slate-50 text-slate-400 border border-slate-100 opacity-50 cursor-not-allowed line-through'
+                                : isSelected
+                                  ? 'bg-sky-50 text-sky-800 font-bold border border-sky-300 cursor-pointer'
+                                  : 'text-slate-700 hover:bg-slate-50 border border-slate-100 cursor-pointer'
                             }`}
                           >
                             <span className="tabular-nums font-semibold">{slot.label}</span>
-                            {isSelected && (
+                            {!isPast && isSelected && (
                               <CheckCircle2 className="w-4 h-4 text-sky-700 shrink-0" />
                             )}
                           </button>

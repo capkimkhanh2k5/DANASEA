@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2026.12.15-full-indexed.3",
+  "corpusVersion": "2026.12.26-full-indexed.4",
   "files": {
     "knowledge/admin/cases-refunds-and-risk.en.md": "5b244d2dca5c8b93541d6ad70df2998fe2fb5be9ad21bddd99be1874b31aa75d",
     "knowledge/admin/cases-refunds-and-risk.md": "ef26f87e2e892091678d40c1253da70ebb46350ecca375f21a08736c1a3472ef",
@@ -10,6 +10,8 @@
     "knowledge/customer/booking-and-check-in.vi.md": "3339ee7e90e368bba4ea07d00db4d30851ada3ef02ab100c0e3480b053d3ed26",
     "knowledge/customer/discovery-and-reviews.en.md": "263054e3f6f843f978bd141e0513a294214b8a159e8983f44f8b3ca84c07dab2",
     "knowledge/customer/discovery-and-reviews.md": "34d85fefb38d81b34670352e683314d078cc7351a65b128948f0cdfefb298dcb",
+    "knowledge/customer/liability-waiver.en.md": "7a40c99d9928fae261c0ed8a44e9ad6bef20d6ff1ee7e03dda5e4420c50b5906",
+    "knowledge/customer/liability-waiver.vi.md": "92e6c98c29b524a97c1f036d3df47d0b65c7e1f9dbfa661a84b503c79828ecaf",
     "knowledge/customer/participation-and-conservation.en.md": "fc0a4e87a68c996ae5c8405ae817acf45ad43ee860c62b2dea5b2d13e5021364",
     "knowledge/customer/participation-and-conservation.md": "2e1de882dfa12855970489e19dadd233b2d58c25f06b85d59723e180702af9f5",
     "knowledge/customer/privacy-and-account.en.md": "90ea28cb6f75af05e94e7c59b31983a367d7693a405d8e0de522f27ede2e24e5",
@@ -24,6 +26,6 @@
     "knowledge/vendor/onboarding-and-listings.md": "50b48336ba3a7a2b8ee14b6be0b2b576b739ee160668c88484e91abae4339e6f",
     "knowledge/vendor/reviews-and-settlement.en.md": "75071ae7c6e60d120898fbe5c3388775eda531066394c06b7c6b6b66007d31be",
     "knowledge/vendor/reviews-and-settlement.md": "e4c9e7966caee18caa9f5476f2dbd9416a206221ae653607fb5de849fdc48b21",
-    "manifest.json": "237a835e8619f8686903ca6bdf6a1ddfeef05337c6cbec8331c87434d437a5e2"
+    "manifest.json": "5f791b15530b57b8124345323d3414574b8ceb52c2064a1a832f605480c0f090"
   }
 }

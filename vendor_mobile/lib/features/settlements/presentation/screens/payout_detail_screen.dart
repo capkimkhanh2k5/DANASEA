@@ -807,7 +807,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                             children: [
                               Text(
                                 currentSettlement.safetyRebateQualified
-                                    ? 'Đạt thưởng An toàn Biển (+2%): +'
+                                    ? 'Đạt thưởng An toàn Biển (+2%)'
                                     : 'Quỹ thưởng An toàn Biển (+2%)',
                                 style: TextStyle(
                                   fontSize: 12,
@@ -868,8 +868,10 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                       height: 8,
                       child: Row(
                         children: [
-                          Expanded(flex: 90, child: Container(color: AppColors.secondary)),
-                          Expanded(flex: 10, child: Container(color: AppColors.primaryContainer)),
+                          if (currentSettlement.netPayableAmount > 0)
+                            Expanded(flex: (currentSettlement.netPayableAmount * 100).ceil(), child: Container(color: AppColors.secondary)),
+                          if (currentSettlement.commissionAmount > 0)
+                            Expanded(flex: (currentSettlement.commissionAmount * 100).ceil(), child: Container(color: AppColors.primaryContainer)),
                         ],
                       ),
                     ),

@@ -8,13 +8,13 @@ import {
   Compass,
   Receipt,
   FileText,
-  Layers,
-  MapPin,
+  MoreHorizontal,
+  ChevronLeft,
+  ChevronRight,
   QrCode,
   Ban,
   CheckCheck,
   Star,
-  Calendar,
   Clock,
   CheckCircle2,
   XCircle,
@@ -165,7 +165,6 @@ export function Orders() {
   const [reviewingSubOrder, setReviewingSubOrder] = useState<SubOrderResponse | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
-  const [reviewImagesInput, setReviewImagesInput] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>({});
 
@@ -178,6 +177,28 @@ export function Orders() {
 
   // Marine Briefing Modal state
   const [briefingOrder, setBriefingOrder] = useState<OrderResponse | null>(null);
+  const [expandedContactOrderIds, setExpandedContactOrderIds] = useState<Record<string, boolean>>({});
+  const [expandedReviewSubOrderIds, setExpandedReviewSubOrderIds] = useState<Record<string, boolean>>({});
+  const [openActionMenuKey, setOpenActionMenuKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenuKey) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-action-menu]')) {
+        setOpenActionMenuKey(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenActionMenuKey(null);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openActionMenuKey]);
 
   const serviceDetailsCache = useRef<Record<string, ServiceDetailDto>>({});
 
@@ -420,6 +441,7 @@ export function Orders() {
 
     const targetSubOrderId = searchParams.get('subOrderId') || searchParams.get('rescheduleSubOrderId');
     const targetOrderId = searchParams.get('orderId') || searchParams.get('code');
+    const targetSlotId = searchParams.get('slotId');
     const targetTab = searchParams.get('tab') as OrderFilter | null;
 
     if (targetTab && ['all', 'upcoming', 'pending', 'completed', 'cancelled'].includes(targetTab)) {
@@ -428,14 +450,17 @@ export function Orders() {
       return;
     }
 
-    if (!targetSubOrderId && !targetOrderId) return;
+    if (!targetSubOrderId && !targetOrderId && !targetSlotId) return;
 
     // Find the target order
     const targetOrder = orders.find((o) => {
       if (targetOrderId && (o.id === targetOrderId || matchesDisplayCodeOrId(targetOrderId, o.id, 'ORD'))) return true;
-      if (targetSubOrderId) {
-        const items = o.items || o.subOrders || [];
-        return items.some((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'));
+      const items = o.items || o.subOrders || [];
+      if (targetSubOrderId && items.some((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'))) {
+        return true;
+      }
+      if (targetSlotId && items.some((s) => s.slotId === targetSlotId || s.departure?.slotId === targetSlotId)) {
+        return true;
       }
       return false;
     });
@@ -443,6 +468,16 @@ export function Orders() {
     if (!targetOrder) return;
 
     const subOrders = targetOrder.items || targetOrder.subOrders || [];
+    const matchedSubOrder =
+      (targetSubOrderId
+        ? subOrders.find((s) => s.id === targetSubOrderId || matchesDisplayCodeOrId(targetSubOrderId, s.id, 'SUB'))
+        : undefined) ||
+      (targetSlotId
+        ? subOrders.find((s) => s.slotId === targetSlotId || s.departure?.slotId === targetSlotId)
+        : undefined);
+    if (targetSubOrderId && matchedSubOrder) {
+      setExpandedReviewSubOrderIds((prev) => ({ ...prev, [matchedSubOrder.id]: true }));
+    }
     const masterStatus = (targetOrder.status || '').toUpperCase();
 
     // Determine appropriate filter so targetOrder is visible
@@ -483,6 +518,7 @@ export function Orders() {
     // Scroll and highlight
     const timer = setTimeout(() => {
       const el =
+        (matchedSubOrder && document.getElementById(`suborder-${matchedSubOrder.id}`)) ||
         (targetSubOrderId && document.getElementById(`suborder-${targetSubOrderId}`)) ||
         document.getElementById(`order-${targetOrder.id}`);
       if (el) {
@@ -714,11 +750,9 @@ export function Orders() {
     if (existing) {
       setRatingStars(existing.rating || 5);
       setReviewComment(existing.comment || "");
-      setReviewImagesInput(existing.images ? existing.images.join("\n") : "");
     } else {
       setRatingStars(5);
       setReviewComment("");
-      setReviewImagesInput("");
     }
   };
 
@@ -730,11 +764,6 @@ export function Orders() {
     }
 
     const existingReview = reviewsMap[reviewingSubOrder.id];
-    const images = reviewImagesInput
-      .split("\n")
-      .map((s) => s.trim())
-      .filter((s) => s.startsWith("http"))
-      .slice(0, 5);
 
     try {
       setIsSubmittingReview(true);
@@ -743,14 +772,13 @@ export function Orders() {
         result = await reviewService.updateReviewBySubOrder(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
-          images: images.length > 0 ? images : undefined,
+          images: existingReview.images?.length ? existingReview.images : undefined,
         });
         toast.success(isEn ? "Review updated successfully!" : "Cập nhật đánh giá thành công!");
       } else {
         result = await reviewService.createReview(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
-          images: images.length > 0 ? images : undefined,
         });
         toast.success(isEn ? "Review submitted successfully!" : "Gửi đánh giá trải nghiệm thành công!");
       }
@@ -912,7 +940,7 @@ export function Orders() {
       if (isExpired) {
         return (
           <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold tracking-tight">
-            {isEn ? "HOLD EXPIRED" : "HẾT HẠN GIỮ CHỖ"}
+            {isEn ? "PAYMENT EXPIRED" : "HẾT HẠN THANH TOÁN"}
           </span>
         );
       }
@@ -1039,9 +1067,9 @@ export function Orders() {
       <div className="flex flex-col w-full">
         {/* Top Header & Filter Tabs Bar */}
         <div className="relative w-full border-b border-slate-200 bg-white">
-          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 pt-6 pb-4">
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4 pb-0">
             {/* Navigation Breadcrumb */}
-            <div className="flex items-center gap-2 mb-4 text-[13px] text-slate-500 font-medium">
+            <div className="flex items-center gap-2 mb-2 text-[13px] text-slate-500 font-medium">
               <button 
                 onClick={() => navigate('/profile')} 
                 className="hover:text-slate-900 transition-colors cursor-pointer bg-transparent border-0 p-0 flex items-center gap-1 text-slate-600 font-semibold"
@@ -1055,17 +1083,15 @@ export function Orders() {
               </span>
             </div>
 
-            <div className="mb-4">
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                {isEn ? "Manage Tickets & Bookings" : "Quản lý vé & Đơn trải nghiệm"}
-              </h1>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mb-3">
+              {isEn ? "Manage Tickets & Bookings" : "Quản lý vé & Đơn trải nghiệm"}
+            </h1>
 
-            {/* Airbnb Signature Underline Tabs */}
-            <div className="flex items-center gap-6 sm:gap-8 border-b border-slate-200 overflow-x-auto no-scrollbar pt-2">
+            {/* Underline Tabs */}
+            <div className="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar">
               <button
                 onClick={() => { setFilter("all"); setPage(0); }}
-                className={`pb-3.5 text-sm font-semibold transition-all relative whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap cursor-pointer ${
                   filter === "all"
                     ? "text-[#0284c7] font-bold"
                     : "text-slate-600 hover:text-slate-900"
@@ -1080,7 +1106,7 @@ export function Orders() {
 
               <button
                 onClick={() => { setFilter("upcoming"); setPage(0); }}
-                className={`pb-3.5 text-sm font-semibold transition-all relative whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap cursor-pointer ${
                   filter === "upcoming"
                     ? "text-[#0284c7] font-bold"
                     : "text-slate-600 hover:text-slate-900"
@@ -1095,7 +1121,7 @@ export function Orders() {
 
               <button
                 onClick={() => { setFilter("pending"); setPage(0); }}
-                className={`pb-3.5 text-sm font-semibold transition-all relative whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap cursor-pointer ${
                   filter === "pending"
                     ? "text-[#0284c7] font-bold"
                     : "text-slate-600 hover:text-slate-900"
@@ -1110,7 +1136,7 @@ export function Orders() {
 
               <button
                 onClick={() => { setFilter("completed"); setPage(0); }}
-                className={`pb-3.5 text-sm font-semibold transition-all relative whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap cursor-pointer ${
                   filter === "completed"
                     ? "text-[#0284c7] font-bold"
                     : "text-slate-600 hover:text-slate-900"
@@ -1125,7 +1151,7 @@ export function Orders() {
 
               <button
                 onClick={() => { setFilter("cancelled"); setPage(0); }}
-                className={`pb-3.5 text-sm font-semibold transition-all relative whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap cursor-pointer ${
                   filter === "cancelled"
                     ? "text-[#0284c7] font-bold"
                     : "text-slate-600 hover:text-slate-900"
@@ -1142,14 +1168,25 @@ export function Orders() {
         </div>
 
         {/* Content Container */}
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-5 sm:py-6">
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-5">
           {/* Loading Skeleton */}
           {loading && (
-            <div className="flex flex-col gap-6">
-              {[1, 2].map((i) => (
-                <div key={i} className="bg-white rounded-2xl p-6 border border-slate-200/80 animate-pulse space-y-4">
-                  <div className="h-6 bg-slate-200 rounded w-1/3"></div>
-                  <div className="h-24 bg-slate-100 rounded-xl"></div>
+            <div className="flex flex-col gap-2">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div
+                  key={i}
+                  className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_140px_140px_184px] lg:items-center lg:gap-4"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 shrink-0 rounded-xl bg-slate-100" />
+                    <div className="flex-1 space-y-2 min-w-0">
+                      <div className="h-3.5 w-1/2 rounded bg-slate-200/80" />
+                      <div className="h-3 w-2/3 rounded bg-slate-100" />
+                    </div>
+                  </div>
+                  <div className="h-5 w-24 rounded-md bg-slate-100 lg:mx-auto" />
+                  <div className="h-4 w-24 rounded bg-slate-200/80 lg:ml-auto" />
+                  <div className="h-8 w-28 rounded-lg bg-slate-200/80 lg:ml-auto" />
                 </div>
               ))}
             </div>
@@ -1157,7 +1194,7 @@ export function Orders() {
 
           {/* Error Alert */}
           {!loading && error && (
-            <div className="p-6 bg-white border border-rose-200 rounded-2xl text-center space-y-3 shadow-xs max-w-lg mx-auto">
+            <div className="p-6 bg-white border border-rose-200 rounded-2xl text-center space-y-3 max-w-lg mx-auto">
               <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto">
                 <AlertCircle className="w-6 h-6 text-rose-600" />
               </div>
@@ -1166,7 +1203,7 @@ export function Orders() {
                 {error.includes("hết hạn") || error.includes("đăng nhập") ? (
                   <button
                     onClick={() => navigate("/auth")}
-                    className="px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer shadow-xs"
+                    className="px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer"
                   >
                     Đăng nhập lại
                   </button>
@@ -1184,17 +1221,17 @@ export function Orders() {
 
           {/* Empty State */}
           {!loading && !error && filteredOrders.length === 0 && (
-            <div className="p-12 bg-white/90 backdrop-blur-md border border-cyan-100/80 rounded-2xl text-center space-y-4 shadow-xs">
-              <div className="w-14 h-14 rounded-2xl bg-cyan-50 border border-cyan-200 flex items-center justify-center mx-auto text-cyan-700">
-                <Compass className="w-7 h-7" />
+            <div className="p-10 bg-white border border-slate-200/80 rounded-2xl text-center space-y-3">
+              <div className="w-12 h-12 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-[#0284c7]">
+                <Compass className="w-6 h-6" />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">
+              <h3 className="text-base font-bold text-slate-900">
                 {isEn ? "No bookings found" : "Chưa có đơn đặt tour nào"}
               </h3>
               <div>
                 <button
                   onClick={() => navigate("/")}
-                  className="px-6 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold shadow-xs cursor-pointer transition-all"
+                  className="px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors"
                 >
                   {isEn ? "Explore Experiences Now" : "Khám phá ngay"}
                 </button>
@@ -1204,7 +1241,16 @@ export function Orders() {
 
           {/* Orders List */}
           {!loading && !error && filteredOrders.length > 0 && (
-            <div className="w-full flex flex-col gap-6">
+            <div className="w-full">
+              {/* Desktop Column Header Strip */}
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_140px_140px_184px] lg:gap-4 px-4 pb-2 text-xs font-semibold text-slate-500">
+                <span>{isEn ? "Experience" : "Đơn trải nghiệm"}</span>
+                <span className="text-center">{isEn ? "Status" : "Trạng thái"}</span>
+                <span className="text-right">{isEn ? "Total" : "Tổng tiền"}</span>
+                <span className="text-right">{isEn ? "Actions" : "Thao tác"}</span>
+              </div>
+
+              <div className="flex flex-col gap-2">
               {paginatedOrders.map((masterOrder) => {
                 const subOrders = masterOrder.items || masterOrder.subOrders || [];
                 const orderCode = `#${formatDisplayCode(masterOrder.id, 'ORD')}`;
@@ -1217,6 +1263,12 @@ export function Orders() {
                   masterStatus === "PAID" ||
                   masterStatus === "COMPLETED" ||
                   masterStatus === "PARTIALLY_COMPLETED";
+                const canViewBriefing =
+                  (masterStatus === "PAID" || masterStatus === "PARTIALLY_COMPLETED") &&
+                  subOrders.some((s) => {
+                    const st = (s.status || "").toUpperCase();
+                    return st === "CONFIRMED" || st === "PENDING";
+                  });
                 const refunds = orderRefunds[masterOrder.id] || [];
                 const hasRefund = refunds.length > 0;
                 const latestRefund = hasRefund ? refunds[0] : null;
@@ -1256,579 +1308,742 @@ export function Orders() {
                   return true;
                 });
 
+                const isContactExpanded = Boolean(expandedContactOrderIds[masterOrder.id]);
+                const hasPayNowCta = masterStatus === "PENDING_PAYMENT" && !isOrderPaymentExpired(masterOrder);
+                const isSingleVisibleRow = displayedSubOrders.length === 1;
+                const hasDiscount =
+                  (masterOrder.flashSaleDiscountAmount ?? 0) > 0 ||
+                  (masterOrder.voucherDiscountAmount ?? 0) > 0;
+                const discountText = hasDiscount
+                  ? [
+                      (masterOrder.flashSaleDiscountAmount ?? 0) > 0
+                        ? `Flash Sale -${formatVnd(masterOrder.flashSaleDiscountAmount)}`
+                        : "",
+                      (masterOrder.voucherDiscountAmount ?? 0) > 0
+                        ? `Voucher -${formatVnd(masterOrder.voucherDiscountAmount)}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "";
+                const tabHiddenNotice =
+                  filter !== "all" && displayedSubOrders.length < subOrders.length
+                    ? filter === "cancelled"
+                      ? `${subOrders.length - displayedSubOrders.length} dịch vụ khác còn hiệu lực`
+                      : filter === "upcoming"
+                      ? `${subOrders.length - displayedSubOrders.length} dịch vụ khác đã check-in/hủy`
+                      : `${subOrders.length - displayedSubOrders.length} dịch vụ khác sắp tới/hủy`
+                    : null;
+
+                const masterStatusBadgeNode = !hasRefund ? (
+                  getMasterStatusBadge(masterOrder.status || "PENDING", isOrderPaymentExpired(masterOrder))
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold border tracking-tight bg-slate-100 text-slate-800 border-slate-200">
+                    {isPartialRefund
+                      ? (isEn ? `Partial refund (${cancelledCount}/${subOrders.length})` : `Hoàn 1 phần (${cancelledCount}/${subOrders.length})`)
+                      : latestRefund?.status === "COMPLETED" || latestRefund?.status === "PROCESSED"
+                      ? (isEn ? "Refunded" : "Đã hoàn tiền")
+                      : (isEn ? "Refund processing" : "Đang xử lý hoàn")}
+                  </span>
+                );
+
+                const renderOrderMenuItems = (subOrder?: SubOrderResponse, blockedMsg?: string | null) => {
+                  const reviewForSub = subOrder ? reviewsMap[subOrder.id] : undefined;
+                  const subCompleted = (subOrder?.status || "").toUpperCase() === "COMPLETED";
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedContactOrderIds((prev) => ({
+                            ...prev,
+                            [masterOrder.id]: !prev[masterOrder.id],
+                          }));
+                          setOpenActionMenuKey(null);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{isContactExpanded ? (isEn ? "Hide contact info" : "Ẩn thông tin liên hệ") : (isEn ? "Contact info" : "Thông tin liên hệ")}</span>
+                      </button>
+
+                      {subCompleted && canShowMasterQr && isSingleVisibleRow && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleOpenMasterQrModal(masterOrder);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span>{isEn ? "View QR Pass" : "Xem vé QR"}</span>
+                        </button>
+                      )}
+
+                      {subOrder && subCompleted && reviewForSub && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleOpenReview(subOrder);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{isEn ? "Edit review" : "Sửa đánh giá"}</span>
+                        </button>
+                      )}
+
+                      {canViewBriefing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            setBriefingOrder(masterOrder);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Compass className="w-3.5 h-3.5 text-[#0284c7] shrink-0" />
+                          <span>{isEn ? "24h Briefing" : "Cẩm nang 24h"}</span>
+                        </button>
+                      )}
+
+                      {canDownloadPdf && (
+                        <button
+                          type="button"
+                          disabled={downloadingPdfId === masterOrder.id}
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleDownloadReceiptPdf(masterOrder.id);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{downloadingPdfId === masterOrder.id ? (isEn ? "Exporting PDF..." : "Đang xuất PDF...") : (isEn ? "Download PDF ticket" : "Tải vé PDF")}</span>
+                        </button>
+                      )}
+
+                      {subOrders.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setOpenActionMenuKey(null);
+                            try {
+                              const conv = await communicationService.createOrGetConversation(
+                                masterOrder.id,
+                                subOrders[0]?.vendorId
+                              );
+                              navigate(`/inbox?tab=messages&convId=${encodeURIComponent(conv.id)}`);
+                            } catch {
+                              toast.error(
+                                isEn
+                                  ? "Could not open chat with partner."
+                                  : "Không thể mở hội thoại với đối tác."
+                              );
+                            }
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{isEn ? "Message partner" : "Nhắn đối tác"}</span>
+                        </button>
+                      )}
+
+                      {subOrder && !blockedMsg && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleOpenDispute(subOrder, masterOrder.bookingId);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{isEn ? "Support / Dispute" : "Hỗ trợ / Khiếu nại"}</span>
+                        </button>
+                      )}
+
+                      {hasRefund && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            setViewingRefundOrder({ order: masterOrder, refunds });
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{isEn ? "Refund details" : "Chi tiết hoàn tiền"}</span>
+                        </button>
+                      )}
+
+                      {canCancelOrder && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleOpenCancellationModal(masterOrder);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100 mt-1 pt-2"
+                        >
+                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span>{isEn ? "Cancel booking" : "Hủy đơn"}</span>
+                        </button>
+                      )}
+
+                      {masterStatus === "PENDING_PAYMENT" && masterOrder.bookingId && !canCancelOrder && !isOrderPaymentExpired(masterOrder) && (
+                        <button
+                          type="button"
+                          disabled={cancellingBookingId === masterOrder.bookingId}
+                          onClick={() => {
+                            setOpenActionMenuKey(null);
+                            handleCancelUnpaidBooking(masterOrder.bookingId!);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100 mt-1 pt-2 disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span>
+                            {cancellingBookingId === masterOrder.bookingId
+                              ? (isEn ? "Cancelling..." : "Đang hủy...")
+                              : (isEn ? "Cancel hold" : "Hủy giữ chỗ")}
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  );
+                };
+
                 return (
                   <article
                     key={masterOrder.id}
                     id={`order-${masterOrder.id}`}
                     data-ui="order-card"
-                    className="bg-white rounded-2xl p-6 border border-slate-200/90 flex flex-col gap-6"
+                    className="bg-white rounded-xl border border-slate-200/90 overflow-visible"
                   >
-                    {/* Master Order Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-700 flex items-center justify-center flex-shrink-0">
-                          <Receipt className="w-5 h-5 text-cyan-700" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs text-slate-500 font-semibold">
-                              {isEn ? "Order:" : "Đơn hàng:"}
+                    {!isSingleVisibleRow && (
+                      <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-100 rounded-t-xl flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_140px_140px_184px] lg:items-center lg:gap-4">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                          <span className="text-xs font-bold text-slate-900 font-mono">{orderCode}</span>
+                          <span className="text-[11px] text-slate-500">· {formatDateTime(masterOrder.createdAt)}</span>
+                          {tabHiddenNotice && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/70 text-[10px] font-medium text-slate-600">
+                              {tabHiddenNotice}
                             </span>
-                            <span className="text-base font-bold text-slate-900 font-mono">{orderCode}</span>
-                            {!hasRefund && getMasterStatusBadge(masterOrder.status || "PENDING", isOrderPaymentExpired(masterOrder))}
-                            {hasRefund && (
-                              <span
-                                className="px-2.5 py-0.5 rounded-md text-xs font-semibold border tracking-tight bg-slate-100 text-slate-800 border-slate-200"
-                              >
-                                {isPartialRefund
-                                  ? (isEn ? `Partial refund (${cancelledCount}/${subOrders.length} services)` : `Hoàn tiền 1 phần (${cancelledCount}/${subOrders.length} dịch vụ)`)
-                                  : latestRefund?.status === "COMPLETED" || latestRefund?.status === "PROCESSED"
-                                  ? (isEn ? "Refunded" : "Đã hoàn tiền")
-                                  : (isEn ? "Refund processing" : "Đang xử lý hoàn")}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {isEn ? "Created:" : "Ngày tạo:"} {formatDateTime(masterOrder.createdAt)}
-                          </p>
+                          )}
                         </div>
-                      </div>
 
-                      <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                        <div className="text-right">
-                          <span className="text-xs text-slate-500 block font-medium">
-                            {isEn ? "Total Amount" : "Tổng tiền"}
-                          </span>
-                          <span className="text-xl text-[#991b1b] font-extrabold tabular-nums">
+                        <div className="flex flex-wrap items-center justify-start lg:justify-center gap-1">
+                          {masterStatusBadgeNode}
+                        </div>
+
+                        <div className="flex flex-col items-start lg:items-end">
+                          <span className="text-sm sm:text-[15px] font-extrabold text-[#991b1b] tabular-nums">
                             {formatVnd(masterOrder.finalAmount ?? masterOrder.totalAmount)}
                           </span>
-                          {((masterOrder.flashSaleDiscountAmount ?? 0) > 0 || (masterOrder.voucherDiscountAmount ?? 0) > 0) && (
-                            <span className="text-[11px] text-emerald-700 block font-medium tabular-nums">
-                              {(masterOrder.flashSaleDiscountAmount ?? 0) > 0 &&
-                                `Flash Sale -${formatVnd(masterOrder.flashSaleDiscountAmount)}`}
-                              {(masterOrder.flashSaleDiscountAmount ?? 0) > 0 && (masterOrder.voucherDiscountAmount ?? 0) > 0
-                                ? ' · '
-                                : ''}
-                              {(masterOrder.voucherDiscountAmount ?? 0) > 0 &&
-                                `Voucher -${formatVnd(masterOrder.voucherDiscountAmount)}`}
+                          {discountText && (
+                            <span className="text-[11px] text-emerald-700 font-medium tabular-nums lg:text-right">
+                              {discountText}
                             </span>
                           )}
                         </div>
 
-                        {/* Master Order Action Buttons */}
-                        <div className="flex items-center gap-2">
-                          {canShowMasterQr && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenMasterQrModal(masterOrder)}
-                              className="px-3.5 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer active:scale-95"
-                              title={isEn ? "View unified QR pass for all activities" : "Xem mã QR dùng chung cho toàn bộ hoạt động trong đơn"}
-                            >
-                              <QrCode className="w-4 h-4" />
-                              <span>{isEn ? "Unified QR Pass" : "Vé QR toàn đơn"}</span>
-                            </button>
-                          )}
-                          {canDownloadPdf && (
-                            <button
-                              type="button"
-                              onClick={() => setBriefingOrder(masterOrder)}
-                              className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0284c7] border border-sky-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                              title={isEn ? "View 24h Marine Briefing & Checklist" : "Xem cẩm nang ra khơi 24h & checklist đồ cần mang"}
-                            >
-                              <Compass className="w-4 h-4 text-[#0284c7]" />
-                              <span>{isEn ? "24h Briefing" : "Cẩm nang 24h"}</span>
-                            </button>
-                          )}
-                          {canDownloadPdf && (
-                            <button
-                              onClick={() => handleDownloadReceiptPdf(masterOrder.id)}
-                              disabled={downloadingPdfId === masterOrder.id}
-                              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                              title={isEn ? "Download PDF e-ticket & receipt" : "Tải hóa đơn & Vé điện tử PDF"}
-                            >
-                              {downloadingPdfId === masterOrder.id ? (
-                                <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
-                              ) : (
-                                <FileText className="w-4 h-4 text-slate-700" />
-                              )}
-                              <span>{downloadingPdfId === masterOrder.id ? (isEn ? "Exporting..." : "Đang xuất...") : (isEn ? "Download PDF" : "Tải vé PDF")}</span>
-                            </button>
-                          )}
-
-                          {subOrders.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  const conv = await communicationService.createOrGetConversation(
-                                    masterOrder.id,
-                                    subOrders[0]?.vendorId
-                                  );
-                                  navigate(`/inbox?tab=messages&convId=${encodeURIComponent(conv.id)}`);
-                                } catch {
-                                  toast.error(
-                                    isEn
-                                      ? "Could not open chat with partner."
-                                      : "Không thể mở hội thoại với đối tác."
-                                  );
-                                }
-                              }}
-                              className="px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5 text-slate-600" />
-                              <span>{isEn ? "Message Partner" : "Nhắn tin đối tác"}</span>
-                            </button>
-                          )}
-
-                          {canCancelOrder && (
-                            <button
-                              onClick={() => handleOpenCancellationModal(masterOrder)}
-                              className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer"
-                            >
-                              {isEn ? "Cancel Booking" : "Yêu cầu hủy đơn"}
-                            </button>
-                          )}
-
-                          {hasRefund && (
-                            <button
-                              type="button"
-                              onClick={() => setViewingRefundOrder({ order: masterOrder, refunds })}
-                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold border border-slate-200 shadow-xs transition-colors cursor-pointer"
-                              title={isEn ? "View refund transaction receipt" : "Xem chi tiết biên nhận hoàn tiền"}
-                            >
-                              {isEn ? "Refund Details" : "Chi tiết hoàn tiền"}
-                            </button>
-                          )}
-
-                          {masterStatus === "PENDING_PAYMENT" && masterOrder.bookingId && !canCancelOrder && !isOrderPaymentExpired(masterOrder) && (
-                            <button
-                              type="button"
-                              disabled={cancellingBookingId === masterOrder.bookingId}
-                              onClick={() => handleCancelUnpaidBooking(masterOrder.bookingId!)}
-                              className="px-3 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {cancellingBookingId === masterOrder.bookingId
-                                ? (isEn ? "Cancelling..." : "Đang hủy...")
-                                : (isEn ? "Cancel Hold" : "Hủy giữ chỗ")}
-                            </button>
-                          )}
-
-                          {masterStatus === "PENDING_PAYMENT" && !isOrderPaymentExpired(masterOrder) && (
+                        <div className="flex items-center justify-end gap-1.5">
+                          {hasPayNowCta ? (
                             <button
                               type="button"
                               onClick={() => setPaymentOrderId(masterOrder.id)}
-                              className="px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold shadow-xs cursor-pointer transition-colors flex items-center gap-1.5 active:scale-95"
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
                             >
-                              <span>{isEn ? "Pay Now" : "Thanh toán ngay"}</span>
+                              {isEn ? "Pay Now" : "Thanh toán ngay"}
                             </button>
+                          ) : canShowMasterQr ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenMasterQrModal(masterOrder)}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                              aria-label={isEn ? "View unified QR pass" : "Xem vé QR toàn đơn"}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{isEn ? "QR Pass" : "Vé QR"}</span>
+                            </button>
+                          ) : null}
+
+                          <div className="relative" data-action-menu>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenActionMenuKey((prev) =>
+                                  prev === `master-${masterOrder.id}` ? null : `master-${masterOrder.id}`
+                                )
+                              }
+                              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+                              aria-label={isEn ? "More actions" : "Thao tác khác"}
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                            {openActionMenuKey === `master-${masterOrder.id}` && (
+                              <div className="absolute right-0 top-full mt-1.5 z-30 w-52 rounded-xl bg-white border border-slate-200 shadow-lg py-1">
+                                {renderOrderMenuItems(undefined, "multi")}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {displayedSubOrders.length === 0 ? (
+                      <div className="px-4 py-4 text-center text-xs text-slate-500">
+                        {isEn ? "No services in this tab." : "Không có dịch vụ con nào thuộc mục này."}
+                      </div>
+                    ) : (
+                      <div className={isSingleVisibleRow ? undefined : "divide-y divide-slate-100"}>
+                        {displayedSubOrders.map((subOrder) => {
+                          const isSingle = isSingleVisibleRow;
+                          const serviceDetail = serviceDetails[subOrder.serviceId];
+                  const serviceName = (language === 'en' && serviceDetail?.nameEn)
+                    ? serviceDetail.nameEn
+                    : (serviceDetail?.name || subOrder.serviceName || `Dịch vụ #${formatDisplayCode(subOrder.serviceId, 'SRV')}`);
+                  const serviceImage = serviceDetail?.imageUrls?.[0] || subOrder.serviceThumbnail || FALLBACK_CARD_IMAGE;
+                  const displaySlotTime = formatDeparture(subOrder, isEn);
+                  const blocked = disputeMessage(subOrder, disputeClock);
+                  const subOrderStatus = (subOrder.status || "").toUpperCase();
+                  const isConfirmed = subOrderStatus === "CONFIRMED";
+                  const isCheckedIn = subOrderStatus === "CHECKED_IN";
+                  const isCompleted = subOrderStatus === "COMPLETED";
+                  const isCancelledOrRefunded = subOrderStatus === "CANCELLED" || subOrderStatus === "REFUNDED";
+                  const summary = rescheduleMap[subOrder.id];
+                  const vendorOption = summary?.options?.find((option) => option.isProposedByVendor);
+                  const reviewItem = reviewsMap[subOrder.id];
+                  const isReviewExpanded = Boolean(expandedReviewSubOrderIds[subOrder.id]);
+                  const dispute = submittedDisputes[subOrder.id];
+                  const isExpiredUnpaidOrder =
+                    masterStatus === "PENDING_PAYMENT" && isOrderPaymentExpired(masterOrder);
+                  const showBookAgain =
+                    Boolean(subOrder.serviceId) &&
+                    (isExpiredUnpaidOrder || isCancelledOrRefunded || masterStatus === "CANCELLED");
+                  const menuKey = `sub-${subOrder.id}`;
+
+                  return (
+                    <div key={subOrder.id} id={`suborder-${subOrder.id}`}>
+                      <div className="px-4 py-3 flex flex-col gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_140px_140px_184px] lg:items-center lg:gap-4">
+                        {/* Col 1: Thumbnail + Strict 2-Line Info */}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 shrink-0 rounded-xl overflow-hidden bg-slate-100">
+                            <img
+                              src={serviceImage}
+                              alt={serviceName}
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = FALLBACK_CARD_IMAGE;
+                              }}
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <h3
+                                className="text-sm font-semibold text-slate-900 hover:text-[#0284c7] cursor-pointer transition-colors truncate"
+                                onClick={() => navigate(`/tour/${subOrder.serviceId}`)}
+                              >
+                                {serviceName}
+                              </h3>
+                              <span className="shrink-0 font-mono text-[11px] font-medium text-slate-400">
+                                {isSingle
+                                  ? orderCode
+                                  : `#VE-${(subOrder.id || "").replace(/-/g, "").slice(-6).toUpperCase()}`}
+                              </span>
+                              {isSingle && tabHiddenNotice && (
+                                <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-medium text-slate-500">
+                                  {tabHiddenNotice}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 min-w-0">
+                              {displaySlotTime && (
+                                <span className="shrink-0 inline-flex items-center gap-1 font-medium text-sky-700">
+                                  <Clock className="w-3 h-3 text-sky-600 shrink-0" />
+                                  {displaySlotTime}
+                                </span>
+                              )}
+                              <span className="shrink-0">
+                                · {subOrder.quantity} {isEn ? "guest(s)" : "khách"}
+                              </span>
+                              {serviceDetail?.address && (
+                                <span className="truncate text-slate-500">
+                                  · {serviceDetail.address}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Col 2: Status */}
+                        <div className="flex flex-wrap lg:flex-col items-center justify-start lg:justify-center gap-1">
+                          {isSingle
+                            ? masterStatusBadgeNode
+                            : getSubOrderStatusBadge(subOrder.status, masterStatus, subOrders.length)}
+                          {dispute && (
+                            dispute.status === "RESOLVED_REJECTED" ? (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold">
+                                {isEn ? "Dispute Rejected" : "Khiếu nại bị từ chối"}
+                              </span>
+                            ) : dispute.status === "RESOLVED_REFUND" || dispute.status === "RESOLVED_PARTIAL" ? (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                                {isEn
+                                  ? "Refunded via Dispute"
+                                  : `Hoàn ${dispute.refundPercentage ? `${dispute.refundPercentage}%` : "tiền"}`}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
+                                {activeDispute(dispute.status)
+                                  ? (isEn ? "Dispute in progress" : "Đang khiếu nại")
+                                  : (isEn ? "Dispute resolved" : "Khiếu nại đã xử lý")}
+                              </span>
+                            )
+                          )}
+                          {isCheckedIn && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium inline-flex items-center gap-1">
+                              <CheckCheck className="w-3 h-3 text-slate-600" />
+                              <span>{isEn ? "Boarded" : "Đã quét vé"}</span>
+                            </span>
+                          )}
+                          {!isSingle && subOrder.status === "REFUNDED" && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium inline-flex items-center gap-1">
+                              <Ban className="w-3 h-3 text-slate-400" />
+                              <span>{isEn ? "Cancelled" : "Vé đã hủy"}</span>
+                            </span>
                           )}
                         </div>
-                      </div>
-                    </div>
 
-                    <details className="text-sm text-slate-700 [overflow-wrap:anywhere]">
-                      <summary className="cursor-pointer font-semibold">{isEn ? "Contact information" : "Thông tin người liên hệ"}</summary>
-                      <p>{masterOrder.contactName ?? user.fullName} · {masterOrder.contactPhone ?? user.phone}</p>
-                      <p>{isEn ? "Ticket email" : "Email nhận vé"}: {masterOrder.contactEmail ?? user.email}</p>
-                      <p className="whitespace-pre-wrap">{isEn ? "Customer notes" : "Ghi chú của khách"}: {masterOrder.customerNotes || (isEn ? "None" : "Không có")}</p>
-                    </details>
-
-                    {/* Sub-Orders List */}
-                    <div className="flex flex-col gap-3">
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                          <Layers className="w-4 h-4 text-cyan-700" />
-                          {filter === "all"
-                            ? (isEn ? `Services (${subOrders.length})` : `Các dịch vụ (${subOrders.length})`)
-                            : (isEn ? `Services in this tab (${displayedSubOrders.length}/${subOrders.length})` : `Dịch vụ thuộc mục này (${displayedSubOrders.length}/${subOrders.length})`)}
-                        </span>
-                        {filter !== "all" && displayedSubOrders.length < subOrders.length && (
-                          <span className="text-[11px] text-slate-500 font-medium bg-slate-100 px-2 py-0.5 rounded-md">
-                            {filter === "cancelled" && `${subOrders.length - displayedSubOrders.length} dịch vụ khác còn hiệu lực (xem ở tab Sắp tới/Đã hoàn thành)`}
-                            {filter === "upcoming" && `${subOrders.length - displayedSubOrders.length} dịch vụ khác đã check-in hoặc bị huỷ`}
-                            {filter === "completed" && `${subOrders.length - displayedSubOrders.length} dịch vụ khác sắp tới hoặc bị huỷ`}
+                        {/* Col 3: Price */}
+                        <div className="flex flex-col items-start lg:items-end">
+                          <span className={isSingle ? "text-sm sm:text-[15px] font-extrabold text-[#991b1b] tabular-nums" : "text-sm font-bold text-slate-900 tabular-nums"}>
+                            {isSingle
+                              ? formatVnd(masterOrder.finalAmount ?? masterOrder.totalAmount)
+                              : formatVnd(subOrder.finalAmount ?? subOrder.subtotalAmount)}
                           </span>
-                        )}
+                          {isSingle && discountText && (
+                            <span className="text-[11px] text-emerald-700 font-medium tabular-nums lg:text-right">
+                              {discountText}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Col 4: Single Primary CTA + Overflow Menu */}
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isSingle && hasPayNowCta ? (
+                            <button
+                              type="button"
+                              onClick={() => setPaymentOrderId(masterOrder.id)}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              {isEn ? "Pay Now" : "Thanh toán ngay"}
+                            </button>
+                          ) : isConfirmed ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenQrModal(subOrder)}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{isEn ? "QR Pass" : "Vé QR"}</span>
+                            </button>
+                          ) : isCompleted && !reviewItem ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReview(subOrder)}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-white text-white" />
+                              <span>{isEn ? "Write Review" : "Viết đánh giá"}</span>
+                            </button>
+                          ) : isCompleted && reviewItem ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReviewSubOrderIds((prev) => ({
+                                  ...prev,
+                                  [subOrder.id]: !prev[subOrder.id],
+                                }))
+                              }
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                              <span>{reviewItem.rating}/5</span>
+                            </button>
+                          ) : showBookAgain ? (
+                            <Link
+                              to={`/tour/${subOrder.serviceId}`}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center transition-colors whitespace-nowrap"
+                            >
+                              {isEn ? "Book again" : "Đặt lại"}
+                            </Link>
+                          ) : isSingle && canShowMasterQr ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenMasterQrModal(masterOrder)}
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                              aria-label={isEn ? "View unified QR pass" : "Xem vé QR toàn đơn"}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{isEn ? "QR Pass" : "Vé QR"}</span>
+                            </button>
+                          ) : null}
+
+                          <div className="relative" data-action-menu>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenActionMenuKey((prev) => (prev === menuKey ? null : menuKey))
+                              }
+                              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+                              aria-label={isEn ? "More actions" : "Thao tác khác"}
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                            {openActionMenuKey === menuKey && (
+                              <div className="absolute right-0 top-full mt-1.5 z-30 w-52 rounded-xl bg-white border border-slate-200 shadow-lg py-1">
+                                {isSingle ? (
+                                  renderOrderMenuItems(subOrder, blocked)
+                                ) : (
+                                  <>
+                                    {!blocked && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenActionMenuKey(null);
+                                          handleOpenDispute(subOrder, masterOrder.bookingId);
+                                        }}
+                                        className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                        <span>{isEn ? "Support / Dispute" : "Hỗ trợ / Khiếu nại"}</span>
+                                      </button>
+                                    )}
+                                    {isCompleted && reviewItem && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenActionMenuKey(null);
+                                          handleOpenReview(subOrder);
+                                        }}
+                                        className="w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                        <span>{isEn ? "Edit review" : "Sửa đánh giá"}</span>
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
-                      {displayedSubOrders.length === 0 ? (
-                        <div className="p-4 rounded-xl bg-slate-50 text-center text-xs text-slate-500">
-                          Không có dịch vụ con nào thuộc mục này.
-                        </div>
-                      ) : (
-                        displayedSubOrders.map((subOrder) => {
-                          const serviceDetail = serviceDetails[subOrder.serviceId];
-                          const serviceName = (language === 'en' && serviceDetail?.nameEn)
-                            ? serviceDetail.nameEn
-                            : (serviceDetail?.name || subOrder.serviceName || `Dịch vụ #${formatDisplayCode(subOrder.serviceId, 'SRV')}`);
-                          const serviceImage = serviceDetail?.imageUrls?.[0] || subOrder.serviceThumbnail || FALLBACK_CARD_IMAGE;
-                          const displaySlotTime = formatDeparture(subOrder, isEn);
-                          const blocked = disputeMessage(subOrder, disputeClock);
-                          const subOrderStatus = (subOrder.status || "").toUpperCase();
-                          const isConfirmed = subOrderStatus === "CONFIRMED";
-                          const isCheckedIn = subOrderStatus === "CHECKED_IN";
-                          const isCompleted = subOrderStatus === "COMPLETED";
-                          const summary = rescheduleMap[subOrder.id];
-                          const vendorOption = summary?.options?.find((option) => option.isProposedByVendor);
-
-                          return (
-                            <div
-                              key={subOrder.id}
-                              id={`suborder-${subOrder.id}`}
-                              className="bg-white rounded-xl p-3.5 flex flex-col md:flex-row gap-3.5 border border-slate-200/70 hover:border-slate-300 transition-all shadow-2xs"
-                            >
-                              {/* Thumbnail */}
-                              <div className="relative w-full md:w-44 h-28 flex-shrink-0 rounded-xl overflow-hidden shadow-xs bg-slate-200">
-                                <img
-                                  src={serviceImage}
-                                  alt={serviceName}
-                                  className="w-full h-full object-cover"
-                                  onError={(e) => {
-                                    (e.target as HTMLImageElement).src = FALLBACK_CARD_IMAGE;
-                                  }}
+                      {/* Expandable Review Detail */}
+                      {isCompleted && reviewItem && isReviewExpanded && (
+                        <div data-ui="suborder-review-card" className="px-4 pb-3 pt-2 border-t border-slate-100 space-y-2 bg-slate-50/40">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`w-3.5 h-3.5 ${
+                                    star <= (reviewItem.rating || 5)
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "fill-slate-200 text-slate-200"
+                                  }`}
                                 />
-                                {displaySlotTime && (
-                                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-900/80 backdrop-blur-sm text-white text-[11px] font-semibold flex items-center gap-1 shadow-xs">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-                                    {displaySlotTime}
+                              ))}
+                            </div>
+                            <span className="text-xs font-semibold text-slate-900">
+                              {reviewItem.rating === 5
+                                ? (isEn ? "5/5 · Excellent" : "5/5 · Tuyệt vời")
+                                : reviewItem.rating === 4
+                                ? (isEn ? "4/5 · Very Good" : "4/5 · Rất tốt")
+                                : `${reviewItem.rating}/5 · ${isEn ? "Reviewed" : "Đã đánh giá"}`}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              · {formatDateTime(reviewItem.createdAt)}
+                            </span>
+                          </div>
+
+                          <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                            {reviewItem.comment}
+                          </p>
+
+                          {reviewItem.images && reviewItem.images.length > 0 && (
+                            <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                              {reviewItem.images.map((img, i) => (
+                                <img
+                                  key={i}
+                                  src={img}
+                                  alt={isEn ? "Trip photo" : "Ảnh thực tế chuyến đi"}
+                                  className="w-14 h-14 rounded-lg object-cover border border-slate-200"
+                                />
+                              ))}
+                            </div>
+                          )}
+
+                          {reviewItem.vendorReply && (
+                            <div className="p-2.5 rounded-lg bg-sky-50/70 border border-sky-100 text-xs space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <strong className="font-semibold text-sky-950">
+                                  {isEn ? "Partner Response:" : "Phản hồi từ đơn vị tổ chức:"}
+                                </strong>
+                                {reviewItem.vendorRepliedAt && (
+                                  <span className="text-[11px] text-sky-700">
+                                    {formatDateTime(reviewItem.vendorRepliedAt)}
                                   </span>
                                 )}
                               </div>
-
-                              {/* Details */}
-                              <div className="flex flex-col justify-between flex-1 min-w-0">
-                                <div>
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                      <div className="flex items-center gap-2">
-                                        <span className="font-mono font-bold text-xs text-cyan-700" title={`Mã vé đầy đủ: ${subOrder.id}`}>
-                                          #VE-{(subOrder.id || "").replace(/-/g, "").slice(-6).toUpperCase()}
-                                        </span>
-                                      </div>
-
-                                      <h3
-                                        className="text-base font-bold text-slate-900 mt-1 hover:text-cyan-600 cursor-pointer transition-colors"
-                                        onClick={() => navigate(`/tour/${subOrder.serviceId}`)}
-                                      >
-                                        {serviceName}
-                                      </h3>
-
-                                      {serviceDetail?.address && (
-                                        <div className="flex items-center gap-1 mt-1 text-xs text-slate-500">
-                                          <MapPin className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
-                                          <span>{serviceDetail.address}</span>
-                                        </div>
-                                      )}
-
-                                      <div className="flex items-center gap-1.5 mt-1 text-xs text-sky-700 font-semibold">
-                                        <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                                        <span>{isEn ? "Departure slot:" : "Ca khởi hành:"} {displaySlotTime}</span>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-col items-end">
-                                      <span className="text-base text-[#991b1b] font-bold tabular-nums">
-                                        {formatVnd(subOrder.finalAmount ?? subOrder.subtotalAmount)}
-                                      </span>
-                                      <span className="text-xs text-slate-500">
-                                        {isEn ? "Quantity:" : "Số lượng:"} <strong>{subOrder.quantity} {isEn ? "guest(s)" : "khách"}</strong>
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Sub-Order Footer & Actions */}
-                                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-3 border-t border-slate-200">
-                                  <div className="flex items-center gap-2">
-                                    {getSubOrderStatusBadge(subOrder.status, masterStatus, subOrders.length)}
-                                    {submittedDisputes[subOrder.id] && (
-                                      submittedDisputes[subOrder.id].status === "RESOLVED_REJECTED" ? (
-                                        <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold">
-                                          {isEn ? "Dispute Rejected" : "Khiếu nại bị từ chối"}
-                                        </span>
-                                      ) : submittedDisputes[subOrder.id].status === "RESOLVED_REFUND" || submittedDisputes[subOrder.id].status === "RESOLVED_PARTIAL" ? (
-                                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
-                                          {isEn ? "Refunded via Dispute" : "Đã giải quyết hoàn tiền"}
-                                        </span>
-                                      ) : (
-                                        <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
-                                          {activeDispute(submittedDisputes[subOrder.id].status)
-                                            ? (isEn ? "Dispute in progress" : "Đang khiếu nại")
-                                            : (isEn ? "Dispute resolved" : "Khiếu nại đã xử lý")}
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-
-                                  <div className="flex items-center gap-2">
-                                    {masterStatus === "PENDING_PAYMENT" && isOrderPaymentExpired(masterOrder) && subOrder.serviceId && (
-                                      <Link
-                                        to={`/tour/${subOrder.serviceId}`}
-                                        className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                      >
-                                        <span>{isEn ? "Book again" : "Đặt lại ca mới"}</span>
-                                      </Link>
-                                    )}
-                                    {/* Check-in QR button (P0 for CONFIRMED suborders) */}
-                                    {isConfirmed && (
-                                      <button
-                                        onClick={() => handleOpenQrModal(subOrder)}
-                                        className="px-3.5 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
-                                        type="button"
-                                      >
-                                        <QrCode className="w-4 h-4" />
-                                        <span>{isEn ? "Check-in QR Pass" : "Mã QR Check-in"}</span>
-                                      </button>
-                                    )}
-
-                                    {/* Refunded status display */}
-                                    {subOrder.status === "REFUNDED" && (
-                                      <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold flex items-center gap-1">
-                                        <Ban className="w-3.5 h-3.5 text-slate-400" />
-                                        <span>{isEn ? "Booking Cancelled" : "Vé đã hủy"}</span>
-                                      </span>
-                                    )}
-
-                                    {/* Checked-in status display */}
-                                    {isCheckedIn && (
-                                      <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center gap-1">
-                                        <CheckCheck className="w-4 h-4 text-slate-700" />
-                                        <span>{isEn ? "Boarded / Checked-in" : "Đã quét vé lên tàu"}</span>
-                                      </span>
-                                    )}
-
-                                    {/* Support / Dispute action */}
-                                    {submittedDisputes[subOrder.id] && (
-                                      submittedDisputes[subOrder.id].status === "RESOLVED_REJECTED" ? (
-                                        <span
-                                          className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium flex items-center gap-1.5 max-w-md"
-                                          title={submittedDisputes[subOrder.id].adminNote || undefined}
-                                        >
-                                          <Ban className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                          <span className="truncate">
-                                            Bác bỏ khiếu nại{submittedDisputes[subOrder.id].adminNote ? `: ${submittedDisputes[subOrder.id].adminNote}` : ''}
-                                          </span>
-                                        </span>
-                                      ) : submittedDisputes[subOrder.id].status === "RESOLVED_REFUND" || submittedDisputes[subOrder.id].status === "RESOLVED_PARTIAL" ? (
-                                        <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center gap-1.5">
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-700 shrink-0" />
-                                          <span>
-                                            Đã hoàn {submittedDisputes[subOrder.id].refundPercentage ? `${submittedDisputes[subOrder.id].refundPercentage}%` : ''} tiền dịch vụ
-                                          </span>
-                                        </span>
-                                      ) : activeDispute(submittedDisputes[subOrder.id].status) ? (
-                                        <span className="text-amber-800 text-xs">{submittedDisputes[subOrder.id].description}</span>
-                                      ) : <span>{isEn ? "Dispute resolved" : "Khiếu nại đã xử lý"}</span>
-                                    )}
-                                    {blocked ? (
-                                      <span className="text-xs text-slate-600">{blocked}</span>
-                                    ) : (
-                                      <button
-                                        onClick={() => handleOpenDispute(subOrder, masterOrder.bookingId)}
-                                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
-                                        type="button"
-                                      >
-                                        {isEn ? "Support / Dispute" : "Hỗ trợ / Khiếu nại"}
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Comprehensive Review Section for COMPLETED sub-orders */}
-                                {isCompleted && (
-                                  <div className="mt-3.5 pt-3.5 border-t border-slate-200/70">
-                                    {reviewsMap[subOrder.id] ? (
-                                      <div data-ui="suborder-review-card" className="p-3.5 sm:p-4 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-2.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                                          <div className="flex items-center gap-2">
-                                            <div className="flex items-center gap-0.5">
-                                              {[1, 2, 3, 4, 5].map((star) => (
-                                                <Star
-                                                  key={star}
-                                                  className={`w-4 h-4 ${
-                                                    star <= (reviewsMap[subOrder.id]?.rating || 5)
-                                                      ? "fill-amber-400 text-amber-400"
-                                                      : "fill-slate-200 text-slate-200"
-                                                  }`}
-                                                />
-                                              ))}
-                                            </div>
-                                            <span className="text-xs font-bold text-slate-900">
-                                              {reviewsMap[subOrder.id]?.rating === 5
-                                                ? (isEn ? "5/5 • Excellent" : "5/5 • Tuyệt vời")
-                                                : reviewsMap[subOrder.id]?.rating === 4
-                                                ? (isEn ? "4/5 • Very Good" : "4/5 • Rất tốt")
-                                                : `${reviewsMap[subOrder.id]?.rating}/5 • ${isEn ? "Reviewed" : "Đã đánh giá"}`}
-                                            </span>
-                                            <span className="text-[11px] text-slate-500 font-medium">
-                                              • {formatDateTime(reviewsMap[subOrder.id]?.createdAt)}
-                                            </span>
-                                          </div>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => handleOpenReview(subOrder)}
-                                            className="text-xs font-semibold text-sky-700 hover:text-sky-800 flex items-center gap-1 hover:underline cursor-pointer"
-                                          >
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                            <span>{isEn ? "Edit Review" : "Sửa đánh giá"}</span>
-                                          </button>
-                                        </div>
-
-                                        <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
-                                          {reviewsMap[subOrder.id]?.comment}
-                                        </p>
-
-                                        {reviewsMap[subOrder.id]?.images && (reviewsMap[subOrder.id]?.images?.length ?? 0) > 0 && (
-                                          <div className="flex items-center gap-2 pt-1 flex-wrap">
-                                            {reviewsMap[subOrder.id]?.images?.map((img, i) => (
-                                              <img
-                                                key={i}
-                                                src={img}
-                                                alt={isEn ? "Trip photo" : "Ảnh thực tế chuyến đi"}
-                                                className="w-16 h-16 rounded-lg object-cover border border-slate-200 shadow-xs"
-                                              />
-                                            ))}
-                                          </div>
-                                        )}
-
-                                        {reviewsMap[subOrder.id]?.vendorReply && (
-                                          <div className="mt-2 p-3 rounded-lg bg-sky-50/80 border border-sky-100 text-xs space-y-1">
-                                            <div className="flex items-center justify-between">
-                                              <strong className="font-bold text-sky-950">
-                                                {isEn ? "Partner Response:" : "Phản hồi từ đơn vị tổ chức:"}
-                                              </strong>
-                                              {reviewsMap[subOrder.id]?.vendorRepliedAt && (
-                                                <span className="text-[11px] text-sky-700">
-                                                  {formatDateTime(reviewsMap[subOrder.id]?.vendorRepliedAt)}
-                                                </span>
-                                              )}
-                                            </div>
-                                            <p className="text-sky-900 leading-relaxed">
-                                              {reviewsMap[subOrder.id]?.vendorReply}
-                                            </p>
-                                          </div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <div data-ui="suborder-review-invitation" className="p-3.5 sm:p-4 rounded-xl bg-amber-50/80 border border-amber-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-                                        <div className="flex items-start gap-3">
-                                          <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
-                                            <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
-                                          </div>
-                                          <div className="space-y-0.5">
-                                            <h4 className="text-sm font-bold text-slate-900">
-                                              {isEn ? "Review Service & Safety Standards" : "Đánh giá dịch vụ & Tiêu chuẩn an toàn"}
-                                            </h4>
-                                            <p className="text-xs text-slate-700 leading-relaxed">
-                                              {isEn
-                                                ? "Your experience is completed. Share your feedback on instructors, safety equipment, and overall satisfaction."
-                                                : "Trải nghiệm đã hoàn tất. Hãy chia sẻ cảm nhận về hướng dẫn viên, áo phao cứu sinh và độ hài lòng thực tế."}
-                                            </p>
-                                          </div>
-                                        </div>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenReview(subOrder)}
-                                          className="px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 transition-transform active:scale-95"
-                                        >
-                                          <Star className="w-3.5 h-3.5 fill-white text-white" />
-                                          <span>{isEn ? "Write Review" : "Viết đánh giá ngay"}</span>
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-
-                                {/* Pending Vendor Reschedule Proposal Banner */}
-                                {summary && vendorOption && (
-                                    <div className="mt-3 p-3.5 sm:p-4 rounded-xl bg-amber-50/90 border border-amber-300 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xs animate-fade-in">
-                                      <div className="flex items-start gap-3">
-                                        <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
-                                          <Calendar className="w-5 h-5 text-white" />
-                                        </div>
-                                        <div className="flex flex-col gap-1 text-left">
-                                          <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 text-xs font-semibold">
-                                              Đối tác đề xuất đổi ca
-                                            </span>
-                                            <span className="text-xs font-bold text-slate-900">
-                                              {isEn ? "New slot:" : "Ca mới:"} {formatDeparture({ slotId: vendorOption.slotId, departure: { ...vendorOption, date: vendorOption.bookingDate } }, isEn)}
-                                            </span>
-                                          </div>
-                                          <p className="text-xs text-slate-700">
-                                            <strong>Lý do từ đối tác:</strong> {summary.disruptionReason || "Điều kiện vận hành / an toàn thời tiết"}
-                                          </p>
-                                          {vendorOption.proposalExpiresAt && (
-                                            <p className="text-[11px] text-amber-800 font-medium flex items-center gap-1">
-                                              <Clock className="w-3.5 h-3.5 text-amber-800" />
-                                              Xác nhận trước: {formatDateTime(vendorOption.proposalExpiresAt)}
-                                            </p>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center gap-2 self-end md:self-center flex-shrink-0">
-                                        {summary.fullRefundAvailable && (
-                                          <button
-                                            type="button"
-                                            disabled={requestingDisruptionRefundId === subOrder.id}
-                                            onClick={() => handleDisruptionRefund(subOrder.id)}
-                                            className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
-                                          >
-                                            <XCircle className="w-4 h-4 text-rose-600" />
-                                            <span>
-                                              {requestingDisruptionRefundId === subOrder.id
-                                                ? (isEn ? "Submitting..." : "Đang gửi...")
-                                                : (isEn ? "Request 100% Refund" : "Nhận hoàn tiền 100%")}
-                                            </span>
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          disabled={confirmingRescheduleId === subOrder.id}
-                                          onClick={() => handleConfirmReschedule(subOrder.id, vendorOption, summary.rescheduleVersion)}
-                                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 transition-all active:scale-95"
-                                        >
-                                          <CheckCircle2 className="w-4 h-4 text-white" />
-                                          <span>{confirmingRescheduleId === subOrder.id ? "Đang xử lý..." : "Đồng ý chuyển ca"}</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                )}
-                              </div>
+                              <p className="text-sky-900 leading-relaxed">{reviewItem.vendorReply}</p>
                             </div>
-                          );
-                        })
+                          )}
+                        </div>
+                      )}
+
+                      {/* Pending Vendor Reschedule Proposal Banner */}
+                      {summary && vendorOption && (
+                        <div className="px-4 pb-3">
+                          <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                            <div className="flex flex-col gap-0.5 text-left min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 text-xs font-semibold">
+                                  Đối tác đề xuất đổi ca
+                                </span>
+                                <span className="text-xs font-bold text-slate-900">
+                                  {isEn ? "New slot:" : "Ca mới:"} {formatDeparture({ slotId: vendorOption.slotId, departure: { ...vendorOption, date: vendorOption.bookingDate } }, isEn)}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-700">
+                                <strong>Lý do:</strong> {summary.disruptionReason || "Điều kiện vận hành / an toàn thời tiết"}
+                              </p>
+                              {vendorOption.proposalExpiresAt && (
+                                <p className="text-[11px] text-amber-800 font-medium inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-amber-800 shrink-0" />
+                                  Xác nhận trước: {formatDateTime(vendorOption.proposalExpiresAt)}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                              {summary.fullRefundAvailable && (
+                                <button
+                                  type="button"
+                                  disabled={requestingDisruptionRefundId === subOrder.id}
+                                  onClick={() => handleDisruptionRefund(subOrder.id)}
+                                  className="min-h-[28px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                                >
+                                  <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                                  <span>
+                                    {requestingDisruptionRefundId === subOrder.id
+                                      ? (isEn ? "Submitting..." : "Đang gửi...")
+                                      : (isEn ? "100% Refund" : "Hoàn tiền 100%")}
+                                  </span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={confirmingRescheduleId === subOrder.id}
+                                onClick={() => handleConfirmReschedule(subOrder.id, vendorOption, summary.rescheduleVersion)}
+                                className="min-h-[28px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                                <span>{confirmingRescheduleId === subOrder.id ? "Đang xử lý..." : "Đồng ý chuyển ca"}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       )}
                     </div>
+                  );
+                })}
+                      </div>
+                    )}
+
+                    {/* Expandable Contact Info Strip */}
+                    {isContactExpanded && (
+                      <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap gap-x-5 gap-y-1 [overflow-wrap:anywhere]">
+                        <span>
+                          <strong className="font-semibold text-slate-700">{isEn ? "Contact:" : "Liên hệ:"}</strong>{" "}
+                          {masterOrder.contactName ?? user.fullName} · {masterOrder.contactPhone ?? user.phone}
+                        </span>
+                        <span>
+                          <strong className="font-semibold text-slate-700">{isEn ? "Email:" : "Email nhận vé:"}</strong>{" "}
+                          {masterOrder.contactEmail ?? user.email}
+                        </span>
+                        <span className="whitespace-pre-wrap">
+                          <strong className="font-semibold text-slate-700">{isEn ? "Notes:" : "Ghi chú:"}</strong>{" "}
+                          {masterOrder.customerNotes || (isEn ? "None" : "Không có")}
+                        </span>
+                      </div>
+                    )}
                   </article>
                 );
               })}
+              </div>
             </div>
           )}
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 mt-8">
-              <button
-                disabled={page <= 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Trang trước
-              </button>
-              <span className="text-xs text-slate-600 font-semibold">
-                Trang {page + 1} / {totalPages}
+            <div className="mt-6 pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <span className="text-[13px] text-slate-500 font-medium tabular-nums">
+                {isEn ? "Showing" : "Hiển thị"}{" "}
+                <strong className="text-slate-800 font-semibold">
+                  {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filteredOrders.length)}
+                </strong>{" "}
+                / <strong className="text-slate-800 font-semibold">{filteredOrders.length}</strong>{" "}
+                {isEn ? "orders" : "đơn hàng"}
               </span>
-              <button
-                disabled={page >= totalPages - 1}
-                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Trang sau
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 0}
+                  onClick={() => {
+                    setPage((p) => Math.max(0, p - 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>{isEn ? "Prev" : "Trước"}</span>
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i).map((pIdx) => (
+                  <button
+                    key={pIdx}
+                    type="button"
+                    onClick={() => {
+                      setPage(pIdx);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className={`w-8 h-8 rounded-xl text-[13px] font-bold tabular-nums transition-colors cursor-pointer ${
+                      page === pIdx
+                        ? "bg-sky-700 text-white"
+                        : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+                    }`}
+                  >
+                    {pIdx + 1}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={page >= totalPages - 1}
+                  onClick={() => {
+                    setPage((p) => Math.min(totalPages - 1, p + 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                >
+                  <span>{isEn ? "Next" : "Sau"}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2392,41 +2607,6 @@ export function Orders() {
                   placeholder="Chia sẻ trải nghiệm thực tế: áo phao SOLAS, hướng dẫn viên PADI, thời gian xuất bến, vệ sinh tàu/ván..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
                 />
-              </div>
-
-              {/* Attached Image URLs with live preview */}
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Hình ảnh thực tế (đường dẫn URL, mỗi dòng 1 link, tối đa 5 ảnh)
-                </label>
-                <textarea
-                  rows={2}
-                  value={reviewImagesInput}
-                  onChange={(e) => setReviewImagesInput(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none font-mono"
-                />
-                {reviewImagesInput.split('\n').filter((s) => s.trim().startsWith('http')).length > 0 && (
-                  <div className="flex items-center gap-2 mt-2 flex-wrap">
-                    {reviewImagesInput
-                      .split('\n')
-                      .map((s) => s.trim())
-                      .filter((s) => s.startsWith('http'))
-                      .slice(0, 5)
-                      .map((url, idx) => (
-                        <div key={idx} className="relative w-12 h-12 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 shrink-0 shadow-2xs">
-                          <img
-                            src={url}
-                            alt={`Ảnh ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      ))}
-                  </div>
-                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">

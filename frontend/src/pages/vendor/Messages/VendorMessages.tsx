@@ -77,6 +77,7 @@ export function VendorMessages() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const activeConvIdRef = useRef<string | null>(activeConvId);
   const ordersByMasterIdRef = useRef<Record<string, VendorSubOrderDto[]>>({});
   const enrichedOrderIdsRef = useRef<Set<string>>(new Set());
@@ -345,6 +346,7 @@ export function VendorMessages() {
       toast.error('Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setSending(false);
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
@@ -756,11 +758,11 @@ export function VendorMessages() {
 
                 <div className="flex-1 relative flex items-center">
                   <input
+                    ref={inputRef}
                     type="text"
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
                     placeholder="Nhập tin nhắn phản hồi cho khách..."
-                    disabled={sending}
                     className="w-full bg-slate-100 hover:bg-slate-100/80 focus:bg-white border border-transparent focus:border-sky-500 rounded-xl px-3.5 h-10 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
                   />
                 </div>

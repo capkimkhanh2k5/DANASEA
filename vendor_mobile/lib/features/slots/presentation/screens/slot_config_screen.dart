@@ -19,7 +19,7 @@ class SlotConfigScreen extends StatefulWidget {
   const SlotConfigScreen({
     super.key,
     this.slot,
-    this.serviceId = 'srv-001',
+    required this.serviceId,
     this.initialDate,
     this.initialMode = 0,
     this.slotRepository,

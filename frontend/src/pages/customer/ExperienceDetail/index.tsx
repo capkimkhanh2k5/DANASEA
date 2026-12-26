@@ -1192,7 +1192,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                   <h2 className="text-xl font-bold text-slate-900 mb-2">
                     {language === 'en' ? 'Experience Description' : 'Mô tả trải nghiệm'}
                   </h2>
-                  <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line break-words max-w-[60ch]">
+                  <p className="text-slate-800 leading-relaxed text-base whitespace-pre-line break-words">
                     {displayDesc}
                   </p>
                 </div>
@@ -2010,12 +2010,31 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         <span className="text-[13px] text-slate-700 leading-snug">
                           {language === 'en' ? (
                             <>
-                              I have read and agree to the <strong className="text-slate-900 font-semibold">Safety Terms &amp; Waiver</strong> for marine activities.
+                              I have read and agree to the{' '}
+                              <Link
+                                to="/policy/waiver"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                              >
+                                Safety Terms &amp; Waiver
+                              </Link>{' '}
+                              for marine activities.
                             </>
                           ) : (
                             <>
                               Tôi đã đọc, hiểu rõ và đồng ý với{' '}
-                              <strong className="text-slate-900 font-semibold">Điều khoản an toàn &amp; miễn trừ trách nhiệm</strong> khi tham gia hoạt động biển.
+                              <Link
+                                to="/policy/waiver"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                              >
+                                Điều khoản an toàn &amp; miễn trừ trách nhiệm
+                              </Link>{' '}
+                              khi tham gia hoạt động biển.
                             </>
                           )}
                         </span>

@@ -31,6 +31,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
     super.initState();
     store = widget.store ?? LibraryStore.instance;
     store.addListener(_onStoreChanged);
+    AppLanguage.instance.addListener(_languageChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) store.loadWishlist();
     });
@@ -38,8 +39,20 @@ class _WishlistScreenState extends State<WishlistScreen> {
 
   @override
   void dispose() {
+    AppLanguage.instance.removeListener(_languageChanged);
     store.removeListener(_onStoreChanged);
     super.dispose();
+  }
+
+  int _revision = 0;
+  final _fetching = <String>{};
+
+  void _languageChanged() {
+    _revision++;
+    _serviceCache.clear();
+    _fetching.clear();
+    store.loadWishlist();
+    _onStoreChanged();
   }
 
   void _onStoreChanged() {
@@ -52,14 +65,20 @@ class _WishlistScreenState extends State<WishlistScreen> {
   }
 
   Future<void> _hydrateService(String serviceId) async {
+    if (!_fetching.add(serviceId)) return;
+    final revision = _revision;
     try {
       final detail = await _catalog.detail(serviceId);
-      if (mounted) {
+      if (mounted && revision == _revision) {
         setState(() {
           _serviceCache[serviceId] = detail;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      // Retry on the next store update.
+    } finally {
+      if (revision == _revision) _fetching.remove(serviceId);
+    }
   }
 
   Future<void> _removeFromWishlist(SavedService saved) async {

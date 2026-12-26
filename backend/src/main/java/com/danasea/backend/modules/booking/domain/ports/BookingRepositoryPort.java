@@ -41,4 +41,8 @@ public interface BookingRepositoryPort {
     );
 
     List<Booking> findExpiredHolds(OffsetDateTime threshold);
+
+    default boolean hasActiveHold(UUID customerId, OffsetDateTime now) {
+        return false;
+    }
 }

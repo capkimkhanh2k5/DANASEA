@@ -9,6 +9,7 @@ export type PolicyTab =
   | 'safety'
   | 'conservation'
   | 'booking-guide'
+  | 'waiver'
   | 'about';
 
 interface PolicyMeta {
@@ -47,6 +48,11 @@ const POLICY_NAV: PolicyMeta[] = [
     id: 'booking-guide',
     titleVi: 'Đặt trải nghiệm, cam kết an toàn và check-in',
     titleEn: 'Booking, safety waivers and check-in',
+  },
+  {
+    id: 'waiver',
+    titleVi: 'Cam kết an toàn biển và miễn trừ trách nhiệm',
+    titleEn: 'Marine safety acknowledgment & liability waiver',
   },
   {
     id: 'about',
@@ -107,6 +113,7 @@ export function LegalPolicyPage() {
             {activeTab === 'safety' && <SafetyDocument isEn={isEn} />}
             {activeTab === 'conservation' && <ConservationDocument isEn={isEn} />}
             {activeTab === 'booking-guide' && <BookingGuideDocument isEn={isEn} />}
+            {activeTab === 'waiver' && <WaiverDocument isEn={isEn} />}
             {activeTab === 'about' && <AboutDocument isEn={isEn} />}
           </div>
 
@@ -790,6 +797,169 @@ function AboutDocument({ isEn }: { isEn: boolean }) {
         </p>
         <p>
           2.2 Các thông tin về hồ sơ pháp nhân, hợp đồng bảo hiểm, cơ chế bảo chứng thanh toán hoặc kênh hỗ trợ khẩn cấp chỉ có hiệu lực theo phạm vi đã được xác minh và công bố chính thức trên hồ sơ dịch vụ hoặc thông báo của đơn vị có thẩm quyền.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------------------------------------------
+// 8. MARINE SAFETY ACKNOWLEDGMENT & LIABILITY WAIVER (POL-06, POL-07)
+// -------------------------------------------------------------------------------------------------
+function WaiverDocument({ isEn }: { isEn: boolean }) {
+  if (isEn) {
+    return (
+      <div className={documentStyle}>
+        <p>
+          Please read this general marine safety acknowledgment and liability waiver carefully before booking or participating in coastal and water-sport experiences through DANASEA.
+        </p>
+
+        <section id="platform-scope-and-operators" className={sectionStyle}>
+          <h2 className={headingStyle}>1. Platform Role &amp; Scope of Application</h2>
+          <p>
+            1.1 DANASEA operates strictly as an online technology marketplace connecting guests with independent marine experience operators in Da Nang. Unless stated otherwise, the named operator on each service listing is directly responsible for organizing the activity, operating watercraft and equipment, and managing onsite safety.
+          </p>
+          <p>
+            1.2 This document establishes the platform&apos;s general marine safety acknowledgment and liability waiver framework. Where an individual activity requires an operator-specific safety waiver, the booking holder must review and accept that activity&apos;s specific terms before completing payment.
+          </p>
+        </section>
+
+        <section id="inherent-marine-risks" className={sectionStyle}>
+          <h2 className={headingStyle}>2. Acknowledgment of Inherent Marine Risks</h2>
+          <p>
+            2.1 Participants voluntarily choose to take part in coastal and water-sport activities (including paddleboarding, sea kayaking, underwater excursions, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
+          </p>
+          <p>
+            2.2 These risks include sudden changes in waves, wind gusts, rip currents, tides, marine wildlife encounters, equipment or vessel collisions, slips on wet surfaces, hypothermia, motion sickness, and the risk of near-drowning or drowning.
+          </p>
+        </section>
+
+        <section id="health-and-companion-commitments" className={sectionStyle}>
+          <h2 className={headingStyle}>3. Health, Swimming Ability &amp; Companion Commitments</h2>
+          <p>
+            3.1 Participants certify that they are physically fit for the selected marine activity, free from medical conditions contraindicated for aquatic sports (such as severe cardiovascular conditions, unstable blood pressure, epilepsy, acute injuries, or conditions advised against by a physician), and agree not to consume alcohol or mind-altering substances before or during the activity.
+          </p>
+          <p>
+            3.2 When booking for a group, family, minors, or non-swimmers, the booking holder is responsible for communicating all safety requirements to every participant and ensuring compliance with age, height, swimming ability, and legal guardian rules published for the specific experience. Any insurance coverage, if offered, applies strictly according to the terms published on the operator&apos;s active service listing.
+          </p>
+        </section>
+
+        <section id="onsite-safety-compliance" className={sectionStyle}>
+          <h2 className={headingStyle}>4. Onsite Safety Compliance</h2>
+          <p>
+            4.1 Participants must arrive at the designated meeting point on time for the mandatory safety briefing, inspect their issued gear, and properly wear approved life jackets or protective equipment throughout the activity.
+          </p>
+          <p>
+            4.2 During the session, participants must maintain safe distances, remain inside the designated water zone or buoy boundaries, never leave the group without permission, and strictly follow instructions from instructors, captains, lifeguards, and local maritime authorities.
+          </p>
+        </section>
+
+        <section id="weather-and-force-majeure" className={sectionStyle}>
+          <h2 className={headingStyle}>5. Marine Weather, Force Majeure &amp; Schedule Adjustments</h2>
+          <p>
+            5.1 Coastal weather and sea conditions can change rapidly beyond model forecasts. Operators and port or coastal authorities reserve the right to delay, modify routes, suspend, or cancel any departure at any time in the interest of safety.
+          </p>
+          <p>
+            5.2 Weather guidance displayed on DANASEA is an informational planning aid only and never overrides official meteorological bulletins, port closure orders, or live safety decisions made at the departure point.
+          </p>
+        </section>
+
+        <section id="liability-scope-and-legal-limits" className={sectionStyle}>
+          <h2 className={headingStyle}>6. Scope of Liability Release &amp; Legal Limits under Vietnamese Law</h2>
+          <p>
+            6.1 To the extent permitted by law, participants assume responsibility for personal injury, property loss, or damage to personal belongings (such as phones, cameras, watches, or jewelry) caused by their own negligence, willful violation of safety instructions, removal of life-saving gear, undisclosed medical conditions, separation from the supervised zone, or natural force majeure events.
+          </p>
+          <p>
+            6.2 However, under Vietnam&apos;s Law on Protection of Consumers&apos; Rights and the Civil Code, this liability waiver does not release or limit an operator&apos;s legal liability for loss of life, personal injury, or damage arising from intentional misconduct, gross breach of technical safety standards, unseaworthy or defective equipment, or lack of qualified supervision, nor does it waive any statutory consumer rights protected under Vietnamese law.
+          </p>
+        </section>
+
+        <section id="electronic-acceptance-records" className={sectionStyle}>
+          <h2 className={headingStyle}>7. Electronic Acceptance &amp; Order Records</h2>
+          <p>
+            7.1 Checking the agreement box and confirming on the DANASEA website or mobile app constitutes valid electronic acceptance of this general safety acknowledgment and any applicable service-specific waiver.
+          </p>
+          <p>
+            7.2 The platform records the accepted waiver version, displayed language, and confirmation timestamp on each sub-order for operational verification. Messages sent through chat or the AI assistant cannot substitute for completing the official waiver confirmation flow on the booking.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className={documentStyle}>
+      <p>
+        Vui lòng đọc kỹ nội dung cam kết an toàn biển và miễn trừ trách nhiệm chung dưới đây trước khi đặt hoặc tham gia các hoạt động trải nghiệm biển thông qua DANASEA.
+      </p>
+
+      <section id="platform-scope-and-operators" className={sectionStyle}>
+        <h2 className={headingStyle}>1. Vai trò nền tảng và phạm vi áp dụng</h2>
+        <p>
+          1.1 DANASEA hoạt động với tư cách là nền tảng công nghệ trung gian kết nối du khách với các đơn vị vận hành trải nghiệm biển độc lập tại Đà Nẵng. Trừ khi có thông báo khác, đơn vị vận hành nêu trên trang dịch vụ là bên trực tiếp tổ chức, điều phối phương tiện, nhân sự và bảo đảm an toàn tại hiện trường.
+        </p>
+        <p>
+          1.2 Văn bản này là khung cam kết an toàn biển và miễn trừ trách nhiệm chung áp dụng trên nền tảng DANASEA. Khi một dịch vụ cụ thể có văn bản cam kết riêng do đơn vị vận hành ban hành, người đặt cần đọc và đồng ý bổ sung cả nội dung riêng đó trước khi thanh toán.
+        </p>
+      </section>
+
+      <section id="inherent-marine-risks" className={sectionStyle}>
+        <h2 className={headingStyle}>2. Nhận thức rủi ro vốn có của hoạt động biển</h2>
+        <p>
+          2.1 Du khách tự nguyện đăng ký tham gia các trải nghiệm thể thao và du lịch biển (như chèo ván đứng, chèo thuyền ven bờ, hoạt động khám phá dưới nước, mô tô nước, dù bay, tàu hoặc cano) theo khung miễn trừ trách nhiệm này và nhận thức rõ môi trường biển luôn tiềm ẩn các rủi ro tự nhiên khó lường.
+        </p>
+        <p>
+          2.2 Các rủi ro bao gồm thay đổi đột ngột về sóng, gió giật, dòng chảy xa bờ, thủy triều, sinh vật biển, va chạm thiết bị hoặc phương tiện, trượt ngã trên boong tàu hoặc sàn ướt, hạ thân nhiệt, say sóng và nguy cơ đuối nước.
+        </p>
+      </section>
+
+      <section id="health-and-companion-commitments" className={sectionStyle}>
+        <h2 className={headingStyle}>3. Cam kết về sức khỏe, khả năng bơi và người đi cùng</h2>
+        <p>
+          3.1 Người tham gia xác nhận có đủ điều kiện thể lực và sức khỏe phù hợp với mức độ vận động khi tham gia trải nghiệm đã chọn, không mắc các bệnh lý chống chỉ định với hoạt động dưới nước (như bệnh tim mạch nặng, huyết áp không ổn định, động kinh, chấn thương cấp tính hoặc tình trạng sức khỏe mà bác sĩ khuyến cáo không nên tham gia), và cam kết không sử dụng rượu, bia hoặc chất kích thích trước và trong suốt quá trình tham gia.
+        </p>
+        <p>
+          3.2 Đối với đơn đặt cho nhóm, gia đình hoặc có trẻ em, người chưa thành niên hoặc người chưa biết bơi: người đặt chịu trách nhiệm thông tin đầy đủ điều kiện an toàn đến từng thành viên, bảo đảm đáp ứng giới hạn độ tuổi, chiều cao và yêu cầu người giám hộ hợp pháp theo quy định của từng dịch vụ. Mọi phạm vi bảo hiểm (nếu có) chỉ áp dụng theo thông tin được công bố trực tiếp trên trang dịch vụ của đơn vị vận hành.
+        </p>
+      </section>
+
+      <section id="onsite-safety-compliance" className={sectionStyle}>
+        <h2 className={headingStyle}>4. Nghĩa vụ tuân thủ an toàn tại hiện trường</h2>
+        <p>
+          4.1 Người tham gia có nghĩa vụ có mặt đúng giờ tại điểm tập trung để nghe phổ biến an toàn trước khi xuống nước, kiểm tra và mặc đúng quy cách áo phao cùng trang bị bảo hộ được cấp phát.
+        </p>
+        <p>
+          4.2 Trong suốt ca hoạt động, người tham gia phải giữ khoảng cách an toàn, di chuyển trong vùng mặt nước hoặc phạm vi phao tiêu cho phép, không tự ý tách đoàn và tuân thủ tuyệt đối chỉ dẫn của huấn luyện viên, thuyền trưởng, nhân viên cứu hộ cũng như cơ quan chức năng tại hiện trường.
+        </p>
+      </section>
+
+      <section id="weather-and-force-majeure" className={sectionStyle}>
+        <h2 className={headingStyle}>5. Thời tiết biển, bất khả kháng và điều chỉnh lịch trình</h2>
+        <p>
+          5.1 Điều kiện khí tượng và thủy văn trên biển có thể diễn biến nhanh ngoài dự báo. Đơn vị vận hành và cơ quan quản lý khu vực có quyền tạm dừng, lùi giờ khởi hành, điều chỉnh lộ trình hoặc hủy ca hoạt động bất cứ lúc nào vì lý do an toàn.
+        </p>
+        <p>
+          5.2 Thông tin đánh giá thời tiết hiển thị trên DANASEA chỉ mang tính hỗ trợ nhận biết trước chuyến đi, không thay thế thông báo chính thức từ cơ quan khí tượng thủy văn, quyết định tạm dừng ca từ cơ quan quản lý khu vực hay chỉ đạo điều phối an toàn trực tiếp tại hiện trường.
+        </p>
+      </section>
+
+      <section id="liability-scope-and-legal-limits" className={sectionStyle}>
+        <h2 className={headingStyle}>6. Phạm vi miễn trừ và giới hạn theo pháp luật Việt Nam</h2>
+        <p>
+          6.1 Trong phạm vi pháp luật cho phép, người tham gia chấp nhận tự chịu rủi ro đối với các thiệt hại, thương tích hoặc mất mát tài sản cá nhân (như điện thoại, máy ảnh, đồng hồ, trang sức) phát sinh do lỗi bất cẩn cá nhân của bản thân, hành vi cố ý vi phạm nội quy an toàn, tự ý tháo bỏ trang bị cứu sinh, che giấu tình trạng sức khỏe, tách khỏi phạm vi hướng dẫn hoặc do sự kiện bất khả kháng từ thiên nhiên.
+        </p>
+        <p>
+          6.2 Tuy nhiên, theo Luật Bảo vệ quyền lợi người tiêu dùng và Bộ luật Dân sự Việt Nam, văn bản miễn trừ trách nhiệm này không loại trừ hoặc hạn chế trách nhiệm bồi thường của đơn vị vận hành đối với thiệt hại về tính mạng, sức khỏe hoặc tài sản phát sinh từ lỗi cố ý, vi phạm quy chuẩn kỹ thuật an toàn, sử dụng trang thiết bị không bảo đảm chất lượng hoặc thiếu người hướng dẫn đạt chuẩn theo quy định, và không tước bỏ các quyền hợp pháp của người tiêu dùng theo pháp luật Việt Nam.
+        </p>
+      </section>
+
+      <section id="electronic-acceptance-records" className={sectionStyle}>
+        <h2 className={headingStyle}>7. Xác nhận điện tử và lưu vết trên đơn hàng</h2>
+        <p>
+          7.1 Thao tác tích chọn ô đồng ý và xác nhận trên website hoặc ứng dụng DANASEA ghi nhận sự chấp thuận điện tử của người đặt đối với khung cam kết chung này và nội dung cam kết riêng của dịch vụ (nếu có).
+        </p>
+        <p>
+          7.2 Hệ thống lưu vết phiên bản cam kết, ngôn ngữ hiển thị và thời điểm xác nhận trên từng hạng mục đơn con làm căn cứ đối chiếu vận hành. Tin nhắn trao đổi qua khung chat hoặc trợ lý AI không thay thế thao tác xác nhận cam kết chính thức trên đơn hàng.
         </p>
       </section>
     </div>

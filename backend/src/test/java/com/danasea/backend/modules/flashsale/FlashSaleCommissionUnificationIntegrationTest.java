@@ -298,7 +298,8 @@ class FlashSaleCommissionUnificationIntegrationTest extends BaseFlashSaleIntegra
         // Admin lowers commission to 3% (500k * 3% = 15,000 VND commission; max subsidy at 80% = 12,000 VND)
         call("PUT", "/api/admin/settings/PLATFORM_COMMISSION_RATE", adminToken, Map.of("value", "3.0"));
 
-        var nextHold = call("POST", "/api/bookings/hold", customerToken, Map.of("items", List.of(item)), UUID.randomUUID().toString());
+        String secondCustomerToken = token(user("CUSTOMER"), "CUSTOMER");
+        var nextHold = call("POST", "/api/bookings/hold", secondCustomerToken, Map.of("items", List.of(item)), UUID.randomUUID().toString());
         assertThat(nextHold.statusCode()).isEqualTo(201);
         UUID booking = UUID.fromString(json.readTree(nextHold.body()).path("bookingId").asText());
         assertThat(db.queryForObject("SELECT commission_rate FROM flash_sale_allocations WHERE booking_id=?",

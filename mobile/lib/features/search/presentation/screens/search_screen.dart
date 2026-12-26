@@ -3,6 +3,7 @@ import 'package:mobile/shared/widgets/voucher_label.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../auth/presentation/account_access.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -112,17 +113,26 @@ class _SearchScreenState extends State<SearchScreen> {
     } catch (_) {}
   }
 
-  (double, double) _resolveCoordinatesForLocation(String? loc) {
-    final lower = (loc ?? '').toLowerCase();
-    if (lower.contains('sơn trà') || lower.contains('son tra')) {
-      return (16.1060, 108.2615);
+  Future<Position> _currentPosition() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw AuthFailure('Vui lòng bật vị trí để tìm dịch vụ gần bạn.');
     }
-    if (lower.contains('non nước') || lower.contains('non nuoc')) {
-      return (16.0025, 108.2690);
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
     }
-    // Default Da Nang coastal center (My Khe)
-    return (16.0598, 108.2465);
+    if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) {
+      throw AuthFailure('Cần cấp quyền vị trí để tìm dịch vụ gần bạn.');
+    }
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 15)),
+      );
+    } catch (_) {
+      throw AuthFailure('Chưa xác định được vị trí. Vui lòng thử lại.');
+    }
   }
+
 
   Future<void> _toggleAiNearby() async {
     if (!requireCustomerAccount(context)) return;
@@ -141,7 +151,10 @@ class _SearchScreenState extends State<SearchScreen> {
       _aiNearbyActive = true;
     });
     try {
-      final (lat, lng) = _resolveCoordinatesForLocation(_selectedLocation);
+      final position = await _currentPosition();
+      if (!mounted || !_aiNearbyActive) return;
+      final lat = position.latitude;
+      final lng = position.longitude;
       final queryText = _searchController.text.trim().isNotEmpty
           ? _searchController.text.trim()
           : (_selectedCategory != null
@@ -428,6 +441,9 @@ class _SearchScreenState extends State<SearchScreen> {
                               _selectedCategory = null;
                               _selectedTimeOfDay = null;
                               _maxPrice = null;
+                              _onlyTopRatedVendors = false;
+                              _onlyOnSale = false;
+                              _sortBy = 'recommended';
                             });
                             setState(() {});
                             _search();
@@ -1257,6 +1273,12 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildExperienceSearchCard(ServiceModel srv) {
+    final rawDeparture = srv.availableSlots.firstOrNull ??
+        srv.catalogSlots.firstOrNull?.startTime ?? '';
+    final departureDate = DateTime.tryParse(rawDeparture);
+    final departure = departureDate == null
+        ? rawDeparture
+        : '${MaterialLocalizations.of(context).formatShortDate(departureDate.toLocal())} · ${TimeOfDay.fromDateTime(departureDate.toLocal()).format(context)}';
     final promo = ServicePromotionHelper.summarize(srv);
     final displayPrice =
         _aiQuoteByServiceId[srv.id] ?? promo.effectivePrice;
@@ -1380,9 +1402,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                         ? 'Cách bạn ${_aiDistanceByServiceId[srv.id]!.toStringAsFixed(1)} km'
                                         : (_weatherSnapshot?.waveHeight != null
                                               ? 'Sóng thực tế: ${_weatherSnapshot!.waveHeight!.toStringAsFixed(1)}m'
-                                              : (srv.weatherSensitive
+                                              : (srv.weatherSensitive == true
                                                     ? 'Theo dõi sóng biển'
-                                                    : 'Hoạt động mọi thời tiết')),
+                                                    : 'Chưa có dữ liệu sóng')),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTypography.labelSm(
@@ -1456,9 +1478,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: LocalizedText(
-                            srv.availableSlots.isNotEmpty
-                                ? 'Khởi hành ${srv.availableSlots.first}'
-                                : 'Khởi hành ${srv.catalogSlots.first.startTime}',
+                            'Khởi hành $departure',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.labelSm(

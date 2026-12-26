@@ -12,29 +12,7 @@ export 'vendor_ai_models.dart';
 enum UserRole {
   customer,
   vendor,
-  admin;
-
-  String get dbValue {
-    switch (this) {
-      case UserRole.customer:
-        return 'CUSTOMER';
-      case UserRole.vendor:
-        return 'VENDOR';
-      case UserRole.admin:
-        return 'ADMIN';
-    }
-  }
-
-  static UserRole fromDb(String val) {
-    switch (val.toUpperCase()) {
-      case 'VENDOR':
-        return UserRole.vendor;
-      case 'ADMIN':
-        return UserRole.admin;
-      default:
-        return UserRole.customer;
-    }
-  }
+  admin,
 }
 
 class UserModel {
@@ -290,27 +268,6 @@ class VendorDocumentModel {
     required this.fileSize,
     required this.uploadedAt,
   });
-
-  VendorDocumentModel copyWith({
-    String? fileUrl,
-    DocumentReviewStatus? status,
-    String? fileName,
-    String? fileSize,
-    DateTime? uploadedAt,
-  }) {
-    return VendorDocumentModel(
-      id: id,
-      vendorId: vendorId,
-      docType: docType,
-      fileUrl: fileUrl ?? this.fileUrl,
-      status: status ?? this.status,
-      reviewedBy: reviewedBy,
-      reviewedAt: reviewedAt,
-      fileName: fileName ?? this.fileName,
-      fileSize: fileSize ?? this.fileSize,
-      uploadedAt: uploadedAt ?? this.uploadedAt,
-    );
-  }
 }
 
 class CategoryModel {
@@ -356,21 +313,6 @@ enum ServiceStatus {
         return 'Bị từ chối';
       case ServiceStatus.paused:
         return 'Tạm dừng';
-    }
-  }
-
-  String get dbValue {
-    switch (this) {
-      case ServiceStatus.draft:
-        return 'DRAFT';
-      case ServiceStatus.pendingReview:
-        return 'PENDING_REVIEW';
-      case ServiceStatus.published:
-        return 'PUBLISHED';
-      case ServiceStatus.rejected:
-        return 'REJECTED';
-      case ServiceStatus.paused:
-        return 'PAUSED';
     }
   }
 }
@@ -542,30 +484,6 @@ class VendorServiceOptionModel {
       status: json['status']?.toString() ?? 'ACTIVE',
     );
   }
-
-  VendorServiceOptionModel copyWith({
-    String? id,
-    String? serviceId,
-    String? name,
-    String? optionType,
-    String? pricingUnit,
-    double? price,
-    int? maxPaxPerPackage,
-    String? benefits,
-    String? status,
-  }) {
-    return VendorServiceOptionModel(
-      id: id ?? this.id,
-      serviceId: serviceId ?? this.serviceId,
-      name: name ?? this.name,
-      optionType: optionType ?? this.optionType,
-      pricingUnit: pricingUnit ?? this.pricingUnit,
-      price: price ?? this.price,
-      maxPaxPerPackage: maxPaxPerPackage ?? this.maxPaxPerPackage,
-      benefits: benefits ?? this.benefits,
-      status: status ?? this.status,
-    );
-  }
 }
 
 class ServiceSafetyDocumentModel {
@@ -591,24 +509,6 @@ class ServiceSafetyDocumentModel {
     required this.fileName,
     required this.uploadedAt,
   });
-
-  ServiceSafetyDocumentModel copyWith({
-    String? fileUrl,
-    DocumentReviewStatus? status,
-    String? fileName,
-    DateTime? uploadedAt,
-  }) {
-    return ServiceSafetyDocumentModel(
-      id: id,
-      serviceId: serviceId,
-      fileUrl: fileUrl ?? this.fileUrl,
-      status: status ?? this.status,
-      reviewedBy: reviewedBy,
-      reviewedAt: reviewedAt,
-      fileName: fileName ?? this.fileName,
-      uploadedAt: uploadedAt ?? this.uploadedAt,
-    );
-  }
 }
 
 enum SlotStatus {
@@ -627,19 +527,6 @@ enum SlotStatus {
         return 'Chặn nhận thêm';
       case SlotStatus.cancelled:
         return 'Đã hủy';
-    }
-  }
-
-  String get dbValue {
-    switch (this) {
-      case SlotStatus.open:
-        return 'OPEN';
-      case SlotStatus.closed:
-        return 'CLOSED';
-      case SlotStatus.blocked:
-        return 'BLOCKED';
-      case SlotStatus.cancelled:
-        return 'CANCELLED';
     }
   }
 }
@@ -727,41 +614,7 @@ enum SubOrderStatus {
   rejected,
   completed,
   cancelled,
-  refunded;
-
-  String get labelVi {
-    switch (this) {
-      case SubOrderStatus.pending:
-        return 'Chờ xác nhận';
-      case SubOrderStatus.confirmed:
-        return 'Đã xác nhận';
-      case SubOrderStatus.rejected:
-        return 'Từ chối';
-      case SubOrderStatus.completed:
-        return 'Đã hoàn thành';
-      case SubOrderStatus.cancelled:
-        return 'Đã hủy';
-      case SubOrderStatus.refunded:
-        return 'Đã hoàn tiền';
-    }
-  }
-
-  String get dbValue {
-    switch (this) {
-      case SubOrderStatus.pending:
-        return 'PENDING';
-      case SubOrderStatus.confirmed:
-        return 'CONFIRMED';
-      case SubOrderStatus.rejected:
-        return 'REJECTED';
-      case SubOrderStatus.completed:
-        return 'COMPLETED';
-      case SubOrderStatus.cancelled:
-        return 'CANCELLED';
-      case SubOrderStatus.refunded:
-        return 'REFUNDED';
-    }
-  }
+  refunded,
 }
 
 class SubOrderModel {
@@ -1027,7 +880,6 @@ class RefundModel {
     this.createdAt,
   });
 
-  String get refundId => id;
   bool get isProcessed => status == RefundStatus.processed;
 }
 
@@ -1037,16 +889,13 @@ class RefundModel {
 
 enum DiscountScope {
   platform,
-  vendor;
-
-  String get dbValue => this == DiscountScope.platform ? 'PLATFORM' : 'VENDOR';
+  vendor,
 }
 
 enum DiscountType {
   percentage,
   fixed;
 
-  String get labelVi => this == DiscountType.percentage ? 'Phần trăm (%)' : 'Cố định (VNĐ)';
   String get dbValue => this == DiscountType.percentage ? 'PERCENTAGE' : 'FIXED';
 }
 
@@ -1138,28 +987,6 @@ class ReviewModel {
     this.isFlagged = false,
     required this.createdAt,
   });
-
-  ReviewModel copyWith({
-    String? vendorReply,
-    DateTime? vendorRepliedAt,
-  }) {
-    return ReviewModel(
-      id: id,
-      subOrderId: subOrderId,
-      customerId: customerId,
-      customerName: customerName,
-      vendorId: vendorId,
-      serviceId: serviceId,
-      serviceName: serviceName,
-      rating: rating,
-      comment: comment,
-      images: images,
-      vendorReply: vendorReply ?? this.vendorReply,
-      vendorRepliedAt: vendorRepliedAt ?? this.vendorRepliedAt,
-      isFlagged: isFlagged,
-      createdAt: createdAt,
-    );
-  }
 }
 
 // ==========================================
@@ -1179,17 +1006,6 @@ enum SettlementStatus {
         return 'Đã chốt đối soát';
       case SettlementStatus.paid:
         return 'Đã thanh toán';
-    }
-  }
-
-  String get dbValue {
-    switch (this) {
-      case SettlementStatus.pending:
-        return 'PENDING';
-      case SettlementStatus.finalized:
-        return 'FINALIZED';
-      case SettlementStatus.paid:
-        return 'PAID';
     }
   }
 }
@@ -1234,12 +1050,6 @@ class SettlementModel {
     this.platformFlashSaleSubsidy = 0.0,
     this.vendorVoucherDiscount = 0.0,
   });
-
-  String get displayCode => resolveEntityDisplayCodeWithHash(
-        settlementCode,
-        id,
-        prefix: DisplayCodePrefix.settlement,
-      );
 }
 
 enum PayoutRequestStatus {
@@ -1258,19 +1068,6 @@ enum PayoutRequestStatus {
         return 'Đã thanh toán (PAID)';
       case PayoutRequestStatus.rejected:
         return 'Từ chối duyệt (REJECTED)';
-    }
-  }
-
-  String get dbValue {
-    switch (this) {
-      case PayoutRequestStatus.requested:
-        return 'REQUESTED';
-      case PayoutRequestStatus.approved:
-        return 'APPROVED';
-      case PayoutRequestStatus.paid:
-        return 'PAID';
-      case PayoutRequestStatus.rejected:
-        return 'REJECTED';
     }
   }
 }
@@ -1337,19 +1134,6 @@ enum DisputeStatus {
         return 'Đã từ chối';
     }
   }
-
-  String get dbValue {
-    switch (this) {
-      case DisputeStatus.open:
-        return 'OPEN';
-      case DisputeStatus.inReview:
-        return 'IN_REVIEW';
-      case DisputeStatus.resolved:
-        return 'RESOLVED';
-      case DisputeStatus.rejected:
-        return 'REJECTED';
-    }
-  }
 }
 
 class DisputeModel {
@@ -1390,37 +1174,6 @@ class DisputeModel {
     this.customerAttachments = const [],
     this.vendorAttachments = const [],
   });
-
-  String get subOrderDisplayCode => resolveEntityDisplayCode(
-        serverSubOrderCode,
-        subOrderId,
-        prefix: DisplayCodePrefix.subOrder,
-      );
-
-  DisputeModel copyWith({
-    List<String>? vendorAttachments,
-    DisputeStatus? status,
-  }) {
-    return DisputeModel(
-      id: id,
-      disputeCode: disputeCode,
-      subOrderId: subOrderId,
-      serverSubOrderCode: serverSubOrderCode,
-      raisedBy: raisedBy,
-      customerCode: customerCode,
-      customerName: customerName,
-      serviceName: serviceName,
-      category: category,
-      description: description,
-      status: status ?? this.status,
-      resolutionNote: resolutionNote,
-      resolvedBy: resolvedBy,
-      resolvedAt: resolvedAt,
-      createdAt: createdAt,
-      customerAttachments: customerAttachments,
-      vendorAttachments: vendorAttachments ?? this.vendorAttachments,
-    );
-  }
 }
 
 // ==========================================
@@ -1461,6 +1214,7 @@ class ConversationModel {
   });
 
   String get conversationId => id;
+  String? get orderLabel => subOrderCode ?? masterOrderCode;
   String? get subOrderCode =>
       (subOrderId != null && subOrderId!.isNotEmpty) ||
               (serverSubOrderCode != null && serverSubOrderCode!.isNotEmpty)
@@ -1486,32 +1240,19 @@ class ConversationModel {
         prefix: DisplayCodePrefix.user,
       );
   String get serviceName => serviceNameValue ?? '';
-
-  ConversationModel copyWith({
-    String? lastMessage,
-    DateTime? lastMessageTime,
-    int? unreadCount,
-  }) {
-    return ConversationModel(
-      id: id,
-      customerId: customerId,
-      customerCode: customerCode,
-      customerName: customerName,
-      customerAvatar: customerAvatar,
-      vendorId: vendorId,
-      masterOrderId: masterOrderId,
-      subOrderId: subOrderId,
-      serverSubOrderCode: serverSubOrderCode,
-      serverMasterOrderCode: serverMasterOrderCode,
-      serviceNameValue: serviceNameValue,
-      lastMessage: lastMessage ?? this.lastMessage,
-      lastMessageTime: lastMessageTime ?? this.lastMessageTime,
-      unreadCount: unreadCount ?? this.unreadCount,
-    );
-  }
 }
 
 class MessageModel {
+  bool isFromVendor({String? accountId, String? ownerId, String? currentUserId}) {
+    final sender = senderId.trim().toLowerCase();
+    if (sender.isEmpty) return false;
+    for (final value in [accountId, ownerId, currentUserId]) {
+      final id = value?.trim().toLowerCase();
+      if (id != null && id.isNotEmpty) return id == sender;
+    }
+    return false;
+  }
+
   final String id;
   final String conversationId;
   final String senderId;
@@ -1618,11 +1359,6 @@ class WeatherCacheModel {
     required this.fetchedAt,
     required this.expiresAt,
   });
-
-  String get locationName =>
-      (locationNameValue != null && locationNameValue!.isNotEmpty)
-          ? locationNameValue!
-          : locationKey;
 }
 
 class AdvanceSafetyCheckModel {
@@ -1718,12 +1454,6 @@ class VendorEquipmentModel {
     required this.capacity,
   });
 
-  String get displayCode => resolveEntityDisplayCodeWithHash(
-        equipmentCode,
-        id,
-        prefix: DisplayCodePrefix.equipment,
-      );
-
   factory VendorEquipmentModel.fromJson(Map<String, dynamic> json) {
     return VendorEquipmentModel(
       id: json['id']?.toString() ?? '',
@@ -1811,3 +1541,21 @@ class VendorCopilotRefundModel {
 }
 
 
+
+ServiceSlotModel? nextDeparture(Iterable<ServiceSlotModel> slots, Set<String> serviceIds, DateTime now) {
+  final today = now.toUtc().add(const Duration(hours: 7)).toIso8601String().split('T').first;
+  DateTime? earliest;
+  ServiceSlotModel? result;
+  for (final slot in slots) {
+    if (!serviceIds.contains(slot.serviceId) || slot.status != SlotStatus.open) continue;
+    final day = slot.date.toIso8601String().split('T').first;
+    if (day != today) continue;
+    final start = DateTime.tryParse('${day}T${slot.startTime}+07:00');
+    if (start == null || !start.isAfter(now)) continue;
+    if (earliest == null || start.isBefore(earliest)) {
+      earliest = start;
+      result = slot;
+    }
+  }
+  return result;
+}
