@@ -32,7 +32,7 @@ export function ExploreCarouselDeck<T>({
     if (!emblaApi || isPaused) return;
     const interval = setInterval(() => {
       emblaApi.scrollNext();
-    }, 3800);
+    }, 2800);
     return () => clearInterval(interval);
   }, [emblaApi, isPaused]);
 

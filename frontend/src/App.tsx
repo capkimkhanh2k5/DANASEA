@@ -25,7 +25,6 @@ const Profile = lazy(() => import("./pages/customer/Profile/Profile").then((m) =
 const Orders = lazy(() => import("./pages/customer/Profile/Orders").then((m) => ({ default: m.Orders })));
 const ChangePassword = lazy(() => import("./pages/customer/Profile/ChangePassword").then((m) => ({ default: m.ChangePassword })));
 const Wishlist = lazy(() => import("./pages/customer/Profile/Wishlist").then((m) => ({ default: m.Wishlist })));
-const Itineraries = lazy(() => import("./pages/customer/Profile/Itineraries").then((m) => ({ default: m.Itineraries })));
 const SupportRequests = lazy(() => import("./pages/customer/Profile/SupportRequests").then((m) => ({ default: m.SupportRequests })));
 const Inbox = lazy(() => import("./pages/customer/Inbox/Inbox").then((m) => ({ default: m.Inbox })));
 const LegalPolicyPage = lazy(() => import("./pages/customer/LegalPolicyPage").then((m) => ({ default: m.LegalPolicyPage })));
@@ -115,7 +114,7 @@ function App() {
             <Route path="profile/ai-assistant" element={<Navigate to="/profile" replace />} />
             <Route path="profile/change-password" element={<ChangePassword />} />
             <Route path="profile/wishlist" element={<Wishlist />} />
-            <Route path="profile/itineraries" element={<Itineraries />} />
+            <Route path="profile/itineraries" element={<Navigate to="/profile" replace />} />
             <Route path="profile/support" element={<SupportRequests />} />
             <Route path="inbox" element={<Inbox />} />
             <Route path="terms" element={<LegalPolicyPage />} />

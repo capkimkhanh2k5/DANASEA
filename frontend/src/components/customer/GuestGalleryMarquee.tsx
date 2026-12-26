@@ -194,8 +194,8 @@ export const GuestGalleryMarquee: React.FC = () => {
     return <div ref={containerRef} className="min-h-px" aria-hidden="true" />;
   }
 
-  const row1Duration = Math.max(75, row1.length * 9);
-  const row2Duration = Math.max(75, row2.length * 9);
+  const row1Duration = Math.max(48, row1.length * 6);
+  const row2Duration = Math.max(48, row2.length * 6);
 
   return (
     <div ref={containerRef} className="py-8 sm:py-12 overflow-hidden bg-transparent">
@@ -212,13 +212,13 @@ export const GuestGalleryMarquee: React.FC = () => {
           display: flex;
           width: max-content;
           will-change: transform;
-          animation: marquee-scroll-left 80s linear infinite;
+          animation: marquee-scroll-left 52s linear infinite;
         }
         .danasea-track-right {
           display: flex;
           width: max-content;
           will-change: transform;
-          animation: marquee-scroll-right 80s linear infinite;
+          animation: marquee-scroll-right 52s linear infinite;
         }
         .danasea-track-left:hover,
         .danasea-track-right:hover {
