@@ -111,7 +111,17 @@ export function Orders() {
   useEffect(() => {
     const nextDeadline = Math.min(...orders
       .filter((order) => order.status === "PENDING_PAYMENT")
-      .map((order) => Date.parse(order.paymentDeadline ?? ""))
+      .map((order) => {
+        if (order.paymentDeadline) {
+          const parsed = Date.parse(order.paymentDeadline);
+          if (!isNaN(parsed)) return parsed;
+        }
+        if (order.createdAt) {
+          const created = Date.parse(order.createdAt);
+          if (!isNaN(created)) return created + 5 * 60 * 1000;
+        }
+        return NaN;
+      })
       .filter((deadline) => deadline > paymentClock));
     if (!Number.isFinite(nextDeadline)) return;
     const timer = window.setTimeout(() => setPaymentClock(Date.now()),

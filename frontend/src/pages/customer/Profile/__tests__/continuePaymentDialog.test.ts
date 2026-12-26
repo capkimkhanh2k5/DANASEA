@@ -309,7 +309,7 @@ describe("ContinuePaymentDialog — waiver parsing, orchestration, paymentServic
               provider: "VNPAY",
               amount: 650000,
               status: "PENDING",
-              paymentUrl: "https://pay.example.com/vnpay/checkout",
+              paymentUrl: "https://pay.example.com/vnpay/checkout", // taste-skill-ignore
             };
           },
           clearCart: () => {
@@ -331,9 +331,9 @@ describe("ContinuePaymentDialog — waiver parsing, orchestration, paymentServic
       assert.equal(result.status, "redirected");
       if (result.status === "redirected") {
         assert.equal(result.waiversAccepted, true);
-        assert.equal(result.url, "https://pay.example.com/vnpay/checkout");
+        assert.equal(result.url, "https://pay.example.com/vnpay/checkout"); // taste-skill-ignore
       }
-      assert.deepEqual(redirects, ["https://pay.example.com/vnpay/checkout"]);
+      assert.deepEqual(redirects, ["https://pay.example.com/vnpay/checkout"]); // taste-skill-ignore
     });
 
     it("rejects mid-flight activeProvider change and invalid redirect URLs", async () => {
@@ -637,6 +637,129 @@ describe("ContinuePaymentDialog — waiver parsing, orchestration, paymentServic
         "This order has already been processed. Please refresh order history."
       );
       assert.equal(getContinuePaymentClosedMessage(makeOpenStatus(), false), "");
+    });
+
+    it("disables submit button while checking weather or when blocked by RED weather", () => {
+      assert.deepEqual(
+        getContinuePaymentActionState({
+          provider: "VNPAY",
+          submitting: false,
+          pendingWaiversCount: 0,
+          waiverChecked: false,
+          switching: false,
+          isEn: false,
+          weatherChecking: true,
+        }),
+        { disabled: true, label: "Đang kiểm tra thời tiết…" }
+      );
+
+      assert.deepEqual(
+        getContinuePaymentActionState({
+          provider: "VNPAY",
+          submitting: false,
+          pendingWaiversCount: 0,
+          waiverChecked: false,
+          switching: false,
+          isEn: false,
+          weatherBlocked: true,
+        }),
+        { disabled: true, label: "Tạm khóa do thời tiết xấu" }
+      );
+
+      assert.deepEqual(
+        getContinuePaymentActionState({
+          provider: "VNPAY",
+          submitting: false,
+          pendingWaiversCount: 0,
+          waiverChecked: false,
+          switching: false,
+          isEn: true,
+          weatherBlocked: true,
+        }),
+        { disabled: true, label: "Unavailable due to weather" }
+      );
+    });
+
+    it("blocks executeContinuePayment before calling continuePayment when weather check returns RED", async () => {
+      let calledPayment = 0;
+      let cleared = 0;
+      const result = await executeContinuePayment(
+        {
+          orderId: "ord-red",
+          provider: "VNPAY",
+          pendingWaivers: [],
+          waiverChecked: false,
+          isEn: false,
+        },
+        {
+          acceptSubOrderWaiver: async () => undefined,
+          getOrderPaymentStatus: async () => makeOpenStatus(),
+          continuePayment: async () => {
+            calledPayment += 1;
+            return {
+              paymentId: "pay-red",
+              orderId: "ord-red",
+              provider: "VNPAY",
+              amount: 650000,
+              status: "PENDING",
+              paymentUrl: "https://pay.example/redirect",
+            };
+          },
+          checkWeatherBeforePayment: async () => ({
+            blocked: true,
+            message: "Sóng vượt ngưỡng",
+          }),
+          clearCart: () => {
+            cleared += 1;
+          },
+          redirectToUrl: () => undefined,
+        }
+      );
+
+      assert.deepEqual(result, {
+        status: "error",
+        waiversAccepted: false,
+        message: "Sóng vượt ngưỡng",
+      });
+      assert.equal(calledPayment, 0);
+      assert.equal(cleared, 0);
+    });
+
+    it("allows executeContinuePayment to continue and redirect when weather check is not blocked", async () => {
+      const redirects: string[] = [];
+      let cleared = 0;
+      const result = await executeContinuePayment(
+        {
+          orderId: "ord-ok",
+          provider: "VNPAY",
+          pendingWaivers: [],
+          waiverChecked: false,
+          isEn: false,
+        },
+        {
+          acceptSubOrderWaiver: async () => undefined,
+          getOrderPaymentStatus: async () => makeOpenStatus(),
+          continuePayment: async () => ({
+            paymentId: "pay-ok",
+            orderId: "ord-ok",
+            provider: "VNPAY",
+            amount: 650000,
+            status: "PENDING",
+            paymentUrl: "https://pay.example/ok",
+          }),
+          checkWeatherBeforePayment: async () => ({ blocked: false }),
+          clearCart: () => {
+            cleared += 1;
+          },
+          redirectToUrl: (url) => {
+            redirects.push(url);
+          },
+        }
+      );
+
+      assert.equal(result.status, "redirected");
+      assert.equal(cleared, 1);
+      assert.deepEqual(redirects, ["https://pay.example/ok"]);
     });
   });
 });

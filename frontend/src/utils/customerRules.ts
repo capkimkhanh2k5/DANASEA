@@ -12,10 +12,19 @@ export function wishlistPrice(service: ServiceSummaryDto | undefined, now: numbe
 
 export function contactErrors(name: string, phone: string, email: string, en: boolean) {
   const number = phone.trim().replace(/[ ().-]/g, '');
+  const trimmedEmail = email.trim();
   return {
     name: name.trim().length > 150 ? (en ? 'Maximum 150 characters.' : 'Tối đa 150 ký tự.') : name.trim() ? '' : en ? 'Enter your full name.' : 'Vui lòng nhập họ và tên.',
-    phone: /^(?:(?:0|\+84)[35789][0-9]{8}|\+(?!84)[1-9][0-9]{7,14})$/.test(number) ? '' : en ? 'Enter a Vietnamese mobile number or include + and the country code.' : 'Nhập số di động Việt Nam hoặc số quốc tế có dấu + và mã quốc gia.',
-    email: email.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : en ? 'Enter a valid email.' : 'Vui lòng nhập email hợp lệ.',
+    phone: !number
+      ? (en ? 'Please enter your phone number.' : 'Vui lòng nhập số điện thoại.')
+      : /^(?:(?:0|\+84)[35789][0-9]{8}|\+(?!84)[1-9][0-9]{7,14})$/.test(number)
+        ? ''
+        : (en ? 'Enter a Vietnamese mobile number or include + and the country code.' : 'Nhập số di động Việt Nam hoặc số quốc tế có dấu + và mã quốc gia.'),
+    email: !trimmedEmail
+      ? (en ? 'Please enter your email.' : 'Vui lòng nhập email.')
+      : trimmedEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+        ? ''
+        : (en ? 'Enter a valid email.' : 'Vui lòng nhập email hợp lệ.'),
   };
 }
 

@@ -1,4 +1,23 @@
-import type { PaymentProviderType } from "../types/order";
+import type { OrderPaymentStatusResponse, PaymentProviderType } from "../types/order";
+
+export type PendingOrderResolution = "active" | "expired" | "paid";
+
+export function classifyPendingOrderStatus(
+  status: Pick<OrderPaymentStatusResponse, "orderStatus" | "paymentStatus" | "isExpired">
+): PendingOrderResolution {
+  if (
+    status.paymentStatus === "PAID" ||
+    status.orderStatus === "PAID" ||
+    status.orderStatus === "PARTIALLY_COMPLETED" ||
+    status.orderStatus === "COMPLETED"
+  ) {
+    return "paid";
+  }
+  if (status.orderStatus === "CANCELLED" || status.isExpired) {
+    return "expired";
+  }
+  return "active";
+}
 
 interface PendingOrder {
   id: string;
@@ -43,6 +62,15 @@ export function getPendingOrder(key: string): PendingOrder | null {
 
 export function savePendingOrder(key: string, order: PendingOrder | null) {
   write(key, order ? JSON.stringify(order) : null);
+}
+
+export function getSavedHoldId(key: string): string | null {
+  const saved = read(key)?.trim();
+  return saved ? saved : null;
+}
+
+export function saveHoldId(key: string, holdId: string | null) {
+  write(key, holdId);
 }
 
 export function getPaymentIntentKey(orderId: string, provider: PaymentProviderType) {
