@@ -35,6 +35,7 @@ const TAB_TO_COMPONENT: Record<string, string> = {
   '/policy/safety': 'SafetyDocument',
   '/policy/conservation': 'ConservationDocument',
   '/policy/booking-guide': 'BookingGuideDocument',
+  '/policy/waiver': 'WaiverDocument',
   '/policy/about': 'AboutDocument',
 };
 
@@ -86,7 +87,7 @@ describe('LegalPolicyPage — canonical anchors & POL P0 parity', () => {
     const indexableCustomerDocs = manifest.documents.filter(
       (doc) => doc.audience === 'customer' && doc.indexable,
     );
-    assert.equal(indexableCustomerDocs.length, 12, 'Expected all 12 VI/EN approved customer documents indexed');
+    assert.equal(indexableCustomerDocs.length, 14, 'Expected all 14 VI/EN approved customer documents indexed');
 
     for (const doc of indexableCustomerDocs) {
       assert.equal(doc.status, 'approved', `Indexable doc ${doc.id} (${doc.locale}) must be approved`);

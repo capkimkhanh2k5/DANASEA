@@ -52,14 +52,14 @@ class KnowledgeManifestAndSyncTest {
         var corpus = loader.load("");
         validator.validate(corpus);
 
-        assertEquals("2026.12.15-full-indexed.3", corpus.corpusVersion());
-        assertEquals(22, corpus.documents().size());
+        assertEquals("2026.12.26-full-indexed.4", corpus.corpusVersion());
+        assertEquals(24, corpus.documents().size());
 
         List<KnowledgeManifestLoader.LoadedDocument> indexable = corpus.documents().stream()
                 .filter(KnowledgeManifestLoader.LoadedDocument::indexable)
                 .toList();
-        assertEquals(22, indexable.size());
-        assertEquals(12, indexable.stream().filter(doc -> "customer".equals(doc.audience())).count());
+        assertEquals(24, indexable.size());
+        assertEquals(14, indexable.stream().filter(doc -> "customer".equals(doc.audience())).count());
         assertEquals(6, indexable.stream().filter(doc -> "vendor".equals(doc.audience())).count());
         assertEquals(4, indexable.stream().filter(doc -> "admin".equals(doc.audience())).count());
         assertTrue(indexable.stream().allMatch(doc ->
@@ -79,6 +79,17 @@ class KnowledgeManifestAndSyncTest {
                         && "/policy/privacy".equals(doc.canonicalUrl())
                         && doc.sections().size() == 3),
                 "POL-08: customer-privacy-account VI and EN must be approved, indexable, and carry 3 sections");
+
+        List<KnowledgeManifestLoader.LoadedDocument> waiverDocs = corpus.documents().stream()
+                .filter(doc -> "customer-liability-waiver".equals(doc.docId()))
+                .toList();
+        assertEquals(2, waiverDocs.size());
+        assertTrue(waiverDocs.stream().allMatch(doc ->
+                "approved".equals(doc.status())
+                        && doc.indexable()
+                        && "/policy/waiver".equals(doc.canonicalUrl())
+                        && doc.sections().size() == 7),
+                "customer-liability-waiver VI and EN must be approved, indexable, and carry 7 sections");
     }
 
     @Test

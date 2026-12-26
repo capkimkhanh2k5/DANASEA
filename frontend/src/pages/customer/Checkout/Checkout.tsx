@@ -1498,9 +1498,55 @@ function CheckoutSession() {
                             className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0284c7] focus:ring-[#0284c7] shrink-0 cursor-pointer"
                           />
                           <span>
-                            {isEn
-                              ? "I have read and agree to the marine safety waiver and service terms."
-                              : "Tôi đã đọc và đồng ý với điều khoản miễn trừ an toàn biển và điều kiện đặt dịch vụ."}
+                            {isEn ? (
+                              <>
+                                I have read and agree to the{' '}
+                                <Link
+                                  to="/policy/waiver"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                                >
+                                  marine safety waiver
+                                </Link>{' '}
+                                and{' '}
+                                <Link
+                                  to="/terms"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                                >
+                                  service terms
+                                </Link>
+                                .
+                              </>
+                            ) : (
+                              <>
+                                Tôi đã đọc và đồng ý với{' '}
+                                <Link
+                                  to="/policy/waiver"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                                >
+                                  điều khoản miễn trừ an toàn biển
+                                </Link>{' '}
+                                và{' '}
+                                <Link
+                                  to="/terms"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-sky-700 font-semibold underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+                                >
+                                  điều kiện đặt dịch vụ
+                                </Link>
+                                .
+                              </>
+                            )}
                             <span className="text-rose-600 ml-0.5" aria-hidden="true">*</span>
                           </span>
                         </label>
