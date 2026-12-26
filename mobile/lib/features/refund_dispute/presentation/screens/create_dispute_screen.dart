@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -99,17 +100,17 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
   }
 
   IconData _getCategoryIcon(String category) {
-    if (category.contains('Chất lượng')) return Icons.thumb_down_alt_outlined;
+    if (category.contains('Chất lượng')) return Icons.thumb_down_alt_rounded;
     if (category.contains('an toàn') || category.contains('phao')) {
-      return Icons.health_and_safety_outlined;
+      return Icons.health_and_safety_rounded;
     }
     if (category.contains('giờ xuất phát') || category.contains('dời')) {
-      return Icons.schedule_outlined;
+      return Icons.schedule_rounded;
     }
     if (category.contains('thanh toán') || category.contains('phụ phí')) {
-      return Icons.payments_outlined;
+      return Icons.payments_rounded;
     }
-    return Icons.report_problem_outlined;
+    return Icons.report_problem_rounded;
   }
 
   void _openCategoryPicker() {
@@ -155,9 +156,9 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                     ),
                     IconButton(
                       icon: const Icon(
-                        Icons.close,
-                        size: 20,
-                        color: Color(0xFF64748B),
+                        Icons.close_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                       onPressed: () => Navigator.pop(sheetContext),
                     ),
@@ -201,18 +202,12 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                         ),
                         child: Row(
                           children: [
-                            Container(
+                            SizedBox(
                               width: 36,
                               height: 36,
-                              decoration: BoxDecoration(
-                                color: isSel
-                                    ? AppColors.secondary
-                                    : Colors.white,
-                                shape: BoxShape.circle,
-                              ),
                               child: Icon(
                                 _getCategoryIcon(cat),
-                                size: 18,
+                                size: 22,
                                 color: isSel
                                     ? Colors.white
                                     : AppColors.secondary,
@@ -237,7 +232,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                               const Icon(
                                 Icons.check_circle_rounded,
                                 color: AppColors.secondary,
-                                size: 20,
+                                size: 22,
                               ),
                           ],
                         ),
@@ -304,9 +299,9 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                     ),
                     IconButton(
                       icon: const Icon(
-                        Icons.close,
-                        size: 20,
-                        color: Color(0xFF64748B),
+                        Icons.close_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                       onPressed: () => Navigator.pop(sheetContext),
                     ),
@@ -364,8 +359,8 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                     ),
                     onPressed: () => Navigator.pop(sheetContext, 'upload'),
                     icon: const Icon(
-                      Icons.cloud_upload_outlined,
-                      size: 20,
+                      Icons.cloud_upload_rounded,
+                      size: 22,
                     ),
                     label: const Text(
                       'Tải tệp ảnh minh chứng lên',
@@ -390,8 +385,8 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                     ),
                     onPressed: () => Navigator.pop(sheetContext, 'url'),
                     icon: const Icon(
-                      Icons.link,
-                      size: 20,
+                      Icons.link_rounded,
+                      size: 22,
                       color: AppColors.secondary,
                     ),
                     label: const Text(
@@ -450,31 +445,14 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
       }
       if (!mounted) return;
       setState(() => _attachedImages.add(uploadedUrl));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã tải bằng chứng lên máy chủ thành công!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã tải bằng chứng lên máy chủ thành công!');
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải bằng chứng lên máy chủ. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải bằng chứng lên máy chủ. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _uploadingEvidence = false);
@@ -485,21 +463,11 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
     if (_submitting || _uploadingEvidence) return;
     final sub = _selectedSubOrder;
     if (sub == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng chọn đơn hàng dịch vụ cần khiếu nại.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng chọn đơn hàng dịch vụ cần khiếu nại.');
       return;
     }
     if (_descController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng mô tả chi tiết sự việc khiếu nại.'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng mô tả chi tiết sự việc khiếu nại.');
       return;
     }
 
@@ -519,34 +487,17 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
         vendorName: sub.vendorName,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Đã gửi khiếu nại thành công! Ban quản trị DANASEA sẽ phản hồi trong 24h.',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã gửi khiếu nại thành công! Ban quản trị DANASEA sẽ phản hồi trong 24h.');
       Navigator.pop(context, created);
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(e.message),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, e.message);
     } catch (_) {
       if (!mounted) return;
       const msg = 'Không thể gửi hồ sơ khiếu nại. Vui lòng thử lại.';
       setState(() => _error = msg);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(msg),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, msg);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -562,7 +513,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: _submitting ? null : () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -588,9 +539,9 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.policy_outlined,
-                          size: 20,
-                          color: AppColors.secondary,
+                          Icons.info_rounded,
+                          size: 22,
+                          color: AppColors.tertiary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -689,8 +640,8 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                       child: Row(
                         children: [
                           const Icon(
-                            Icons.sailing,
-                            size: 20,
+                            Icons.sailing_rounded,
+                            size: 22,
                             color: AppColors.secondary,
                           ),
                           const SizedBox(width: 8),
@@ -745,7 +696,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                         children: [
                           Icon(
                             _getCategoryIcon(_selectedCategory),
-                            size: 20,
+                            size: 22,
                             color: AppColors.secondary,
                           ),
                           const SizedBox(width: 10),
@@ -761,7 +712,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                           ),
                           const Icon(
                             Icons.keyboard_arrow_down_rounded,
-                            color: Color(0xFF64748B),
+                            color: AppColors.tertiary,
                             size: 22,
                           ),
                         ],
@@ -841,7 +792,7 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     const Icon(
-                                      Icons.add_a_photo_outlined,
+                                      Icons.add_a_photo_rounded,
                                       size: 22,
                                       color: AppColors.secondary,
                                     ),
@@ -873,8 +824,8 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) => const Center(
                                     child: Icon(
-                                      Icons.insert_drive_file_outlined,
-                                      color: AppColors.secondary,
+                                      Icons.insert_drive_file_rounded,
+                                      color: AppColors.tertiary,
                                     ),
                                   ),
                                 ),
@@ -898,8 +849,8 @@ class _CreateDisputeScreenState extends State<CreateDisputeScreen> {
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
-                                    Icons.close,
-                                    size: 12,
+                                    Icons.close_rounded,
+                                    size: 22,
                                     color: Colors.white,
                                   ),
                                 ),

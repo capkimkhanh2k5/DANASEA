@@ -16,9 +16,6 @@ import {
   Clock,
   Edit2,
   Check,
-  TrendingUp,
-  Building2,
-  ShieldAlert,
   ShoppingBag,
   Scale,
   Copy,
@@ -832,32 +829,6 @@ export const AdminCopilot: React.FC = () => {
           ) : messages.length === 0 ? (
             <div className="admin-copilot__empty">
               <h2 className="admin-copilot__empty-title">Bạn muốn tra cứu thông tin gì?</h2>
-              <div className="admin-copilot__prompts">
-                <button
-                  type="button"
-                  className="admin-copilot__prompt-btn"
-                  onClick={() => handleSendMessage('Tổng hợp doanh thu và hoa hồng.')}
-                >
-                  <TrendingUp size={15} className="admin-copilot__prompt-icon" />
-                  <span>Tổng hợp doanh thu và hoa hồng.</span>
-                </button>
-                <button
-                  type="button"
-                  className="admin-copilot__prompt-btn"
-                  onClick={() => handleSendMessage('Xem tình hình hoạt động đối tác.')}
-                >
-                  <Building2 size={15} className="admin-copilot__prompt-icon" />
-                  <span>Xem tình hình hoạt động đối tác.</span>
-                </button>
-                <button
-                  type="button"
-                  className="admin-copilot__prompt-btn"
-                  onClick={() => handleSendMessage('Tra cứu đơn hàng và khiếu nại.')}
-                >
-                  <ShieldAlert size={15} className="admin-copilot__prompt-icon" />
-                  <span>Tra cứu đơn hàng và khiếu nại.</span>
-                </button>
-              </div>
             </div>
           ) : (
             messages.map((m) => (

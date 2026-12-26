@@ -199,7 +199,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.verified_user, size: 14, color: AppColors.secondary),
+                          const Icon(Icons.verified_user_rounded, size: 22, color: AppColors.secondary),
                           const SizedBox(width: 4),
                           Flexible(
                             child: LocalizedText(
@@ -233,7 +233,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.mail_outline, size: 14, color: AppColors.tertiary),
+                            const Icon(Icons.mail_rounded, size: 22, color: AppColors.tertiary),
                             const SizedBox(width: 4),
                             Flexible(
                               child: LocalizedText(
@@ -256,7 +256,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.phone_iphone, size: 14, color: AppColors.tertiary),
+                              const Icon(Icons.phone_rounded, size: 22, color: AppColors.tertiary),
                               const SizedBox(width: 4),
                               Flexible(
                                 child: LocalizedText(
@@ -317,7 +317,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.translate, size: 18, color: AppColors.tertiary),
+                      const Icon(Icons.translate_rounded, size: 22, color: AppColors.tertiary),
                       const SizedBox(width: 8),
                       LocalizedText(
                         'Ngôn ngữ',
@@ -371,7 +371,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
             const SizedBox(height: 20),
 
             // Group 1: Business & Legal
-            _buildSectionHeader(Icons.business_center_outlined, 'Kinh doanh & Pháp lý'),
+            _buildSectionHeader(Icons.business_center_rounded, 'Kinh doanh & Pháp lý'),
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
@@ -383,9 +383,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
               child: Column(
                 children: [
                   _buildMenuItem(
-                    icon: Icons.storefront_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.storefront_rounded,
                     title: 'Hồ sơ doanh nghiệp',
                     onTap: () => Navigator.push(
                       context,
@@ -394,9 +392,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.badge_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.badge_rounded,
                     title: 'Người đại diện pháp lý',
                     onTap: () => Navigator.push(
                       context,
@@ -405,9 +401,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.account_balance_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.account_balance_rounded,
                     title: 'Tài khoản ngân hàng nhận tiền',
                     onTap: () => Navigator.push(
                       context,
@@ -416,9 +410,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.verified_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.description_rounded,
                     title: 'Giấy tờ & Chứng nhận an toàn',
                     onTap: () => Navigator.push(
                       context,
@@ -431,7 +423,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
             const SizedBox(height: 20),
 
             // Group 2: Sales & Customer Care
-            _buildSectionHeader(Icons.storefront_outlined, 'Bán hàng & Khách hàng'),
+            _buildSectionHeader(Icons.storefront_rounded, 'Bán hàng & Khách hàng'),
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
@@ -443,9 +435,8 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
               child: Column(
                 children: [
                   _buildMenuItem(
-                    icon: Icons.star_outline_rounded,
-                    iconBgColor: AppColors.primaryFixed.withAlpha(80),
-                    iconColor: AppColors.primaryContainer,
+                    icon: Icons.star_rounded,
+                    iconColor: AppColors.iconRating,
                     title: 'Đánh giá của khách hàng',
                     onTap: () => Navigator.push(
                       context,
@@ -454,9 +445,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.confirmation_number_outlined,
-                    iconBgColor: AppColors.primaryFixed.withAlpha(80),
-                    iconColor: AppColors.primaryContainer,
+                    icon: Icons.confirmation_number_rounded,
                     title: 'Mã giảm giá của đối tác',
                     onTap: () => Navigator.push(
                       context,
@@ -469,7 +458,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
             const SizedBox(height: 20),
 
             // Group 3: Finance & Dispatches
-            _buildSectionHeader(Icons.account_balance_wallet_outlined, 'Tài chính & Khiếu nại'),
+            _buildSectionHeader(Icons.account_balance_wallet_rounded, 'Tài chính & Khiếu nại'),
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
@@ -482,8 +471,6 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                 children: [
                   _buildMenuItem(
                     icon: Icons.bar_chart_rounded,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
                     title: 'Báo cáo phân tích kinh doanh',
                     onTap: () => Navigator.push(
                       context,
@@ -492,9 +479,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.query_stats_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.receipt_long_rounded,
                     title: 'Đối soát doanh thu kỳ này',
                     onTap: () => Navigator.push(
                       context,
@@ -503,9 +488,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.payments_outlined,
-                    iconBgColor: AppColors.secondaryContainer.withAlpha(80),
-                    iconColor: AppColors.secondary,
+                    icon: Icons.payments_rounded,
                     title: 'Yêu cầu thanh toán & Lịch sử',
                     onTap: () => Navigator.push(
                       context,
@@ -514,9 +497,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.shield_outlined,
-                    iconBgColor: AppColors.errorContainer.withAlpha(70),
-                    iconColor: AppColors.error,
+                    icon: Icons.feedback_rounded,
                     title: 'Khiếu nại dịch vụ',
                     badgeCount: _db.disputes.where((d) => d.status == DisputeStatus.inReview).length,
                     onTap: () => Navigator.push(
@@ -530,7 +511,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
             const SizedBox(height: 20),
 
             // Group 4: System Settings
-            _buildSectionHeader(Icons.settings_outlined, 'Cài đặt hệ thống'),
+            _buildSectionHeader(Icons.settings_rounded, 'Cài đặt hệ thống'),
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
@@ -542,9 +523,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
               child: Column(
                 children: [
                   _buildMenuItem(
-                    icon: Icons.lock_outline,
-                    iconBgColor: AppColors.surfaceContainer,
-                    iconColor: AppColors.onSurfaceVariant,
+                    icon: Icons.lock_rounded,
                     title: 'Đổi mật khẩu',
                     onTap: () => Navigator.push(
                       context,
@@ -553,8 +532,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                   ),
                   const Divider(height: 1, color: AppColors.surfaceContainerHigh),
                   _buildMenuItem(
-                    icon: Icons.logout,
-                    iconBgColor: AppColors.errorContainer.withAlpha(60),
+                    icon: Icons.logout_rounded,
                     iconColor: AppColors.error,
                     title: 'Đăng xuất',
                     titleColor: AppColors.error,
@@ -575,7 +553,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.secondary),
+          Icon(icon, size: 22, color: AppColors.tertiary),
           const SizedBox(width: 8),
           Expanded(
             child: LocalizedText(
@@ -595,8 +573,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
 
   Widget _buildMenuItem({
     required IconData icon,
-    required Color iconBgColor,
-    required Color iconColor,
+    Color iconColor = AppColors.secondary,
     required String title,
     String? subtitle,
     int? badgeCount,
@@ -618,14 +595,10 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
           ),
           child: Row(
             children: [
-              Container(
+              SizedBox(
                 width: 38,
                 height: 38,
-                decoration: BoxDecoration(
-                  color: iconBgColor,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: iconColor, size: 20),
+                child: Icon(icon, color: iconColor, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -703,7 +676,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
                 ),
                 const SizedBox(width: 6),
               ],
-              const Icon(Icons.chevron_right, color: AppColors.outlineVariant),
+              const Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.tertiary),
             ],
           ),
         ),

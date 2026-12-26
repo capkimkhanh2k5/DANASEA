@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -57,12 +58,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     try {
       await AuthSession.instance.updateProfile(fullName: name);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã cập nhật thông tin hồ sơ thành công!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã cập nhật thông tin hồ sơ thành công!');
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -81,7 +77,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -100,11 +96,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 children: [
                   CircleAvatar(
                     radius: 46,
-                    backgroundColor: AppColors.secondaryContainer,
+                    backgroundColor: Colors.transparent,
                     backgroundImage: hasAvatar ? NetworkImage(avatar) : null,
                     child: hasAvatar
                         ? null
-                        : const Icon(Icons.person_outline, size: 40),
+                        : const Icon(Icons.person_rounded, size: 24, color: AppColors.tertiary),
                   ),
                   Positioned(
                     bottom: 0,
@@ -113,12 +109,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       width: 32,
                       height: 32,
                       decoration: const BoxDecoration(
-                        color: AppColors.primary,
+                        color: Colors.black87,
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
-                        Icons.camera_alt,
-                        size: 16,
+                        Icons.camera_alt_rounded,
+                        size: 22,
                         color: Colors.white,
                       ),
                     ),
@@ -132,14 +128,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             _buildFieldGroup(
               label: 'Họ và tên',
               controller: _nameController,
-              icon: Icons.person_outline,
+              icon: Icons.person_rounded,
             ),
             const SizedBox(height: 16),
             _buildFieldGroup(
               label: 'Số điện thoại',
               controller: _phoneController,
               readOnly: true,
-              icon: Icons.phone_outlined,
+              icon: Icons.phone_rounded,
               keyboardType: TextInputType.phone,
             ),
             Text(Localizations.localeOf(context).languageCode == 'en'
@@ -150,12 +146,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             _buildFieldGroup(
               label: 'Email',
               controller: _emailController,
-              icon: Icons.mail_outline,
+              icon: Icons.mail_rounded,
               readOnly: true,
               trailing: const Icon(
-                Icons.check_circle,
+                Icons.check_circle_rounded,
                 color: AppColors.secondary,
-                size: 20,
+                size: 22,
               ),
             ),
             const SizedBox(height: 32),
@@ -210,7 +206,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: AppColors.tertiary),
+              Icon(icon, size: 22, color: AppColors.tertiary),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(

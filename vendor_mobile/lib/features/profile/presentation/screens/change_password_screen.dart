@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/data/vendor_repository_interfaces.dart';
@@ -8,7 +9,6 @@ import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/vendor_button.dart';
 import '../../../../core/widgets/vendor_text_field.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../auth/presentation/screens/forgot_password_screen.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -40,14 +40,15 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     super.dispose();
   }
 
-  int _calculateStrength(String pass) {
-    int score = 0;
-    if (pass.length >= 8) score++;
-    if (pass.contains(RegExp(r'[a-z]')) && pass.contains(RegExp(r'[A-Z]'))) score++;
-    if (pass.contains(RegExp(r'[0-9]'))) score++;
-    if (pass.contains(RegExp(r'[^A-Za-z0-9]'))) score++;
-    return score;
-  }
+  static const _special = r'@$!%*?&';
+  static final _allowed = RegExp(r'^[A-Za-z0-9@$!%*?&]+$');
+
+  Map<String, bool> _conditions(String pass) => {
+    '8–100 ký tự': pass.length >= 8 && pass.length <= 100,
+    'Chữ hoa & thường': pass.contains(RegExp('[a-z]')) && pass.contains(RegExp('[A-Z]')),
+    'Chữ số (0-9)': pass.contains(RegExp('[0-9]')),
+    'Ký tự đặc biệt ($_special)': pass.contains(RegExp(r'[@$!%*?&]')),
+  };
 
   bool _submitting = false;
 
@@ -69,9 +70,17 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       return;
     }
 
-    if (newPass.length < 8) {
+    final missing = _conditions(newPass).entries
+        .where((rule) => !rule.value)
+        .map((rule) => rule.key);
+    if (missing.isNotEmpty || !_allowed.hasMatch(newPass) || newPass == current) {
       setState(() {
-        _errorMessage = 'Mật khẩu mới phải có ít nhất 8 ký tự.';
+        _errorMessage = [
+          if (missing.isNotEmpty) 'Điều kiện chưa đạt: ${missing.join(', ')}.',
+          if (newPass.isNotEmpty && !_allowed.hasMatch(newPass))
+            'Chỉ dùng chữ cái A–Z, a–z, chữ số và $_special.',
+          if (newPass == current) 'Mật khẩu mới phải khác mật khẩu hiện tại.',
+        ].join('\n');
       });
       return;
     }
@@ -108,19 +117,17 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       _newPassController.clear();
       _confirmPassController.clear();
     });
-    ToastNotification.showSuccess(context, 'Đổi mật khẩu thành công!');
+    FeedbackDialog.success.show(context, 'Đổi mật khẩu thành công!');
   }
 
   @override
   Widget build(BuildContext context) {
     final newPass = _newPassController.text;
-    final strength = _calculateStrength(newPass);
+    final conditions = _conditions(newPass);
+    final strength = _allowed.hasMatch(newPass) && newPass != _currentPassController.text
+        ? conditions.values.where((met) => met).length
+        : 0;
     final isMatch = _confirmPassController.text.isNotEmpty && _confirmPassController.text == newPass;
-
-    final hasLen = newPass.length >= 8;
-    final hasUpperLower = newPass.contains(RegExp(r'[a-z]')) && newPass.contains(RegExp(r'[A-Z]'));
-    final hasNumber = newPass.contains(RegExp(r'[0-9]'));
-    final hasSpecial = newPass.contains(RegExp(r'[^A-Za-z0-9]'));
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -135,7 +142,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             backgroundColor: AppColors.surface,
             elevation: 0,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
               onPressed: () {
                 FocusScope.of(context).unfocus();
                 Navigator.of(context).maybePop();
@@ -179,7 +186,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 20),
+                      const Icon(Icons.warning_rounded, color: AppColors.iconWarning, size: 22),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
@@ -200,7 +207,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: const Icon(Icons.close, size: 16, color: AppColors.onErrorContainer),
+                        icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                         onPressed: () => setState(() => _errorMessage = null),
                       ),
                     ],
@@ -219,7 +226,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 20),
+                      const Icon(Icons.check_circle_rounded, color: AppColors.secondary, size: 22),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: LocalizedText(
@@ -230,7 +237,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: const Icon(Icons.close, size: 16, color: Color(0xFF2E7D32)),
+                        icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                         onPressed: () => setState(() => _showSuccess = false),
                       ),
                     ],
@@ -284,15 +291,16 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     const SizedBox(height: 8),
                     VendorTextField(
                       controller: _currentPassController,
+                      onChanged: (_) => setState(() => _errorMessage = null),
                       label: '',
                       hint: 'Nhập mật khẩu đang dùng',
-                      prefixIcon: Icons.lock_outline,
+                      prefixIcon: Icons.lock_rounded,
                       obscureText: _obscureCurrent,
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscureCurrent ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscureCurrent ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                           color: AppColors.tertiary,
-                          size: 20,
+                          size: 22,
                         ),
                         onPressed: () => setState(() => _obscureCurrent = !_obscureCurrent),
                       ),
@@ -309,14 +317,14 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       controller: _newPassController,
                       label: '',
                       hint: 'Nhập mật khẩu mới',
-                      prefixIcon: Icons.lock_reset_outlined,
+                      prefixIcon: Icons.lock_reset_rounded,
                       obscureText: _obscureNew,
-                      onChanged: (val) => setState(() {}),
+                      onChanged: (_) => setState(() => _errorMessage = null),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscureNew ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                           color: AppColors.tertiary,
-                          size: 20,
+                          size: 22,
                         ),
                         onPressed: () => setState(() => _obscureNew = !_obscureNew),
                       ),
@@ -378,10 +386,12 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          _buildConditionBadge(hasLen, 'Tối thiểu 8 ký tự'),
-                          _buildConditionBadge(hasUpperLower, 'Chữ hoa & thường'),
-                          _buildConditionBadge(hasNumber, 'Chữ số (0-9)'),
-                          _buildConditionBadge(hasSpecial, 'Ký tự đặc biệt (@#\$)'),
+                          for (final rule in conditions.entries)
+                            _buildConditionBadge(rule.value, rule.key),
+                          if (!_allowed.hasMatch(newPass))
+                            _buildConditionBadge(false, 'Chỉ dùng A–Z, a–z, 0–9 và $_special'),
+                          if (_currentPassController.text == newPass)
+                            _buildConditionBadge(false, 'Phải khác mật khẩu hiện tại'),
                         ],
                       ),
                     ] else ...[
@@ -390,7 +400,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         padding: const EdgeInsets.only(left: 2),
                         child: Row(
                           children: [
-                            Icon(Icons.info_outline, size: 13, color: AppColors.onSurfaceVariant.withValues(alpha: 0.7)),
+                            Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
                             const SizedBox(width: 5),
                             Expanded(
                               child: LocalizedText(
@@ -417,14 +427,14 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       controller: _confirmPassController,
                       label: '',
                       hint: 'Nhập lại mật khẩu mới',
-                      prefixIcon: Icons.check_circle_outline,
+                      prefixIcon: Icons.check_circle_rounded,
                       obscureText: _obscureConfirm,
-                      onChanged: (val) => setState(() {}),
+                      onChanged: (_) => setState(() => _errorMessage = null),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscureConfirm ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                           color: AppColors.tertiary,
-                          size: 20,
+                          size: 22,
                         ),
                         onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
@@ -435,9 +445,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              isMatch ? Icons.check_circle : Icons.cancel_outlined,
-                              size: 14,
-                              color: isMatch ? const Color(0xFF2E7D32) : AppColors.error,
+                              isMatch ? Icons.check_circle_rounded : Icons.cancel_rounded,
+                              size: 22,
+                              color: isMatch ? AppColors.secondary : AppColors.error,
                             ),
                             const SizedBox(width: 4),
                             Expanded(
@@ -459,7 +469,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     // Actions
                     VendorButton(
                       text: 'Cập nhật mật khẩu',
-                      icon: Icons.check,
+                      icon: Icons.check_rounded,
                       isLoading: _submitting,
                       onPressed: _submit,
                     ),
@@ -491,9 +501,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            passed ? Icons.check : Icons.circle,
+            passed ? Icons.check_rounded : Icons.circle_rounded,
             size: passed ? 12 : 5,
-            color: passed ? const Color(0xFF2E7D32) : AppColors.onSurfaceVariant.withValues(alpha: 0.4),
+            color: passed ? AppColors.secondary : AppColors.tertiary.withValues(alpha: 0.4),
           ),
           const SizedBox(width: 5),
           LocalizedText(

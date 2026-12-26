@@ -63,6 +63,7 @@ export const AiChatPopup: React.FC = () => {
   const [editingTitle, setEditingTitle] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
 
@@ -132,10 +133,13 @@ export const AiChatPopup: React.FC = () => {
     }
   };
 
-  // Auto-scroll to bottom when messages update
+  // Auto-scroll inside message container without scrolling the outer dialog shell
   useEffect(() => {
-    if (isOpen && !showHistory) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (isOpen && !showHistory && messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
     }
   }, [messages, isOpen, isGenerating, showHistory]);
 
@@ -288,7 +292,7 @@ export const AiChatPopup: React.FC = () => {
     <div
       role="dialog"
       aria-label={isEn ? 'DANASEA AI Assistant' : 'Trợ lý AI DANASEA'}
-      className="fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto h-[66vh] max-h-[520px] sm:w-[376px] sm:h-[520px] bg-white rounded-[20px] border border-slate-200/80 shadow-[0_20px_50px_-12px_rgba(0,40,46,0.18),0_4px_16px_-4px_rgba(0,40,46,0.08)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-left"
+      className="fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto h-[66vh] max-h-[520px] sm:w-[376px] sm:h-[520px] bg-white rounded-[20px] border border-slate-200/80 shadow-[0_20px_50px_-12px_rgba(0,40,46,0.18),0_4px_16px_-4px_rgba(0,40,46,0.08)] flex flex-col overflow-clip animate-in fade-in zoom-in-95 duration-150 text-left"
     >
       {/* Header */}
       <div className="px-4 py-2.5 bg-white border-b border-slate-200/70 flex items-center justify-between gap-3 shrink-0">
@@ -459,7 +463,10 @@ export const AiChatPopup: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="flex-1 overflow-y-auto bg-[#f5fafb]">
+          <div
+            ref={messagesContainerRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#f5fafb]"
+          >
             {!hasUserOrRealMessages ? (
               <div className="h-full flex flex-col items-center justify-center px-6 py-8 text-center">
                 <div className="w-16 h-16 rounded-2xl bg-white border border-[#00646f]/12 shadow-xs flex items-center justify-center mb-4">
@@ -718,8 +725,9 @@ export const AiChatPopup: React.FC = () => {
                     onChange={(e) => setInputValue(e.target.value)}
                     onKeyDown={handleTextareaKeyDown}
                     placeholder={isEn ? 'Ask anything...' : 'Nhập câu hỏi của bạn...'}
-                    disabled={isGenerating}
-                    className="flex-1 bg-transparent text-[13px] text-[#171d1e] placeholder:text-slate-400 focus:outline-none resize-none leading-relaxed py-1 max-h-[108px] overflow-y-auto disabled:opacity-60"
+                    readOnly={isGenerating}
+                    aria-busy={isGenerating}
+                    className="flex-1 bg-transparent text-[13px] text-[#171d1e] placeholder:text-slate-400 focus:outline-none resize-none leading-relaxed py-1 max-h-[108px] overflow-y-auto read-only:opacity-60"
                   />
                   <button
                     type="submit"

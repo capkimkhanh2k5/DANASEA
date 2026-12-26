@@ -137,8 +137,15 @@ public class SubOrder extends BaseDomainModel {
     }
 
     public void cancel() {
+        cancel(null);
+    }
+
+    public void cancel(RefundReason reason) {
         assertValidTransition(SubOrderStatus.CANCELLED);
         this.status = SubOrderStatus.CANCELLED;
+        if (reason != null) {
+            this.cancellationReason = reason;
+        }
     }
 
     public void markVendorNotified(OffsetDateTime timestamp) {

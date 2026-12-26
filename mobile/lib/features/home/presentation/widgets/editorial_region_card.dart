@@ -36,7 +36,7 @@ class EditorialRegionCard extends StatelessWidget {
               return Container(
                 color: AppColors.secondary.withValues(alpha: 0.6),
                 child: const Center(
-                  child: Icon(Icons.beach_access, color: Colors.white, size: 48),
+                  child: Icon(Icons.beach_access_rounded, color: Colors.white, size: 24),
                 ),
               );
             },
@@ -109,9 +109,9 @@ class EditorialRegionCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       const Icon(
-                        Icons.arrow_forward,
-                        size: 16,
-                        color: AppColors.secondaryFixed,
+                        Icons.arrow_forward_rounded,
+                        size: 22,
+                        color: Colors.white,
                       ),
                     ],
                   ),

@@ -1,3 +1,4 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/vendor_repository.dart';
 import '../../../../core/l10n/app_localizations.dart';
@@ -73,7 +74,7 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             if (vendor != null) ...[
-              const Icon(Icons.storefront, size: 64),
+              const Icon(Icons.storefront_rounded, size: 24, color: AppColors.secondary),
               const SizedBox(height: 16),
               Text(
                 vendor.businessName,
@@ -89,7 +90,7 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                 ),
               Row(
                 children: [
-                  const Icon(Icons.star, color: Colors.amber, size: 20),
+                  const Icon(Icons.star_rounded, color: AppColors.iconRating, size: 22),
                   Text(
                     ' ${vendor.ratingAvg.toStringAsFixed(1)} · ${vendor.ratingCount} ',
                   ),
@@ -112,18 +113,18 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                 Card(
                   child: ListTile(
                     leading: service.imageUrls.isEmpty
-                        ? const Icon(Icons.beach_access)
+                        ? const Icon(Icons.beach_access_rounded, color: AppColors.secondary)
                         : Image.network(
                             service.imageUrls.first,
                             width: 56,
                             height: 56,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) =>
-                                const Icon(Icons.image_not_supported_outlined),
+                                const Icon(Icons.image_not_supported_rounded, color: AppColors.tertiary),
                           ),
                     title: Text(service.name),
                     subtitle: Text('${service.price} đ'),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.tertiary),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) =>

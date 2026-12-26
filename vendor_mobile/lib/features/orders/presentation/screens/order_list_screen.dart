@@ -151,7 +151,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
         scrolledUnderElevation: 0,
         leading: Navigator.canPop(context)
             ? IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.navyAnchor, size: 20),
+                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary, size: 22),
                 onPressed: () => Navigator.pop(context),
               )
             : null,
@@ -190,10 +190,10 @@ class _OrderListScreenState extends State<OrderListScreen> {
                           fillColor: Colors.white,
                           hintText: tr(context, 'Tìm theo mã đơn, khách, tour...'),
                           hintStyle: const TextStyle(fontSize: 12, color: AppColors.outline),
-                          prefixIcon: const Icon(Icons.search, size: 19, color: AppColors.tertiary),
+                          prefixIcon: const Icon(Icons.search_rounded, size: 22, color: AppColors.secondary),
                           suffixIcon: _searchQuery.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.cancel, size: 17, color: AppColors.tertiary),
+                                  icon: const Icon(Icons.cancel_rounded, size: 22, color: AppColors.error),
                                   splashRadius: 16,
                                   onPressed: () {
                                     _searchController.clear();
@@ -277,7 +277,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
                             const SizedBox(width: 4),
                             Icon(
                               Icons.keyboard_arrow_down_rounded,
-                              size: 17,
+                              size: 22,
                               color: _selectedShift != 'all' ? AppColors.secondary : AppColors.tertiary,
                             ),
                           ],
@@ -326,7 +326,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.receipt_long_outlined, size: 48, color: AppColors.tertiary),
+                                Icon(Icons.receipt_long_rounded, size: 24, color: AppColors.secondary),
                                 SizedBox(height: 8),
                                 LocalizedText('Không tìm thấy đơn hàng nào', style: TextStyle(color: AppColors.tertiary, fontSize: 14)),
                               ],
@@ -444,7 +444,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_circle_rounded, size: 12, color: Color(0xFF2E7D32)),
+              Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
               SizedBox(width: 4),
               LocalizedText(
                 'Đã check-in',
@@ -467,7 +467,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.pending_rounded, size: 12, color: Color(0xFFE65100)),
+              Icon(Icons.pending_rounded, size: 22, color: AppColors.iconWarning),
               SizedBox(width: 4),
               LocalizedText(
                 'Chờ check-in',
@@ -528,14 +528,10 @@ class _OrderListScreenState extends State<OrderListScreen> {
                     Expanded(
                       child: Row(
                         children: [
-                          Container(
+                          SizedBox(
                             width: 24,
                             height: 24,
-                            decoration: const BoxDecoration(
-                              color: AppColors.surfaceContainerHigh,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.person, size: 15, color: AppColors.tertiary),
+                            child: const Icon(Icons.person_rounded, size: 22, color: AppColors.tertiary),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -591,7 +587,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.access_time_rounded, size: 12, color: Color(0xFF2E7D32)),
+                          const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                           const SizedBox(width: 4),
                           LocalizedText(
                             'Check-in: ${order.checkedInAt!.hour.toString().padLeft(2, '0')}:${order.checkedInAt!.minute.toString().padLeft(2, '0')}',
@@ -645,7 +641,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.receipt_long_rounded, size: 14, color: AppColors.onSecondary),
+                          Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.onSecondary),
                           SizedBox(width: 4),
                           LocalizedText(
                             'Chi tiết đơn',

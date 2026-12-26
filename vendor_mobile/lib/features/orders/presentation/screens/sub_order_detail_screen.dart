@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,7 +7,6 @@ import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/models/vendor_models.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/utils/display_code.dart';
 import '../../../../core/widgets/vendor_button.dart';
 import 'qr_checkin_screen.dart';
@@ -50,6 +50,18 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     }
   }
 
+  bool get _canScan {
+    if (!_order.pendingCheckin || _order.paymentStatus != 'PAID') return false;
+    final day = DateTime.tryParse(_order.slotDate);
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    if (day == null || !DateUtils.isSameDay(day, now)) return false;
+    final end = _order.endTime?.split(':');
+    if (end == null || end.length < 2) return true;
+    final hour = int.tryParse(end[0]);
+    final minute = int.tryParse(end[1]);
+    return hour != null && minute != null && now.hour * 60 + now.minute < hour * 60 + minute;
+  }
+
   bool get _canChangeBooking =>
       _order.pendingCheckin && _order.paymentStatus == 'PAID';
 
@@ -67,7 +79,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
         ),
       ));
     } catch (_) {
-      if (mounted) ToastNotification.showError(context, 'Không thể mở cuộc trò chuyện cho đơn này.');
+      if (mounted) FeedbackDialog.error.show(context, 'Không thể mở cuộc trò chuyện cho đơn này.');
     }
   }
 
@@ -88,7 +100,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
           TextButton(onPressed: () {
             if (reason.isEmpty) {
-              ToastNotification.showError(ctx, 'Vui lòng nhập lý do từ chối.');
+              FeedbackDialog.warning.show(ctx, 'Vui lòng nhập lý do từ chối.');
               return;
             }
             Navigator.pop(ctx, true);
@@ -101,10 +113,10 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     try {
       await VendorOrderRepository().rejectSubOrder(_order.subOrderId, reason);
       if (!mounted) return;
-      ToastNotification.showInfo(context, 'Máy chủ đã ghi nhận yêu cầu từ chối.');
+      FeedbackDialog.info.show(context, 'Máy chủ đã ghi nhận yêu cầu từ chối.');
       await _loadFreshDetail();
     } catch (_) {
-      if (mounted) ToastNotification.showError(context, 'Không thể xác nhận từ chối đơn hàng.');
+      if (mounted) FeedbackDialog.error.show(context, 'Không thể xác nhận từ chối đơn hàng.');
     } finally {
       if (mounted) setState(() => _rejecting = false);
     }
@@ -137,7 +149,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
         });
       }
     } catch (_) {
-      if (mounted) ToastNotification.showError(context, 'Không tải được chi tiết đơn mới nhất.');
+      if (mounted) FeedbackDialog.error.show(context, 'Không tải được chi tiết đơn mới nhất.');
     }
     await refunds;
     if (mounted && revision == _revision) {
@@ -233,7 +245,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                 ),
                 const Row(
                   children: [
-                    Icon(Icons.event_repeat, color: AppColors.secondary, size: 20),
+                    Icon(Icons.event_repeat_rounded, color: AppColors.tertiary, size: 22),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -255,8 +267,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                   children: [
                     ChoiceChip(
                       avatar: Icon(
-                        Icons.thunderstorm_outlined,
-                        size: 15,
+                        Icons.thunderstorm_rounded,
+                        size: 22,
                         color: reasonType == 'WEATHER' ? Colors.white : AppColors.secondary,
                       ),
                       label: const Text('Thời tiết xấu (WEATHER)'),
@@ -273,8 +285,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     ),
                     ChoiceChip(
                       avatar: Icon(
-                        Icons.build_outlined,
-                        size: 15,
+                        Icons.build_rounded,
+                        size: 22,
                         color: reasonType == 'OPERATIONAL' ? Colors.white : AppColors.secondary,
                       ),
                       label: const Text('Vận hành (OPERATIONAL)'),
@@ -319,8 +331,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     borderRadius: BorderRadius.circular(16),
                     icon: const Icon(
                       Icons.arrow_drop_down_rounded,
-                      size: 28,
-                      color: AppColors.secondary,
+                      size: 24,
+                      color: AppColors.tertiary,
                     ),
                     decoration: InputDecoration(
                       filled: true,
@@ -345,7 +357,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                         value: s.slotId,
                         child: Row(
                           children: [
-                            const Icon(Icons.event_available_rounded, size: 16, color: AppColors.secondary),
+                            const Icon(Icons.event_available_rounded, size: 22, color: AppColors.tertiary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -400,7 +412,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                         : () async {
                             final reason = reasonCtrl.text.trim();
                             if (reason.isEmpty) {
-                              ToastNotification.showError(ctx, 'Vui lòng nhập lý do dời lịch');
+                              FeedbackDialog.warning.show(ctx, 'Vui lòng nhập lý do dời lịch');
                               return;
                             }
                             setSheetState(() => submitting = true);
@@ -413,14 +425,11 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                               );
                               if (!mounted) return;
                               Navigator.pop(ctx);
-                              ToastNotification.showSuccess(
-                                context,
-                                'Đã gửi đề xuất dời lịch cho khách hàng thành công!',
-                              );
+                              FeedbackDialog.success.show(context, 'Đã gửi đề xuất dời lịch cho khách hàng thành công!');
                             } catch (e) {
                               setSheetState(() => submitting = false);
                               if (mounted) {
-                                ToastNotification.showError(ctx, 'Lỗi gửi đề xuất: $e');
+                                FeedbackDialog.error.show(ctx, 'Lỗi gửi đề xuất: $e');
                               }
                             }
                           },
@@ -430,7 +439,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.send, size: 16),
+                        : const Icon(Icons.send_rounded, size: 22),
                     label: const Text('Gửi đề xuất đổi ca', style: TextStyle(fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.secondary,
@@ -465,8 +474,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     }
 
     final steps = [
-      {'title': 'Đặt chỗ', 'icon': Icons.shopping_bag_outlined},
-      {'title': 'Xác nhận', 'icon': Icons.check_circle_outline},
+      {'title': 'Đặt chỗ', 'icon': Icons.shopping_bag_rounded},
+      {'title': 'Xác nhận', 'icon': Icons.check_circle_rounded},
       {'title': 'Đã Check-in', 'icon': Icons.qr_code_scanner_rounded},
       {'title': 'Hoàn tất', 'icon': Icons.task_alt_rounded},
     ];
@@ -494,7 +503,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.route_rounded, size: 16, color: AppColors.secondary),
+                  Icon(Icons.route_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Tiến trình vòng đời đơn',
@@ -539,12 +548,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
               final isCurrent = !isTerminalNegative && currentStep == stepIndex;
               final step = steps[stepIndex];
 
-              final Color circleBg = isDone
-                  ? AppColors.secondary
-                  : (isCurrent ? AppColors.secondaryContainer : const Color(0xFFF1F5F9));
-              final Color iconColor = isDone
-                  ? Colors.white
-                  : (isCurrent ? AppColors.secondary : const Color(0xFF94A3B8));
+              final Color iconColor = isDone || isCurrent ? AppColors.secondary : AppColors.tertiary;
               final Color textColor = isCurrent
                   ? AppColors.secondary
                   : (isDone ? AppColors.navyAnchor : const Color(0xFF94A3B8));
@@ -552,19 +556,12 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
+                  SizedBox(
                     width: 32,
                     height: 32,
-                    decoration: BoxDecoration(
-                      color: circleBg,
-                      shape: BoxShape.circle,
-                      border: isCurrent
-                          ? Border.all(color: AppColors.secondary, width: 2)
-                          : null,
-                    ),
                     child: Icon(
-                      isDone ? Icons.check : (step['icon'] as IconData),
-                      size: 16,
+                      isDone ? Icons.check_rounded : (step['icon'] as IconData),
+                      size: 22,
                       color: iconColor,
                     ),
                   ),
@@ -609,7 +606,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
           InkWell(
             onTap: () {
               Clipboard.setData(ClipboardData(text: value));
-              ToastNotification.showSuccess(context, 'Đã sao chép $value');
+              FeedbackDialog.success.show(context, 'Đã sao chép $value');
             },
             borderRadius: BorderRadius.circular(6),
             child: const Tooltip(
@@ -618,8 +615,8 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                 padding: EdgeInsets.all(4),
                 child: Icon(
                   Icons.copy_rounded,
-                  size: 16,
-                  color: AppColors.secondary,
+                  size: 22,
+                  color: AppColors.tertiary,
                 ),
               ),
             ),
@@ -642,7 +639,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const LocalizedText(
@@ -680,7 +677,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline, color: Color(0xFFDC2626), size: 18),
+                        const Icon(Icons.info_rounded, color: AppColors.tertiary, size: 22),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -703,7 +700,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.update, color: Color(0xFF16A34A), size: 18),
+                        Icon(Icons.update_rounded, color: AppColors.secondary, size: 22),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -776,7 +773,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                         Expanded(
                           child: ElevatedButton.icon(
                             onPressed: _order.masterOrderId.isEmpty ? null : _openConversation,
-                            icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                            icon: const Icon(Icons.chat_bubble_rounded, size: 22),
                             label: const LocalizedText('Nhắn tin khách', style: TextStyle(fontSize: 12)),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
@@ -790,14 +787,14 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () {
+                            onPressed: !_canScan ? null : () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => const QrCheckinScreen(),
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.qr_code_scanner, size: 15),
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
                             label: const LocalizedText('Quét vé QR', style: TextStyle(fontSize: 12)),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.secondary,
@@ -841,7 +838,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                               const SizedBox(height: 4),
                               Row(
                                 children: [
-                                  const Icon(Icons.location_on, size: 13, color: AppColors.secondary),
+                                  const Icon(Icons.location_on_rounded, size: 22, color: AppColors.tertiary),
                                   const SizedBox(width: 3),
                                   Expanded(
                                     child: Text(
@@ -866,7 +863,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     if (_order.optionName != null && _order.optionName!.isNotEmpty) ...[
                       Row(
                         children: [
-                          const Icon(Icons.confirmation_number_outlined, size: 16, color: AppColors.secondary),
+                          const Icon(Icons.confirmation_number_rounded, size: 22, color: AppColors.secondary),
                           const SizedBox(width: 6),
                           Expanded(
                             child: LocalizedText(
@@ -881,7 +878,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     ],
                     Row(
                       children: [
-                        const Icon(Icons.schedule, size: 16, color: AppColors.secondary),
+                        const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                         const SizedBox(width: 6),
                         Expanded(
                           child: LocalizedText(
@@ -895,7 +892,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(Icons.storefront_outlined, size: 16, color: AppColors.tertiary),
+                        const Icon(Icons.storefront_rounded, size: 22, color: AppColors.secondary),
                         const SizedBox(width: 6),
                         Expanded(
                           child: LocalizedText(
@@ -932,7 +929,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                         const Expanded(
                           child: Row(
                             children: [
-                              Icon(Icons.receipt_long, size: 18, color: AppColors.primary),
+                              Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.secondary),
                               SizedBox(width: 6),
                               Expanded(
                                 child: LocalizedText(
@@ -1033,7 +1030,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.verified_user, size: 18, color: AppColors.secondary),
+                        Icon(Icons.shield_rounded, size: 22, color: AppColors.secondary),
                         SizedBox(width: 6),
                         Expanded(
                           child: LocalizedText('Kiểm tra an toàn & Check-in', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.onSurface), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -1058,7 +1055,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.draw, size: 13, color: _order.waiverSignedAt != null ? AppColors.secondary : AppColors.tertiary),
+                                  Icon(Icons.draw_rounded, size: 22, color: _order.waiverSignedAt != null ? AppColors.secondary : AppColors.tertiary),
                                   const SizedBox(width: 3),
                                   LocalizedText(
                                     _order.waiverSignedAt != null ? 'ĐÃ KÝ ĐIỆN TỬ' : 'CHƯA KÝ',
@@ -1112,7 +1109,9 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                           LocalizedText(
                             _order.checkedInAt != null
                                 ? 'Thời gian vào bãi: ${_order.checkedInAt!.day}/${_order.checkedInAt!.month} lúc ${_order.checkedInAt!.hour}:${_order.checkedInAt!.minute.toString().padLeft(2, '0')}'
-                                : 'Sẵn sàng quét mã QR khi khách tập trung tại điểm hẹn.',
+                                : _canScan
+                                    ? 'Sẵn sàng quét mã QR khi khách tập trung tại điểm hẹn.'
+                                    : 'Chỉ quét vé đã thanh toán và xác nhận, trong ngày đi và trước khi ca kết thúc.',
                             style: const TextStyle(fontSize: 11, color: AppColors.tertiary),
                           ),
                         ],
@@ -1140,7 +1139,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.currency_exchange, color: AppColors.error, size: 22),
+                      const Icon(Icons.currency_exchange_rounded, color: AppColors.error, size: 22),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -1180,7 +1179,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                   children: [
                     Row(
                       children: const [
-                        Icon(Icons.receipt_outlined, size: 16, color: AppColors.secondary),
+                        Icon(Icons.receipt_rounded, size: 22, color: AppColors.secondary),
                         SizedBox(width: 6),
                         Text(
                           'Mã định danh đơn hàng',
@@ -1235,7 +1234,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: _openRescheduleProposalSheet,
-                    icon: const Icon(Icons.event_repeat, size: 17, color: AppColors.secondary),
+                    icon: const Icon(Icons.event_repeat_rounded, size: 22, color: AppColors.tertiary),
                     label: const LocalizedText(
                       'Đề xuất dời lịch (Thời tiết / Vận hành)',
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.secondary),
@@ -1257,7 +1256,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                 child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.policy, size: 16, color: AppColors.tertiary),
+                    Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
                     SizedBox(width: 8),
                     Expanded(
                       child: LocalizedText(

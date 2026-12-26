@@ -521,41 +521,6 @@
   color: #0f172a;
 }
 
-.admin-copilot__prompts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-
-.admin-copilot__prompt-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  background-color: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  color: #1e293b;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-}
-
-.admin-copilot__prompt-btn:hover {
-  background-color: #f8fafc;
-  border-color: #cbd5e1;
-  color: #0B5D6F;
-}
-
-.admin-copilot__prompt-icon {
-  color: #0B5D6F;
-  flex-shrink: 0;
-}
-
 /* ==================== MESSAGE BUBBLES ==================== */
 
 .admin-copilot__msg {

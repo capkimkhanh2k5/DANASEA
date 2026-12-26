@@ -129,8 +129,8 @@ class _FlashSaleThumbnailBadgeState extends State<FlashSaleThumbnailBadge> {
                 children: [
                   const Icon(
                     Icons.bolt_rounded,
-                    size: 12,
-                    color: Color(0xFFFDE047),
+                    size: 22,
+                    color: Colors.white,
                   ),
                   const SizedBox(width: 2),
                   Text(
@@ -157,8 +157,8 @@ class _FlashSaleThumbnailBadgeState extends State<FlashSaleThumbnailBadge> {
                   children: [
                     const Icon(
                       Icons.schedule_rounded,
-                      size: 11,
-                      color: Color(0xFFFDE047),
+                      size: 22,
+                      color: Colors.white,
                     ),
                     const SizedBox(width: 3),
                     Text(

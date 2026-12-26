@@ -1,9 +1,9 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
@@ -72,14 +72,10 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
     try {
       await _voucherRepo.toggleVoucherActive(voucher.id, active);
       if (!mounted) return;
-      ToastNotification.show(
-        context,
-        message: active ? 'Đã kích hoạt mã ${voucher.code}' : 'Đã tạm dừng mã ${voucher.code}',
-        type: ToastType.info,
-      );
+      FeedbackDialog.info.show(context, active ? 'Đã kích hoạt mã ${voucher.code}' : 'Đã tạm dừng mã ${voucher.code}');
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.show(context, message: 'Lỗi: $e', type: ToastType.error);
+      FeedbackDialog.error.show(context, 'Lỗi: $e');
     }
   }
 
@@ -89,23 +85,23 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
     final maxUses = int.tryParse(_maxUsesController.text.trim()) ?? 0;
 
     if (code.isEmpty) {
-      ToastNotification.show(context, message: 'Vui lòng nhập mã khuyến mãi.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập mã khuyến mãi.');
       return;
     }
     if (value <= 0) {
-      ToastNotification.show(context, message: 'Vui lòng nhập giá trị giảm hợp lệ.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập giá trị giảm hợp lệ.');
       return;
     }
     if (_selectedType == DiscountType.percentage && value > 100) {
-      ToastNotification.show(context, message: 'Phần trăm giảm không được vượt quá 100%.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Phần trăm giảm không được vượt quá 100%.');
       return;
     }
     if (maxUses <= 0) {
-      ToastNotification.show(context, message: 'Số lượt sử dụng tối đa phải lớn hơn 0.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Số lượt sử dụng tối đa phải lớn hơn 0.');
       return;
     }
     if (_validTo.isBefore(_validFrom)) {
-      ToastNotification.show(context, message: 'Ngày kết thúc phải sau ngày bắt đầu.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Ngày kết thúc phải sau ngày bắt đầu.');
       return;
     }
 
@@ -136,15 +132,11 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
       });
 
       _tabController.animateTo(0);
-      ToastNotification.show(
-        context,
-        message: 'Tạo mã khuyến mãi $code thành công!',
-        type: ToastType.success,
-      );
+      FeedbackDialog.success.show(context, 'Tạo mã khuyến mãi $code thành công!');
     } catch (e) {
       if (!mounted) return;
       setState(() => _isCreating = false);
-      ToastNotification.show(context, message: 'Lỗi tạo mã: $e', type: ToastType.error);
+      FeedbackDialog.error.show(context, 'Lỗi tạo mã: $e');
     }
   }
 
@@ -178,7 +170,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                     style: AppTypography.headlineSm.copyWith(color: AppColors.onSurface),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
@@ -222,7 +214,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                     });
                   }
                 },
-                icon: const Icon(Icons.calendar_today, size: 16),
+                icon: const Icon(Icons.calendar_today_rounded, size: 22, color: AppColors.tertiary),
                 label: LocalizedText(
                   '${editValidTo.day.toString().padLeft(2, '0')}/${editValidTo.month.toString().padLeft(2, '0')}/${editValidTo.year}',
                 ),
@@ -236,11 +228,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                   onPressed: () async {
                     final newMax = int.tryParse(maxUsesCtrl.text.trim()) ?? voucher.maxUses;
                     if (newMax <= 0 || newMax < voucher.usedCount) {
-                      ToastNotification.show(
-                        context,
-                        message: 'Số lượt tối đa không được nhỏ hơn ${voucher.usedCount}.',
-                        type: ToastType.error,
-                      );
+                      FeedbackDialog.warning.show(context, 'Số lượt tối đa không được nhỏ hơn ${voucher.usedCount}.');
                       return;
                     }
                     final updated = voucher.copyWith(
@@ -250,7 +238,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                     await _voucherRepo.updateVoucher(updated);
                     if (!mounted) return;
                     Navigator.pop(ctx);
-                    ToastNotification.show(context, message: 'Cập nhật mã thành công!', type: ToastType.success);
+                    FeedbackDialog.success.show(context, 'Cập nhật mã thành công!');
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
@@ -278,7 +266,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.maybePop(context),
         ),
       ),
@@ -304,14 +292,10 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                     Expanded(
                       child: Row(
                         children: [
-                          Container(
+                          SizedBox(
                             width: 32,
                             height: 32,
-                            decoration: const BoxDecoration(
-                              color: AppColors.secondary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.storefront, color: Colors.white, size: 18),
+                            child: const Icon(Icons.storefront_rounded, color: AppColors.secondary, size: 22),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -392,7 +376,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.confirmation_number_outlined, size: 16),
+                      const Icon(Icons.confirmation_number_rounded, size: 22, color: AppColors.secondary),
                       const SizedBox(width: 4),
                       Flexible(
                         child: LocalizedText(
@@ -407,7 +391,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.add_circle_outline, size: 16, color: AppColors.primaryContainer),
+                      const Icon(Icons.add_circle_rounded, size: 22, color: AppColors.secondary),
                       const SizedBox(width: 4),
                       const Flexible(
                         child: LocalizedText(
@@ -434,7 +418,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                 else if (_failed || _db.staleSources.contains('Mã giảm giá'))
                   Center(child: TextButton.icon(
                     onPressed: _refresh,
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Không tải được mã giảm giá. Thử lại'),
                   ))
                 else
@@ -500,7 +484,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.local_offer_rounded, color: Colors.white70, size: 18),
+                                  const Icon(Icons.local_offer_rounded, color: Colors.white70, size: 22),
                                   const SizedBox(height: 6),
                                   Text(
                                     discountLabel,
@@ -570,7 +554,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                     const SizedBox(height: 2),
                                     Row(
                                       children: [
-                                        const Icon(Icons.access_time_rounded, size: 11, color: AppColors.tertiary),
+                                        const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                                         const SizedBox(width: 4),
                                         Text(
                                           from == null || to == null
@@ -624,7 +608,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Icon(Icons.edit_outlined, size: 12, color: AppColors.secondary),
+                                                Icon(Icons.edit_rounded, size: 22, color: AppColors.secondary),
                                                 SizedBox(width: 3),
                                                 Text(
                                                   'Chỉnh sửa',
@@ -712,7 +696,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
               textCapitalization: TextCapitalization.characters,
               decoration: InputDecoration(
                 hintText: tr(context, 'VD: SUMMER2024'),
-                prefixIcon: const Icon(Icons.confirmation_number_outlined, color: AppColors.tertiary),
+                prefixIcon: const Icon(Icons.confirmation_number_rounded, color: AppColors.secondary),
                 filled: true,
                 fillColor: AppColors.surfaceContainerLow,
                 border: OutlineInputBorder(
@@ -789,8 +773,8 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
               decoration: InputDecoration(
                 hintText: tr(context, _selectedType == DiscountType.percentage ? 'VD: 15' : 'VD: 50000'),
                 prefixIcon: Icon(
-                  _selectedType == DiscountType.percentage ? Icons.percent : Icons.attach_money,
-                  color: AppColors.tertiary,
+                  _selectedType == DiscountType.percentage ? Icons.percent_rounded : Icons.attach_money_rounded,
+                  color: AppColors.secondary,
                 ),
                 filled: true,
                 fillColor: AppColors.surfaceContainerLow,
@@ -809,7 +793,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
               controller: _maxUsesController,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.people_outline, color: AppColors.tertiary),
+                prefixIcon: const Icon(Icons.people_rounded, color: AppColors.tertiary),
                 filled: true,
                 fillColor: AppColors.surfaceContainerLow,
                 border: OutlineInputBorder(
@@ -836,7 +820,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                       );
                       if (picked != null) setState(() => _validFrom = picked);
                     },
-                    icon: const Icon(Icons.calendar_today, size: 14),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 22, color: AppColors.tertiary),
                     label: LocalizedText('${_validFrom.day}/${_validFrom.month}/${_validFrom.year}'),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -858,7 +842,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                       );
                       if (picked != null) setState(() => _validTo = picked);
                     },
-                    icon: const Icon(Icons.calendar_today, size: 14),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 22, color: AppColors.tertiary),
                     label: LocalizedText('${_validTo.day}/${_validTo.month}/${_validTo.year}'),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -886,7 +870,7 @@ class _VoucherManagementScreenState extends State<VoucherManagementScreen> with 
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.add, size: 20),
+                          const Icon(Icons.add_rounded, size: 22),
                           const SizedBox(width: 8),
                           LocalizedText('Tạo và kích hoạt mã', style: AppTypography.labelLg.copyWith(color: Colors.white)),
                         ],

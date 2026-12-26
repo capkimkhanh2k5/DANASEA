@@ -493,32 +493,6 @@ class AssistantRepository {
     return const {};
   }
 
-  /// POST /api/ai/services/compare
-  Future<Map<String, dynamic>> compareServices({
-    required List<String> serviceIds,
-    required String query,
-    int? partySize,
-    double? latitude,
-    double? longitude,
-  }) async {
-    final body = await _session.requestJson(
-      '/api/ai/services/compare',
-      method: 'POST',
-      data: <String, dynamic>{
-        'serviceIds': serviceIds,
-        'context': {
-          'query': query.trim(),
-          if (partySize != null) 'partySize': partySize,
-          if (latitude != null) 'latitude': latitude,
-          if (longitude != null) 'longitude': longitude,
-        },
-      },
-      authenticated: true,
-    );
-    if (body is Map) return Map<String, dynamic>.from(body);
-    return const {};
-  }
-
   /// POST /api/ai/weather
   Future<Map<String, dynamic>> checkAiWeather({
     String? serviceId,

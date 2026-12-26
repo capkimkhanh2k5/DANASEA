@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -93,12 +94,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
 
   Future<void> _promptAddPhotoUrl() async {
     if (_photos.length >= 5) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Tối đa 5 hình ảnh cho mỗi đánh giá.'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Tối đa 5 hình ảnh cho mỗi đánh giá.');
       return;
     }
     final source = await showModalBottomSheet<ImageSource>(
@@ -122,12 +118,12 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.secondary),
+                leading: const Icon(Icons.photo_library_rounded, color: AppColors.tertiary),
                 title: const LocalizedText('Chọn ảnh từ Thư viện'),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
+                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.secondary),
                 title: const LocalizedText('Chụp ảnh từ Camera'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
@@ -149,12 +145,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Không thể tải ảnh lên Cloud: $e'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, 'Không thể tải ảnh lên Cloud: $e');
     }
   }
 
@@ -162,12 +153,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
     if (_submitting) return;
     final comment = _commentController.text.trim();
     if (comment.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng chia sẻ cảm nhận của bạn.'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng chia sẻ cảm nhận của bạn.');
       return;
     }
 
@@ -219,36 +205,19 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
       }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            existing != null
+      FeedbackDialog.success.show(context, existing != null
                 ? 'Đã cập nhật đánh giá trải nghiệm biển!'
-                : 'Cảm ơn bạn đã gửi đánh giá trải nghiệm biển!',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+                : 'Cảm ơn bạn đã gửi đánh giá trải nghiệm biển!');
       Navigator.pop(context, saved);
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(e.message),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, e.message);
     } catch (_) {
       if (!mounted) return;
       const msg = 'Không thể gửi đánh giá. Vui lòng thử lại.';
       setState(() => _error = msg);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(msg),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, msg);
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -267,7 +236,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: _submitting ? null : () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -306,7 +275,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                                     errorBuilder: (_, _, _) => Container(
                                       color: AppColors.surfaceContainerHigh,
                                       child: const Icon(
-                                        Icons.sailing,
+                                        Icons.sailing_rounded,
                                         color: AppColors.secondary,
                                       ),
                                     ),
@@ -314,7 +283,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                                 : Container(
                                     color: AppColors.surfaceContainerHigh,
                                     child: const Icon(
-                                      Icons.sailing,
+                                      Icons.sailing_rounded,
                                       color: AppColors.secondary,
                                     ),
                                   ),
@@ -396,12 +365,12 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                                 vertical: 6,
                               ),
                               constraints: const BoxConstraints(),
-                              iconSize: 32,
+                              iconSize: 24,
                               icon: Icon(
                                 starNum <= _rating
-                                    ? Icons.star
-                                    : Icons.star_border,
-                                color: AppColors.starRating,
+                                    ? Icons.star_rounded
+                                    : Icons.star_border_rounded,
+                                color: AppColors.iconRating,
                               ),
                               onPressed: _submitting
                                   ? null
@@ -481,7 +450,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               const Icon(
-                                Icons.add_a_photo,
+                                Icons.add_a_photo_rounded,
                                 size: 22,
                                 color: AppColors.secondary,
                               ),
@@ -524,8 +493,8 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
-                                    Icons.close,
-                                    size: 12,
+                                    Icons.close_rounded,
+                                    size: 22,
                                     color: Colors.white,
                                   ),
                                 ),

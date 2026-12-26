@@ -113,11 +113,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_outlined, color: AppColors.secondary),
+            icon: const Icon(Icons.notifications_rounded, color: AppColors.secondary),
             onPressed: _openNotifications,
           ),
           IconButton(
-            icon: const Icon(Icons.account_circle, color: AppColors.primary),
+            icon: const Icon(Icons.account_circle_rounded, color: AppColors.secondary),
             onPressed: _openProfile,
           ),
         ],
@@ -137,7 +137,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       const Expanded(
                         child: Row(
                           children: [
-                            Icon(Icons.forum, size: 22, color: AppColors.primary),
+                            Icon(Icons.forum_rounded, size: 22, color: AppColors.secondary),
                             SizedBox(width: 8),
                             Expanded(
                               child: LocalizedText(
@@ -172,7 +172,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.search, size: 20, color: AppColors.tertiary),
+                        const Icon(Icons.search_rounded, size: 22, color: AppColors.secondary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: TextField(
@@ -214,7 +214,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.chat_bubble_outline, size: 48, color: AppColors.tertiary),
+                          const Icon(Icons.chat_bubble_rounded, size: 24, color: AppColors.secondary),
                           const SizedBox(height: 8),
                           const LocalizedText('Không tìm thấy cuộc trò chuyện nào', style: TextStyle(fontSize: 13, color: AppColors.tertiary)),
                         ],
@@ -381,7 +381,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         Expanded(
                           child: Row(
                             children: [
-                              const Icon(Icons.surfing, size: 12, color: AppColors.secondary),
+                              const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: LocalizedText(
@@ -401,7 +401,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                             child: LocalizedText('${conv.unreadCount} tin mới', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.onPrimary)),
                           )
                         else
-                          const Icon(Icons.done_all, size: 14, color: AppColors.secondary),
+                          const Icon(Icons.done_all_rounded, size: 22, color: AppColors.secondary),
                       ],
                     ),
                   ],

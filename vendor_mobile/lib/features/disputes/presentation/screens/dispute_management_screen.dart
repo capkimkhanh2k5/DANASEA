@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -5,7 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/status_badge.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
@@ -52,7 +52,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppShapes.rXl)),
           title: Row(
             children: [
-              const Icon(Icons.upload_file, color: AppColors.secondary, size: 22),
+              const Icon(Icons.upload_file_rounded, color: AppColors.secondary, size: 22),
               const SizedBox(width: 8),
               Expanded(
                 child: LocalizedText(
@@ -104,7 +104,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                     });
                   }
                 },
-                icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                icon: const Icon(Icons.cloud_upload_rounded, size: 22),
                 label: LocalizedText(
                   pickedFileName != null
                       ? 'Đã chọn: $pickedFileName'
@@ -126,7 +126,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
               onPressed: () async {
                 final note = noteController.text.trim();
                 if (note.isEmpty) {
-                  ToastNotification.show(context, message: 'Vui lòng nhập nội dung giải trình.', type: ToastType.error);
+                  FeedbackDialog.warning.show(context, 'Vui lòng nhập nội dung giải trình.');
                   return;
                 }
                 try {
@@ -137,16 +137,12 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                   );
                 } catch (_) {
                   if (!mounted) return;
-                  ToastNotification.show(context, message: 'Không thể xác nhận gửi giải trình. Vui lòng kiểm tra lại.', type: ToastType.error);
+                  FeedbackDialog.error.show(context, 'Không thể xác nhận gửi giải trình. Vui lòng kiểm tra lại.');
                   return;
                 }
                 if (!mounted || !ctx.mounted) return;
                 Navigator.pop(ctx);
-                ToastNotification.show(
-                  context,
-                  message: 'Đã gửi minh chứng giải trình lên Cloud & Ban quản trị DANASEA.',
-                  type: ToastType.success,
-                );
+                FeedbackDialog.success.show(context, 'Đã gửi minh chứng giải trình lên Cloud & Ban quản trị DANASEA.');
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.secondary,
@@ -183,7 +179,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.maybePop(context),
         ),
       ),
@@ -220,7 +216,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.check_circle_outline, size: 48, color: AppColors.secondary),
+                    const Icon(Icons.check_circle_rounded, size: 24, color: AppColors.secondary),
                     const SizedBox(height: 12),
                     LocalizedText(
                       'Không có khiếu nại nào trong mục này.',
@@ -313,7 +309,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFEA580C)),
+                  Icon(Icons.warning_rounded, size: 22, color: AppColors.iconWarning),
                   SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -398,7 +394,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          const Icon(Icons.person_outline, size: 14, color: AppColors.secondary),
+                          const Icon(Icons.person_rounded, size: 22, color: AppColors.tertiary),
                           const SizedBox(width: 4),
                           Expanded(
                             child: LocalizedText(
@@ -476,7 +472,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                         width: 140,
                         height: 100,
                         color: AppColors.surfaceContainerLow,
-                        child: const Icon(Icons.image, color: AppColors.tertiary),
+                        child: const Icon(Icons.image_rounded, color: AppColors.tertiary),
                       ),
                     ),
                   );
@@ -500,7 +496,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.verified, size: 16, color: AppColors.secondary),
+                      const Icon(Icons.verified_rounded, size: 22, color: AppColors.secondary),
                       const SizedBox(width: 6),
                       Expanded(
                         child: LocalizedText(
@@ -537,11 +533,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                         .where((o) => o.subOrderId == dispute.subOrderId)
                         .toList();
                     if (matched.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Không tìm thấy đơn hàng liên quan.'),
-                        ),
-                      );
+                      FeedbackDialog.error.show(context, 'Không tìm thấy đơn hàng liên quan.');
                       return;
                     }
                     Navigator.of(context).push(
@@ -550,7 +542,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.receipt_long, size: 15),
+                  icon: const Icon(Icons.receipt_long_rounded, size: 22),
                   label: const LocalizedText('Xem đơn liên quan', style: TextStyle(fontSize: 12)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.secondary,
@@ -565,7 +557,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () => _showAddEvidenceDialog(dispute),
-                    icon: Icon(isOpen ? Icons.priority_high_rounded : Icons.upload_file, size: 15),
+                    icon: Icon(isOpen ? Icons.priority_high_rounded : Icons.upload_file_rounded, size: 22),
                     label: LocalizedText(
                       isOpen ? 'Nộp giải trình ngay' : 'Gửi minh chứng',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),

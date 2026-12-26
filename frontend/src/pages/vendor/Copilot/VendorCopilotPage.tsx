@@ -10,13 +10,6 @@ import {
   Pencil,
   Archive,
 } from 'lucide-react';
-
-const QUICK_SUGGESTIONS = [
-  'Doanh thu & đơn hôm nay?',
-  'Phân tích đánh giá review?',
-  'Ca tour vắng khách 7 ngày tới?',
-  'Tối ưu bài đăng dịch vụ?',
-];
 import { useVendorCopilotStore } from '../../../store/useVendorCopilotStore';
 import { CopilotArtifactCard } from '../../../components/vendor/copilot/CopilotArtifactCard';
 import { ContextPreviewCard } from '../../../components/vendor/copilot/ContextPreviewCard';
@@ -35,7 +28,6 @@ export function VendorCopilotPage() {
     loadConversations,
     selectConversation,
     startNewConversation,
-    sendMessage,
     deleteConversation,
     togglePinConversation,
     renameConversation,
@@ -220,21 +212,8 @@ export function VendorCopilotPage() {
               </div>
               <h3 className="font-bold text-base text-slate-800 tracking-tight">DANASEA Copilot</h3>
               <p className="text-xs text-slate-400 mt-1 max-w-sm leading-relaxed">
-                Trợ lý vận hành và đối soát dữ liệu gian hàng. Chọn câu hỏi nhanh hoặc nhập yêu cầu bên dưới.
+                Trợ lý vận hành và đối soát dữ liệu gian hàng. Nhập yêu cầu của bạn bên dưới.
               </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-lg">
-                {QUICK_SUGGESTIONS.map((suggestion, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => void sendMessage(suggestion)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-medium text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             messages.map((m) => {
