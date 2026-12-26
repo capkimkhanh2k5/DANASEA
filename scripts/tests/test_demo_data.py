@@ -247,12 +247,54 @@ class RuntimeGuardsTest(unittest.TestCase):
             ):
                 with self.subTest(transaction=transaction, count=count):
                     receipt = {'transaction': transaction, 'totalVerifiedInDb': count}
-                    runtime.command = lambda *args, **kwargs: json.dumps(receipt).encode()
+                    calls = []
+                    def fake_command(args, **kwargs):
+                        calls.append(args)
+                        return json.dumps(receipt).encode()
+                    runtime.command = fake_command
                     if accepted:
                         self.assertEqual(receipt, runtime.importer('demo', point, 'fixture-password', app / 'receipt.json'))
+                        self.assertIn('--unified', calls[0])
+                        self.assertIn('--replace', calls[0])
                     else:
                         with self.assertRaisesRegex(ValueError, 'verified committed receipt'):
                             runtime.importer('demo', point, 'fixture-password', app / 'receipt.json')
+
+    def test_verify_logs_in_as_unified_admin_and_fingerprints_ignores_demo_hold_constraint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = self.module.Runtime({'app_dir': directory}, Path(directory))
+            runtime.container = 'postgres'
+            runtime.admin = 'postgres'
+            runtime.database = 'danasea'
+            runtime.config_fingerprint = 'cfg-fp'
+            runtime.config = {'services': {'backend': {'container_name': 'danasea-backend'}}}
+            runtime.fingerprints = lambda: {'configuration_sha256': 'cfg-fp'}
+            runtime.ungate = lambda journal: None
+            runtime.compose = lambda *args: b''
+            api_calls = []
+            def fake_internal(path, payload=None):
+                api_calls.append((path, payload))
+                if path == '/actuator/health':
+                    return {'status': 'UP'}
+                if path.startswith('/api/services'):
+                    return {'content': [{'id': '1'}]}
+                if path == '/api/auth/login':
+                    return {'accessToken': 'tok', 'email': payload['email']}
+                return []
+            runtime.internal = fake_internal
+            runtime.verify(demo=True, password='secret-password')
+            self.assertEqual(('admin@danasea.com', 'secret-password'),
+                             (api_calls[2][1]['email'], api_calls[2][1]['password']))
+
+            # Restore real fingerprints() SQL check for constraint exclusion
+            real_runtime = self.module.Runtime({'app_dir': directory}, Path(directory))
+            real_runtime.container = 'postgres'
+            real_runtime.admin = 'postgres'
+            real_runtime.database = 'danasea'
+            seen = []
+            real_runtime.sql = lambda q, database=None: (seen.append(q) or '{}')
+            real_runtime.fingerprints()
+            self.assertIn("k.conname<>'demo_pending_settlement_correction'", seen[0])
 
     def test_unknown_redis_keys_block_the_entire_invalidation(self):
         self.assertTrue(self.module.known_redis_key('usersById::123'))

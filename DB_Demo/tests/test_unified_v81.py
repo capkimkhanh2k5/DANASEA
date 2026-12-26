@@ -110,3 +110,29 @@ class UnifiedV81(unittest.TestCase):
             self.assertEqual(len(self.rows[t]),n)
             for row in self.rows[t]:
                 self.assertTrue(any(str(x).startswith('https://res.cloudinary.com/') for x in row.values()))
+
+    def test_unified_replace_sql_and_database_guard(self):
+        sql = loader.wrapped(self.meta, self.rows, 'danasea', False, {}, replace_existing=True)
+        for token in (
+            'SERIALIZABLE',
+            'demo_reset_keep',
+            'TRUNCATE TABLE public.flash_sale_allocations,public.flash_sale_campaigns,public.flash_sale_hold_requests,public.flash_sales;',
+            'protected_before',
+            'demo_pending_settlement_correction',
+            'ROLLBACK;',
+        ):
+            self.assertIn(token, sql)
+        self.assertNotIn('DISABLE TRIGGER', sql.upper())
+
+        import install_demo_data as installer
+        from unittest.mock import patch
+        parser = installer.build_parser()
+        with patch.object(loader, 'load', side_effect=RuntimeError('stop-after-guard')):
+            # Isolated mode still rejects production DB names.
+            args_iso = parser.parse_args(['--unified', '--dry-run', '--database', 'danasea'])
+            with self.assertRaisesRegex(ValueError, 'danasea_unified_'):
+                loader.run(args_iso)
+            # --unified --replace permits configured production/restore DB names.
+            args_rep = parser.parse_args(['--unified', '--replace', '--dry-run', '--database', 'danasea'])
+            with self.assertRaisesRegex(RuntimeError, 'stop-after-guard'):
+                loader.run(args_rep)

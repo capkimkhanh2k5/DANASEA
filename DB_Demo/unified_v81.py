@@ -2,7 +2,15 @@
 import os
 from q4_profile import SEED_HASHES, seed_query, reserve_and_consume
 from datetime import date
-from install_demo_data import RESET_INVENTORY_SQL, verify_backup, write_pending_receipt, ownership_target
+from install_demo_data import (
+    PROTECTED_LEGACY_REFERENCES,
+    PROTECTED_TABLES,
+    RESET_INVENTORY_SQL,
+    ownership_target,
+    protected_references,
+    verify_backup,
+    write_pending_receipt,
+)
 import sys
 import uuid
 import hashlib
@@ -394,7 +402,22 @@ def temp_tables(rows):
 def key_projection(table,keys):
     return "jsonb_build_array("+','.join('"'+x+'"' for x in keys)+")::text"
 
-def wrapped(meta,rows,db,apply,hashes):
+def replace_delete_order(reviewed):
+    truncated = {'flash_sale_allocations', 'flash_sale_hold_requests', 'flash_sales', 'flash_sale_campaigns'}
+    remaining = set(reviewed['classification']) - set(PROTECTED_TABLES) - truncated
+    deps = {(fk['child'].removeprefix('public.'), fk['parent'].removeprefix('public.'))
+            for fk in reviewed['schema']['foreignKeys']}
+    deps.update((child, parent) for child, _, parent in PROTECTED_LEGACY_REFERENCES)
+    order = []
+    while remaining:
+        ready = sorted(t for t in remaining if not any(c in remaining and c != t and p == t for c, p in deps))
+        require(bool(ready), 'Unreviewed cyclic replacement dependencies')
+        order.extend(ready)
+        remaining.difference_update(ready)
+    return sorted(truncated), order
+
+
+def wrapped(meta,rows,db,apply,hashes,replace_existing=False):
     reviewed=json.loads((ROOT/'expected_database_schema.json').read_bytes())
     spec=reviewed['unifiedMigration']
     require(meta['flyway'][spec['version']]==[spec['script'],spec['checksum']], 'V81 mismatch')
@@ -415,8 +438,20 @@ def wrapped(meta,rows,db,apply,hashes):
        ) THEN RAISE EXCEPTION 'Fresh import blocked by V77: allocation outside the live sale window'; END IF;""")
     for table in TABLES:
         keys,cols=shape[table]
-        same=(f'NOT EXISTS ((SELECT {cols} FROM public.{table} EXCEPT ALL SELECT {cols} FROM fixture_{table}) '
-              f'UNION ALL (SELECT {cols} FROM fixture_{table} EXCEPT ALL SELECT {cols} FROM public.{table}))')
+        if replace_existing and table in ('category_safety_rules', 'system_configs', 'commission_rules'):
+            natural = SEED[table]
+            nat = ','.join('"'+k+'"' for k in natural)
+            preflight.append(f"""IF EXISTS (SELECT {nat} FROM fixture_{table} EXCEPT SELECT {nat} FROM public.{table})
+                THEN RAISE EXCEPTION 'Missing protected policy row in {table}'; END IF;""")
+            continue
+        if replace_existing and table in ('users', 'vendors', 'categories'):
+            pub = (f"(SELECT {cols} FROM public.{table} t WHERE EXISTS (SELECT 1 FROM fixture_{table} f WHERE f.id=t.id) "
+                   f"OR NOT EXISTS (SELECT 1 FROM pg_temp.demo_reset_keep k WHERE k.table_name={lit(table)} AND k.id=t.id))")
+            same=(f'NOT EXISTS (({pub} EXCEPT ALL SELECT {cols} FROM fixture_{table}) '
+                  f'UNION ALL (SELECT {cols} FROM fixture_{table} EXCEPT ALL {pub}))')
+        else:
+            same=(f'NOT EXISTS ((SELECT {cols} FROM public.{table} EXCEPT ALL SELECT {cols} FROM fixture_{table}) '
+                  f'UNION ALL (SELECT {cols} FROM fixture_{table} EXCEPT ALL SELECT {cols} FROM public.{table}))')
         equal.append(same)
         if table in ('category_safety_rules', 'system_configs', 'commission_rules'):
             # Keep DB-assigned identities. Match all policy fields in both directions.
@@ -426,25 +461,27 @@ def wrapped(meta,rows,db,apply,hashes):
             preflight.append(f"IF NOT ({equal[-1]}) THEN RAISE EXCEPTION 'Unexpected seed data in {table}'; END IF;")
             continue
         if table in SEED:
-            preflight.append(f"""IF ({seed_query(table)}) IS DISTINCT FROM '{SEED_HASHES[table]}'
-                THEN RAISE EXCEPTION 'Unexpected seed data in {table}'; END IF;""")
-            natural=SEED[table]
-            expr=key_projection(table,natural)
-            expect=meta['baseline'][table]
-            preflight.append(f"""IF (SELECT coalesce(jsonb_agg(x ORDER BY x),'[]'::jsonb)
-              FROM (SELECT {expr} x FROM public.{table}) keys) IS DISTINCT FROM {as_json(expect)}
-              THEN RAISE EXCEPTION 'Unexpected existing rows in {table}'; END IF;""")
+            if not replace_existing:
+                preflight.append(f"""IF ({seed_query(table)}) IS DISTINCT FROM '{SEED_HASHES[table]}'
+                    THEN RAISE EXCEPTION 'Unexpected seed data in {table}'; END IF;""")
+                natural=SEED[table]
+                expr=key_projection(table,natural)
+                expect=meta['baseline'][table]
+                preflight.append(f"""IF (SELECT coalesce(jsonb_agg(x ORDER BY x),'[]'::jsonb)
+                  FROM (SELECT {expr} x FROM public.{table}) keys) IS DISTINCT FROM {as_json(expect)}
+                  THEN RAISE EXCEPTION 'Unexpected existing rows in {table}'; END IF;""")
             if table=='categories':
                 # Base categories use fixed IDs. Treat the whole set in one statement for the self-FK.
                 sets=','.join(f'"{k}"=EXCLUDED."{k}"' for k in keys if k!='id')
                 inserts.append(f'INSERT INTO public.{table} ({cols}) SELECT {cols} FROM fixture_{table} ON CONFLICT (id) DO UPDATE SET {sets};')
                 continue
-            join=' AND '.join(f't."{k}"=f."{k}"' for k in natural)
-            sets=','.join(f'"{k}"=f."{k}"' for k in keys if k not in natural)
+            join=' AND '.join(f't."{k}"=f."{k}"' for k in SEED[table])
+            sets=','.join(f'"{k}"=f."{k}"' for k in keys if k not in SEED[table])
             inserts.append(f'UPDATE public.{table} t SET {sets} FROM fixture_{table} f WHERE {join};')
             inserts.append(f'INSERT INTO public.{table} ({cols}) SELECT {cols} FROM fixture_{table} f WHERE NOT EXISTS (SELECT 1 FROM public.{table} t WHERE {join});')
         else:
-            preflight.append(f"IF EXISTS(SELECT 1 FROM public.{table}) THEN RAISE EXCEPTION 'Non-empty {table}'; END IF;")
+            if not replace_existing:
+                preflight.append(f"IF EXISTS(SELECT 1 FROM public.{table}) THEN RAISE EXCEPTION 'Non-empty {table}'; END IF;")
             if table=='flash_sale_allocations':
                 inserts.append(reserve_and_consume(keys, cols, 'fixture_flash_sale_allocations'))
             elif table == 'checkin_tokens':
@@ -455,14 +492,104 @@ def wrapped(meta,rows,db,apply,hashes):
             else:
                 inserts.append(f'INSERT INTO public.{table} ({cols}) SELECT {cols} FROM fixture_{table};')
     password_rows=[dict(id=key,password_hash=value) for key,value in hashes.items()]
-    inserts.append(f"""UPDATE public.users u SET password_hash=r.password_hash
-      FROM jsonb_to_recordset({as_json(password_rows)}) AS r(id uuid,password_hash text)
-      WHERE u.id=r.id AND u.password_hash IS NULL;""")
-    same=' AND '.join(equal)
+    password_filter = 'WHERE u.id=r.id' if replace_existing else 'WHERE u.id=r.id AND u.password_hash IS NULL'
+    password_sql = (f'UPDATE public.users u SET password_hash=r.password_hash '
+                    f'FROM jsonb_to_recordset({as_json(password_rows)}) AS r(id uuid,password_hash text) '
+                    f'{password_filter};')
+    if not replace_existing:
+        inserts.append(password_sql)
     checks=[]
     for table in TABLES:
-        keys,cols=shape[table]
-        checks.append(f"IF (SELECT count(*) FROM public.{table})<>{len(rows[table])} THEN RAISE EXCEPTION 'Unexpected count: {table}'; END IF;")
+        if replace_existing and table in ('category_safety_rules', 'system_configs', 'commission_rules'):
+            continue
+        if replace_existing and table in ('users', 'vendors', 'categories'):
+            checks.append(
+                f"IF (SELECT count(*) FROM public.{table})<>({len(rows[table])}+(SELECT count(*) FROM pg_temp.demo_reset_keep k "
+                f"WHERE k.table_name={lit(table)} AND NOT EXISTS (SELECT 1 FROM fixture_{table} f WHERE f.id=k.id))) "
+                f"THEN RAISE EXCEPTION 'Unexpected count: {table}'; END IF;"
+            )
+        else:
+            checks.append(f"IF (SELECT count(*) FROM public.{table})<>{len(rows[table])} THEN RAISE EXCEPTION 'Unexpected count: {table}'; END IF;")
+
+    lock_tables = sorted(reviewed['classification']) if replace_existing else ['flyway_schema_history', *TABLES]
+    setup_keep_and_wipe = ''
+    verify_protected = ''
+    historical_sql = HISTORICAL_CHECKS.replace('DRAFT_DATE', date.fromisoformat(meta['draft_evaluation_at'][:10]).isoformat())
+    if replace_existing:
+        truncated, delete_order = replace_delete_order(reviewed)
+        id_tables = {table['name'].removeprefix('public.') for table in reviewed['schema']['tables']
+                     if any(column[:3] == ['id', 'uuid', True] for column in table['columns'])}
+        for extra in sorted(set(reviewed['classification']) - set(PROTECTED_TABLES) - set(TABLES)):
+            equal.append(f'NOT EXISTS (SELECT 1 FROM public.{extra})')
+        refs = protected_references(reviewed)
+        ref_loops = []
+        for child, col, parent in refs:
+            ref_loops.append(f"""IF EXISTS (SELECT 1 FROM public.{child} c JOIN pg_temp.demo_reset_keep k
+                ON k.table_name={lit(child)} AND k.id=c.id WHERE c."{col}" IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM public.{parent} p WHERE p.id=c."{col}"))
+                THEN RAISE EXCEPTION 'Protected configuration contains a dangling reference in {child}'; END IF;
+              WITH added AS (INSERT INTO pg_temp.demo_reset_keep SELECT DISTINCT {lit(parent)},p.id
+                FROM public.{child} c JOIN pg_temp.demo_reset_keep k ON k.table_name={lit(child)} AND k.id=c.id
+                JOIN public.{parent} p ON p.id=c."{col}" ON CONFLICT DO NOTHING RETURNING id)
+              SELECT count(*) INTO step_count FROM added;
+              added_count := added_count + step_count;""")
+        protected_tables = [t for t in PROTECTED_TABLES if t != 'flyway_schema_history']
+        snapshot_expr = ('md5(jsonb_build_array(' +
+                         ','.join(f"(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) FROM public.{t} t)"
+                                  for t in protected_tables) + ')::text)')
+        wipes = [f"TRUNCATE TABLE {','.join('public.'+t for t in truncated)};"]
+        for table in delete_order:
+            if table == 'categories':
+                wipes.append(
+                    "UPDATE public.categories t SET parent_id=NULL "
+                    "WHERE NOT EXISTS (SELECT 1 FROM pg_temp.demo_reset_keep k WHERE k.table_name='categories' AND k.id=t.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM fixture_categories f WHERE f.id=t.id);"
+                )
+            if table in ('users', 'vendors', 'categories'):
+                wipes.append(
+                    f"DELETE FROM public.{table} t WHERE NOT EXISTS (SELECT 1 FROM pg_temp.demo_reset_keep k "
+                    f"WHERE k.table_name={lit(table)} AND k.id=t.id) AND NOT EXISTS (SELECT 1 FROM fixture_{table} f WHERE f.id=t.id);"
+                )
+            elif table in id_tables:
+                wipes.append(
+                    f"DELETE FROM public.{table} t WHERE NOT EXISTS (SELECT 1 FROM pg_temp.demo_reset_keep k "
+                    f"WHERE k.table_name={lit(table)} AND k.id=t.id);"
+                )
+            else:
+                wipes.append(f"DELETE FROM public.{table};")
+        setup_keep_and_wipe = f"""
+CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP;
+DO $keep$ DECLARE added_count int; step_count int; BEGIN
+  {''.join(f"INSERT INTO pg_temp.demo_reset_keep SELECT {lit(t)},id FROM public.{t};" for t in protected_tables)}
+  INSERT INTO pg_temp.demo_reset_keep SELECT 'categories',c.id FROM public.categories c
+    JOIN public.category_safety_rules r ON r.category_slug=c.slug ON CONFLICT DO NOTHING;
+  LOOP
+    added_count := 0;
+    {' '.join(ref_loops)}
+    EXIT WHEN added_count = 0;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM public.users t JOIN pg_temp.demo_reset_keep k ON k.table_name='users' AND k.id=t.id
+      JOIN fixture_users f ON lower(t.email)=lower(f.email) AND t.id<>f.id) THEN
+    RAISE EXCEPTION 'Protected fixture natural-key conflict in users';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.categories t JOIN pg_temp.demo_reset_keep k ON k.table_name='categories' AND k.id=t.id
+      JOIN fixture_categories f ON t.slug=f.slug AND t.id<>f.id) THEN
+    RAISE EXCEPTION 'Protected fixture natural-key conflict in categories';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.vendors t JOIN pg_temp.demo_reset_keep k ON k.table_name='vendors' AND k.id=t.id
+      JOIN fixture_vendors f ON (t.user_id=f.user_id OR t.vendor_code=f.vendor_code) AND t.id<>f.id) THEN
+    RAISE EXCEPTION 'Protected fixture natural-key conflict in vendors';
+  END IF;
+END $keep$;"""
+        inserts = [f"protected_before := {snapshot_expr};", *wipes, *inserts]
+        verify_protected = f"IF {snapshot_expr} IS DISTINCT FROM protected_before THEN RAISE EXCEPTION 'Protected configuration changed'; END IF;"
+        historical_sql = historical_sql.replace(
+            "SELECT 1 FROM vendors v WHERE (rating_count::bigint, rating_avg)",
+            "SELECT 1 FROM vendors v WHERE NOT EXISTS (SELECT 1 FROM pg_temp.demo_reset_keep k WHERE k.table_name='vendors' AND k.id=v.id AND NOT EXISTS (SELECT 1 FROM fixture_vendors f WHERE f.id=v.id)) AND (rating_count::bigint, rating_avg)",
+        )
+    same=' AND '.join(equal)
+    declare_protected = "DECLARE protected_before text;" if replace_existing else ""
+    rotate_passwords = password_sql if replace_existing else ""
 
     return rf"""
 \set VERBOSITY terse
@@ -484,7 +611,7 @@ DO $exclusive$ BEGIN
             AND pid<>pg_backend_pid() AND backend_type='client backend')
  THEN RAISE EXCEPTION 'Concurrent session on isolated demo database'; END IF;
 END $exclusive$;
-LOCK TABLE public.flyway_schema_history, {','.join('public.'+t for t in TABLES)} IN ACCESS EXCLUSIVE MODE NOWAIT;
+LOCK TABLE {','.join('public.'+t for t in lock_tables)} IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $guard$ BEGIN
   IF ({RESET_INVENTORY_SQL})::jsonb IS DISTINCT FROM {as_json(reviewed['schema'])}
   OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.settlement_line_items'::regclass
@@ -508,19 +635,22 @@ DO $guard$ BEGIN
   THEN RAISE EXCEPTION 'Unexpected allocation trigger state'; END IF;
 END $guard$;
 {setup}
+{setup_keep_and_wipe}
 CREATE TEMP TABLE fixture_result(mode text) ON COMMIT DROP;
-DO $import$ BEGIN
+DO $import$ {declare_protected} BEGIN
  IF {same} THEN
    INSERT INTO fixture_result VALUES ('unchanged');
  ELSE
    {' '.join(preflight)}
    {' '.join(inserts)}
-   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payout_requests'::regclass
-                   AND conname='demo_pending_settlement_correction') THEN
-     ALTER TABLE public.payout_requests ADD CONSTRAINT demo_pending_settlement_correction
-        CHECK (settlement_id <> '{frozen}'::uuid OR status <> 'PAID');
-   END IF;
+   {verify_protected}
    INSERT INTO fixture_result VALUES ('imported');
+ END IF;
+ {rotate_passwords}
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payout_requests'::regclass
+                 AND conname='demo_pending_settlement_correction') THEN
+   ALTER TABLE public.payout_requests ADD CONSTRAINT demo_pending_settlement_correction
+      CHECK (settlement_id <> '{frozen}'::uuid OR status <> 'PAID');
  END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payout_requests'::regclass
    AND conname='demo_pending_settlement_correction' AND convalidated
@@ -530,7 +660,7 @@ DO $import$ BEGIN
  {' '.join(checks)}
 END $import$;
 SET CONSTRAINTS ALL IMMEDIATE;
-{HISTORICAL_CHECKS.replace('DRAFT_DATE', date.fromisoformat(meta['draft_evaluation_at'][:10]).isoformat())}
+{historical_sql}
 DO $reconcile$ BEGIN
  IF NOT ({FINANCE}) THEN
    RAISE EXCEPTION 'Fixture financial totals differ from the accepted snapshot';
@@ -673,22 +803,27 @@ def password_hashes(rows,password):
             for u in rows['users'] if u['email'].endswith('@danasea.com') or u['id']=='865a115c-d7f9-5ebd-a36b-1834a590177a'}
 
 def run(args):
-    require(not (args.replace or args.cleanup or args.db_password_stdin),
-            'Use --unified --dry-run or --unified --apply with environment credentials')
+    require(not (args.cleanup or args.db_password_stdin),
+            'Use --unified [--replace] --dry-run or --apply with environment credentials')
     if args.validate_only:
         meta, rows = load()
         print(json.dumps(dict(profile='unified', transaction='NOT_STARTED',
                               documents=meta['document_summary'], inventory=meta['inventory_provenance'],
                               rows=sum(map(len, rows.values())), schemaVersion='81')))
         return
-    require(len(args.database)<=63 and re.fullmatch(r'danasea_unified_[a-z0-9_]+', args.database), 'Expected isolated danasea_unified_* database')
+    if args.replace:
+        require(len(args.database)<=63 and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}', args.database),
+                'Invalid database identifier')
+    else:
+        require(len(args.database)<=63 and re.fullmatch(r'danasea_unified_[a-z0-9_]+', args.database),
+                'Expected isolated danasea_unified_* database')
     require(not args.apply or args.ownership_file, 'Use --ownership-file outside the repository for a backup and receipt')
     meta,rows=load()
     pw=(sys.stdin.readline().rstrip('\r\n') if args.demo_password_stdin else os.environ.get('DEMO_USER_PASSWORD','')).encode()
     require(12<=len(pw)<=72, 'DEMO_USER_PASSWORD must be 12 to 72 UTF-8 bytes')
     hashes=password_hashes(rows,pw)
     require(len(hashes)==35,'Expected 35 password accounts')
-    sql=wrapped(meta,rows,args.database,args.apply,hashes)
+    sql=wrapped(meta,rows,args.database,args.apply,hashes,replace_existing=args.replace)
     cmd=['psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-U',args.user,'-d',args.database]
     if args.docker_container:
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',args.docker_container),'Invalid container')
