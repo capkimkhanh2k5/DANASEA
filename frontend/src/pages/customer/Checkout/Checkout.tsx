@@ -4,10 +4,12 @@ import {
   formatVndInt,
   isPlatformVoucherDisabled,
 } from "./checkoutPricing";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useCartStore, isCartItemExpired, formatCartItemTitle, type CartItem } from "../../../store/useCartStore";
 import { CHECKOUT_BOOKING_PARAM } from "../../../components/customer/bookingHold";
 import { useAuthStore } from "../../../store/useAuthStore";
+import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
@@ -183,8 +185,17 @@ function consumePendingHoldLeaveNotice() {
 }
 
 export function Checkout() {
+  const authHydrated = useAuthHydrated();
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const location = useLocation();
   const cart = useCartStore(state => state.items);
   const [params] = useSearchParams();
+  if (!authHydrated) {
+    return <main className="w-full pt-20 bg-white min-h-[calc(100vh-80px)] flex-1" />;
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/auth" replace state={buildUnauthenticatedAuthState(location)} />;
+  }
   const booking = params.get(CHECKOUT_BOOKING_PARAM);
   const key = booking !== null ? 'booking:' + booking : JSON.stringify(cart.map(item =>
     [item.id, item.serviceId, item.slotId, item.optionId, item.quantity, item.participantsCount, item.flashSaleId]));

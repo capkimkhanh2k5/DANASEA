@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
 import { useCartStore, isCartItemExpired, formatCartItemTitle } from "../../../store/useCartStore";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
@@ -28,6 +29,7 @@ import {
 
 export function Cart() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const { isAuthenticated, accessToken } = useAuthStore();
@@ -188,9 +190,12 @@ export function Cart() {
     localizedNamesState.key === `${language}:${cartServiceIdsKey}` ? localizedNamesState.names : {};
 
   const handleCheckout = () => {
-    if (items.length > 0 && !hasExpiredItems) {
-      navigate('/checkout');
+    if (items.length === 0 || hasExpiredItems) return;
+    if (!isAuthenticated || !accessToken) {
+      navigate('/auth', { state: buildUnauthenticatedAuthState(location) });
+      return;
     }
+    navigate('/checkout');
   };
 
   return (

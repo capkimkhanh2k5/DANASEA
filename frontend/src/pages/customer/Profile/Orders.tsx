@@ -165,7 +165,6 @@ export function Orders() {
   const [reviewingSubOrder, setReviewingSubOrder] = useState<SubOrderResponse | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
-  const [reviewImagesInput, setReviewImagesInput] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [reviewsMap, setReviewsMap] = useState<Record<string, ReviewResponse>>({});
 
@@ -751,11 +750,9 @@ export function Orders() {
     if (existing) {
       setRatingStars(existing.rating || 5);
       setReviewComment(existing.comment || "");
-      setReviewImagesInput(existing.images ? existing.images.join("\n") : "");
     } else {
       setRatingStars(5);
       setReviewComment("");
-      setReviewImagesInput("");
     }
   };
 
@@ -767,11 +764,6 @@ export function Orders() {
     }
 
     const existingReview = reviewsMap[reviewingSubOrder.id];
-    const images = reviewImagesInput
-      .split("\n")
-      .map((s) => s.trim())
-      .filter((s) => s.startsWith("http"))
-      .slice(0, 5);
 
     try {
       setIsSubmittingReview(true);
@@ -780,14 +772,13 @@ export function Orders() {
         result = await reviewService.updateReviewBySubOrder(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
-          images: images.length > 0 ? images : undefined,
+          images: existingReview.images?.length ? existingReview.images : undefined,
         });
         toast.success(isEn ? "Review updated successfully!" : "Cập nhật đánh giá thành công!");
       } else {
         result = await reviewService.createReview(reviewingSubOrder.id, {
           rating: ratingStars,
           comment: reviewComment.trim(),
-          images: images.length > 0 ? images : undefined,
         });
         toast.success(isEn ? "Review submitted successfully!" : "Gửi đánh giá trải nghiệm thành công!");
       }
@@ -1272,6 +1263,12 @@ export function Orders() {
                   masterStatus === "PAID" ||
                   masterStatus === "COMPLETED" ||
                   masterStatus === "PARTIALLY_COMPLETED";
+                const canViewBriefing =
+                  (masterStatus === "PAID" || masterStatus === "PARTIALLY_COMPLETED") &&
+                  subOrders.some((s) => {
+                    const st = (s.status || "").toUpperCase();
+                    return st === "CONFIRMED" || st === "PENDING";
+                  });
                 const refunds = orderRefunds[masterOrder.id] || [];
                 const hasRefund = refunds.length > 0;
                 const latestRefund = hasRefund ? refunds[0] : null;
@@ -1399,7 +1396,7 @@ export function Orders() {
                         </button>
                       )}
 
-                      {canDownloadPdf && (
+                      {canViewBriefing && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1526,10 +1523,9 @@ export function Orders() {
                     className="bg-white rounded-xl border border-slate-200/90 overflow-visible"
                   >
                     {!isSingleVisibleRow && (
-                      <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-100 rounded-t-xl flex flex-wrap items-center justify-between gap-2">
+                      <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-100 rounded-t-xl flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_140px_140px_184px] lg:items-center lg:gap-4">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                           <span className="text-xs font-bold text-slate-900 font-mono">{orderCode}</span>
-                          {masterStatusBadgeNode}
                           <span className="text-[11px] text-slate-500">· {formatDateTime(masterOrder.createdAt)}</span>
                           {tabHiddenNotice && (
                             <span className="px-1.5 py-0.5 rounded bg-slate-200/70 text-[10px] font-medium text-slate-600">
@@ -1538,23 +1534,27 @@ export function Orders() {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="text-right">
-                            <span className="text-sm font-extrabold text-[#991b1b] tabular-nums">
-                              {formatVnd(masterOrder.finalAmount ?? masterOrder.totalAmount)}
-                            </span>
-                            {discountText && (
-                              <span className="block text-[11px] text-emerald-700 font-medium tabular-nums">
-                                {discountText}
-                              </span>
-                            )}
-                          </div>
+                        <div className="flex flex-wrap items-center justify-start lg:justify-center gap-1">
+                          {masterStatusBadgeNode}
+                        </div>
 
+                        <div className="flex flex-col items-start lg:items-end">
+                          <span className="text-sm sm:text-[15px] font-extrabold text-[#991b1b] tabular-nums">
+                            {formatVnd(masterOrder.finalAmount ?? masterOrder.totalAmount)}
+                          </span>
+                          {discountText && (
+                            <span className="text-[11px] text-emerald-700 font-medium tabular-nums lg:text-right">
+                              {discountText}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1.5">
                           {hasPayNowCta ? (
                             <button
                               type="button"
                               onClick={() => setPaymentOrderId(masterOrder.id)}
-                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors"
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
                             >
                               {isEn ? "Pay Now" : "Thanh toán ngay"}
                             </button>
@@ -1562,11 +1562,11 @@ export function Orders() {
                             <button
                               type="button"
                               onClick={() => handleOpenMasterQrModal(masterOrder)}
-                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1"
+                              className="min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
                               aria-label={isEn ? "View unified QR pass" : "Xem vé QR toàn đơn"}
                             >
                               <QrCode className="w-3.5 h-3.5" />
-                              <span>{isEn ? "Unified QR Pass" : "Vé QR toàn đơn"}</span>
+                              <span>{isEn ? "QR Pass" : "Vé QR"}</span>
                             </button>
                           ) : null}
 
@@ -2607,41 +2607,6 @@ export function Orders() {
                   placeholder="Chia sẻ trải nghiệm thực tế: áo phao SOLAS, hướng dẫn viên PADI, thời gian xuất bến, vệ sinh tàu/ván..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
                 />
-              </div>
-
-              {/* Attached Image URLs with live preview */}
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Hình ảnh thực tế (đường dẫn URL, mỗi dòng 1 link, tối đa 5 ảnh)
-                </label>
-                <textarea
-                  rows={2}
-                  value={reviewImagesInput}
-                  onChange={(e) => setReviewImagesInput(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none font-mono"
-                />
-                {reviewImagesInput.split('\n').filter((s) => s.trim().startsWith('http')).length > 0 && (
-                  <div className="flex items-center gap-2 mt-2 flex-wrap">
-                    {reviewImagesInput
-                      .split('\n')
-                      .map((s) => s.trim())
-                      .filter((s) => s.startsWith('http'))
-                      .slice(0, 5)
-                      .map((url, idx) => (
-                        <div key={idx} className="relative w-12 h-12 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 shrink-0 shadow-2xs">
-                          <img
-                            src={url}
-                            alt={`Ảnh ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      ))}
-                  </div>
-                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
