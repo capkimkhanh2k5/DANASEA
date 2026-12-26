@@ -1109,6 +1109,8 @@ def seed_extended_simulation_fixtures(session, base_rows=None, trans_rows=None):
                     SET rating = EXCLUDED.rating, comment = EXCLUDED.comment,
                         is_visible = EXCLUDED.is_visible, vendor_reply = EXCLUDED.vendor_reply,
                         updated_at = CURRENT_TIMESTAMP
+                    WHERE (reviews.rating,reviews.comment,reviews.is_visible,reviews.vendor_reply)
+                        IS DISTINCT FROM (EXCLUDED.rating,EXCLUDED.comment,EXCLUDED.is_visible,EXCLUDED.vendor_reply)
                     RETURNING "{pk}"
                 ) SELECT coalesce(json_agg("{pk}"),'[]'::json) FROM added
             """)
@@ -1245,8 +1247,20 @@ def seed_extended_simulation_fixtures(session, base_rows=None, trans_rows=None):
             WHERE m.id = r.master_order_id AND m.id = dr.master_order_id;
         """)
 
-    verify_extended_business_integrity(session, fixtures_by_table)
-    return extended_ids, schedule_ids
+    review_parents = verify_extended_business_integrity(session, fixtures_by_table)
+    return extended_ids, schedule_ids, review_parents
+
+
+# The approved Legacy V80 showcase set is pinned by review ID and original SubOrder ID.
+LEGACY_SHOWCASE_ORPHAN_COUNT = 435
+LEGACY_SHOWCASE_PAIR_SHA256 = '6c2687a126a116d4141c60abea5e4670bc419b7b137dfc7f5f41e0ad702e8c2a'
+
+
+def count_approved_showcase_reviews(pairs, flyway_version):
+    if flyway_version != 80 or len(pairs) != LEGACY_SHOWCASE_ORPHAN_COUNT:
+        return 0
+    fingerprint = hashlib.sha256('\n'.join(sorted(pairs)).encode('ascii')).hexdigest()
+    return len(pairs) if fingerprint == LEGACY_SHOWCASE_PAIR_SHA256 else 0
 
 
 def verify_extended_business_integrity(session, fixtures_by_table=None):
@@ -1267,18 +1281,32 @@ def verify_extended_business_integrity(session, fixtures_by_table=None):
             """)
             require(missing == 0, f"Integrity check failed: {missing} expected rows missing from {table}")
 
-    # 1. Quan hệ Review - Đơn hàng: phải hoàn tất và khớp thông tin
-    invalid_reviews = session.query("""
-        SELECT to_json(count(*))
-        FROM public.reviews r
-        JOIN public.sub_orders s ON s.id = r.sub_order_id
-        JOIN public.master_orders m ON m.id = s.master_order_id
-        WHERE s.status <> 'COMPLETED'
-           OR r.customer_id <> m.customer_id
-           OR r.service_id <> s.service_id
-           OR r.vendor_id <> s.vendor_id
+    # Keep the approved Legacy V80 showcase rows without changing their original SubOrder IDs.
+    review_parents = session.query("""
+        WITH review_links AS (
+            SELECT r.id,r.sub_order_id,s.id IS NULL AS orphan,
+                   m.id IS NOT NULL AND s.status IS NOT DISTINCT FROM 'COMPLETED'
+                       AND (r.customer_id,r.service_id,r.vendor_id)
+                           IS NOT DISTINCT FROM (m.customer_id,s.service_id,s.vendor_id) AS valid
+            FROM public.reviews r
+            LEFT JOIN public.sub_orders s ON s.id = r.sub_order_id
+            LEFT JOIN public.master_orders m ON m.id = s.master_order_id
+        )
+        SELECT json_build_object('total',count(*),
+            'validParent',count(*) FILTER (WHERE valid),
+            'orphan',count(*) FILTER (WHERE orphan),
+            'invalidParent',count(*) FILTER (WHERE NOT orphan AND NOT valid),
+            'orphanPairs',coalesce(json_agg(id::text||':'||sub_order_id::text)
+                FILTER (WHERE orphan),'[]'::json),
+            'flywayVersion',(SELECT max(version::int) FROM public.flyway_schema_history
+                WHERE success AND version IS NOT NULL))
+        FROM review_links
     """)
-    require(invalid_reviews == 0, f"Integrity check failed: {invalid_reviews} reviews attached to incomplete orders or mismatched users/services")
+    require(review_parents['invalidParent'] == 0,
+            f"Integrity check failed: {review_parents['invalidParent']} reviews with invalid order relationships")
+    approved = count_approved_showcase_reviews(review_parents.pop('orphanPairs'), review_parents.pop('flywayVersion'))
+    review_parents['approvedShowcase'] = approved
+    review_parents['unexpectedOrphan'] = review_parents['orphan'] - approved
 
     # 2. Quan hệ Khiếu nại - Hoàn tiền & Trạng thái hoàn tiền theo RefundProcessingService
     invalid_dispute_orders = session.query("""
@@ -1534,6 +1562,7 @@ def verify_extended_business_integrity(session, fixtures_by_table=None):
            OR (pr.status = 'REQUESTED' AND (pr.processed_by IS NOT NULL OR pr.processed_at IS NOT NULL))
     """)
     require(invalid_payouts == 0, f"Integrity check failed: {invalid_payouts} payout_requests with invalid processed_at/processed_by state")
+    return review_parents
 
 
 def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
@@ -1623,7 +1652,7 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
             cnt = session.query(f"SELECT to_json(count(*)) FROM public.{table} WHERE id IN ({id_list})")
         require(cnt == len(rs), f"Post-sync fixture count incomplete for table: {table}")
 
-    extended_ids, schedule_ids = seed_extended_simulation_fixtures(session, base_rows, trans_rows)
+    extended_ids, schedule_ids, review_parents = seed_extended_simulation_fixtures(session, base_rows, trans_rows)
 
     return {
         'status': 'SYNC_SUCCESS',
@@ -1631,6 +1660,8 @@ def execute_sync(session, base_rows, trans_rows, audit, demo_password=None):
         'insertedByTable': inserted_results,
         'insertedIds': inserted_ids,
         'extendedIds': extended_ids,
+        'reviewParents': review_parents,
+        'applyReadiness': 'BLOCKED' if review_parents['unexpectedOrphan'] else 'READY',
         'scheduleIds': schedule_ids,
         'existingNullCredentialsProvisioned': provisioned,
         'totalInserted': sum(inserted_results.values()),
@@ -1661,7 +1692,8 @@ SELECT json_build_object(
    WHERE c.contype='f' AND (cn.nspname !~ '^pg_' OR pn.nspname !~ '^pg_')) x),
  'triggers',(SELECT coalesce(json_agg(x ORDER BY x.table_name,x.name),'[]'::json) FROM (
    SELECT n.nspname||'.'||c.relname table_name,t.tgname name,t.tgenabled enabled,
-     pg_get_triggerdef(t.oid) definition,md5(pg_get_functiondef(t.tgfoid)) function_md5
+     pg_get_triggerdef(t.oid) definition,
+     md5(replace(pg_get_functiondef(t.tgfoid),chr(13)||chr(10),chr(10))) function_md5
    FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE NOT t.tgisinternal AND n.nspname !~ '^pg_') x))
 """
@@ -2236,6 +2268,9 @@ def main():
             pending_created = True
 
         result = execute_replace(session, base_rows, trans_rows, demo_password) if args.replace else execute_sync(session, base_rows, trans_rows, audit, demo_password)
+        if args.apply:
+            require(result['applyReadiness'] == 'READY',
+                    f"Apply blocked: {result['reviewParents']['unexpectedOrphan']} reviews outside the approved showcase set")
         protected_ids = result.pop('_protectedIds', set())
         owned = {t: {} if args.replace else dict(ownership.get('owned', {}).get(t, {})) for t in ALL_TABLES}
         for t, ids in result.pop('insertedIds').items():
@@ -2283,6 +2318,10 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:3] == ['--profile', 'q4']:
+        from q4_profile import main as q4_main
+
+        sys.exit(q4_main(sys.argv[3:]))
     try:
         main()
     except Exception as exc:

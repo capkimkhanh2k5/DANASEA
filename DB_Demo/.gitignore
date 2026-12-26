@@ -1,0 +1,3 @@
+!tests/
+tests/*
+!tests/test_q4_profile.py
