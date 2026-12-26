@@ -1,1 +1,4 @@
-* text eol=lf
+*.json text eol=lf
+*.geojson text eol=lf
+*.sha256 text eol=lf
+*.py text eol=lf

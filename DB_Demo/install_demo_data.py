@@ -2147,6 +2147,7 @@ def build_parser():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    parser.add_argument('--unified', action='store_true', help='Legacy + Q4 on a fresh V81 demo DB. Defaults to rollback.')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--validate-only', '--preflight', dest='validate_only', action='store_true', default=False,
                       help='Read-only preflight audit of schema, Flyway V43, and existing records (default)')
@@ -2182,6 +2183,11 @@ def main():
     parser = build_parser()
     args = parser.parse_args()
 
+    if args.unified:
+        manifest()
+        from unified_v81 import run
+        run(args)
+        return
     validate_modes(args)
     if not args.dry_run and not args.apply and not args.cleanup:
         args.validate_only = True
