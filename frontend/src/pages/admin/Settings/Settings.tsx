@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   Info,
   Pencil,
-  Waves,
 } from 'lucide-react';
 import { AdminBadge, AdminState } from '../../../components/admin/AdminUI';
 import { AdminButton, AdminNotice, AdminPagination } from '../../../components/admin/AdminWorkspace';
@@ -16,7 +13,6 @@ import {
 import { adminCategoryService } from '../../../services/adminCategoryService';
 import type { AdminCategoryDto } from '../../../types/adminCategory';
 import type {
-  CategorySafetyRuleResponse,
   CommissionRuleDto,
   SystemConfigDto,
 } from '../../../types/adminSetting';
@@ -37,7 +33,6 @@ export function Settings() {
   const [commissionRules, setCommissionRules] = useState<CommissionRuleDto[]>([]);
   const [systemConfigs, setSystemConfigs] = useState<SystemConfigDto[]>([]);
   const [categories, setCategories] = useState<AdminCategoryDto[]>([]);
-  const [safetyRules, setSafetyRules] = useState<CategorySafetyRuleResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -80,16 +75,14 @@ export function Settings() {
     setFetchError(null);
     try {
       const sig = signal || new AbortController().signal;
-      const [rules, configs, cats, safety] = await Promise.all([
+      const [rules, configs, cats] = await Promise.all([
         adminSettingService.getCommissionRules(sig),
         adminSettingService.getSystemConfigs(sig),
         adminCategoryService.getCategories(sig).catch(() => [] as AdminCategoryDto[]),
-        adminSettingService.getCategorySafetyRules(sig).catch(() => [] as CategorySafetyRuleResponse[]),
       ]);
       setCommissionRules(rules);
       setSystemConfigs(configs);
       setCategories(cats);
-      setSafetyRules(safety);
     } catch (err) {
       if (signal?.aborted) return;
       const { message } = getAdminSettingError(err);
@@ -656,33 +649,6 @@ export function Settings() {
             />
           </section>
 
-          {/* KHU VỰC 3 — LIÊN KẾT SANG TRANG CÀI ĐẶT AN TOÀN THỜI TIẾT */}
-          <div className="admin-safety-group" role="region" aria-labelledby="heading-safety-group">
-            <div className="admin-safety-group-header">
-              <h2 id="heading-safety-group" className="admin-safety-group-title">
-                Ngưỡng cảnh báo an toàn biển
-              </h2>
-            </div>
-
-            <section className="admin-settings-card admin-safety-summary-card" aria-labelledby="heading-safety-summary-card">
-              <div className="admin-safety-summary-content">
-                <div className="admin-card-category" id="heading-safety-summary-card">
-                  <span className="admin-card-category-icon" aria-hidden="true">
-                    <Waves size={16} />
-                  </span>
-                  <span>Quy chuẩn an toàn thời tiết theo danh mục</span>
-                </div>
-                <p className="admin-setting-description">
-                  {safetyRules.filter(rule => Boolean(rule.id && rule.categoryId)).length}/
-                  {Math.max(categories.length, safetyRules.length) || 12} danh mục đã thiết lập ngưỡng sóng, gió, hải lưu, tầm nhìn và mã dông sét WMO (sàn bắt buộc 95, 96, 99).
-                </p>
-              </div>
-              <Link to="/admin/safety-rules" className="admin-button admin-button--primary">
-                <span>Mở trang cài đặt an toàn thời tiết</span>
-                <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            </section>
-          </div>
         </div>
       )}
 
