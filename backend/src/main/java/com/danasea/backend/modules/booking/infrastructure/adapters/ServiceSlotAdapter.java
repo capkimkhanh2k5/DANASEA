@@ -12,6 +12,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,8 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotUnitRepository;
+import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 
 
 @Component
@@ -42,6 +45,12 @@ public class ServiceSlotAdapter implements ServiceSlotPort {
     private final JpaServiceSlotUnitRepository jpaServiceSlotUnitRepository;
     private final JpaServiceOptionRepository jpaServiceOptionRepository;
     private final JdbcTemplate jdbcTemplate;
+    private LocalizedContentSelector localizedContentSelector;
+
+    @Autowired(required = false)
+    public void setLocalizedContentSelector(LocalizedContentSelector localizedContentSelector) {
+        this.localizedContentSelector = localizedContentSelector;
+    }
 
     @Autowired
     public ServiceSlotAdapter(
@@ -168,7 +177,7 @@ public class ServiceSlotAdapter implements ServiceSlotPort {
                             .optionId(slot.getOptionId())
                             .allowedOptionIds(allowedOptionIds)
                             .vendorId(service != null ? service.getVendorId() : null)
-                            .serviceName(service != null ? service.getName() : null)
+                            .serviceName(localizeServiceName(service))
                             .bookingDate(slot.getDate())
                             .bookingTime(slot.getStartTime())
                             .capacity(slot.getCapacity())
@@ -245,5 +254,20 @@ public class ServiceSlotAdapter implements ServiceSlotPort {
                 }
             }
         }
+    }
+
+    private String localizeServiceName(ServiceJpaEntity service) {
+        if (service == null) {
+            return null;
+        }
+        if (localizedContentSelector != null) {
+            return localizedContentSelector.select(service.getName(), service.getNameEn());
+        }
+        SupportedLanguage lang = SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                .orElse(SupportedLanguage.DEFAULT);
+        if (lang == SupportedLanguage.EN && service.getNameEn() != null && !service.getNameEn().isBlank()) {
+            return service.getNameEn();
+        }
+        return service.getName();
     }
 }

@@ -27,7 +27,7 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
     private final JdbcTemplate db;
     public JdbcFlashSaleStore(JdbcTemplate db) { this.db=db; }
     private static final String OPTION_SQL = """
-        SELECT s.id service_id,o.id option_id,s.vendor_id,s.category_id,o.price,o.pricing_unit,s.name,
+        SELECT s.id service_id,o.id option_id,s.vendor_id,s.category_id,o.price,o.pricing_unit,s.name,s.name_en,
         (SELECT i.url FROM service_images i WHERE i.service_id=s.id ORDER BY i.sort_order LIMIT 1) image,
         (s.status='PUBLISHED' AND o.status='ACTIVE' AND c.is_active AND v.verification_status='APPROVED') eligible
         FROM service_options o JOIN services s ON s.id=o.service_id
@@ -35,7 +35,7 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
         """;
     private static final RowMapper<Option> OPTION = (r,n) -> new Option(uuid(r,"service_id"),uuid(r,"option_id"),
             uuid(r,"vendor_id"),r.getBigDecimal("price"),r.getString("pricing_unit"),r.getString("name"),
-            r.getString("image"),r.getBoolean("eligible"),uuid(r,"category_id"));
+            r.getString("name_en"),r.getString("image"),r.getBoolean("eligible"),uuid(r,"category_id"));
     private static UUID uuid(ResultSet r,String name) throws SQLException { return r.getObject(name,UUID.class); }
     private static final RowMapper<Policy> POLICY = (r,n) -> new Policy(uuid(r,"id"),uuid(r,"vendor_id"),r.getInt("version"),
             r.getBigDecimal("commission_rate"),r.getBigDecimal("maximum_subsidy_ratio"),r.getBigDecimal("estimated_unit_cost"),

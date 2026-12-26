@@ -392,7 +392,7 @@ export function Search() {
     }
     loadCategories();
     return () => { isMounted = false; };
-  }, []);
+  }, [language]);
 
   // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {

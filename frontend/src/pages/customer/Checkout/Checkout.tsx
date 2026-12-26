@@ -5,7 +5,7 @@ import {
   isPlatformVoucherDisabled,
 } from "./checkoutPricing";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useCartStore, isCartItemExpired, type CartItem } from "../../../store/useCartStore";
+import { useCartStore, isCartItemExpired, formatCartItemTitle, type CartItem } from "../../../store/useCartStore";
 import { CHECKOUT_BOOKING_PARAM } from "../../../components/customer/bookingHold";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
@@ -136,7 +136,12 @@ function CheckoutSession() {
   const [waiverPreviews, setWaiverPreviews] = useState<Array<{ serviceId: string; title: string; content: string }>>([]);
 
   const items = useMemo<CartItem[]>(() => {
-    if (!isBookingMode) return cartItems;
+    if (!isBookingMode) {
+      return cartItems.map((item) => ({
+        ...item,
+        serviceName: formatCartItemTitle(item, holdServiceNames[item.serviceId], isEn),
+      }));
+    }
     return (bookingHold?.items ?? []).map((item) => ({
       id: item.id,
       serviceId: item.serviceId,
@@ -150,7 +155,7 @@ function CheckoutSession() {
       selectedDate: String(item.bookingDate ?? ""),
       timeSlot: item.bookingTime ? String(item.bookingTime).slice(0, 5) : "",
     }));
-  }, [isBookingMode, cartItems, bookingHold, holdServiceNames]);
+  }, [isBookingMode, cartItems, bookingHold, holdServiceNames, isEn]);
   const [now, setNow] = useState(Date.now);
   const [pendingStatus, setPendingStatus] = useState<OrderPaymentStatusResponse & { orderId: string }>();
 

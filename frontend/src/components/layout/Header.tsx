@@ -250,12 +250,37 @@ export function Header() {
   const [selectedNotif, setSelectedNotif] = useState<NotificationResponse | null>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
-  // Sync real-time wishlist state when user is authenticated
+  // Sync real-time wishlist state when user is authenticated or language changes
   useEffect(() => {
     if (isAuthenticated) {
       useWishlistStore.getState().fetchWishlistFromServer();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, language]);
+
+  // Refresh open notification panel when language changes
+  useEffect(() => {
+    if (!isAuthenticated || !showAccountMenu || accountMenuView !== 'notifications') return;
+    let active = true;
+    notificationService
+      .getMyNotifications(0, 10)
+      .then((res) => {
+        if (!active) return;
+        if (res && res.content) {
+          setNotifList(res.content);
+          setNotifHasMore((res.number ?? 0) + 1 < (res.totalPages ?? 1));
+        } else {
+          setNotifList([]);
+          setNotifHasMore(false);
+        }
+        setNotifPage(0);
+      })
+      .catch(() => {
+        // Non-fatal: keep existing notifications visible
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, language, showAccountMenu, accountMenuView]);
 
   // Close account menu on outside click
   useEffect(() => {

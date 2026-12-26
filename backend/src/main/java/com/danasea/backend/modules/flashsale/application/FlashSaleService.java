@@ -10,6 +10,8 @@ import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Policy;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Snapshot;
 import com.danasea.backend.modules.flashsale.infrastructure.FlashSaleCacheService;
 import com.danasea.backend.modules.order.infrastructure.adapters.CommissionPolicyAdapter;
+import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -28,6 +30,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +43,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
     private final AuditLogInternalApi audit;
     private final CommissionPolicyAdapter commissionPolicy;
     private FlashSaleCacheService cache;
+    private LocalizedContentSelector localizedContentSelector;
     private Clock clock=Clock.systemUTC();
     private boolean customClock = false;
     @Autowired
@@ -50,6 +54,10 @@ public class FlashSaleService implements FlashSaleBookingPort {
     public FlashSaleService(FlashSaleStore store,AuditLogInternalApi audit) { this(store,audit,null); }
     @Autowired(required = false)
     public void setCache(FlashSaleCacheService cache) { this.cache = cache; }
+    @Autowired(required = false)
+    public void setLocalizedContentSelector(LocalizedContentSelector localizedContentSelector) {
+        this.localizedContentSelector = localizedContentSelector;
+    }
     public void setClock(Clock clock) { this.clock=Objects.requireNonNull(clock); this.customClock = true; }
     private Policy resolvePolicy(UUID vendorId, UUID serviceId) {
         if(commissionPolicy!=null) return commissionPolicy.resolveFlashSalePolicy(vendorId, serviceId, null);
@@ -385,7 +393,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
     }
     @Transactional(readOnly=true) public List<PublicOffer> active() {
         if (cache != null && !customClock) {
-            return cache.getOrLoadActiveOffers(this::loadActiveOffers);
+            return cache.getOrLoadActiveOffers(resolveLanguage(), this::loadActiveOffers);
         }
         return loadActiveOffers();
     }
@@ -447,9 +455,24 @@ public class FlashSaleService implements FlashSaleBookingPort {
         var use = (usageMap != null && usageMap.containsKey(s.id())) ? usageMap.get(s.id()) : store.usage(s.id());
         int remaining=Math.max(0,Math.min(s.quota()-use.quantity(),s.budget().subtract(use.budget())
                 .divide(s.unitSubsidy(),0,RoundingMode.FLOOR).min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
-        return new PublicOffer(s.id(),s.serviceId(),s.optionId(),o.name(),o.image(),s.originalUnitPrice(),
+        return new PublicOffer(s.id(),s.serviceId(),s.optionId(),localizeServiceName(o),o.image(),s.originalUnitPrice(),
                 s.originalUnitPrice().subtract(s.unitSubsidy()),s.unitSubsidy(),s.unitSubsidy().multiply(BigDecimal.valueOf(100))
                 .divide(s.originalUnitPrice(),4,RoundingMode.HALF_UP),s.startsAt(),s.endsAt(),remaining,remaining>0?"AVAILABLE":"SOLD_OUT","VND",s.maxPerUser());
+    }
+
+    private SupportedLanguage resolveLanguage() {
+        return SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                .orElse(SupportedLanguage.DEFAULT);
+    }
+
+    private String localizeServiceName(FlashSaleStore.Option option) {
+        if (localizedContentSelector != null) {
+            return localizedContentSelector.select(option.name(), option.nameEn());
+        }
+        if (resolveLanguage() == SupportedLanguage.EN && option.nameEn() != null && !option.nameEn().isBlank()) {
+            return option.nameEn();
+        }
+        return option.name();
     }
     private Map<UUID, FlashSaleStore.Option> batchOptions(List<FlashSale> sales) {
         if (sales == null || sales.isEmpty()) return Map.of();

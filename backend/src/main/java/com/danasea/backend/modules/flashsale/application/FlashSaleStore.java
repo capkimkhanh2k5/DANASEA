@@ -13,10 +13,15 @@ import java.util.UUID;
 
 public interface FlashSaleStore {
     record Option(UUID serviceId, UUID optionId, UUID vendorId, BigDecimal price, String pricingUnit,
-            String name, String image, boolean eligible, UUID categoryId) {
+            String name, String nameEn, String image, boolean eligible, UUID categoryId) {
+        public Option(UUID serviceId, UUID optionId, UUID vendorId, BigDecimal price, String pricingUnit,
+                String name, String image, boolean eligible, UUID categoryId) {
+            this(serviceId, optionId, vendorId, price, pricingUnit, name, null, image, eligible, categoryId);
+        }
+
         public Option(UUID serviceId, UUID optionId, UUID vendorId, BigDecimal price, String pricingUnit,
                 String name, String image, boolean eligible) {
-            this(serviceId, optionId, vendorId, price, pricingUnit, name, image, eligible, null);
+            this(serviceId, optionId, vendorId, price, pricingUnit, name, null, image, eligible, null);
         }
     }
     record Usage(int quantity, BigDecimal budget, int reservedQuantity, int consumedQuantity,

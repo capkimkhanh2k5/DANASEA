@@ -22,7 +22,10 @@ import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse;
 import com.danasea.backend.modules.operation.presentation.dtos.ReviewResponse.ReviewResponseBuilder;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
+import org.springframework.context.i18n.LocaleContextHolder;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -35,6 +38,7 @@ public class ReviewMapper {
     private final ObjectMapper objectMapper;
     private final JpaUserRepository userRepository;
     private final JpaServiceRepository serviceRepository;
+    private LocalizedContentSelector localizedContentSelector;
 
     @Autowired
     public ReviewMapper(ObjectMapper objectMapper, JpaUserRepository userRepository, JpaServiceRepository serviceRepository) {
@@ -45,6 +49,11 @@ public class ReviewMapper {
 
     public ReviewMapper(ObjectMapper objectMapper, JpaUserRepository userRepository) {
         this(objectMapper, userRepository, null);
+    }
+
+    @Autowired(required = false)
+    public void setLocalizedContentSelector(LocalizedContentSelector localizedContentSelector) {
+        this.localizedContentSelector = localizedContentSelector;
     }
 
     public Review toDomain(ReviewJpaEntity entity) {
@@ -95,7 +104,7 @@ public class ReviewMapper {
         String serviceName = null;
         if (entity.getServiceId() != null && serviceRepository != null) {
             serviceName = serviceRepository.findById(entity.getServiceId())
-                    .map(ServiceJpaEntity::getName)
+                    .map(this::localizeServiceName)
                     .orElse(null);
         }
         return toResponse(entity, serviceName);
@@ -130,12 +139,31 @@ public class ReviewMapper {
             return Collections.emptyMap();
         }
         return serviceRepository.findAllById(serviceIds).stream()
-                .filter(service -> service.getName() != null)
-                .collect(Collectors.toMap(ServiceJpaEntity::getId, ServiceJpaEntity::getName));
+                .map(service -> Map.entry(service.getId(), localizeServiceName(service)))
+                .filter(entry -> entry.getValue() != null)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    public String localizeServiceName(ServiceJpaEntity service) {
+        if (service == null) {
+            return null;
+        }
+        if (localizedContentSelector != null) {
+            return localizedContentSelector.select(service.getName(), service.getNameEn());
+        }
+        if (isEnglishLocale() && service.getNameEn() != null && !service.getNameEn().isBlank()) {
+            return service.getNameEn();
+        }
+        return service.getName();
+    }
+
+    private boolean isEnglishLocale() {
+        return SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                .orElse(SupportedLanguage.DEFAULT) == SupportedLanguage.EN;
     }
 
     private ReviewResponseBuilder responseBuilder(ReviewJpaEntity entity, String serviceName) {
-        String customerName = "Khách hàng";
+        String customerName = isEnglishLocale() ? "Customer" : "Khách hàng";
         String customerAvatar = null;
         if (entity.getCustomerId() != null) {
             Optional<UserJpaEntity> userOpt = userRepository.findById(entity.getCustomerId());
