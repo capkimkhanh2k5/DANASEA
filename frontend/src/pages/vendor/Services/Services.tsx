@@ -496,7 +496,7 @@ export function Services() {
               <tr className="bg-[#f8f9fa] text-slate-600 text-xs font-semibold border-b border-slate-200/80">
                 <th className="py-3.5 px-4">Tên dịch vụ &amp; trải nghiệm</th>
                 <th className="py-3.5 px-4 w-[130px]">Danh mục</th>
-                <th className="py-3.5 px-4 text-right w-[130px]">Đơn giá</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Đơn giá</th>
                 <th className="py-3.5 px-4 w-[120px]">Thời lượng</th>
                 <th className="py-3.5 px-4 w-[130px]">Sức chứa / ca</th>
                 <th className="py-3.5 px-4 text-center w-[110px]">Đánh giá</th>
@@ -552,7 +552,7 @@ export function Services() {
                               }}
                             />
                           </div>
-                          <div className="min-w-0 max-w-sm">
+                          <div className="min-w-0 max-w-72">
                             <span
                               onClick={() => navigate(`/vendor/services/${service.id}/edit`)}
                               className="font-medium text-slate-900 hover:text-primary hover:underline truncate block cursor-pointer"
@@ -570,27 +570,29 @@ export function Services() {
 
                       {/* Category */}
                       <td className="py-3.5 px-4">
-                        <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium border border-slate-200/60 whitespace-nowrap">
+                        <span
+                          className="inline-block max-w-44 truncate align-middle rounded-md border border-slate-200/60 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700"
+                          title={categoryName}
+                        >
                           {categoryName}
                         </span>
                       </td>
 
                       {/* Price */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex flex-col items-end">
-                          <div className="flex items-center gap-1">
-                            <span className="font-mono font-bold text-sm text-slate-900 tabular-nums">
-                              {(service.price || 0).toLocaleString('vi-VN')} đ
-                            </span>
-                            <button
-                              onClick={() => { setEditingService(service); setEditPriceInput(service.price.toString()); }}
-                              className="text-slate-400 hover:text-slate-700 transition-colors cursor-pointer p-0.5"
-                              title="Sửa giá nhanh"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <span className="text-xs text-slate-400">/ người</span>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-semibold text-sm text-slate-900 tabular-nums">
+                            {(service.price || 0).toLocaleString('vi-VN')} đ<span className="text-xs font-medium text-slate-500">/người</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => { setEditingService(service); setEditPriceInput(service.price.toString()); }}
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-sky-700 cursor-pointer"
+                            title="Sửa giá nhanh"
+                            aria-label="Sửa giá nhanh"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
 
