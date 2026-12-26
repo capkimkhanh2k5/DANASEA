@@ -130,9 +130,7 @@ public class CustomerMarineBriefingUseCase {
         ServiceSlotJpaEntity slot = subOrder.getSlotId() != null
                 ? slotRepo.findById(subOrder.getSlotId()).orElse(null) : null;
 
-        String serviceTitle = service != null && service.getName() != null
-                ? service.getName()
-                : (isEn ? "Da Nang Marine Experience" : "Trải nghiệm biển Đà Nẵng");
+        String serviceTitle = resolveServiceTitle(service, isEn);
         String meetingLocation = service != null && service.getAddress() != null && !service.getAddress().isBlank()
                 ? service.getAddress()
                 : (isEn ? "Confirm the meeting point with the operator" : "Xác nhận điểm hẹn với đơn vị tổ chức");
@@ -221,5 +219,20 @@ public class CustomerMarineBriefingUseCase {
         }
 
         return briefing;
+    }
+
+    private static String resolveServiceTitle(ServiceJpaEntity service, boolean isEn) {
+        if (service != null) {
+            if (isEn && service.getNameEn() != null && !service.getNameEn().isBlank()) {
+                return service.getNameEn();
+            }
+            if (service.getName() != null && !service.getName().isBlank()) {
+                return service.getName();
+            }
+            if (service.getNameEn() != null && !service.getNameEn().isBlank()) {
+                return service.getNameEn();
+            }
+        }
+        return isEn ? "Da Nang Marine Experience" : "Trải nghiệm biển Đà Nẵng";
     }
 }

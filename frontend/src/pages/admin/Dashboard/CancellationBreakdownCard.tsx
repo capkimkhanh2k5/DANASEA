@@ -28,6 +28,8 @@ function getReasonBarColor(reasonCode: string): string {
     case 'DISPUTE':
     case 'COMPENSATION':
       return '#D97706';
+    case 'PAYMENT_TIMEOUT':
+      return '#0EA5E9';
     default:
       return DANASEA_CHART_COLORS.slate;
   }

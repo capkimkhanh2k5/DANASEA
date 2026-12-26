@@ -110,8 +110,8 @@ class _HomeHeaderState extends State<HomeHeader> {
                         padding: const EdgeInsets.all(6),
                         constraints: const BoxConstraints(),
                         icon: const Icon(
-                          Icons.notifications_outlined,
-                          color: AppColors.onSurface,
+                          Icons.notifications_rounded,
+                          color: AppColors.secondary,
                           size: 24,
                         ),
                       ),
@@ -163,8 +163,8 @@ class _HomeHeaderState extends State<HomeHeader> {
                         padding: const EdgeInsets.all(6),
                         constraints: const BoxConstraints(),
                         icon: const Icon(
-                          Icons.shopping_bag_outlined,
-                          color: AppColors.onSurface,
+                          Icons.shopping_bag_rounded,
+                          color: AppColors.secondary,
                           size: 24,
                         ),
                       ),

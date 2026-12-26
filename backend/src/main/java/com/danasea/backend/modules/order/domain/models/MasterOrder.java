@@ -110,6 +110,13 @@ public class MasterOrder extends BaseDomainModel {
      * Hủy đơn hàng kèm lý do.
      */
     public void cancel(String reason) {
+        cancel(reason, null);
+    }
+
+    /**
+     * Hủy đơn hàng kèm mô tả lý do và mã nguyên nhân chuẩn hóa để phân tích vận hành.
+     */
+    public void cancel(String reason, RefundReason cancellationReason) {
         assertValidTransition(MasterOrderStatus.CANCELLED);
         this.status = MasterOrderStatus.CANCELLED;
         if (this.paymentStatus == null || this.paymentStatus == PaymentOrderStatus.UNPAID) {
@@ -118,7 +125,7 @@ public class MasterOrder extends BaseDomainModel {
         if (this.subOrders != null) {
             for (SubOrder subOrder : this.subOrders) {
                 if (!subOrder.getStatus().isTerminal()) {
-                    subOrder.cancel();
+                    subOrder.cancel(cancellationReason);
                 }
             }
         }
@@ -131,7 +138,7 @@ public class MasterOrder extends BaseDomainModel {
      */
     public void cancelDueToExpiry() {
         if (this.status == MasterOrderStatus.PENDING_PAYMENT) {
-            cancel("Payment hold deadline expired");
+            cancel("Payment hold deadline expired", RefundReason.PAYMENT_TIMEOUT);
         }
     }
 

@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/theme/app_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -120,8 +121,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               children: _done
                   ? [
                       Icon(
-                        Icons.check_circle_outline,
-                        size: 64,
+                        Icons.check_circle_rounded,
+                        size: 24,
                         color: Theme.of(context).colorScheme.primary,
                       ),
                       const SizedBox(height: 24),
@@ -202,8 +203,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   setState(() => _obscure = !_obscure),
                               icon: Icon(
                                 _obscure
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: AppColors.tertiary,
                               ),
                             ),
                           ),

@@ -169,4 +169,45 @@ class GetCustomerReviewsUseCaseTest {
         assertThat(res).isNull();
         verifyNoInteractions(serviceRepository);
     }
+
+    @Test
+    @DisplayName("Localizes serviceName and fallback customerName when locale is English")
+    void localizesServiceNameAndFallbackCustomerNameInEnglish() {
+        UUID serviceId = UUID.randomUUID();
+        ReviewJpaEntity entity = ReviewJpaEntity.builder()
+                .customerId(customerId)
+                .subOrderId(subOrderId)
+                .vendorId(UUID.randomUUID())
+                .serviceId(serviceId)
+                .rating((short) 5)
+                .comment("Great trip!")
+                .build();
+        entity.setId(reviewId);
+
+        ServiceJpaEntity service = new ServiceJpaEntity();
+        service.setId(serviceId);
+        service.setName("Câu mực đêm");
+        service.setNameEn("Night Squid Fishing");
+
+        Pageable pageable = PageRequest.of(0, 10);
+        when(reviewRepository.findByCustomerId(eq(customerId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
+        when(serviceRepository.findAllById(Set.of(serviceId))).thenReturn(List.of(service));
+        when(userRepository.findById(customerId)).thenReturn(Optional.empty());
+
+        ReviewMapper localizedMapper = new ReviewMapper(JsonMapper.builder().build(), userRepository, serviceRepository);
+        localizedMapper.setLocalizedContentSelector(new com.danasea.backend.shared.i18n.LocalizedContentSelector());
+        GetCustomerReviewsUseCase localizedUseCase = new GetCustomerReviewsUseCase(reviewRepository, localizedMapper);
+
+        var previous = org.springframework.context.i18n.LocaleContextHolder.getLocaleContext();
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.ENGLISH);
+            Page<ReviewResponse> result = localizedUseCase.execute(customerId, pageable);
+            assertThat(result.getContent()).hasSize(1);
+            assertThat(result.getContent().get(0).serviceName()).isEqualTo("Night Squid Fishing");
+            assertThat(result.getContent().get(0).customerName()).isEqualTo("Customer");
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.setLocaleContext(previous);
+        }
+    }
 }

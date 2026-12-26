@@ -279,7 +279,7 @@ export const PlatformDomainInsightsRow: React.FC<PlatformDomainInsightsRowProps>
               {pendingRiskCasesCount} hồ sơ
             </AdminBadge>
             <span>{pendingRiskCasesCount > 0 ? 'Chờ kiểm tra bằng chứng' : 'Không có hồ sơ chờ xử lý'}</span>
-            <Link to="/admin/disputes" className="admin-digest-card-link">Mở trung tâm xử lý &rarr;</Link>
+            <Link to="/admin/ai-monitor" className="admin-digest-card-link">Mở trung tâm xử lý &rarr;</Link>
           </div>
         )}
       </section>

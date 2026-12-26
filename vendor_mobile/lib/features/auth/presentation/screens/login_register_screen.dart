@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/auth/google_login.dart';
 import '../../../../core/auth/auth_session.dart';
 import 'verify_email_screen.dart';
@@ -8,7 +9,6 @@ import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/vendor_button.dart';
 import '../../../../core/widgets/vendor_text_field.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import 'forgot_password_screen.dart';
 import 'vendor_access_screen.dart';
 
@@ -58,11 +58,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
   Future<void> _googleLogin() async {
     if (_googleBusy || _isLoadingLogin || _isLoadingRegister) return;
     if (!_isLoginTab && !_termsAgreed) {
-      showVendorToast(
-        context,
-        message: 'Vui lòng đồng ý với điều khoản hợp tác đối tác.',
-        isError: true,
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng đồng ý với điều khoản hợp tác đối tác.');
       return;
     }
     setState(() => _googleBusy = true);
@@ -78,7 +74,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
       );
     } catch (e) {
       if (mounted)
-        showVendorToast(context, message: e.toString(), isError: true);
+        FeedbackDialog.error.show(context, e.toString());
     } finally {
       if (mounted) setState(() => _googleBusy = false);
     }
@@ -123,11 +119,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
         return;
       }
       if (mounted) {
-        showVendorToast(
-          context,
-          message: e.toString().replaceAll('Exception: ', ''),
-          isError: true,
-        );
+        FeedbackDialog.error.show(context, e.toString().replaceAll('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _isLoadingLogin = false);
@@ -140,11 +132,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
         !_registerFormKey.currentState!.validate())
       return;
     if (!_termsAgreed) {
-      showVendorToast(
-        context,
-        message: 'Vui lòng đồng ý với điều khoản hợp tác đối tác.',
-        isError: true,
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng đồng ý với điều khoản hợp tác đối tác.');
       return;
     }
     setState(() => _isLoadingRegister = true);
@@ -177,11 +165,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
       }
     } catch (e) {
       if (mounted) {
-        showVendorToast(
-          context,
-          message: e.toString().replaceAll('Exception: ', ''),
-          isError: true,
-        );
+        FeedbackDialog.error.show(context, e.toString().replaceAll('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _isLoadingRegister = false);
@@ -214,12 +198,16 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
 
                   const SizedBox(height: 20),
 
-                  OutlinedButton(
+                  OutlinedButton.icon(
                     onPressed:
                         _googleBusy || _isLoadingLogin || _isLoadingRegister
                         ? null
                         : _googleLogin,
-                    child: LocalizedText(
+                    icon: Image.asset(
+                      'assets/brands/google.png',
+                      width: 20, height: 20, fit: BoxFit.contain,
+                    ),
+                    label: LocalizedText(
                       _googleBusy ? 'Đang đăng nhập...' : 'Tiếp tục với Google',
                     ),
                   ),
@@ -347,8 +335,8 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                       width: double.infinity,
                       color: AppColors.secondary.withAlpha(30),
                       child: const Icon(
-                        Icons.beach_access,
-                        size: 40,
+                        Icons.beach_access_rounded,
+                        size: 24,
                         color: AppColors.secondary,
                       ),
                     ),
@@ -431,7 +419,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                   children: [
                     Icon(
                       Icons.lock_open_rounded,
-                      size: 16,
+                      size: 22,
                       color: _isLoginTab
                           ? AppColors.onSecondary
                           : AppColors.tertiary,
@@ -474,7 +462,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                   children: [
                     Icon(
                       Icons.storefront_rounded,
-                      size: 16,
+                      size: 22,
                       color: !_isLoginTab
                           ? AppColors.onSecondary
                           : AppColors.tertiary,
@@ -528,7 +516,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Email tài khoản đối tác',
               controller: _loginEmailController,
-              prefixIcon: Icons.mail_outline_rounded,
+              prefixIcon: Icons.mail_rounded,
               keyboardType: TextInputType.emailAddress,
               validator: (v) {
                 if (v == null || v.trim().isEmpty)
@@ -541,15 +529,15 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Mật khẩu quản trị',
               controller: _loginPasswordController,
-              prefixIcon: Icons.key_rounded,
+              prefixIcon: Icons.lock_rounded,
               obscureText: _hideLoginPassword,
               suffixIcon: IconButton(
                 icon: Icon(
                   _hideLoginPassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                   color: AppColors.tertiary,
-                  size: 20,
+                  size: 22,
                 ),
                 onPressed: () =>
                     setState(() => _hideLoginPassword = !_hideLoginPassword),
@@ -641,7 +629,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Họ và tên người đại diện',
               controller: _regNameController,
-              prefixIcon: Icons.badge_outlined,
+              prefixIcon: Icons.badge_rounded,
               validator: (v) => (v == null || v.trim().isEmpty)
                   ? 'Vui lòng nhập họ tên.'
                   : null,
@@ -650,7 +638,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Email doanh nghiệp / Hộ kinh doanh',
               controller: _regEmailController,
-              prefixIcon: Icons.corporate_fare_rounded,
+              prefixIcon: Icons.business_rounded,
               keyboardType: TextInputType.emailAddress,
               validator: (v) {
                 if (v == null || v.trim().isEmpty)
@@ -663,15 +651,15 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Mật khẩu',
               controller: _regPasswordController,
-              prefixIcon: Icons.lock_outline_rounded,
+              prefixIcon: Icons.lock_rounded,
               obscureText: _hideRegPassword,
               suffixIcon: IconButton(
                 icon: Icon(
                   _hideRegPassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                   color: AppColors.tertiary,
-                  size: 20,
+                  size: 22,
                 ),
                 onPressed: () =>
                     setState(() => _hideRegPassword = !_hideRegPassword),
@@ -686,15 +674,15 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             VendorTextField(
               label: 'Xác nhận mật khẩu',
               controller: _regConfirmPasswordController,
-              prefixIcon: Icons.check_circle_outline_rounded,
+              prefixIcon: Icons.check_circle_rounded,
               obscureText: _hideRegConfirmPassword,
               suffixIcon: IconButton(
                 icon: Icon(
                   _hideRegConfirmPassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                   color: AppColors.tertiary,
-                  size: 20,
+                  size: 22,
                 ),
                 onPressed: () => setState(
                   () => _hideRegConfirmPassword = !_hideRegConfirmPassword,

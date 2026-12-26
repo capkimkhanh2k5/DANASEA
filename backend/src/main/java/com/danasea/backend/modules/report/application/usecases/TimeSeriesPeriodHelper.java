@@ -27,7 +27,7 @@ public final class TimeSeriesPeriodHelper {
      *
      * @param from ngày bắt đầu
      * @param to ngày kết thúc
-     * @param groupBy chu kỳ gom nhóm (DAY, WEEK, QUARTER, YEAR)
+     * @param groupBy chu kỳ gom nhóm (DAY, WEEK, MONTH, QUARTER, YEAR)
      * @return danh sách chuỗi đại diện cho từng kỳ
      */
     public static List<String> generatePeriodKeys(
@@ -62,6 +62,7 @@ public final class TimeSeriesPeriodHelper {
                 int week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
                 yield String.format(Locale.ROOT, "%d-W%02d", weekBasedYear, week);
             }
+            case MONTH -> String.format(Locale.ROOT, "%d-%02d", date.getYear(), date.getMonthValue());
             case QUARTER -> {
                 int year = date.getYear();
                 int quarter = (date.getMonthValue() - 1) / 3 + 1;

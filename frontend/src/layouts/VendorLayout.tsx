@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuthStore } from "../store/useAuthStore";
 import { useAuthHydrated } from "../hooks/useAuthHydrated";
 import { createPortal } from "react-dom";
@@ -27,7 +27,9 @@ import {
   CheckCheck,
   LifeBuoy,
   Star,
-  Sparkles
+  Sparkles,
+  ArrowRight,
+  X
 } from "lucide-react";
 import { AtlasAvatar } from "../components/vendor/atlas/AtlasDesignSystem";
 import { toast } from "../store/useToastStore";
@@ -85,6 +87,52 @@ const VENDOR_PAGE_ORDER: Record<string, number> = {
 
 const VENDOR_LAYOUT_DEFAULT_NAME = "Đối tác DANASEA";
 
+function getNotificationTarget(notification: NotificationResponse) {
+  const entity = notification.relatedEntityType?.toUpperCase();
+  const type = notification.type.toUpperCase();
+  const id = notification.relatedEntityId?.trim();
+  if (entity === "SUB_ORDER" || entity === "ORDER") {
+    return {
+      path: "/vendor/orders",
+      label: entity === "SUB_ORDER" ? "Đơn đặt chỗ" : "Đơn tổng",
+      prefix: entity === "SUB_ORDER" ? "SUB" : "ORD",
+      orderParam: entity === "SUB_ORDER" ? "subOrderId" : "masterOrderId",
+      icon: Ticket,
+    };
+  }
+  if (entity === "DISPUTE" || type.includes("DISPUTE")) {
+    return { path: id ? "/vendor/disputes/" + encodeURIComponent(id) : "/vendor/disputes", label: "Khiếu nại", prefix: "DISP", icon: Scale };
+  }
+  if (entity === "SERVICE" || type.includes("SERVICE")) {
+    return { path: "/vendor/services", label: "Dịch vụ", prefix: "SRV", icon: Sailboat };
+  }
+  if (entity === "PAYOUT" || type.includes("PAYOUT") || type.includes("SETTLEMENT")) {
+    return { path: "/vendor/payouts", label: entity === "SETTLEMENT" ? "Đối soát" : "Quyết toán", prefix: entity === "SETTLEMENT" ? "STL" : "PAYV", icon: Wallet };
+  }
+  if (entity === "REVIEW" || type.includes("REVIEW")) {
+    return { path: "/vendor/reviews", label: "Đánh giá", prefix: "REV", icon: Star };
+  }
+  if (entity === "MESSAGE" || entity === "CONVERSATION" || type.includes("MESSAGE")) {
+    return { path: "/vendor/messages", label: "Tin nhắn", icon: MessageSquare };
+  }
+  if (type.includes("ORDER")) {
+    return { path: "/vendor/orders", label: "Đơn đặt chỗ", icon: Ticket };
+  }
+  if (type.includes("WEATHER") || type.includes("SLOT")) {
+    return { path: "/vendor", label: "Ca khởi hành", prefix: "SLOT", icon: CalendarDays };
+  }
+  return { path: "/vendor", label: "Đối tượng liên quan", icon: Bell };
+}
+
+function formatNotificationTime(timestamp: string, fullDate = false): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+  return fullDate ? date.toLocaleString("vi-VN", { ...options, dateStyle: undefined, year: "numeric", month: "2-digit", day: "2-digit" })
+    : date.toLocaleTimeString("vi-VN", options);
+}
+
+
 export function VendorLayout() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -117,9 +165,19 @@ export function VendorLayout() {
   const [animationClass, setAnimationClass] = useState("animate-fade-in-up");
 
   const [isNotiOpen, setIsNotiOpen] = useState(false);
+  const [notificationRouteKey, setNotificationRouteKey] = useState(location.key);
+  const notificationTrigger = useRef<HTMLButtonElement>(null);
+  const notificationPopover = useRef<HTMLDivElement>(null);
+  const notificationDialog = useRef<HTMLDialogElement>(null);
   const [selectedNoti, setSelectedNoti] = useState<NotificationResponse | null>(null);
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationStatus, setNotificationStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const notificationLoad = useRef<Promise<void> | null>(null);
+  const lastNotificationLoad = useRef(0);
+  const notificationRevision = useRef(0);
+  const pendingReads = useRef(new Set<string>());
   const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | null>(null);
 
   useEffect(() => {
@@ -151,57 +209,74 @@ export function VendorLayout() {
     localStorage.setItem("danasea_vendor_sidebar_pinned", String(isExpanded));
   }, [isExpanded]);
 
-  const loadNotifications = useCallback(async () => {
-    try {
-      const [res, unread] = await Promise.allSettled([
+  const loadNotifications = useCallback(() => {
+    if (notificationLoad.current) return notificationLoad.current;
+    const revision = notificationRevision.current;
+    const request = Promise.resolve().then(async () => {
+      setNotificationStatus("loading");
+      const [list, unread] = await Promise.allSettled([
         notificationService.getMyNotifications(0, 15),
-        notificationService.getUnreadCount()
+        notificationService.getUnreadCount(),
       ]);
-      if (res.status === 'fulfilled' && res.value?.content) {
-        setNotifications(res.value.content);
+      if (list.status === "fulfilled") {
+        if (revision === notificationRevision.current) setNotifications(list.value.content ?? []);
+        lastNotificationLoad.current = Date.now();
+        setNotificationStatus("ready");
+      } else {
+        setNotificationStatus("error");
       }
-      if (unread.status === 'fulfilled' && typeof unread.value === 'number') {
+      if (unread.status === "fulfilled" && revision === notificationRevision.current) {
         setUnreadCount(unread.value);
       }
-    } catch {
-      // Keep empty list
-    }
+    }).finally(() => {
+      notificationLoad.current = null;
+    });
+    notificationLoad.current = request;
+    return request;
   }, []);
 
   const handleMarkAllAsRead = async () => {
+    if (isMarkingAll) return;
+    setIsMarkingAll(true);
     try {
       await notificationService.markAllAsRead();
+      notificationRevision.current++;
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
       toast.success("Đã đánh dấu tất cả thông báo là đã đọc.");
-    } catch (err) {
-      console.error("[VendorLayout] Failed to mark all notifications as read:", err);
+    } catch {
       toast.error("Không thể đánh dấu đã đọc. Vui lòng thử lại sau.");
+    } finally {
+      setIsMarkingAll(false);
     }
   };
 
   const handleNotificationClick = async (noti: NotificationResponse) => {
-    if (!noti.isRead) {
-      try {
-        await notificationService.markAsRead(noti.id);
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === noti.id ? { ...n, isRead: true } : n))
-        );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      } catch (err) {
-        console.warn("[VendorLayout] Failed to mark notification as read:", err);
-      }
+    setIsNotiOpen(false);
+    setSelectedNoti(noti);
+    if (noti.isRead || isMarkingAll || pendingReads.current.has(noti.id)) return;
+    pendingReads.current.add(noti.id);
+    try {
+      await notificationService.markAsRead(noti.id);
+      notificationRevision.current++;
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === noti.id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    } catch {
+      toast.error("Không thể đánh dấu thông báo đã đọc.");
+    } finally {
+      pendingReads.current.delete(noti.id);
     }
-    setSelectedNoti({ ...noti, isRead: true });
   };
-
 
   useEffect(() => {
     if (!isAuthorizedVendor) return;
-    loadNotifications();
+    void loadNotifications();
 
     const unsubCreated = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
       if (!incoming?.id) return;
+      notificationRevision.current++;
       setNotifications((prev) => {
         if (prev.some((n) => n.id === incoming.id)) return prev;
         return [incoming, ...prev];
@@ -215,11 +290,13 @@ export function VendorLayout() {
       "notification.read",
       (payload) => {
         if (payload?.readAll) {
+          notificationRevision.current++;
           setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
           setUnreadCount(0);
           return;
         }
         if (payload?.notificationId) {
+          notificationRevision.current++;
           let wasUnread = false;
           setNotifications((prev) =>
             prev.map((n) => {
@@ -247,6 +324,65 @@ export function VendorLayout() {
       unsubConnected();
     };
   }, [isAuthorizedVendor, loadNotifications]);
+
+  useEffect(() => {
+    if (!isNotiOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const path = event.composedPath();
+      const inside = [notificationTrigger.current, notificationPopover.current, notificationDialog.current]
+        .some((element) => element && path.includes(element));
+      if (!inside) setIsNotiOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setIsNotiOpen(false);
+      notificationTrigger.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [isNotiOpen]);
+
+  const hasSelectedNotification = selectedNoti !== null;
+  useEffect(() => {
+    if (!hasSelectedNotification) return;
+    const dialog = notificationDialog.current;
+    dialog?.showModal();
+    return () => { dialog?.close(); };
+  }, [hasSelectedNotification]);
+
+  const closeNotificationDetails = () => {
+    notificationDialog.current?.close();
+    setSelectedNoti(null);
+    notificationTrigger.current?.focus();
+  };
+
+  const selectedTarget = selectedNoti ? getNotificationTarget(selectedNoti) : null;
+  const selectedEntityId = selectedNoti?.relatedEntityId?.trim();
+  const isOrderNotification = selectedTarget?.path === "/vendor/orders";
+  const openRelatedEntity = () => {
+    if (!selectedTarget || !selectedEntityId) return;
+    setSelectedNoti(null);
+    if (isOrderNotification && selectedTarget.orderParam) {
+      const params = new URLSearchParams(location.pathname === "/vendor/orders" ? location.search : "");
+      params.delete("subOrderId");
+      params.delete("masterOrderId");
+      params.set(selectedTarget.orderParam, selectedEntityId);
+      navigate({ pathname: selectedTarget.path, search: params.toString() });
+    } else {
+      navigate(selectedTarget.path);
+    }
+  };
+
+  if (location.key !== notificationRouteKey) {
+    setNotificationRouteKey(location.key);
+    setIsNotiOpen(false);
+    setSelectedNoti(null);
+  }
 
   if (!hydrated) {
     return (
@@ -392,7 +528,15 @@ export function VendorLayout() {
           {/* Notifications in Sidebar */}
           <div className="relative">
             <button
-              onClick={() => setIsNotiOpen((prev) => !prev)}
+              ref={notificationTrigger}
+              type="button"
+              aria-label={unreadCount > 0 ? "Thông báo, " + unreadCount + " chưa đọc" : "Thông báo"}
+              aria-expanded={isNotiOpen}
+              aria-controls={isNotiOpen ? "vendor-notification-popover" : undefined}
+              onClick={() => {
+                if (!isNotiOpen && Date.now() - lastNotificationLoad.current > 30_000) void loadNotifications();
+                setIsNotiOpen(!isNotiOpen);
+              }}
               title={!isExpanded ? `Thông báo ${unreadCount > 0 ? `(${unreadCount})` : ''}` : undefined}
               className={`group flex items-center h-10 px-3 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer relative ${
                 isExpanded ? "w-full" : "w-11"
@@ -429,76 +573,100 @@ export function VendorLayout() {
               )}
             </button>
 
-            {/* Notification Popover floating next to Sidebar */}
-            {isNotiOpen && (
-              <div 
-                className={`fixed z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 w-80 sm:w-96 flex flex-col overflow-hidden animate-scale-in ${
-                  isExpanded ? "left-[264px] bottom-16" : "left-[74px] bottom-16"
+            {isNotiOpen && createPortal(
+              <div
+                id="vendor-notification-popover"
+                ref={notificationPopover}
+                role="region"
+                aria-labelledby="vendor-notification-heading"
+                className={`fixed inset-x-3 bottom-16 z-50 flex max-h-[min(28rem,calc(100dvh-5rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 sm:right-auto animate-scale-in ${
+                  isExpanded ? "sm:left-[264px] sm:w-[min(24rem,calc(100vw-17.25rem))]" : "sm:left-[74px] sm:w-96"
                 }`}
               >
-                <div className="p-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-900">Thông báo đối tác</span>
+                    <h2 id="vendor-notification-heading" className="text-sm font-semibold text-slate-900">Thông báo đối tác</h2>
                     {unreadCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-rose-100 text-rose-700">
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-700" aria-label={unreadCount + " chưa đọc"}>
                         {unreadCount}
                       </span>
                     )}
                   </div>
                   {unreadCount > 0 && (
                     <button
+                      type="button"
                       onClick={handleMarkAllAsRead}
-                      className="text-xs font-semibold text-sky-600 hover:text-sky-700 transition-colors cursor-pointer flex items-center gap-1"
+                      disabled={isMarkingAll || notificationStatus === "loading"}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-semibold text-sky-700 hover:underline focus-visible:ring-2 focus-visible:ring-sky-700 disabled:opacity-50"
                     >
-                      <CheckCheck className="w-3.5 h-3.5" />
-                      <span>Đã đọc tất cả</span>
+                      <CheckCheck className="size-4" aria-hidden="true" />
+                      Đọc tất cả
                     </button>
                   )}
-                </div>
+                </header>
 
-                <div className="max-h-80 overflow-y-auto flex flex-col divide-y divide-slate-100">
-                  {notifications.length === 0 ? (
-                    <div className="py-8 px-4 text-center text-slate-400 text-xs">
-                      Chưa có thông báo nào
+                <div className="min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
+                  {notificationStatus === "loading" ? (
+                    <p role="status" className="px-4 py-8 text-center text-sm text-slate-600">Đang tải thông báo…</p>
+                  ) : notificationStatus === "error" ? (
+                    <div className="px-4 py-6 text-center text-sm text-slate-700">
+                      <p role="alert">Không thể tải thông báo.</p>
+                      <button type="button" onClick={() => void loadNotifications()} className="mt-2 min-h-8 rounded-md px-2 font-semibold text-sky-700 hover:underline focus-visible:ring-2 focus-visible:ring-sky-700">
+                        Thử lại
+                      </button>
                     </div>
-                  ) : (
-                    notifications.map((noti) => (
-                      <div
+                  ) : notifications.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-sm text-slate-600">Chưa có thông báo nào</p>
+                  ) : notifications.map((noti) => {
+                    const { icon: NotificationIcon } = getNotificationTarget(noti);
+                    return (
+                      <button
                         key={noti.id}
-                        onClick={() => handleNotificationClick(noti)}
-                        className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex flex-col gap-1 relative ${
-                          !noti.isRead ? "bg-sky-50/40" : ""
+                        type="button"
+                        onClick={() => void handleNotificationClick(noti)}
+                        className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-700 ${
+                          noti.isRead ? "hover:bg-slate-50" : "bg-sky-50/70 hover:bg-sky-100/60"
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            {!noti.isRead && (
-                              <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
-                            )}
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-700">
-                              {noti.type}
+                        <NotificationIcon className={`mt-0.5 size-4 shrink-0 ${noti.isRead ? "text-slate-500" : "text-sky-700"}`} aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-start justify-between gap-2">
+                            <span className={`line-clamp-2 text-sm leading-5 text-slate-900 ${noti.isRead ? "font-medium" : "font-semibold"}`}>
+                              {noti.title}
                             </span>
-                          </div>
-                          <span className="text-[11px] text-slate-400">
-                            {noti.createdAt ? new Date(noti.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : ""}
+                            {noti.createdAt && (
+                              <time dateTime={noti.createdAt} title={formatNotificationTime(noti.createdAt, true)} className="shrink-0 text-xs leading-5 tabular-nums text-slate-600">
+                                {formatNotificationTime(noti.createdAt)}
+                              </time>
+                            )}
                           </span>
-                        </div>
-                        <h4 className="font-bold text-slate-900 text-xs line-clamp-1">{noti.title}</h4>
-                        <p className="text-slate-600 text-xs line-clamp-2">{noti.body}</p>
-                      </div>
-                    ))
-                  )}
+                          <span className="mt-0.5 line-clamp-2 text-xs leading-5 text-slate-600">{noti.body}</span>
+                        </span>
+                        {!noti.isRead && (
+                          <>
+                            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-sky-600" aria-hidden="true" />
+                            <span className="sr-only">Chưa đọc</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div className="p-2.5 border-t border-slate-100 text-center bg-slate-50/50">
+                <footer className="flex shrink-0 justify-center border-t border-slate-100 px-4 py-1.5">
                   <button
-                    onClick={() => setIsNotiOpen(false)}
-                    className="text-xs text-slate-600 font-semibold hover:text-slate-900 cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      setIsNotiOpen(false);
+                      notificationTrigger.current?.focus();
+                    }}
+                    className="min-h-8 rounded-md px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-sky-700"
                   >
                     Đóng
                   </button>
-                </div>
-              </div>
+                </footer>
+              </div>,
+              document.body,
             )}
           </div>
 
@@ -605,78 +773,79 @@ export function VendorLayout() {
       <VendorCopilotDrawer />
 
 
-      {/* Notification Detail Modal (Portaled directly to document.body) */}
-      {selectedNoti && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-lg flex flex-col gap-4 border border-slate-200/90">
-            <div className="flex items-center justify-between border-b border-outline-variant/30 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary">notifications_active</span>
-                <h3 className="font-headline-sm font-bold text-on-surface">Chi tiết thông báo</h3>
-              </div>
-              <button onClick={() => setSelectedNoti(null)} className="text-on-surface-variant hover:text-on-surface">
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-2 font-body-sm">
-              <div className="flex justify-between text-[12px] text-on-surface-variant">
-                <span>Phân loại: <strong>{selectedNoti.type}</strong></span>
-                <span>Thời gian: {selectedNoti.createdAt ? new Date(selectedNoti.createdAt).toLocaleString('vi-VN') : ''}</span>
-              </div>
-              <h4 className="font-headline-sm font-bold text-on-surface mt-1">{selectedNoti.title}</h4>
-              <p className="p-3 rounded-xl bg-surface-container-low text-on-surface leading-relaxed">
-                {selectedNoti.body}
-              </p>
-
-              {/* Related entity link */}
-              {selectedNoti.relatedEntityId && (
-                <div className="p-2.5 rounded-xl bg-sky-50 text-sky-900 text-[12px] flex items-center justify-between">
-                  <span>Thực thể liên quan: <strong>{selectedNoti.relatedEntityType || 'Đối tượng'} #{formatDisplayCode(selectedNoti.relatedEntityId, selectedNoti.relatedEntityType === 'ORDER' ? 'ORD' : 'SUB')}</strong></span>
-                  <button 
-                    onClick={() => {
-                      const entType = (selectedNoti.relatedEntityType || '').toUpperCase();
-                      const notiType = (selectedNoti.type || '').toUpperCase();
-                      const entId = selectedNoti.relatedEntityId;
-                      setSelectedNoti(null);
-                      setIsNotiOpen(false);
-                      if (entType === 'DISPUTE' || notiType.includes('DISPUTE')) {
-                        navigate(entId ? `/vendor/disputes/${encodeURIComponent(entId)}` : '/vendor/disputes');
-                      } else if (entType === 'SERVICE' || notiType.includes('SERVICE')) {
-                        navigate('/vendor/services');
-                      } else if (entType === 'PAYOUT' || notiType.includes('PAYOUT') || notiType.includes('SETTLEMENT')) {
-                        navigate('/vendor/payouts');
-                      } else if (entType === 'REVIEW' || notiType.includes('REVIEW')) {
-                        navigate('/vendor/reviews');
-                      } else if (entType === 'MESSAGE' || entType === 'CONVERSATION' || notiType.includes('MESSAGE')) {
-                        navigate('/vendor/messages');
-                      } else if (entType === 'ORDER' || entType === 'SUB_ORDER' || notiType.includes('ORDER')) {
-                        navigate('/vendor/orders');
-                      } else {
-                        navigate('/vendor');
-                      }
-                    }}
-                    className="font-bold underline ml-2 text-sky-700 hover:text-sky-900 cursor-pointer"
-                  >
-                    Chi tiết
-                  </button>
+      {selectedNoti && selectedTarget && createPortal(
+        <dialog
+          ref={notificationDialog}
+          aria-labelledby="vendor-notification-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeNotificationDetails();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeNotificationDetails();
+          }}
+          className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] max-w-none overflow-y-auto rounded-2xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/45"
+        >
+          <div className="space-y-4 p-5 sm:p-6">
+            <header className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <selectedTarget.icon className="mt-0.5 size-5 shrink-0 text-sky-700" aria-hidden="true" />
+                <div>
+                  <h2 id="vendor-notification-title" className="break-words text-lg font-semibold leading-6">{selectedNoti.title}</h2>
+                  {selectedNoti.createdAt && (
+                    <time dateTime={selectedNoti.createdAt} className="mt-1 block text-xs tabular-nums text-slate-600">
+                      {formatNotificationTime(selectedNoti.createdAt, true)}
+                    </time>
+                  )}
                 </div>
-              )}
-
-
-            </div>
-
-            <div className="flex justify-end pt-2">
+              </div>
               <button
-                onClick={() => setSelectedNoti(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container-high text-on-surface font-label-md"
+                type="button"
+                onClick={closeNotificationDetails}
+                aria-label="Đóng chi tiết thông báo"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-sky-700"
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </header>
+
+            <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-slate-700">{selectedNoti.body}</p>
+
+            {isOrderNotification && (!selectedEntityId || !selectedTarget.orderParam) ? (
+              <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                Thông báo chưa có mã đơn đặt chỗ hoặc mã đơn tổng để mở chi tiết.
+              </p>
+            ) : selectedEntityId && (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
+                <span className="font-medium">
+                  {selectedTarget.label}{selectedTarget.prefix && (" #" + formatDisplayCode(selectedEntityId, selectedTarget.prefix))}
+                </span>
+                <button
+                  type="button"
+                  onClick={openRelatedEntity}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md font-semibold text-sky-800 hover:underline focus-visible:ring-2 focus-visible:ring-sky-700"
+                >
+                  {isOrderNotification ? "Xem chi tiết đơn" : "Xem chi tiết"}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            <footer className="flex justify-end">
+              <button
+                type="button"
+                onClick={closeNotificationDetails}
+                className="min-h-9 rounded-lg bg-slate-100 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-sky-700"
               >
                 Đóng
               </button>
-            </div>
+            </footer>
           </div>
-        </div>,
-        document.body
+        </dialog>,
+        document.body,
       )}
     </div>
   );

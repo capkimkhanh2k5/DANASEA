@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.danasea.backend.modules.flashsale.application.FlashSaleService.PublicOffer;
 import com.danasea.backend.modules.flashsale.infrastructure.FlashSaleCacheService;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -174,5 +175,74 @@ class FlashSaleCacheServiceTest {
         cache.markSoldOutAfterCommit(saleRollback);
         TransactionSynchronizationManager.clear();
         verify(ops, never()).set(eq("danasea:flash_sale:sold_out:" + saleRollback), anyString(), any(Duration.class));
+    }
+
+    @Test
+    @DisplayName("getOrLoadActiveOffers separates VI and EN Redis keys and eviction clears all locale keys")
+    @SuppressWarnings("unchecked")
+    void separatesLocaleCacheKeysAndEvictsAllLocales() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+
+        PublicOffer viOffer = new PublicOffer(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Mô tô nước",
+                "https://cdn.example/img.jpg",
+                new BigDecimal("650000.00"),
+                new BigDecimal("600000.00"),
+                new BigDecimal("50000.00"),
+                new BigDecimal("7.6923"),
+                Instant.parse("2026-12-24T00:00:00Z"),
+                Instant.parse("2026-12-25T00:00:00Z"),
+                10,
+                "AVAILABLE",
+                "VND",
+                2
+        );
+        PublicOffer enOffer = new PublicOffer(
+                viOffer.flashSaleId(),
+                viOffer.serviceId(),
+                viOffer.serviceOptionId(),
+                "Jetski Experience",
+                viOffer.serviceImage(),
+                viOffer.originalPrice(),
+                viOffer.salePrice(),
+                viOffer.actualDiscountAmount(),
+                viOffer.actualDiscountPercent(),
+                viOffer.startsAt(),
+                viOffer.endsAt(),
+                viOffer.remainingQuota(),
+                viOffer.availability(),
+                viOffer.currency(),
+                viOffer.maxPerUser()
+        );
+
+        String viJson = mapper.writeValueAsString(List.of(viOffer));
+        String enJson = mapper.writeValueAsString(List.of(enOffer));
+        when(ops.get("danasea:flash_sale:public:active:vi")).thenReturn(null).thenReturn(viJson);
+        when(ops.get("danasea:flash_sale:public:active:en")).thenReturn(null).thenReturn(enJson);
+
+        FlashSaleCacheService cache = new FlashSaleCacheService(redis, mapper);
+
+        List<PublicOffer> loadedVi = cache.getOrLoadActiveOffers(SupportedLanguage.VI, () -> List.of(viOffer));
+        List<PublicOffer> loadedEn = cache.getOrLoadActiveOffers(SupportedLanguage.EN, () -> List.of(enOffer));
+        assertThat(loadedVi).extracting(PublicOffer::serviceName).containsExactly("Mô tô nước");
+        assertThat(loadedEn).extracting(PublicOffer::serviceName).containsExactly("Jetski Experience");
+
+        verify(ops).set(eq("danasea:flash_sale:public:active:vi"), eq(viJson), eq(Duration.ofSeconds(10)));
+        verify(ops).set(eq("danasea:flash_sale:public:active:en"), eq(enJson), eq(Duration.ofSeconds(10)));
+
+        List<PublicOffer> hitVi = cache.getOrLoadActiveOffers(SupportedLanguage.VI, List::of);
+        List<PublicOffer> hitEn = cache.getOrLoadActiveOffers(SupportedLanguage.EN, List::of);
+        assertThat(hitVi).extracting(PublicOffer::serviceName).containsExactly("Mô tô nước");
+        assertThat(hitEn).extracting(PublicOffer::serviceName).containsExactly("Jetski Experience");
+
+        cache.evictActiveAfterCommit();
+        verify(redis).delete("danasea:flash_sale:public:active");
+        verify(redis).delete("danasea:flash_sale:public:active:vi");
+        verify(redis).delete("danasea:flash_sale:public:active:en");
     }
 }

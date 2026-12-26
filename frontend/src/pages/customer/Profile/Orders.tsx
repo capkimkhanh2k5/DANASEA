@@ -111,7 +111,17 @@ export function Orders() {
   useEffect(() => {
     const nextDeadline = Math.min(...orders
       .filter((order) => order.status === "PENDING_PAYMENT")
-      .map((order) => Date.parse(order.paymentDeadline ?? ""))
+      .map((order) => {
+        if (order.paymentDeadline) {
+          const parsed = Date.parse(order.paymentDeadline);
+          if (!isNaN(parsed)) return parsed;
+        }
+        if (order.createdAt) {
+          const created = Date.parse(order.createdAt);
+          if (!isNaN(created)) return created + 5 * 60 * 1000;
+        }
+        return NaN;
+      })
       .filter((deadline) => deadline > paymentClock));
     if (!Number.isFinite(nextDeadline)) return;
     const timer = window.setTimeout(() => setPaymentClock(Date.now()),
@@ -308,17 +318,17 @@ export function Orders() {
               waiverRequired: false,
               slots: [],
             };
-            serviceDetailsCache.current[s.id] = item;
             detailsMap[s.id] = item;
           }
         });
-        setServiceDetails((prev) => ({ ...prev, ...detailsMap }));
+        serviceDetailsCache.current = detailsMap;
+        setServiceDetails(detailsMap);
       }).catch(() => {
         // Non-critical: subOrder defaults will be used
       });
     }).catch((err: unknown) => {
       console.error("[Orders] Lỗi khi tải danh sách đơn hàng:", err);
-      const isEnNow = useLanguageStore.getState().language === 'en';
+      const isEnNow = language === 'en';
       let msg = isEnNow
         ? "Unable to load your orders from the server."
         : "Không thể tải danh sách đơn hàng từ máy chủ.";
@@ -338,7 +348,7 @@ export function Orders() {
     }).finally(() => {
       setLoading(false);
     });
-  }, [isAuthenticated, accessToken, searchParams]);
+  }, [isAuthenticated, accessToken, searchParams, language]);
 
   useEffect(() => {
     if (isAuthenticated && accessToken) {

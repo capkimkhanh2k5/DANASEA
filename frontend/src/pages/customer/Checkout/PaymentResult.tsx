@@ -46,6 +46,7 @@ const providerNames = {
 
 interface VerifiedPaymentState {
   key: string;
+  language?: "vi" | "en";
   payment?: PaymentResponse;
   order?: OrderResponse;
   receipt?: OrderReceiptResponse;
@@ -186,6 +187,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
         setStatus({ key: requestKey, payment: detail });
 
         if (detail.status === "SUCCESS") {
+          const fetchedLang = useLanguageStore.getState().language;
           try {
             const [orderRes, receiptRes] = await Promise.allSettled([
               orderService.getOrderDetail(detail.masterOrderId),
@@ -222,6 +224,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
             if (fetchedOrder?.status === "CANCELLED") {
               setStatus({
                 key: requestKey,
+                language: fetchedLang,
                 payment: detail,
                 order: fetchedOrder,
                 receipt: fetchedReceipt,
@@ -237,6 +240,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
               }
               setStatus({
                 key: requestKey,
+                language: fetchedLang,
                 payment: detail,
                 order: fetchedOrder,
                 receipt: fetchedReceipt,
@@ -276,6 +280,64 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
     submitSandboxReturn,
     token,
   ]);
+
+  useEffect(() => {
+    const verifiedOrderId = verified?.order?.id;
+    const verifiedStatus = verified?.payment?.status;
+    if (
+      verifiedStatus !== "SUCCESS" ||
+      !verifiedOrderId ||
+      !verified?.language ||
+      verified.language === language
+    ) {
+      return;
+    }
+
+    let aborted = false;
+    const subList = verified.order?.items || verified.order?.subOrders || [];
+
+    async function refreshLocalizedSummary() {
+      const nextReceipt = await orderService.getOrderReceipt(verifiedOrderId!).catch(() => undefined);
+      if (aborted) return;
+
+      const nextServiceNames: Record<string, string> = {};
+      if (!nextReceipt) {
+        const missingIds = Array.from(
+          new Set(
+            subList
+              .filter((item) => item.serviceId)
+              .map((item) => item.serviceId),
+          ),
+        );
+        if (missingIds.length > 0) {
+          const serviceResults = await Promise.allSettled(
+            missingIds.map((id) => serviceCatalogService.getServiceDetail(id, { silent: true })),
+          );
+          if (aborted) return;
+          serviceResults.forEach((res, idx) => {
+            if (res.status === "fulfilled" && res.value?.name) {
+              nextServiceNames[missingIds[idx]] = res.value.name;
+            }
+          });
+        }
+      }
+
+      setStatus((current) => {
+        if (!current || current.key !== requestKey) return current;
+        return {
+          ...current,
+          language,
+          ...(nextReceipt ? { receipt: nextReceipt } : {}),
+          ...(Object.keys(nextServiceNames).length > 0 ? { serviceNames: nextServiceNames } : {}),
+        };
+      });
+    }
+
+    void refreshLocalizedSummary();
+    return () => {
+      aborted = true;
+    };
+  }, [language, requestKey, verified]);
 
   const view = resolvePaymentResultView({
     isEn,

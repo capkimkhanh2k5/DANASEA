@@ -368,13 +368,6 @@
   border-color: #cbd5e1;
 }
 
-.admin-setting-description {
-  font-size: 12px;
-  color: var(--admin-secondary, #525252);
-  margin: 6px 0 0 0;
-  line-height: 1.45;
-}
-
 /* --- Category Rules Table Section --- */
 .admin-rules-table-section {
   background: #ffffff;
@@ -508,32 +501,6 @@
   background: #f4f4f4;
   border-color: #cbd5e1;
   color: #171717;
-}
-
-/* --- Maritime Safety & Operational Group --- */
-.admin-safety-group {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.admin-safety-group-header {
-  border-top: 1px solid var(--admin-border, #d9e3e7);
-  padding-top: 24px;
-}
-
-.admin-safety-group-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--admin-ink, #171717);
-  margin: 0 0 4px 0;
-}
-
-.admin-safety-group-desc {
-  font-size: 13px;
-  color: var(--admin-muted, #595959);
-  margin: 0;
 }
 
 .admin-mini-copy-btn {
@@ -705,21 +672,4 @@
   font-size: 11.5px;
   color: var(--admin-muted, #595959);
   margin: 2px 0 0 0;
-}
-
-.admin-safety-summary-card {
-  min-height: auto;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.admin-safety-summary-content {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex: 1;
-  min-width: 240px;
 }

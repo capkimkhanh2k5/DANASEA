@@ -1,3 +1,4 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -254,8 +255,9 @@ class _BookingHoldScreenState extends State<BookingHoldScreen> {
     final createdOrder = _createdOrder;
     final remaining =
         hold?.expiresAt?.difference(DateTime.now()).inSeconds ?? 0;
+    final sale = ServicePromotionHelper.resolveOptionFlashSale(widget.service.flashSales, widget.slot.optionId);
     final quantityLimit = (widget.slot.availableCapacity ?? 0)
-        .clamp(0, 100)
+        .clamp(0, sale?.purchaseLimit ?? 100)
         .toInt();
     return PopScope(
       canPop: _allowExit,
@@ -267,7 +269,7 @@ class _BookingHoldScreenState extends State<BookingHoldScreen> {
           title: const LocalizedText('Giữ chỗ'),
           leading: IconButton(
             onPressed: _busy ? null : _close,
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           ),
         ),
         body: ListView(

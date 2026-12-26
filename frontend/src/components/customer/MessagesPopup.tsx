@@ -49,6 +49,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
   const [uploadingImage, setUploadingImage] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // Load conversations when opened and authenticated
   const loadConversations = useCallback(async () => {
@@ -152,10 +153,13 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     };
   }, [activeConvId, isOpen, loadMessages, user?.id]);
 
-  // Auto-scroll on new messages
+  // Auto-scroll inside message container on new messages
   useEffect(() => {
-    if (activeConvId && messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (activeConvId && messages.length > 0 && messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
     }
   }, [activeConvId, messages.length]);
 
@@ -274,7 +278,7 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
     <div
       role="dialog"
       aria-label={isEn ? 'DANASEA Messages window' : 'Cửa sổ Tin nhắn DANASEA'}
-      className="fixed bottom-22 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto sm:w-[380px] h-[520px] max-h-[calc(100vh-96px)] bg-white rounded-2xl border border-slate-200/90 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.18)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 select-none font-sans"
+      className="fixed bottom-22 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto sm:w-[380px] h-[520px] max-h-[calc(100vh-96px)] bg-white rounded-2xl border border-slate-200/90 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.18)] flex flex-col overflow-clip animate-in fade-in zoom-in-95 duration-200 select-none font-sans"
     >
       {/* ==================== MESSENGER HEADER ==================== */}
       <div className="px-3.5 py-2.5 bg-white text-slate-900 flex items-center justify-between border-b border-slate-100 shadow-2xs shrink-0">
@@ -436,7 +440,10 @@ export const MessagesPopup: React.FC<MessagesPopupProps> = ({ isOpen, onClose })
       {isAuthenticated && activeConversation && (
         <div className="flex-1 flex flex-col min-h-0 bg-white">
           {/* Messages Stream */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-white">
+          <div
+            ref={messagesContainerRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-2.5 bg-white"
+          >
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-6 text-center text-xs text-slate-400 min-h-[220px]">
                 <div className="w-14 h-14 rounded-full bg-[#f0f2f5] flex items-center justify-center mb-2">

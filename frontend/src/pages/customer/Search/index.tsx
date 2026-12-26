@@ -32,7 +32,7 @@ import { categoryService } from '../../../services/categoryService';
 import type { BadgeTier } from '../../../types';
 import type { DiscountCodeResponse } from '../../../types/adminDiscountCode';
 import type { CategoryDto } from '../../../types/category';
-import { getBadgeTierLabel, isPublicBadgeVisible, normalizeBadgeTier } from '../../../utils/badgeTier';
+import { normalizeBadgeTier } from '../../../utils/badgeTier';
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE, FALLBACK_HERO_IMAGE } from '../../../utils/imageOptimizer';
 import { resolveServicePromotion, type ResolvedVendorVoucher } from '../../../utils/servicePromotion';
 import { FlashSaleThumbnailBadge } from '../../../components/common/FlashSaleThumbnailBadge';
@@ -40,6 +40,7 @@ import { isFlashSaleActive } from '../../../utils/flashSaleCountdown';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { SmartPreviewVideo } from '../../../components/common/SmartPreviewVideo';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
+import { ServicePartnerBadge } from '../../../components/customer/ServicePartnerBadge';
 import { getTourUrl } from '../../../utils/seo';
 import {
   canonicalizeAreaName,
@@ -392,7 +393,7 @@ export function Search() {
     }
     loadCategories();
     return () => { isMounted = false; };
-  }, []);
+  }, [language]);
 
   // 1b. Fetch logged-in customer's active personal/compensation vouchers for subtle reminder strip
   useEffect(() => {
@@ -1771,13 +1772,16 @@ export function Search() {
                       </div>
 
                       {/* Middle: Details & Features */}
-                      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                      <div className="p-4 sm:p-5 min-w-0 flex-1 flex flex-col justify-between">
                         <div>
                           
                           {/* Title */}
-                          <h2 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-sky-700 transition-colors line-clamp-2 leading-snug">
-                            {(language === 'en' && service.nameEn) ? service.nameEn : service.name}
-                          </h2>
+                          <div className="flex items-center gap-[6px]">
+                            <ServicePartnerBadge tier={service.vendorBadgeTier} isEn={isEn} />
+                            <h2 className="min-w-0 line-clamp-2 wrap-break-word text-base sm:text-lg font-bold leading-snug text-slate-900 transition-colors group-hover:text-sky-700">
+                              {(language === 'en' && service.nameEn) ? service.nameEn : service.name}
+                            </h2>
+                          </div>
 
                           {/* Rating & Review Count (Honest state: hides fake 5.0 when 0 reviews) */}
                           <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -1793,19 +1797,6 @@ export function Search() {
                             ) : (
                               <span className="text-slate-500 text-[12px] font-medium">
                                 {isEn ? 'No reviews yet' : 'Chưa có đánh giá'}
-                              </span>
-                            )}
-                            {isPublicBadgeVisible(service.vendorBadgeTier) && (
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[12px] font-semibold border ${
-                                  normalizeBadgeTier(service.vendorBadgeTier) === 'TOP_RATED'
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                }`}
-                              >
-                                {isEn
-                                  ? (normalizeBadgeTier(service.vendorBadgeTier) === 'TOP_RATED' ? 'Top Partner' : 'Verified')
-                                  : getBadgeTierLabel(service.vendorBadgeTier)}
                               </span>
                             )}
                           </div>

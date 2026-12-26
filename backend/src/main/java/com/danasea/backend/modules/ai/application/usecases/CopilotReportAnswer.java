@@ -207,7 +207,7 @@ final class CopilotReportAnswer {
 
         for (var entry : byReason.entrySet()) {
             if (!CORE_REASON_KEYS.contains(entry.getKey()) && entry.getValue() > 0) {
-                categoryParts.add(entry.getKey() + ": " + entry.getValue());
+                categoryParts.add(cancellationReasonLabel(entry.getKey(), english) + ": " + entry.getValue());
                 accounted += entry.getValue();
             }
         }
@@ -1018,6 +1018,16 @@ final class CopilotReportAnswer {
         if (paused > 0) breakdown.add(english ? "%d paused".formatted(paused) : "%d tạm dừng".formatted(paused));
         return english ? "Your shop has %d services (%s).".formatted(total, String.join(", ", breakdown))
                 : "Gian hàng của bạn có %d dịch vụ (%s).".formatted(total, String.join(", ", breakdown));
+    }
+
+    private static String cancellationReasonLabel(String code, boolean english) {
+        if (code == null) return english ? "Other" : "Khác";
+        return switch (code) {
+            case "PAYMENT_TIMEOUT" -> english ? "Payment timeout" : "Quá hạn thanh toán";
+            case "SYSTEM_FAULT" -> english ? "System fault" : "Lỗi hệ thống";
+            case "COMPENSATION" -> english ? "Compensation" : "Bồi thường";
+            default -> code;
+        };
     }
 
     static String unavailable(boolean english) {

@@ -5,7 +5,7 @@ import {
   isPlatformVoucherDisabled,
 } from "./checkoutPricing";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useCartStore, isCartItemExpired, type CartItem } from "../../../store/useCartStore";
+import { useCartStore, isCartItemExpired, formatCartItemTitle, type CartItem } from "../../../store/useCartStore";
 import { CHECKOUT_BOOKING_PARAM } from "../../../components/customer/bookingHold";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
@@ -22,27 +22,30 @@ import type { BookingHoldResponse } from "../../../types/booking";
 import type {
   DiscountPreviewResponse,
   OrderPaymentStatusResponse,
+  OrderResponse,
   PaymentProviderType,
   PublicDiscountCodeResponse,
 } from "../../../types/order";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { contactErrors, holdState } from "../../../utils/customerRules";
+import { extractErrorMessage } from "../../../utils/errorHandler";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
+  classifyPendingOrderStatus,
   getPendingOrder,
+  getSavedHoldId,
+  saveHoldId,
   savePendingOrder,
   savePurchasedItems,
 } from "../../../utils/checkoutPaymentSession";
+import { PaymentProviderLogo } from "../../../components/common/PaymentProviderLogo";
 import {
   Timer,
   ShieldCheck,
-  QrCode,
-  CreditCard,
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
   Loader2,
-  Wallet,
   Tag,
   X,
 } from "lucide-react";
@@ -56,7 +59,6 @@ const paymentMethods = [
     nameEn: "VNPAY Gateway (QR Pay / ATM & International Cards)",
     description: "Hỗ trợ quét mã QR qua 30+ ứng dụng ngân hàng",
     descriptionEn: "Supports QR scanning via 30+ Vietnamese banking apps",
-    icon: QrCode,
   },
   {
     provider: "PAYPAL",
@@ -64,7 +66,6 @@ const paymentMethods = [
     nameEn: "PayPal Gateway (Visa, MasterCard, Amex)",
     description: "Dành cho du khách quốc tế hoặc thanh toán ngoại tệ",
     descriptionEn: "Recommended for international travelers and multi-currency",
-    icon: CreditCard,
   },
   {
     provider: "PAYOS",
@@ -72,7 +73,6 @@ const paymentMethods = [
     nameEn: "payOS (VietQR)",
     description: "Quét mã VietQR bằng ứng dụng ngân hàng",
     descriptionEn: "Instant VietQR code scanning with banking apps",
-    icon: QrCode,
   },
   {
     provider: "ZALOPAY",
@@ -80,7 +80,6 @@ const paymentMethods = [
     nameEn: "ZaloPay Wallet",
     description: "Thanh toán qua ví điện tử ZaloPay",
     descriptionEn: "Fast checkout using ZaloPay e-wallet",
-    icon: Wallet,
   },
 ] as const;
 
@@ -96,6 +95,60 @@ interface CheckoutPaymentError {
       missingSubOrders?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
       missingWaivers?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
     };
+  };
+}
+
+interface HoldErrorDetail {
+  kind: "insufficient" | "unavailable" | "server";
+  title: string;
+  message: string;
+}
+
+function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
+  const response = (err as CheckoutPaymentError)?.response;
+  const status = response?.status;
+  const code = (response?.data?.code || response?.data?.errorCode || "").toUpperCase();
+
+  if (code === "INSUFFICIENT_INVENTORY" || status === 409) {
+    return {
+      kind: "insufficient",
+      title: isEn
+        ? "Not enough spots available for this slot"
+        : "Suất khởi hành hiện không đủ chỗ trống",
+      message: isEn
+        ? "Remaining capacity is lower than your selected quantity. Another guest may have just booked, or you still have an unpaid order holding seats on this slot."
+        : "Số chỗ còn trống hiện ít hơn số lượng bạn đặt — có thể do khách khác vừa đặt hoặc bạn đang có một đơn Chờ thanh toán giữ chỗ ở cùng suất này.",
+    };
+  }
+  if (
+    code === "SLOT_NOT_AVAILABLE" ||
+    code === "INVALID_BOOKING_STATE" ||
+    (status !== undefined && status >= 400 && status < 500)
+  ) {
+    return {
+      kind: "unavailable",
+      title: isEn
+        ? "This departure slot is no longer available"
+        : "Suất khởi hành không còn khả dụng",
+      message: extractErrorMessage(
+        err,
+        isEn
+          ? "Please return to your cart and pick another slot."
+          : "Vui lòng quay lại giỏ hàng để chọn suất khởi hành khác."
+      ),
+    };
+  }
+  return {
+    kind: "server",
+    title: isEn
+      ? "Temporary connection issue"
+      : "Lỗi kết nối hệ thống tạm thời",
+    message: extractErrorMessage(
+      err,
+      isEn
+        ? "Could not reach DANASEA server. Please try again in a moment."
+        : "Không thể kết nối máy chủ DANASEA. Vui lòng thử lại sau ít giây."
+    ),
   };
 }
 
@@ -127,16 +180,23 @@ function CheckoutSession() {
   const pendingOrderKey = isBookingMode
     ? `danasea_checkout_order:${JSON.stringify([user?.id, ["booking", holdBookingId]])}`
     : `danasea_checkout_order:${JSON.stringify([user?.id, cartFingerprint])}`;
+  const holdSessionKey = `danasea_checkout_hold:${JSON.stringify([user?.id, cartFingerprint])}`;
   const pendingOrder = getPendingOrder(pendingOrderKey);
 
   // Booking Hold State
   const [bookingHold, setBookingHold] = useState<BookingHoldResponse | null>(null);
   const [bookingLoadFailed, setBookingLoadFailed] = useState<string | null>(null);
+  const [holdErrorDetail, setHoldErrorDetail] = useState<HoldErrorDetail | null>(null);
   const [holdServiceNames, setHoldServiceNames] = useState<Record<string, string>>({});
   const [waiverPreviews, setWaiverPreviews] = useState<Array<{ serviceId: string; title: string; content: string }>>([]);
 
   const items = useMemo<CartItem[]>(() => {
-    if (!isBookingMode) return cartItems;
+    if (!isBookingMode) {
+      return cartItems.map((item) => ({
+        ...item,
+        serviceName: formatCartItemTitle(item, holdServiceNames[item.serviceId], isEn),
+      }));
+    }
     return (bookingHold?.items ?? []).map((item) => ({
       id: item.id,
       serviceId: item.serviceId,
@@ -150,9 +210,10 @@ function CheckoutSession() {
       selectedDate: String(item.bookingDate ?? ""),
       timeSlot: item.bookingTime ? String(item.bookingTime).slice(0, 5) : "",
     }));
-  }, [isBookingMode, cartItems, bookingHold, holdServiceNames]);
+  }, [isBookingMode, cartItems, bookingHold, holdServiceNames, isEn]);
   const [now, setNow] = useState(Date.now);
   const [pendingStatus, setPendingStatus] = useState<OrderPaymentStatusResponse & { orderId: string }>();
+  const [pendingOrderDetail, setPendingOrderDetail] = useState<OrderResponse | null>(null);
 
   // Customer Contact Info State
   const [editedName, setFullName] = useState<string>();
@@ -163,8 +224,21 @@ function CheckoutSession() {
   const email = editedEmail ?? user?.email ?? '';
   const errors = contactErrors(fullName, phone, email, isEn);
   const invalidContact = Object.values(errors).some(Boolean);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [touchedFields, setTouchedFields] = useState<{ name?: boolean; phone?: boolean; email?: boolean }>({});
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const waiverCheckboxRef = useRef<HTMLInputElement | null>(null);
+  const showNameError = (submitAttempted || touchedFields.name || editedName !== undefined) && Boolean(errors.name);
+  const showPhoneError = (submitAttempted || touchedFields.phone || editedPhone !== undefined) && Boolean(errors.phone);
+  const showEmailError = (submitAttempted || touchedFields.email || editedEmail !== undefined) && Boolean(errors.email);
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
   const submitting = useRef(false);
+  const activeHoldIdRef = useRef<string | null>(null);
+  const orderCreatedRef = useRef(false);
+  const isBookingModeRef = useRef(isBookingMode);
+  const holdSessionKeyRef = useRef(holdSessionKey);
   const [notes, setNotes] = useState<string>("");
   const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
   const [isCheckingWeather, setIsCheckingWeather] = useState<boolean>(false);
@@ -272,21 +346,16 @@ function CheckoutSession() {
     ? paymentStatus?.danaseaDeadlineAt
     : bookingHold?.holdExpiresAt || bookingHold?.expiresAt;
   const deadlineMillis = deadline ? Date.parse(deadline) : NaN;
-  const countdown = Number.isFinite(deadlineMillis)
+  const rawCountdown = Number.isFinite(deadlineMillis)
     ? Math.max(0, Math.ceil((deadlineMillis - now) / 1000))
     : undefined;
+  const countdown =
+    rawCountdown === undefined
+      ? undefined
+      : pendingOrderId
+        ? rawCountdown
+        : Math.min(300, rawCountdown);
   const isHoldExpired = resumeUnavailable || countdown === 0 || paymentStatus?.isExpired === true;
-
-  useEffect(() => {
-    if (!isAuthenticated || !pendingOrderId) return;
-    const controller = new AbortController();
-    paymentService.getOrderPaymentStatus(pendingOrderId, controller.signal).then((status) => {
-      if (!controller.signal.aborted) setPendingStatus({ ...status, orderId: pendingOrderId });
-    }).catch(() => {
-      // The submit handler will check the authoritative status again.
-    });
-    return () => controller.abort();
-  }, [isAuthenticated, pendingOrderId]);
 
   // Promo Code State
   const [promoInput, setPromoInput] = useState<string>("");
@@ -382,9 +451,98 @@ function CheckoutSession() {
   // Reuse the in-flight promise across StrictMode effect replays.
   const [attempt, setAttempt] = useState(0);
   const [waiverAccepted, setWaiverAccepted] = useState(false);
+
+  const handleRestartHold = useCallback(() => {
+    savePendingOrder(pendingOrderKey, null);
+    saveHoldId(holdSessionKey, null);
+    setPendingStatus(undefined);
+    setPendingOrderDetail(null);
+    setResumeUnavailable(false);
+    setBookingLoadFailed(null);
+    setHoldErrorDetail(null);
+    setBookingHold(null);
+    setPaymentError(null);
+    setAttempt((value) => value + 1);
+  }, [pendingOrderKey, holdSessionKey]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !pendingOrderId) return;
+    const controller = new AbortController();
+    paymentService.getOrderPaymentStatus(pendingOrderId, controller.signal).then((status) => {
+      if (controller.signal.aborted) return;
+      setNow(Date.now());
+      const resolution = classifyPendingOrderStatus(status);
+      if (resolution === "expired") {
+        savePendingOrder(pendingOrderKey, null);
+        setPendingOrderDetail(null);
+        if (!isBookingMode) {
+          setPendingStatus(undefined);
+          setResumeUnavailable(false);
+          setBookingLoadFailed(null);
+          setBookingHold(null);
+          setPaymentError(null);
+          setAttempt((value) => value + 1);
+        } else {
+          setPendingStatus({ ...status, orderId: pendingOrderId });
+        }
+        return;
+      }
+      if (resolution === "paid") {
+        savePendingOrder(pendingOrderKey, null);
+        setPendingStatus({ ...status, orderId: pendingOrderId });
+        setResumeUnavailable(true);
+        return;
+      }
+      setPendingStatus({ ...status, orderId: pendingOrderId });
+      orderService.getOrderDetail(pendingOrderId).then((detail) => {
+        if (!controller.signal.aborted) setPendingOrderDetail(detail);
+      }).catch(() => {});
+    }).catch((err) => {
+      if (controller.signal.aborted) return;
+      const httpStatus = (err as CheckoutPaymentError)?.response?.status;
+      if (!isBookingMode && (httpStatus === 403 || httpStatus === 404)) {
+        savePendingOrder(pendingOrderKey, null);
+        setPendingStatus(undefined);
+        setPendingOrderDetail(null);
+        setBookingLoadFailed(null);
+        setBookingHold(null);
+        setAttempt((value) => value + 1);
+      }
+      // Otherwise the submit handler will check the authoritative status again.
+    });
+    return () => controller.abort();
+  }, [isAuthenticated, pendingOrderId, isBookingMode, pendingOrderKey]);
   const holdRequest = useRef<{ attempt: number; customer?: string; request: Promise<BookingHoldResponse> } | null>(null);
   const phase = bookingLoadFailed ? 'failed' : holdState(bookingHold, now);
-  const canSubmit = isAuthenticated && !isHoldExpired && waiverAccepted && (Boolean(pendingOrderId) || (phase === 'ready' && !invalidContact));
+  const canSubmit = isAuthenticated && !isHoldExpired && (Boolean(pendingOrderId) || phase === 'ready');
+  const showWaiverError = submitAttempted && !waiverAccepted;
+
+  useEffect(() => {
+    isBookingModeRef.current = isBookingMode;
+    holdSessionKeyRef.current = holdSessionKey;
+    if (
+      !isBookingMode &&
+      !orderCreatedRef.current &&
+      !pendingOrderId &&
+      bookingHold?.bookingId &&
+      holdState(bookingHold, now) === 'ready'
+    ) {
+      activeHoldIdRef.current = bookingHold.bookingId;
+    } else {
+      activeHoldIdRef.current = null;
+    }
+  }, [isBookingMode, holdSessionKey, pendingOrderId, bookingHold, now]);
+
+  useEffect(() => {
+    return () => {
+      if (!isBookingModeRef.current && !orderCreatedRef.current && activeHoldIdRef.current) {
+        const holdId = activeHoldIdRef.current;
+        activeHoldIdRef.current = null;
+        saveHoldId(holdSessionKeyRef.current, null);
+        void bookingService.cancelBookingHold(holdId).catch(() => {});
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (resumeUnavailable || isBookingMode || !isAuthenticated || items.length === 0 || getPendingOrder(pendingOrderKey)) return;
@@ -410,16 +568,43 @@ function CheckoutSession() {
       return;
     }
 
+    const acquireHold = async (): Promise<BookingHoldResponse> => {
+      const savedHoldId = getSavedHoldId(holdSessionKey);
+      if (savedHoldId && VALID_UUID_REGEX.test(savedHoldId)) {
+        try {
+          const existing = await bookingService.getBookingDetail(savedHoldId);
+          if (holdState(existing) === 'ready') {
+            return existing;
+          }
+        } catch {
+          // Existing hold is gone or inaccessible; create a fresh one below.
+        }
+        saveHoldId(holdSessionKey, null);
+      }
+      const created = await bookingService.holdBooking({ items: holdItems });
+      saveHoldId(holdSessionKey, created.bookingId);
+      return created;
+    };
+
     if (holdRequest.current?.attempt !== attempt || holdRequest.current.customer !== user?.id) {
-      holdRequest.current = { attempt, customer: user?.id, request: bookingService.holdBooking({ items: holdItems }) };
+      holdRequest.current = { attempt, customer: user?.id, request: acquireHold() };
     }
     holdRequest.current.request.then(hold => {
-      if (active) setBookingHold(hold);
-    }).catch(() => {
-      if (active) setBookingLoadFailed('failed');
+      if (active) {
+        setNow(Date.now());
+        setHoldErrorDetail(null);
+        setBookingLoadFailed(null);
+        setBookingHold(hold);
+      }
+    }).catch((err) => {
+      if (active) {
+        const detail = resolveHoldError(err, isEn);
+        setHoldErrorDetail(detail);
+        setBookingLoadFailed(detail.message);
+      }
     });
     return () => { active = false; };
-  }, [items, isBookingMode, isAuthenticated, navigate, pendingOrderKey, attempt, user?.id, resumeUnavailable]);
+  }, [items, isBookingMode, isAuthenticated, navigate, pendingOrderKey, holdSessionKey, attempt, user?.id, resumeUnavailable, isEn]);
 
   useEffect(() => {
     if (!deadline) return;
@@ -565,7 +750,6 @@ function CheckoutSession() {
       return;
     }
     if (!paymentProvider || isProcessingPayment || submitting.current || !canSubmit) return;
-    if (!pendingOrder && (invalidContact || holdState(bookingHold) !== 'ready')) return;
     if (finalTotal <= 0) {
       setPaymentError(
         isEn
@@ -574,6 +758,24 @@ function CheckoutSession() {
       );
       return;
     }
+    if ((!pendingOrder && invalidContact) || !waiverAccepted) {
+      setSubmitAttempted(true);
+      if (!pendingOrder && errors.name) {
+        nameInputRef.current?.focus();
+        nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (!pendingOrder && errors.phone) {
+        phoneInputRef.current?.focus();
+        phoneInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (!pendingOrder && errors.email) {
+        emailInputRef.current?.focus();
+        emailInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (!waiverAccepted) {
+        waiverCheckboxRef.current?.focus();
+        waiverCheckboxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    if (!pendingOrder && holdState(bookingHold) !== 'ready') return;
     submitting.current = true;
     setIsProcessingPayment(true);
     setPaymentError(null);
@@ -636,6 +838,9 @@ function CheckoutSession() {
             customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
+          orderCreatedRef.current = true;
+          activeHoldIdRef.current = null;
+          saveHoldId(holdSessionKey, null);
         }
         const orderId = orderRes.id;
         const currentStatus = pendingOrder
@@ -666,6 +871,8 @@ function CheckoutSession() {
           );
           return;
         }
+        orderCreatedRef.current = true;
+        activeHoldIdRef.current = null;
         savePendingOrder(pendingOrderKey, { id: orderId, provider: paymentProvider });
 
         // 2. Synchronize safety waiver acceptance only after explicit user confirmation
@@ -846,22 +1053,85 @@ function CheckoutSession() {
               <div className="w-full rounded-2xl bg-white p-6 shadow-xs border border-slate-200/80 flex flex-col gap-6">
                 {/* Hold Timer Header */}
                 <div className="flex items-center justify-between pb-4 border-b border-slate-100 flex-wrap gap-3">
-                  {!resumeUnavailable && !pendingOrderId && phase === 'failed' ? (
-                    <div role="alert" className="text-sm text-rose-700">
-                      {isEn ? "Could not hold your spot." : "Không thể giữ chỗ. Vui lòng thử lại hoặc chọn suất khác."}
-                      {!isBookingMode && <button type="button" className="ml-3 underline font-semibold" onClick={() => {
-                        setBookingLoadFailed(null);
-                        setBookingHold(null);
-                        setAttempt(value => value + 1);
-                      }}>{isEn ? "Retry" : "Thử lại"}</button>}
-                    </div>
-                  ) : !resumeUnavailable && !pendingOrderId && phase === 'loading' ? (
+                  {!resumeUnavailable && !pendingOrderId && phase === 'failed' ? (() => {
+                    const detail = holdErrorDetail ?? {
+                      kind: "server" as const,
+                      title: isEn ? "Could not hold your spot" : "Không thể giữ chỗ",
+                      message:
+                        bookingLoadFailed && bookingLoadFailed !== "failed"
+                          ? bookingLoadFailed
+                          : isEn
+                            ? "Please try again or choose another slot."
+                            : "Vui lòng thử lại hoặc chọn suất khác.",
+                    };
+                    const toneClass =
+                      detail.kind === "server"
+                        ? "bg-rose-50 border-rose-200 text-rose-900"
+                        : "bg-amber-50 border-amber-200 text-amber-950";
+                    const iconClass =
+                      detail.kind === "server" ? "text-rose-600" : "text-amber-700";
+
+                    return (
+                      <div
+                        role="alert"
+                        className={`w-full rounded-xl border p-3.5 text-xs sm:text-sm space-y-2 ${toneClass}`}
+                      >
+                        <div className="flex items-start gap-2 font-bold">
+                          <AlertCircle className={`w-4 h-4 mt-0.5 shrink-0 ${iconClass}`} aria-hidden="true" />
+                          <span>{detail.title}</span>
+                        </div>
+                        <p className="leading-relaxed pl-6">{detail.message}</p>
+                        <div className="flex flex-wrap items-center gap-2 pl-6 pt-1">
+                          {detail.kind === "insufficient" && (
+                            <Link
+                              to="/profile/orders"
+                              className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors"
+                            >
+                              {isEn ? "Check My Orders" : "Kiểm tra Đơn hàng của tôi"}
+                            </Link>
+                          )}
+                          {!isBookingMode && (
+                            <Link
+                              to="/cart"
+                              className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+                            >
+                              {isEn ? "Back to Cart" : "Quay lại giỏ hàng"}
+                            </Link>
+                          )}
+                          {!isBookingMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                saveHoldId(holdSessionKey, null);
+                                setHoldErrorDetail(null);
+                                setBookingLoadFailed(null);
+                                setBookingHold(null);
+                                setAttempt((value) => value + 1);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white transition-colors cursor-pointer"
+                            >
+                              {isEn ? "Retry" : "Thử lại"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })() : !resumeUnavailable && !pendingOrderId && phase === 'loading' ? (
                     <span role="status">{!isAuthenticated ? (isEn ? "Please sign in" : "Vui lòng đăng nhập")
                       : attempt ? (isEn ? "Retrying…" : "Đang thử lại…") : (isEn ? "Holding your spot…" : "Đang giữ chỗ…")}</span>
                   ) : isHoldExpired ? (
                     <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
                       <Timer className="w-4 h-4 text-rose-600" />
                       <span>{resumeUnavailable ? (isEn ? "Order no longer payable" : "Đơn không còn khả dụng để thanh toán") : pendingOrderId ? (isEn ? "Payment expired" : "Hết hạn thanh toán") : (isEn ? "Hold expired" : "Hết thời gian giữ chỗ")}</span>
+                      {!isBookingMode && !resumeUnavailable && (
+                        <button
+                          type="button"
+                          onClick={handleRestartHold}
+                          className="ml-2 underline font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                        >
+                          {isEn ? "Hold again" : "Giữ chỗ lại"}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-slate-900 text-sm">
@@ -876,70 +1146,109 @@ function CheckoutSession() {
                   )}
                 </div>
 
-                {/* Contact applies only to newly created orders. */}
-                {!pendingOrderId && !resumeUnavailable && <fieldset disabled={isProcessingPayment} className="flex flex-col gap-4">
+                {/* Section 1: Always visible so users can inspect contact details even on resumed orders */}
+                {!resumeUnavailable && <fieldset disabled={isProcessingPayment || Boolean(pendingOrderId)} className="flex flex-col gap-4">
                   <div className="border-b pb-2 border-slate-100">
                     <h2 className="text-base sm:text-lg font-bold text-slate-900">
                       {isEn ? "1. Contact information" : "1. Thông tin người liên hệ"}
                     </h2>
+                    {Boolean(pendingOrderId) && (
+                      <p className="text-xs text-slate-600 mt-1">
+                        {isEn
+                          ? "Contact details locked to the pending order."
+                          : "Thông tin đã chốt theo đơn hàng đang chờ thanh toán."}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Full Name *" : "Họ và tên *"}</label>
+                      <label htmlFor="contact-name-input" className="text-xs font-semibold text-slate-700">
+                        <span>{isEn ? "Full Name" : "Họ và tên"}</span>{" "}
+                        <span className="text-rose-600" aria-hidden="true">*</span>
+                      </label>
                       <input 
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
+                        id="contact-name-input"
+                        ref={nameInputRef}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 outline-none transition-colors disabled:opacity-75 disabled:cursor-not-allowed ${
+                          !pendingOrderId && showNameError
+                            ? "border-rose-400 bg-rose-50/30 focus:border-rose-500"
+                            : "bg-slate-50 border-slate-200 focus:border-slate-400 focus:bg-white"
+                        }`}
                         type="text" 
                         maxLength={150}
-                        value={fullName}
+                        value={pendingOrderId && pendingOrderDetail ? (pendingOrderDetail.contactName || fullName) : fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        onBlur={() => { if (!fullName.trim()) setFullName(undefined); }}
+                        onBlur={() => setTouchedFields((prev) => ({ ...prev, name: true }))}
                         placeholder={isEn ? "Enter full name" : "Nhập họ và tên"}
                         required={!pendingOrderId}
-                        aria-invalid={editedName !== undefined && Boolean(errors.name)}
-                        aria-describedby="contact-name-error"
+                        aria-invalid={!pendingOrderId && showNameError}
+                        aria-describedby={!pendingOrderId && showNameError ? "contact-name-error" : undefined}
                       />
-                      {editedName !== undefined && errors.name && <span id="contact-name-error" className="text-xs text-rose-700">{errors.name}</span>}
+                      {!pendingOrderId && showNameError && <span id="contact-name-error" role="alert" className="text-xs font-medium text-rose-600">{errors.name}</span>}
                     </div>
                     
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Contact Phone Number *" : "Số điện thoại liên hệ *"}</label>
+                      <label htmlFor="contact-phone-input" className="text-xs font-semibold text-slate-700">
+                        <span>{isEn ? "Contact Phone Number" : "Số điện thoại liên hệ"}</span>{" "}
+                        <span className="text-rose-600" aria-hidden="true">*</span>
+                      </label>
                       <input 
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
+                        id="contact-phone-input"
+                        ref={phoneInputRef}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 outline-none transition-colors disabled:opacity-75 disabled:cursor-not-allowed ${
+                          !pendingOrderId && showPhoneError
+                            ? "border-rose-400 bg-rose-50/30 focus:border-rose-500"
+                            : "bg-slate-50 border-slate-200 focus:border-slate-400 focus:bg-white"
+                        }`}
                         type="tel" 
-                        value={phone}
+                        value={pendingOrderId && pendingOrderDetail ? (pendingOrderDetail.contactPhone || phone) : phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        onBlur={() => { if (!phone.trim()) setPhone(undefined); }}
+                        onBlur={() => setTouchedFields((prev) => ({ ...prev, phone: true }))}
                         placeholder={isEn ? "Phone number for ticket confirmation" : "Số điện thoại nhận vé"}
                         required={!pendingOrderId}
-                        aria-invalid={editedPhone !== undefined && Boolean(errors.phone)}
-                        aria-describedby="contact-phone-error"
+                        aria-invalid={!pendingOrderId && showPhoneError}
+                        aria-describedby={!pendingOrderId && showPhoneError ? "contact-phone-error" : undefined}
                       />
-                      {editedPhone !== undefined && errors.phone && <span id="contact-phone-error" className="text-xs text-rose-700">{errors.phone}</span>}
+                      {!pendingOrderId && showPhoneError && <span id="contact-phone-error" role="alert" className="text-xs font-medium text-rose-600">{errors.phone}</span>}
                     </div>
 
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700">{isEn ? "Ticket email *" : "Email nhận vé *"}</label>
+                      <label htmlFor="contact-email-input" className="text-xs font-semibold text-slate-700">
+                        <span>{isEn ? "Ticket email" : "Email nhận vé"}</span>{" "}
+                        <span className="text-rose-600" aria-hidden="true">*</span>
+                      </label>
                       <input 
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" 
+                        id="contact-email-input"
+                        ref={emailInputRef}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 outline-none transition-colors disabled:opacity-75 disabled:cursor-not-allowed ${
+                          !pendingOrderId && showEmailError
+                            ? "border-rose-400 bg-rose-50/30 focus:border-rose-500"
+                            : "bg-slate-50 border-slate-200 focus:border-slate-400 focus:bg-white"
+                        }`}
                         type="email" 
                         maxLength={254}
-                        value={email}
+                        value={pendingOrderId && pendingOrderDetail ? (pendingOrderDetail.contactEmail || email) : email}
                         onChange={(e) => setEmail(e.target.value)}
-                        onBlur={() => { if (!email.trim()) setEmail(undefined); }}
+                        onBlur={() => setTouchedFields((prev) => ({ ...prev, email: true }))}
                         placeholder={isEn ? "Email for booking confirmation" : "Email nhận xác nhận đặt chỗ"}
                         required={!pendingOrderId}
-                        aria-invalid={editedEmail !== undefined && Boolean(errors.email)}
-                        aria-describedby="contact-email-error"
+                        aria-invalid={!pendingOrderId && showEmailError}
+                        aria-describedby={!pendingOrderId && showEmailError ? "contact-email-error" : undefined}
                       />
-                      {editedEmail !== undefined && errors.email && <span id="contact-email-error" className="text-xs text-rose-700">{errors.email}</span>}
+                      {!pendingOrderId && showEmailError && <span id="contact-email-error" role="alert" className="text-xs font-medium text-rose-600">{errors.email}</span>}
                     </div>
 
                     <label className="flex flex-col gap-1.5 sm:col-span-2 text-xs font-semibold text-slate-700">
                       {isEn ? "Special Requests (optional)" : "Ghi chú đặc biệt (tùy chọn)"}
-                      <input type="text" maxLength={500} value={notes} onChange={e => setNotes(e.target.value)}
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={pendingOrderId && pendingOrderDetail ? (pendingOrderDetail.customerNotes || notes) : notes}
+                        onChange={e => setNotes(e.target.value)}
                         placeholder={isEn ? "Life jacket sizing, photography requests..." : "Yêu cầu kích thước áo phao, hỗ trợ quay chụp..."}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-normal text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors" />
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-normal text-slate-900 outline-none focus:border-slate-400 focus:bg-white transition-colors disabled:opacity-75 disabled:cursor-not-allowed"
+                      />
                     </label>
                   </div>
                 </fieldset>}
@@ -954,30 +1263,30 @@ function CheckoutSession() {
 
                   <div className="flex flex-col gap-3">
                     {visiblePaymentMethods.map((method) => {
-                      const { provider, icon: Icon } = method;
+                      const { provider } = method;
                       const methodName = isEn ? method.nameEn : method.name;
                       const methodDesc = isEn ? method.descriptionEn : method.description;
                       return (
                         <label
                           key={provider}
-                          className={`p-4 rounded-xl border transition-all flex items-center justify-between cursor-pointer ${
+                          className={`p-4 rounded-xl border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                             paymentProvider === provider
-                              ? "border-slate-900 bg-slate-50/80 shadow-xs"
+                              ? "border-slate-900 bg-slate-50/80"
                               : "border-slate-200 bg-white hover:bg-slate-50"
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <input
                               checked={paymentProvider === provider}
                               onChange={() => setSelectedProvider(provider)}
                               disabled={isProcessingPayment || !paymentProvider}
-                              className="w-4 h-4 accent-slate-900 cursor-pointer"
+                              className="w-4 h-4 accent-slate-900 cursor-pointer shrink-0"
                               name="payment_method"
                               type="radio"
                               value={provider}
                             />
-                            <div>
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-sm font-bold text-slate-900">{methodName}</span>
                                 {provider === "VNPAY" && (
                                   <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
@@ -988,7 +1297,7 @@ function CheckoutSession() {
                               <p className="text-xs text-slate-500 mt-0.5">{methodDesc}</p>
                             </div>
                           </div>
-                          <Icon className="w-5 h-5 text-slate-700 shrink-0" aria-hidden="true" />
+                          <PaymentProviderLogo provider={provider} size="md" />
                         </label>
                       );
                     })}
@@ -1178,19 +1487,31 @@ function CheckoutSession() {
                           </div>
                         </details>
                       )}
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={waiverAccepted}
-                          onChange={(e) => setWaiverAccepted(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0284c7] focus:ring-[#0284c7] shrink-0 cursor-pointer"
-                        />
-                        <span>
-                          {isEn
-                            ? "I have read and agree to the marine safety waiver and service terms."
-                            : "Tôi đã đọc và đồng ý với điều khoản miễn trừ an toàn biển và điều kiện đặt dịch vụ."}
-                        </span>
-                      </label>
+                      <div>
+                        <label className="flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed cursor-pointer select-none">
+                          <input
+                            ref={waiverCheckboxRef}
+                            type="checkbox"
+                            checked={waiverAccepted}
+                            onChange={(e) => setWaiverAccepted(e.target.checked)}
+                            aria-invalid={showWaiverError}
+                            className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0284c7] focus:ring-[#0284c7] shrink-0 cursor-pointer"
+                          />
+                          <span>
+                            {isEn
+                              ? "I have read and agree to the marine safety waiver and service terms."
+                              : "Tôi đã đọc và đồng ý với điều khoản miễn trừ an toàn biển và điều kiện đặt dịch vụ."}
+                            <span className="text-rose-600 ml-0.5" aria-hidden="true">*</span>
+                          </span>
+                        </label>
+                        {showWaiverError && (
+                          <p role="alert" className="text-xs font-medium text-rose-600 mt-1">
+                            {isEn
+                              ? "Please agree to the marine safety waiver and service terms."
+                              : "Vui lòng đồng ý với điều khoản miễn trừ an toàn biển."}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
 

@@ -58,7 +58,7 @@ export function Home() {
   const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
   const [activeFlashSales, setActiveFlashSales] = useState<ActiveFlashSaleItem[]>([]);
   const isMountedRef = useRef(true);
-  const flashSaleRefreshInFlightRef = useRef(false);
+  const requestEpochRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -68,33 +68,28 @@ export function Home() {
   }, []);
 
   const refreshActiveFlashSales = useCallback(async () => {
-    if (flashSaleRefreshInFlightRef.current) return;
-    flashSaleRefreshInFlightRef.current = true;
+    const epoch = ++requestEpochRef.current;
     setCatalogLoadError(null);
-    try {
-      const [flashRes, servicesRes] = await Promise.allSettled([
-        flashSaleService.getActiveFlashSales(),
-        serviceCatalogService.getServices({ size: 100 }),
-      ]);
-      if (!isMountedRef.current) return;
-      if (flashRes.status === 'fulfilled') {
-        setActiveFlashSales(flashRes.value || []);
-      } else {
-        setActiveFlashSales([]);
-      }
-      if (servicesRes.status === 'fulfilled') {
-        const content = servicesRes.value.content || [];
-        setLiveServices(content);
-        setLiveServicesTotal(servicesRes.value.totalElements ?? servicesRes.value.total ?? content.length);
-      } else {
-        setCatalogLoadError(
-          language === 'en'
-            ? 'Could not load marine experiences. Please try again.'
-            : 'Không thể tải danh sách trải nghiệm biển. Vui lòng thử lại.'
-        );
-      }
-    } finally {
-      flashSaleRefreshInFlightRef.current = false;
+    const [flashRes, servicesRes] = await Promise.allSettled([
+      flashSaleService.getActiveFlashSales(),
+      serviceCatalogService.getServices({ size: 100 }),
+    ]);
+    if (!isMountedRef.current || epoch !== requestEpochRef.current) return;
+    if (flashRes.status === 'fulfilled') {
+      setActiveFlashSales(flashRes.value || []);
+    } else {
+      setActiveFlashSales([]);
+    }
+    if (servicesRes.status === 'fulfilled') {
+      const content = servicesRes.value.content || [];
+      setLiveServices(content);
+      setLiveServicesTotal(servicesRes.value.totalElements ?? servicesRes.value.total ?? content.length);
+    } else {
+      setCatalogLoadError(
+        language === 'en'
+          ? 'Could not load marine experiences. Please try again.'
+          : 'Không thể tải danh sách trải nghiệm biển. Vui lòng thử lại.'
+      );
     }
   }, [language]);
 
@@ -151,7 +146,7 @@ export function Home() {
         titleEn: s.nameEn || s.name,
         category: realCategory,
         categoryEn: realCategory,
-        location: s.address || 'Đà Nẵng',
+        location: s.address || (language === 'en' ? 'Da Nang' : 'Đà Nẵng'),
         duration: durationMin !== null ? formatServiceDuration(durationMin, false) : '',
         durationEn: durationMin !== null ? formatServiceDuration(durationMin, true) : '',
         price: promo.effectivePrice,
@@ -167,25 +162,28 @@ export function Home() {
         videoUrl: s.videoUrl || undefined,
       };
     });
-  }, [liveServices, activeFlashSales]);
+  }, [liveServices, activeFlashSales, language]);
 
   const flashSaleList: FlashSaleExperience[] = useMemo(() => {
+    const fallbackCity = language === 'en' ? 'Da Nang' : 'Đà Nẵng';
     return activeFlashSales.map((fs) => {
       const matchedSvc = liveServices.find((s) => s.id === fs.serviceId);
       const rating = matchedSvc ? Number(matchedSvc.averageRating) || 0 : 0;
       const reviewCount = matchedSvc ? (matchedSvc.reviewCount ?? 0) : 0;
       const durationMin = matchedSvc ? getServiceDurationMinutes(matchedSvc.duration) : null;
-      const location = matchedSvc?.address || fs.location || 'Đà Nẵng';
+      const location = matchedSvc?.address || fs.location || fallbackCity;
 
       const matchedCategory =
         matchedSvc && 'categoryName' in matchedSvc && typeof matchedSvc.categoryName === 'string' && matchedSvc.categoryName.trim()
           ? matchedSvc.categoryName.trim()
           : '';
 
+      const resolvedTitle = fs.serviceName || matchedSvc?.name || '';
+
       return {
         id: fs.serviceId || fs.id,
-        title: fs.serviceName,
-        titleEn: (matchedSvc && matchedSvc.nameEn) ? matchedSvc.nameEn : fs.serviceName,
+        title: resolvedTitle,
+        titleEn: matchedSvc?.nameEn || resolvedTitle,
         category: matchedCategory,
         categoryEn: matchedCategory,
         location,
@@ -204,7 +202,7 @@ export function Home() {
         endTime: fs.endTime,
       };
     });
-  }, [activeFlashSales, liveServices]);
+  }, [activeFlashSales, liveServices, language]);
 
   // Click outside and Escape key to close search dropdown
   useEffect(() => {

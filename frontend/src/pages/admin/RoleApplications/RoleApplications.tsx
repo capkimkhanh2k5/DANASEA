@@ -271,7 +271,7 @@ export function RoleApplications() {
           </>
         )}
 
-        <div className="admin-vendors-list-footer text-xs text-slate-500 text-center">
+        <div className="admin-vendors-list-footer text-left">
           Hiển thị {paginated.length} đơn từ hệ thống DANASEA · Chi tiết thẩm định mở trong ngăn riêng, giữ nguyên danh sách và bộ lọc.
         </div>
       </section>

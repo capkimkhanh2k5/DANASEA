@@ -106,6 +106,7 @@ public class GetVendorBreakdownReportUseCase {
         BigDecimal totalCollectedCash = BigDecimal.ZERO;
         BigDecimal totalCommission = BigDecimal.ZERO;
         BigDecimal totalRefunds = BigDecimal.ZERO;
+        BigDecimal totalNetPayout = BigDecimal.ZERO;
         Set<UUID> allPaidOrders = new HashSet<>();
         Map<UUID, BigDecimal> paidCashByOrderId = new HashMap<>();
 
@@ -114,8 +115,8 @@ public class GetVendorBreakdownReportUseCase {
             totalCollectedCash = totalCollectedCash.add(entry.cash());
             totalCommission = totalCommission.add(entry.commission());
             totalRefunds = totalRefunds.add(entry.refunds());
-            BigDecimal entryNet =
-                    entry.cash().subtract(entry.commission()).subtract(entry.refunds());
+            BigDecimal entryNet = entry.payout();
+            totalNetPayout = totalNetPayout.add(entryNet);
 
             if (entry.payment()) {
                 allPaidOrders.add(entry.subOrderId());
@@ -324,9 +325,6 @@ public class GetVendorBreakdownReportUseCase {
                             hAcc.orders,
                             hAcc.revenue));
         }
-
-        BigDecimal totalNetPayout =
-                totalCollectedCash.subtract(totalCommission).subtract(totalRefunds);
 
         long earlyDispatchedCount =
                 reportDataPort.countEarlyDispatchedSubOrders(vendorId, timeRange);

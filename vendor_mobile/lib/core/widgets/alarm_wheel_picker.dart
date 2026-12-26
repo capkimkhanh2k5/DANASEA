@@ -152,13 +152,9 @@ class _AlarmWheelTimeDialogState extends State<AlarmWheelTimeDialog> {
             // Header
             Row(
               children: [
-                Container(
+                Padding(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.schedule, size: 20, color: AppColors.secondary),
+                  child: const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

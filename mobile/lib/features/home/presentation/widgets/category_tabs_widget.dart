@@ -25,45 +25,45 @@ class _CategoryTabsWidgetState extends State<CategoryTabsWidget> {
   int _selectedIndex = 0;
 
   static const List<Map<String, dynamic>> _defaultCategories = [
-    {'name': 'Chèo SUP', 'icon': Icons.surfing},
-    {'name': 'Cano lướt sóng', 'icon': Icons.speed},
-    {'name': 'Lặn san hô', 'icon': Icons.scuba_diving},
-    {'name': 'Chèo kayak', 'icon': Icons.kayaking},
-    {'name': 'Tour biển đảo', 'icon': Icons.sailing},
+    {'name': 'Chèo SUP', 'icon': Icons.surfing_rounded},
+    {'name': 'Cano lướt sóng', 'icon': Icons.speed_rounded},
+    {'name': 'Lặn san hô', 'icon': Icons.scuba_diving_rounded},
+    {'name': 'Chèo kayak', 'icon': Icons.kayaking_rounded},
+    {'name': 'Tour biển đảo', 'icon': Icons.sailing_rounded},
   ];
 
   IconData _iconForCategory(String nameOrSlug, int index) {
     final lower = nameOrSlug.toLowerCase();
     if (lower.contains('sup') || lower.contains('surf')) {
-      return Icons.surfing;
+      return Icons.surfing_rounded;
     }
     if (lower.contains('cano') ||
         lower.contains('jetski') ||
         lower.contains('moto') ||
         lower.contains('speed')) {
-      return Icons.speed;
+      return Icons.speed_rounded;
     }
     if (lower.contains('lặn') ||
         lower.contains('lan') ||
         lower.contains('dive') ||
         lower.contains('snorkel')) {
-      return Icons.scuba_diving;
+      return Icons.scuba_diving_rounded;
     }
     if (lower.contains('kayak')) {
-      return Icons.kayaking;
+      return Icons.kayaking_rounded;
     }
     if (lower.contains('tour') ||
         lower.contains('đảo') ||
         lower.contains('dao') ||
         lower.contains('sail')) {
-      return Icons.sailing;
+      return Icons.sailing_rounded;
     }
     const fallbackIcons = [
-      Icons.surfing,
-      Icons.speed,
-      Icons.scuba_diving,
-      Icons.kayaking,
-      Icons.sailing,
+      Icons.surfing_rounded,
+      Icons.speed_rounded,
+      Icons.scuba_diving_rounded,
+      Icons.kayaking_rounded,
+      Icons.sailing_rounded,
     ];
     return fallbackIcons[index % fallbackIcons.length];
   }
@@ -179,10 +179,10 @@ class _CategoryTabsWidgetState extends State<CategoryTabsWidget> {
                     children: [
                       Icon(
                         icon,
-                        size: 18,
+                        size: 22,
                         color: isSelected
                             ? AppColors.onSecondary
-                            : AppColors.onSurface,
+                            : AppColors.secondary,
                       ),
                       const SizedBox(width: 8),
                       LocalizedText(

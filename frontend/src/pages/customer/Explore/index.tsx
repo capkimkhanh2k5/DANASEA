@@ -51,6 +51,7 @@ export function Explore() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const navigate = useNavigate();
   const [carouselPhase, setCarouselPhase] = useState(0);
+  const [snapNonce, setSnapNonce] = useState(0);
   const phaseRef = useRef(0);
   const snapTargetRef = useRef<number | null>(null);
   const [isCarouselPaused, setIsCarouselPaused] = useState(false);
@@ -308,20 +309,20 @@ export function Explore() {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isCarouselPaused, allExperiences.length]);
+  }, [isCarouselPaused, allExperiences.length, snapNonce]);
 
   const handlePrevExperience = () => {
     if (allExperiences.length === 0) return;
     const base = snapTargetRef.current ?? phaseRef.current;
     snapTargetRef.current = Math.round(base) - 1;
-    setCarouselPhase((p) => p + 1e-6); // trigger effect if paused
+    setSnapNonce((n) => n + 1);
   };
 
   const handleNextExperience = () => {
     if (allExperiences.length === 0) return;
     const base = snapTargetRef.current ?? phaseRef.current;
     snapTargetRef.current = Math.round(base) + 1;
-    setCarouselPhase((p) => p + 1e-6); // trigger effect if paused
+    setSnapNonce((n) => n + 1);
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {

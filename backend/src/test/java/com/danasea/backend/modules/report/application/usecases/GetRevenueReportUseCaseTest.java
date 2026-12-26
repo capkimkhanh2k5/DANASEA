@@ -136,8 +136,8 @@ class GetRevenueReportUseCaseTest {
 
     @Test
     @DisplayName(
-            "Kiểm chứng công thức tài chính: Collected Cash = GMV - Discount; Net Vendor Payout ="
-                    + " Collected Cash - Commission - Refunds")
+            "Kiểm chứng công thức SSOT: Collected Cash = GMV - Discount; Net Vendor Payout ="
+                    + " ReportFinancialLedger.Entry.payout (không trừ trợ giá sàn từ đối tác)")
     void shouldReconcileFinancialFormulasWithRealData() {
         TimeRange timeRange = TimeRange.of(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2));
         UUID masterOrderId = UUID.randomUUID();
@@ -203,9 +203,9 @@ class GetRevenueReportUseCaseTest {
         assertThat(day1.getCollectedCash()).isEqualByComparingTo("900000"); // 1,000,000 - 100,000
         assertThat(day1.getRefunds()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(day1.getPlatformCommission()).isEqualByComparingTo("100000");
-        // Net Vendor Payout = Collected Cash (900,000) - Commission (100,000) - Refunds (0) =
-        // 800,000
-        assertThat(day1.getNetVendorPayout()).isEqualByComparingTo("800000");
+        // Net Vendor Payout = Vendor Net Revenue (1,000,000) - Commission (100,000) = 900,000
+        // (Discount 100,000 không gắn vendorDiscountAmount nên tính là trợ giá sàn)
+        assertThat(day1.getNetVendorPayout()).isEqualByComparingTo("900000");
         assertThat(day1.getOrderCount()).isEqualTo(1);
 
         // Ngày 02/10: Zero-filled
@@ -276,5 +276,78 @@ class GetRevenueReportUseCaseTest {
         assertThat(item.getRefunds()).isEqualByComparingTo("2000000");
         assertThat(item.getPlatformCommission()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(item.getNetVendorPayout()).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    @DisplayName(
+            "SSOT: Trợ giá của sàn (platformDiscountAmount = 16.000) KHÔNG trừ vào thực nhận"
+                    + " đối tác (6.210.000 GMV - 310.500 hoa hồng = 5.899.500 netPayout)")
+    void shouldPreservePlatformSubsidizedVendorPayout_Danabeach6210000Case() {
+        TimeRange timeRange = TimeRange.of(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 26));
+        UUID masterOrderId = UUID.randomUUID();
+        UUID vendorId = UUID.randomUUID();
+        OffsetDateTime dt =
+                LocalDate.of(2026, 12, 22).atTime(10, 0).atZone(zone).toOffsetDateTime();
+
+        SubOrderRecord subOrder =
+                new SubOrderRecord(
+                        UUID.randomUUID(),
+                        masterOrderId,
+                        vendorId,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        1,
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.valueOf(0.05),
+                        BigDecimal.valueOf(310_500),
+                        BigDecimal.valueOf(5_899_500),
+                        SubOrderStatus.COMPLETED,
+                        dt,
+                        dt,
+                        null,
+                        BigDecimal.valueOf(6_194_000),
+                        BigDecimal.valueOf(16_000),
+                        BigDecimal.valueOf(6_210_000),
+                        BigDecimal.ZERO);
+
+        MasterOrderRecord masterOrder =
+                new MasterOrderRecord(
+                        masterOrderId,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        null,
+                        BigDecimal.valueOf(6_194_000),
+                        BigDecimal.valueOf(16_000),
+                        null,
+                        PaymentOrderStatus.PAID,
+                        dt,
+                        dt);
+
+        Mockito.lenient()
+                .when(reportDataPort.findSubOrders(eq(timeRange), eq(vendorId)))
+                .thenReturn(List.of(subOrder));
+        ReportFinancialTestFixtures.paidOrders(reportDataPort, List.of(subOrder));
+        Mockito.lenient()
+                .when(reportDataPort.findRefunds(eq(timeRange), eq(vendorId)))
+                .thenReturn(Collections.emptyList());
+        Mockito.lenient()
+                .when(reportDataPort.findRefundsBySubOrderIds(any()))
+                .thenReturn(Collections.emptyList());
+        Mockito.lenient()
+                .when(reportDataPort.findMasterOrders(eq(timeRange)))
+                .thenReturn(List.of(masterOrder));
+
+        List<RevenueReportItem> result =
+                useCase.execute(timeRange, GroupByPeriod.MONTH, vendorId);
+
+        assertThat(result).hasSize(1);
+        RevenueReportItem item = result.getFirst();
+        assertThat(item.getPeriodKey()).isEqualTo("2026-12");
+        assertThat(item.getGmv()).isEqualByComparingTo("6210000");
+        assertThat(item.getDiscountAmount()).isEqualByComparingTo("16000");
+        assertThat(item.getCollectedCash()).isEqualByComparingTo("6194000");
+        assertThat(item.getPlatformCommission()).isEqualByComparingTo("310500");
+        assertThat(item.getNetVendorPayout()).isEqualByComparingTo("5899500");
     }
 }

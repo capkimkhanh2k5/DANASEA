@@ -20,13 +20,6 @@ import { MarkdownText } from '../../common/MarkdownText';
 import { VendorCopilotActionDeck } from './VendorCopilotActionDeck';
 import { formatTextWithDisplayCodes } from '../../../utils/displayCode';
 
-const QUICK_SUGGESTIONS = [
-  'Doanh thu & đơn hôm nay?',
-  'Phân tích đánh giá review?',
-  'Ca tour vắng khách 7 ngày tới?',
-  'Tối ưu bài đăng dịch vụ?',
-];
-
 export const VendorCopilotDrawer: React.FC = () => {
   const {
     isOpen,
@@ -39,7 +32,6 @@ export const VendorCopilotDrawer: React.FC = () => {
     error,
     selectConversation,
     startNewConversation,
-    sendMessage,
     deleteConversation,
     togglePinConversation,
     renameConversation,
@@ -52,6 +44,7 @@ export const VendorCopilotDrawer: React.FC = () => {
   const [renamingTitle, setRenamingTitle] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const commitRename = (id: string) => {
@@ -76,25 +69,23 @@ export const VendorCopilotDrawer: React.FC = () => {
     };
   }, [activeMenuId]);
 
-  // Auto-scroll to bottom
+  // Auto-scroll inside message container without shifting dialog viewport
   useEffect(() => {
-    if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (isOpen && messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
     }
   }, [messages, isOpen, isLoading]);
 
   if (!isOpen) return null;
 
-  const handleSuggestionClick = async (suggestion: string) => {
-    if (isLoading) return;
-    await sendMessage(suggestion);
-  };
-
   return (
     <div
       role="dialog"
       aria-label="Cửa sổ Trợ lý kinh doanh DANASEA Copilot"
-      className="fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto sm:w-[400px] h-[540px] max-h-[calc(100vh-80px)] bg-white rounded-2xl border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-left print:hidden select-none"
+      className="fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-6 sm:right-[96px] z-50 w-auto sm:w-[400px] h-[540px] max-h-[calc(100vh-80px)] bg-white rounded-2xl border border-slate-200/90 shadow-2xl flex flex-col overflow-clip animate-in fade-in zoom-in-95 duration-150 text-left print:hidden select-none"
     >
       {/* Top Header */}
       <div className="px-3.5 py-2.5 bg-white text-slate-900 flex items-center justify-between border-b border-slate-100 shadow-2xs shrink-0">
@@ -280,12 +271,15 @@ export const VendorCopilotDrawer: React.FC = () => {
       )}
 
       {/* Messages Thread */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/60">
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3 bg-slate-50/60"
+      >
         {messages.length === 0 ? (
           <div className="h-full flex flex-col justify-center items-center text-center p-4">
             <p className="text-xs text-slate-600 font-medium mb-1">Trợ lý dữ liệu kinh doanh DANASEA</p>
             <p className="text-[11px] text-slate-400 max-w-[260px] leading-relaxed">
-              Chọn câu hỏi nhanh bên dưới hoặc nhập yêu cầu để kiểm tra số liệu gian hàng.
+              Nhập yêu cầu bên dưới để kiểm tra số liệu gian hàng.
             </p>
           </div>
         ) : (
@@ -356,21 +350,6 @@ export const VendorCopilotDrawer: React.FC = () => {
         )}
 
         <div ref={messagesEndRef} />
-      </div>
-
-      {/* Quick Suggestion Chips */}
-      <div className="px-3 py-2 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-        {QUICK_SUGGESTIONS.map((suggestion, idx) => (
-          <button
-            key={idx}
-            type="button"
-            disabled={isLoading}
-            onClick={() => handleSuggestionClick(suggestion)}
-            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-[11px] font-medium text-slate-700 whitespace-nowrap transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            {suggestion}
-          </button>
-        ))}
       </div>
 
       {/* Messenger-Style Input Action Deck */}

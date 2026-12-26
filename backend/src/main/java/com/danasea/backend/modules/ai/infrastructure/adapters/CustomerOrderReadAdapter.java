@@ -12,6 +12,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +41,8 @@ import com.danasea.backend.modules.service.infrastructure.persistence.entities.S
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceOptionRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
+import com.danasea.backend.shared.i18n.LocalizedContentSelector;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
 import com.danasea.backend.shared.util.DisplayCodeFormatter;
 
 @Component
@@ -57,6 +60,8 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
     private JpaServiceOptionRepository optionRepo;
     @Autowired(required = false)
     private JpaBookingRepository bookingRepo;
+    @Autowired(required = false)
+    private LocalizedContentSelector localizedContentSelector;
 
     public CustomerOrderReadAdapter(
             GetOrderDetailUseCase orders,
@@ -128,7 +133,7 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                         so.getId(),
                         subCode,
                         so.getServiceId(),
-                        svc == null ? null : svc.getName(),
+                        localizeServiceName(svc),
                         so.getQuantity() == null ? 0 : so.getQuantity(),
                         so.getUnitPrice(),
                         so.getFinalAmount() != null ? so.getFinalAmount() : so.getSubtotalAmount(),
@@ -271,7 +276,7 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
                     item.id(),
                     subCode,
                     item.serviceId(),
-                    svc == null ? null : svc.getName(),
+                    localizeServiceName(svc),
                     item.quantity() == null ? 0 : item.quantity(),
                     item.unitPrice(),
                     item.subtotalAmount(),
@@ -336,5 +341,20 @@ public class CustomerOrderReadAdapter implements CustomerOrderReadPort {
         if (clean.isEmpty()) return Map.of();
         return optionRepo.findAllById(clean).stream()
                 .collect(Collectors.toMap(ServiceOptionJpaEntity::getId, Function.identity()));
+    }
+
+    private String localizeServiceName(ServiceJpaEntity service) {
+        if (service == null) {
+            return null;
+        }
+        if (localizedContentSelector != null) {
+            return localizedContentSelector.select(service.getName(), service.getNameEn());
+        }
+        SupportedLanguage lang = SupportedLanguage.fromTag(LocaleContextHolder.getLocale().toLanguageTag())
+                .orElse(SupportedLanguage.DEFAULT);
+        if (lang == SupportedLanguage.EN && service.getNameEn() != null && !service.getNameEn().isBlank()) {
+            return service.getNameEn();
+        }
+        return service.getName();
     }
 }

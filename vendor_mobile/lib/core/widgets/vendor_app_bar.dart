@@ -50,17 +50,13 @@ class VendorAppBar extends StatelessWidget implements PreferredSizeWidget {
               child: InkWell(
                 onTap: onBack ?? () => Navigator.of(context).maybePop(),
                 borderRadius: BorderRadius.circular(9999),
-                child: Container(
+                child: SizedBox(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    shape: BoxShape.circle,
-                  ),
                   child: const Icon(
-                    Icons.arrow_back_ios_new_rounded,
-                    size: 18,
-                    color: AppColors.secondary,
+                    Icons.arrow_back_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                 ),
               ),
@@ -149,7 +145,7 @@ class VendorAppBar extends StatelessWidget implements PreferredSizeWidget {
                       clipBehavior: Clip.none,
                       children: [
                         const Icon(
-                          Icons.notifications_outlined,
+                          Icons.notifications_rounded,
                           color: AppColors.secondary,
                           size: 24,
                         ),
@@ -188,17 +184,13 @@ class VendorAppBar extends StatelessWidget implements PreferredSizeWidget {
                             );
                           },
                       borderRadius: BorderRadius.circular(9999),
-                      child: Container(
+                      child: SizedBox(
                         width: 34,
                         height: 34,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                        ),
                         child: const Icon(
-                          Icons.person,
-                          size: 20,
-                          color: AppColors.onPrimary,
+                          Icons.person_rounded,
+                          size: 22,
+                          color: AppColors.tertiary,
                         ),
                       ),
                     ),

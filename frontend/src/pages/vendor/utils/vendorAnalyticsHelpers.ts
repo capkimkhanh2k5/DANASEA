@@ -119,6 +119,8 @@ export interface CashflowAllocationTier {
 export interface CashflowAllocationModel {
   gmv: number;
   discount: number;
+  vendorDiscount: number;
+  platformSubsidy: number;
   collectedCash: number;
   refunds: number;
   commission: number;
@@ -465,6 +467,9 @@ export function buildCashflowAllocationModel(
     input.netPayout != null && Number.isFinite(Number(input.netPayout))
       ? Math.round(Number(input.netPayout))
       : netAfterDeductions;
+  const rawCashGap = resolvedNet - netAfterDeductions;
+  const platformSubsidy = discountGap > 0 && rawCashGap > 0 ? Math.min(discountGap, rawCashGap) : 0;
+  const vendorDiscount = Math.max(0, discountGap - platformSubsidy);
 
   const positiveNet = Math.max(0, resolvedNet);
   const gmvTotal = gmv;
@@ -489,9 +494,9 @@ export function buildCashflowAllocationModel(
     {
       key: "discount",
       label: "Giảm giá / Voucher",
-      amount: discountGap,
-      signedAmount: -discountGap,
-      pct: roundPct(discountGap, gmvTotal),
+      amount: vendorDiscount,
+      signedAmount: -vendorDiscount,
+      pct: roundPct(vendorDiscount, gmvTotal),
       color: "#64748B",
     },
     {
@@ -540,6 +545,8 @@ export function buildCashflowAllocationModel(
   return {
     gmv,
     discount: discountGap,
+    vendorDiscount,
+    platformSubsidy,
     collectedCash,
     refunds,
     commission,

@@ -1,7 +1,9 @@
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
-import { useCartStore, isCartItemExpired } from "../../../store/useCartStore";
+import { useCartStore, isCartItemExpired, formatCartItemTitle } from "../../../store/useCartStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import {
   ShoppingCart,
@@ -28,6 +30,56 @@ export function Cart() {
   const hasExpiredItems = expiredItems.length > 0;
   const validItems = items.filter((item) => !isCartItemExpired(item));
   const validTotalPrice = validItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+
+  const cartServiceIdsKey = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          items
+            .map((item) => item.serviceId)
+            .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+        )
+      )
+        .sort()
+        .join(','),
+    [items]
+  );
+
+  const [localizedNamesState, setLocalizedNamesState] = useState<{
+    key: string;
+    names: Record<string, string>;
+  }>({ key: '', names: {} });
+
+  useEffect(() => {
+    if (!cartServiceIdsKey) return;
+    let active = true;
+    const targetKey = `${language}:${cartServiceIdsKey}`;
+    const ids = cartServiceIdsKey.split(',');
+
+    async function loadLocalizedServiceNames() {
+      const nextNames: Record<string, string> = {};
+      for (let i = 0; active && i < ids.length; i += 50) {
+        const batch = ids.slice(i, i + 50);
+        const page = await serviceCatalogService.getServices({ ids: batch, size: batch.length }).catch(() => null);
+        for (const svc of page?.content ?? []) {
+          if (svc.id && svc.name) {
+            nextNames[svc.id] = svc.name;
+          }
+        }
+      }
+      if (active) {
+        setLocalizedNamesState({ key: targetKey, names: nextNames });
+      }
+    }
+
+    void loadLocalizedServiceNames();
+    return () => {
+      active = false;
+    };
+  }, [cartServiceIdsKey, language]);
+
+  const localizedServiceNames =
+    localizedNamesState.key === `${language}:${cartServiceIdsKey}` ? localizedNamesState.names : {};
 
   const handleCheckout = () => {
     if (items.length > 0 && !hasExpiredItems) {
@@ -114,7 +166,9 @@ export function Cart() {
               ) : (
                 items.map((item) => {
                   const isExpired = isCartItemExpired(item);
-                  const title = (isEn && item.serviceNameEn) ? item.serviceNameEn : (item.serviceName || (isEn ? 'Da Nang Ocean Experience' : 'Trải nghiệm biển Đà Nẵng'));
+                  const title =
+                    formatCartItemTitle(item, localizedServiceNames[item.serviceId], isEn) ||
+                    (isEn ? 'Da Nang Ocean Experience' : 'Trải nghiệm biển Đà Nẵng');
                   const image = item.thumbnailUrl || FALLBACK_CARD_IMAGE;
                   const location = item.locationName || '';
                   const vendor = item.vendorName || (isEn ? 'Partner' : 'Đối tác');

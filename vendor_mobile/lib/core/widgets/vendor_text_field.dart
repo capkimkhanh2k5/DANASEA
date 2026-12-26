@@ -187,7 +187,7 @@ class VendorTextField extends StatelessWidget {
 
             prefixIcon: prefixIcon != null
 
-                ? Icon(prefixIcon, color: AppColors.secondary, size: 20)
+                ? Icon(prefixIcon, color: AppColors.secondary, size: 22)
 
                 : null,
 

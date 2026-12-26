@@ -195,4 +195,57 @@ class GetPublicServiceDetailUseCaseTest {
         verify(serviceRepositoryPort, never()).incrementViewCount(any(), any());
         verify(recordRecentlyViewedUseCase, never()).execute(any(), any(), any());
     }
+
+    @Test
+    void execute_WithLocalizedContentSelector_LocalizesServiceAndCategoryName() {
+        UUID serviceId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+
+        Service service = new Service();
+        service.setId(serviceId);
+        service.setName("Lặn ngắm san hô");
+        service.setNameEn("Coral Snorkeling");
+        service.setCategoryId(categoryId);
+        service.setWeatherSensitive(false);
+
+        Category category = new Category();
+        category.setId(categoryId);
+        category.setName("Lặn biển");
+        category.setNameEn("Scuba & Snorkeling");
+
+        when(serviceRepositoryPort.findPublishedById(serviceId)).thenReturn(Optional.of(service));
+        when(categoryRepositoryPort.findById(categoryId)).thenReturn(Optional.of(category));
+        when(serviceImageRepositoryPort.findByServiceId(serviceId)).thenReturn(List.of());
+        when(serviceAvailabilityPort.findAvailableSlots(serviceId)).thenReturn(List.of());
+        when(serviceOptionRepositoryPort.findByServiceIdAndStatus(serviceId, OptionStatus.ACTIVE))
+                .thenReturn(List.of());
+
+        var useCase = new GetPublicServiceDetailUseCase(
+                serviceRepositoryPort,
+                recordRecentlyViewedUseCase,
+                categoryRepositoryPort,
+                serviceImageRepositoryPort,
+                serviceAvailabilityPort,
+                new com.danasea.backend.shared.i18n.LocalizedContentSelector(),
+                serviceOptionRepositoryPort,
+                null,
+                null,
+                null
+        );
+
+        var previous = org.springframework.context.i18n.LocaleContextHolder.getLocaleContext();
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.ENGLISH);
+            ServiceDetailResult enResult = useCase.execute(serviceId, null, null);
+            assertThat(enResult.getName()).isEqualTo("Coral Snorkeling");
+            assertThat(enResult.getCategoryName()).isEqualTo("Scuba & Snorkeling");
+
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag("vi"));
+            ServiceDetailResult viResult = useCase.execute(serviceId, null, null);
+            assertThat(viResult.getName()).isEqualTo("Lặn ngắm san hô");
+            assertThat(viResult.getCategoryName()).isEqualTo("Lặn biển");
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.setLocaleContext(previous);
+        }
+    }
 }
