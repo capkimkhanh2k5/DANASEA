@@ -539,7 +539,10 @@ describe("ContinuePaymentDialog — waiver parsing, orchestration, paymentServic
           "Tôi cam kết đủ điều kiện sức khỏe, mặc áo phao cứu sinh và tuân thủ hướng dẫn an toàn của đơn vị vận hành."
         )
       );
-      assert.ok(viHtml.includes("Tôi đã đọc và đồng ý với cam kết an toàn biển ở trên."));
+      assert.ok(viHtml.includes('href="/policy/waiver"'));
+      assert.ok(
+        viHtml.replace(/<[^>]+>/g, "").includes("Tôi đã đọc và đồng ý với cam kết an toàn biển ở trên.")
+      );
       assert.doesNotMatch(viHtml, /<input[^>]*checked/);
 
       const enHtml = renderToStaticMarkup(
@@ -558,7 +561,10 @@ describe("ContinuePaymentDialog — waiver parsing, orchestration, paymentServic
           "I confirm that I meet the health and safety requirements and agree to follow instructor and life-saving equipment rules."
         )
       );
-      assert.ok(enHtml.includes("I have read and agree to the marine safety waiver above."));
+      assert.ok(enHtml.includes('href="/policy/waiver"'));
+      assert.ok(
+        enHtml.replace(/<[^>]+>/g, "").includes("I have read and agree to the marine safety waiver above.")
+      );
       assert.match(enHtml, /<input[^>]*checked/);
     });
 

@@ -1,7 +1,7 @@
 # DANASEA RAG Knowledge Corpus (Tổng hợp toàn bộ VI + EN)
 
-- **Corpus Version:** `2026.12.15-full-indexed.3`
-- **Tổng số tệp trong DataRAG:** 22 tệp (11 chủ đề × 2 ngôn ngữ VI/EN)
+- **Corpus Version:** `2026.12.26-full-indexed.4`
+- **Tổng số tệp trong DataRAG:** 24 tệp (12 chủ đề × 2 ngôn ngữ VI/EN)
 - **Nguồn chuẩn hóa:** [`manifest.json`](./manifest.json)
 
 ## Bảng tổng quan trạng thái duyệt & index
@@ -14,6 +14,7 @@
 | `customer` | `customer-participation-conservation` | `approved` | `approved` | `true` / `true` | `/policy/conservation` |
 | `customer` | `customer-privacy-account` | `approved` | `approved` | `true` / `true` | `/policy/privacy` |
 | `customer` | `customer-discovery-reviews` | `approved` | `approved` | `true` / `true` | `/policy/terms` |
+| `customer` | `customer-liability-waiver` | `approved` | `approved` | `true` / `true` | `/policy/waiver` |
 | `vendor` | `vendor-onboarding-listings` | `approved` | `approved` | `true` / `true` | `/vendor/sop/onboarding-listings` |
 | `vendor` | `vendor-departures-incidents` | `approved` | `approved` | `true` / `true` | `/vendor/sop/departures-incidents` |
 | `vendor` | `vendor-reviews-settlement` | `approved` | `approved` | `true` / `true` | `/vendor/sop/reviews-settlement` |
@@ -359,6 +360,104 @@ A suggested itinerary is a proposal. When saving or selecting one, check the sta
 Check how many reviews an experience has and look for comments relevant to your needs. A summary uses reviews the assistant is allowed to read and should distinguish what guests observed from possible explanations. If no eligible reviews are available, check the listing and ask the operator to confirm any missing details.
 
 Once the booked activity is complete and reviews are available, leave feedback based on your own experience. Keep other guests' personal information out of your review. Use the report option if you need to flag content.
+
+## 1.7. `customer-liability-waiver`
+
+- **Canonical URL:** `/policy/waiver`
+- **VI Meta:** `status=approved`, `indexable=true`, `version=1.0`, file `knowledge/customer/liability-waiver.vi.md`
+- **EN Meta:** `status=approved`, `indexable=true`, `version=1.0`, file `knowledge/customer/liability-waiver.en.md`
+
+### 1.7.1. VI (Tiếng Việt)
+
+#### Cam kết an toàn biển và miễn trừ trách nhiệm
+
+##### Vai trò nền tảng và phạm vi áp dụng
+
+DANASEA hoạt động với tư cách là nền tảng công nghệ trung gian kết nối du khách với các đơn vị vận hành trải nghiệm biển độc lập tại Đà Nẵng. Trừ khi có thông báo khác, đơn vị vận hành nêu trên trang dịch vụ là bên trực tiếp tổ chức, điều phối phương tiện, nhân sự và bảo đảm an toàn tại hiện trường.
+
+Văn bản này là khung cam kết an toàn biển và miễn trừ trách nhiệm chung áp dụng trên nền tảng DANASEA. Khi một dịch vụ cụ thể có văn bản cam kết riêng do đơn vị vận hành ban hành, người đặt cần đọc và đồng ý bổ sung cả nội dung riêng đó trước khi thanh toán.
+
+##### Nhận thức rủi ro vốn có của hoạt động biển
+
+Du khách tự nguyện đăng ký tham gia các trải nghiệm thể thao và du lịch biển (như chèo SUP, kayak, lặn ngắm san hô, lặn bình khí, mô tô nước, dù bay, tàu hoặc cano) theo khung miễn trừ trách nhiệm này và nhận thức rõ môi trường biển luôn tiềm ẩn các rủi ro tự nhiên khó lường.
+
+Các rủi ro bao gồm thay đổi đột ngột về sóng, gió giật, dòng chảy xa bờ, thủy triều, sinh vật biển, va chạm thiết bị hoặc phương tiện, trượt ngã trên boong tàu hoặc sàn ướt, hạ thân nhiệt, say sóng và nguy cơ đuối nước.
+
+##### Cam kết về sức khỏe, khả năng bơi và người đi cùng
+
+Người tham gia xác nhận có đủ điều kiện thể lực và sức khỏe phù hợp với tính chất vận động của trải nghiệm đã chọn, không mắc các bệnh lý chống chỉ định với hoạt động dưới nước (như bệnh tim mạch nặng, huyết áp không ổn định, động kinh, chấn thương cấp tính hoặc tình trạng sức khỏe mà bác sĩ khuyến cáo không nên tham gia), và cam kết không sử dụng rượu, bia hoặc chất kích thích trước và trong suốt quá trình tham gia.
+
+Đối với đơn đặt cho nhóm, gia đình hoặc có trẻ em, người chưa thành niên hoặc người chưa biết bơi: người đặt chịu trách nhiệm thông tin đầy đủ điều kiện an toàn đến từng thành viên, bảo đảm đáp ứng giới hạn độ tuổi, chiều cao và yêu cầu người giám hộ hợp pháp theo quy định của từng dịch vụ. Mọi phạm vi bảo hiểm (nếu có) chỉ áp dụng theo thông tin được công bố trực tiếp trên trang dịch vụ của đơn vị vận hành.
+
+##### Nghĩa vụ tuân thủ an toàn tại hiện trường
+
+Người tham gia có nghĩa vụ có mặt đúng giờ tại điểm tập trung để nghe phổ biến an toàn trước khi xuống nước, kiểm tra và mặc đúng quy cách áo phao cùng trang bị bảo hộ được cấp phát.
+
+Trong suốt ca hoạt động, người tham gia phải giữ khoảng cách an toàn, di chuyển trong vùng mặt nước hoặc phạm vi phao tiêu cho phép, không tự ý tách đoàn và tuân thủ tuyệt đối chỉ dẫn của huấn luyện viên, thuyền trưởng, nhân viên cứu hộ cũng như cơ quan chức năng tại hiện trường.
+
+##### Thời tiết biển, bất khả kháng và điều chỉnh lịch trình
+
+Điều kiện khí tượng và thủy văn trên biển có thể diễn biến nhanh ngoài dự báo. Đơn vị vận hành và cơ quan quản lý tại bến có quyền tạm dừng, lùi giờ khởi hành, điều chỉnh lộ trình hoặc hủy ca hoạt động bất cứ lúc nào vì lý do an toàn.
+
+Thông tin đánh giá thời tiết hiển thị trên DANASEA chỉ mang tính hỗ trợ nhận biết trước chuyến đi, không thay thế bản tin cảnh báo chính thức của cơ quan khí tượng thủy văn, lệnh đóng bến của cơ quan chức năng hay quyết định điều phối an toàn trực tiếp tại hiện trường.
+
+##### Phạm vi miễn trừ và giới hạn theo pháp luật Việt Nam
+
+Trong phạm vi pháp luật cho phép, người tham gia chấp nhận tự chịu rủi ro đối với các thiệt hại, thương tích hoặc mất mát tài sản cá nhân (như điện thoại, máy ảnh, đồng hồ, trang sức) phát sinh do lỗi bất cẩn cá nhân của bản thân, hành vi cố ý vi phạm nội quy an toàn, tự ý tháo bỏ trang bị cứu sinh, che giấu tình trạng sức khỏe, tách khỏi phạm vi hướng dẫn hoặc do sự kiện bất khả kháng từ thiên nhiên.
+
+Tuy nhiên, theo Luật Bảo vệ quyền lợi người tiêu dùng và Bộ luật Dân sự Việt Nam, văn bản miễn trừ trách nhiệm này không loại trừ hoặc hạn chế trách nhiệm bồi thường của đơn vị vận hành đối với thiệt hại về tính mạng, sức khỏe hoặc tài sản phát sinh từ lỗi cố ý, vi phạm quy chuẩn kỹ thuật an toàn, sử dụng trang thiết bị không bảo đảm chất lượng hoặc thiếu người hướng dẫn đạt chuẩn theo quy định, và không tước bỏ các quyền hợp pháp của người tiêu dùng theo pháp luật Việt Nam.
+
+##### Xác nhận điện tử và lưu vết trên đơn hàng
+
+Thao tác tích chọn ô đồng ý và xác nhận trên website hoặc ứng dụng DANASEA ghi nhận sự chấp thuận điện tử của người đặt đối với khung cam kết chung này và nội dung cam kết riêng của dịch vụ (nếu có).
+
+Hệ thống lưu vết phiên bản cam kết, ngôn ngữ hiển thị và thời điểm xác nhận trên từng hạng mục đơn con làm căn cứ đối chiếu vận hành. Tin nhắn trao đổi qua khung chat hoặc trợ lý AI không thay thế thao tác xác nhận cam kết chính thức trên đơn hàng.
+
+### 1.7.2. EN (English)
+
+#### Marine safety acknowledgment & liability waiver
+
+##### Platform Role & Scope of Application
+
+DANASEA operates strictly as an online technology marketplace connecting guests with independent marine experience operators in Da Nang. Unless stated otherwise, the named operator on each service listing is directly responsible for organizing the activity, operating watercraft and equipment, and managing onsite safety.
+
+This document establishes the platform's general marine safety acknowledgment and liability waiver framework. Where an individual activity requires an operator-specific safety waiver, the booking holder must review and accept that activity's specific terms before completing payment.
+
+##### Acknowledgment of Inherent Marine Risks
+
+Participants voluntarily choose to take part in coastal and water-sport activities (including SUP, kayaking, snorkeling, scuba diving, jetskiing, parasailing, and boat or canoe trips) under this liability waiver and acknowledge that open-water environments carry inherent and unpredictable natural hazards.
+
+These risks include sudden changes in waves, wind gusts, rip currents, tides, marine wildlife encounters, equipment or vessel collisions, slips on wet surfaces, hypothermia, motion sickness, and the risk of near-drowning or drowning.
+
+##### Health, Swimming Ability & Companion Commitments
+
+Participants certify that they are physically fit for the selected marine activity, free from medical conditions contraindicated for aquatic sports (such as severe cardiovascular conditions, unstable blood pressure, epilepsy, acute injuries, or conditions advised against by a physician), and agree not to consume alcohol or mind-altering substances before or during the activity.
+
+When booking for a group, family, minors, or non-swimmers, the booking holder is responsible for communicating all safety requirements to every participant and ensuring compliance with age, height, swimming ability, and legal guardian rules published for the specific experience. Any insurance coverage, if offered, applies strictly according to the terms published on the operator's active service listing.
+
+##### Onsite Safety Compliance
+
+Participants must arrive at the designated meeting point on time for the mandatory safety briefing, inspect their issued gear, and properly wear approved life jackets or protective equipment throughout the activity.
+
+During the session, participants must maintain safe distances, remain inside the designated water zone or buoy boundaries, never leave the group without permission, and strictly follow instructions from instructors, captains, lifeguards, and local maritime authorities.
+
+##### Marine Weather, Force Majeure & Schedule Adjustments
+
+Coastal weather and sea conditions can change rapidly beyond model forecasts. Operators and port or coastal authorities reserve the right to delay, modify routes, suspend, or cancel any departure at any time in the interest of safety.
+
+Weather guidance displayed on DANASEA is an informational planning aid only and never overrides official meteorological bulletins, port closure orders, or live safety decisions made at the departure point.
+
+##### Scope of Liability Release & Legal Limits under Vietnamese Law
+
+To the extent permitted by law, participants assume responsibility for personal injury, property loss, or damage to personal belongings (such as phones, cameras, watches, or jewelry) caused by their own negligence, willful violation of safety instructions, removal of life-saving gear, undisclosed medical conditions, separation from the supervised zone, or natural force majeure events.
+
+However, under Vietnam's Law on Protection of Consumers' Rights and the Civil Code, this liability waiver does not release or limit an operator's legal liability for loss of life, personal injury, or damage arising from intentional misconduct, gross breach of technical safety standards, unseaworthy or defective equipment, or lack of qualified supervision, nor does it waive any statutory consumer rights protected under Vietnamese law.
+
+##### Electronic Acceptance & Order Records
+
+Checking the agreement box and confirming on the DANASEA website or mobile app constitutes valid electronic acceptance of this general safety acknowledgment and any applicable service-specific waiver.
+
+The platform records the accepted waiver version, displayed language, and confirmation timestamp on each sub-order for operational verification. Messages sent through chat or the AI assistant cannot substitute for completing the official waiver confirmation flow on the booking.
 
 # 2. Vendor SOPs (Đơn vị vận hành)
 

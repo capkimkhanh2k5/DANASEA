@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2026.12.15-full-indexed.3",
+  "corpusVersion": "2026.12.26-full-indexed.4",
   "targetMetrics": {
     "validSourceRecallAt5Min": 0.9,
     "abstentionMaxLeakRate": 0.0,
@@ -299,6 +299,44 @@
         {
           "docId": "customer-discovery-reviews",
           "sectionId": "reviews-guidelines",
+          "locale": "en",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-WAIVER-VI",
+      "holdoutRef": "RAG-WAIVER-VI",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "vi",
+      "query": "Phạm vi miễn trừ trách nhiệm khi tham gia thể thao biển và giới hạn theo pháp luật Việt Nam như thế nào?",
+      "expectedHits": [
+        {
+          "docId": "customer-liability-waiver",
+          "sectionId": "liability-scope-and-legal-limits",
+          "locale": "vi",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "id": "PILOT-WAIVER-EN",
+      "holdoutRef": "RAG-WAIVER-EN",
+      "category": "valid_source",
+      "role": "customer",
+      "locale": "en",
+      "query": "What inherent marine risks and health commitments are covered in the liability waiver?",
+      "expectedHits": [
+        {
+          "docId": "customer-liability-waiver",
+          "sectionId": "inherent-marine-risks",
+          "locale": "en",
+          "version": "1.0"
+        },
+        {
+          "docId": "customer-liability-waiver",
+          "sectionId": "health-and-companion-commitments",
           "locale": "en",
           "version": "1.0"
         }

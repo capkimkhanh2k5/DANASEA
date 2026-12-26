@@ -81,9 +81,35 @@ export function ContinuePaymentWaiverPanel({
           className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-700 cursor-pointer shrink-0"
         />
         <span>
-          {isEn
-            ? "I have read and agree to the marine safety waiver above."
-            : "Tôi đã đọc và đồng ý với cam kết an toàn biển ở trên."}
+          {isEn ? (
+            <>
+              I have read and agree to the{' '}
+              <a
+                href="/policy/waiver"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-sky-700 underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+              >
+                marine safety waiver
+              </a>{' '}
+              above.
+            </>
+          ) : (
+            <>
+              Tôi đã đọc và đồng ý với{' '}
+              <a
+                href="/policy/waiver"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-sky-700 underline decoration-sky-700/40 underline-offset-2 hover:text-sky-800"
+              >
+                cam kết an toàn biển
+              </a>{' '}
+              ở trên.
+            </>
+          )}
         </span>
       </label>
     </div>
