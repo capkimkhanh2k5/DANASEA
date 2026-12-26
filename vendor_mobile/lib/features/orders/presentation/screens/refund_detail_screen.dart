@@ -28,7 +28,7 @@ class RefundDetailScreen extends StatelessWidget {
           backgroundColor: AppColors.surface,
           elevation: 0,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+            icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           title: const LocalizedText('Chi tiết hoàn tiền', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
@@ -53,7 +53,7 @@ class RefundDetailScreen extends StatelessWidget {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const LocalizedText('Chi tiết hoàn tiền', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
@@ -74,11 +74,10 @@ class RefundDetailScreen extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
+                    SizedBox(
                       width: 36,
                       height: 36,
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondary),
-                      child: const Icon(Icons.cloud_sync, color: Colors.white, size: 20),
+                      child: const Icon(Icons.cloud_sync_rounded, color: AppColors.secondary, size: 22),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -146,7 +145,7 @@ class RefundDetailScreen extends StatelessWidget {
                             Expanded(
                               child: Row(
                                 children: [
-                                  const Icon(Icons.receipt_long, size: 16, color: AppColors.secondary),
+                                  const Icon(Icons.receipt_long_rounded, size: 22, color: AppColors.secondary),
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: LocalizedText(
@@ -168,7 +167,7 @@ class RefundDetailScreen extends StatelessWidget {
                                   child: LocalizedText('Slot ${subOrder.slotTime}', style: const TextStyle(fontSize: 10, color: AppColors.tertiary)),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(Icons.chevron_right, size: 16, color: AppColors.tertiary),
+                                const Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.tertiary),
                               ],
                             ),
                           ],
@@ -241,11 +240,10 @@ class RefundDetailScreen extends StatelessWidget {
                         Expanded(
                           child: Row(
                             children: [
-                              Container(
+                              SizedBox(
                                 width: 32,
                                 height: 32,
-                                decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.primaryContainer.withOpacity(0.2)),
-                                child: const Icon(Icons.currency_exchange, color: AppColors.primary, size: 18),
+                                child: const Icon(Icons.currency_exchange_rounded, color: AppColors.secondary, size: 22),
                               ),
                               const SizedBox(width: 8),
                               const Expanded(
@@ -357,11 +355,10 @@ class RefundDetailScreen extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Container(
+                          SizedBox(
                             width: 34,
                             height: 34,
-                            decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondary),
-                            child: Icon(refund.status == RefundStatus.processed ? Icons.verified : Icons.info_outline, color: Colors.white, size: 18),
+                            child: Icon(refund.status == RefundStatus.processed ? Icons.verified_rounded : Icons.info_rounded, color: AppColors.secondary, size: 22),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -394,7 +391,7 @@ class RefundDetailScreen extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (refund.status == RefundStatus.processed) const Icon(Icons.task_alt, color: AppColors.secondary, size: 22),
+                          if (refund.status == RefundStatus.processed) const Icon(Icons.task_alt_rounded, color: AppColors.secondary, size: 22),
                         ],
                       ),
                     ),
@@ -417,7 +414,7 @@ class RefundDetailScreen extends StatelessWidget {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.account_balance_wallet_outlined, size: 18, color: AppColors.secondary),
+                        Icon(Icons.account_balance_wallet_rounded, size: 22, color: AppColors.secondary),
                         SizedBox(width: 8),
                         Text(
                           'Đối chiếu Hoàn tiền & Doanh thu',
@@ -455,7 +452,7 @@ class RefundDetailScreen extends StatelessWidget {
                 child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline, size: 16, color: AppColors.tertiary),
+                    Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
                     SizedBox(width: 8),
                     Expanded(
                       child: LocalizedText(

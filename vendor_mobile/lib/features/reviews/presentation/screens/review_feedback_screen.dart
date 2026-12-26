@@ -1,9 +1,9 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
@@ -31,15 +31,11 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
       final ctrl = _getReplyController(reviewId, null);
       ctrl.text = draft.draftedReply;
       if (mounted) {
-        ToastNotification.show(
-          context,
-          message: 'AI đã tạo gợi ý câu trả lời chuẩn nghiệp vụ.',
-          type: ToastType.success,
-        );
+        FeedbackDialog.success.show(context, 'AI đã tạo gợi ý câu trả lời chuẩn nghiệp vụ.');
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.show(context, message: 'Lỗi tạo phản hồi AI: $e', type: ToastType.error);
+        FeedbackDialog.error.show(context, 'Lỗi tạo phản hồi AI: $e');
       }
     } finally {
       if (mounted) setState(() => _isDraftingReply[reviewId] = false);
@@ -75,7 +71,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
   Future<void> _submitReply(String reviewId) async {
     final text = _replyControllers[reviewId]?.text.trim() ?? '';
     if (text.isEmpty) {
-      ToastNotification.show(context, message: 'Vui lòng nhập nội dung phản hồi.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập nội dung phản hồi.');
       return;
     }
 
@@ -85,10 +81,10 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
       setState(() {
         _editingReplyReviewId = null;
       });
-      ToastNotification.show(context, message: 'Đã gửi phản hồi tới khách hàng thành công!', type: ToastType.success);
+      FeedbackDialog.success.show(context, 'Đã gửi phản hồi tới khách hàng thành công!');
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.show(context, message: 'Lỗi gửi phản hồi: $e', type: ToastType.error);
+      FeedbackDialog.error.show(context, 'Lỗi gửi phản hồi: $e');
     }
   }
 
@@ -138,13 +134,13 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.maybePop(context),
         ),
         actions: [
           IconButton(
             tooltip: 'AI Review Coaching',
-            icon: const Icon(Icons.auto_awesome, color: AppColors.secondary),
+            icon: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary),
             onPressed: _showCoachingSheet,
           ),
         ],
@@ -193,7 +189,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.verified, size: 14, color: Color(0xFF059669)),
+                            const Icon(Icons.verified_rounded, size: 22, color: AppColors.secondary),
                             const SizedBox(width: 4),
                             Text(
                               totalReviews > 0
@@ -235,14 +231,17 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: List.generate(
-                                5,
-                                (index) => Icon(
-                                  index < avgRating.round() ? Icons.star_rounded : Icons.star_border_rounded,
-                                  size: 14,
-                                  color: const Color(0xFFF59E0B),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: List.generate(
+                                  5,
+                                  (index) => Icon(
+                                    index < avgRating.round() ? Icons.star_rounded : Icons.star_border_rounded,
+                                    size: 22,
+                                    color: AppColors.iconRating,
+                                  ),
                                 ),
                               ),
                             ),
@@ -288,12 +287,12 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                   const SizedBox(width: 8),
                   _buildFilterTab('pending', 'Chưa phản hồi', badge: pendingCount.toString()),
                   const SizedBox(width: 8),
-                  _buildFilterTab('5star', '5 sao', icon: Icons.star),
+                  _buildFilterTab('5star', '5 sao', icon: Icons.star_rounded),
                   const SizedBox(width: 8),
-                  _buildFilterTab('4star', '4 sao', icon: Icons.star),
+                  _buildFilterTab('4star', '4 sao', icon: Icons.star_rounded),
                   if (flaggedCount > 0) ...[
                     const SizedBox(width: 8),
-                    _buildFilterTab('flagged', 'Bị báo cáo ($flaggedCount)', icon: Icons.flag, isDestructive: true),
+                    _buildFilterTab('flagged', 'Bị báo cáo ($flaggedCount)', icon: Icons.flag_rounded, isDestructive: true),
                   ],
                 ],
               ),
@@ -311,7 +310,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.rate_review_outlined, size: 48, color: AppColors.outlineVariant),
+                    const Icon(Icons.rate_review_rounded, size: 24, color: AppColors.iconRating),
                     const SizedBox(height: 12),
                     LocalizedText(
                       'Không có đánh giá nào trong bộ lọc này.',
@@ -367,7 +366,12 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                     ),
                   ),
                   const SizedBox(width: 1),
-                  const Icon(Icons.star, size: 9, color: Color(0xFFF59E0B)),
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Icon(Icons.star_rounded, size: 22, color: AppColors.iconRating),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -426,10 +430,8 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
             if (icon != null) ...[
               Icon(
                 icon,
-                size: 15,
-                color: isSelected
-                    ? AppColors.onSecondary
-                    : (isDestructive ? AppColors.error : AppColors.primaryContainer),
+                size: 22,
+                color: isDestructive ? AppColors.error : AppColors.iconRating,
               ),
               const SizedBox(width: 4),
             ],
@@ -562,9 +564,9 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
             children: List.generate(
               5,
               (index) => Icon(
-                index < review.rating ? Icons.star : Icons.star_border,
-                size: 16,
-                color: AppColors.primaryContainer,
+                index < review.rating ? Icons.star_rounded : Icons.star_border_rounded,
+                size: 22,
+                color: AppColors.iconRating,
               ),
             ),
           ),
@@ -600,7 +602,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                         width: 90,
                         height: 70,
                         color: AppColors.surfaceContainerLow,
-                        child: const Icon(Icons.image, color: AppColors.tertiary),
+                        child: const Icon(Icons.image_rounded, color: AppColors.tertiary),
                       ),
                     ),
                   );
@@ -628,7 +630,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                       Expanded(
                         child: Row(
                           children: [
-                            const Icon(Icons.reply, size: 14, color: AppColors.secondary),
+                            const Icon(Icons.reply_rounded, size: 22, color: AppColors.secondary),
                             const SizedBox(width: 4),
                             Expanded(
                               child: LocalizedText(
@@ -651,7 +653,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                             replyController.text = review.vendorReply!;
                           });
                         },
-                        icon: const Icon(Icons.edit, size: 14, color: AppColors.secondary),
+                        icon: const Icon(Icons.edit_rounded, size: 22, color: AppColors.secondary),
                         label: LocalizedText(
                           'Sửa',
                           style: AppTypography.labelSm.copyWith(color: AppColors.secondary),
@@ -697,7 +699,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                         onPressed: _isDraftingReply[review.id] == true ? null : () => _draftReplyWithAi(review.id),
                         icon: _isDraftingReply[review.id] == true
                             ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary))
-                            : const Icon(Icons.auto_awesome, size: 14, color: AppColors.secondary),
+                            : const Icon(Icons.smart_toy_rounded, size: 22, color: AppColors.secondary),
                         label: const Text(
                           'AI Gợi ý trả lời',
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.secondary),
@@ -740,7 +742,7 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
                       ],
                       ElevatedButton.icon(
                         onPressed: () => _submitReply(review.id),
-                        icon: const Icon(Icons.send, size: 15),
+                        icon: const Icon(Icons.send_rounded, size: 22),
                         label: LocalizedText(hasReply ? 'Cập nhật' : 'Gửi phản hồi'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.secondary,
@@ -837,13 +839,9 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
           ),
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.auto_awesome, color: AppColors.secondary, size: 20),
+                child: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary, size: 22),
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -862,7 +860,7 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.refresh, size: 20, color: AppColors.tertiary),
+                icon: const Icon(Icons.refresh_rounded, size: 22, color: AppColors.tertiary),
                 onPressed: _isLoading ? null : _loadCoaching,
               ),
             ],
@@ -882,7 +880,7 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 28),
+                    const Icon(Icons.star_rounded, color: AppColors.iconRating, size: 24),
                     const SizedBox(width: 6),
                     Text(
                       result.averageRating?.toStringAsFixed(1) ?? '—',
@@ -948,7 +946,7 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(Icons.check_circle_outline, size: 16, color: AppColors.secondary),
+                                  const Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Column(

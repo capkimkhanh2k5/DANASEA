@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'help_screen.dart';
 import 'partner_application_screen.dart';
@@ -104,7 +105,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         const Icon(
                           Icons.lock_reset_rounded,
-                          color: AppColors.secondary,
+                          color: AppColors.tertiary,
                           size: 24,
                         ),
                         const SizedBox(width: 10),
@@ -141,11 +142,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       obscureText: obscureCurrent,
                       decoration: InputDecoration(
                         labelText: tr(context, 'Mật khẩu hiện tại'),
-                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                        prefixIcon: const Icon(Icons.lock_rounded, size: 22, color: AppColors.tertiary),
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureCurrent ? Icons.visibility_off : Icons.visibility,
-                            size: 20,
+                            obscureCurrent ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                            color: AppColors.tertiary,
+                            size: 22,
                           ),
                           onPressed: () => setModalState(() => obscureCurrent = !obscureCurrent),
                         ),
@@ -159,11 +161,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       obscureText: obscureNew,
                       decoration: InputDecoration(
                         labelText: tr(context, 'Mật khẩu mới'),
-                        prefixIcon: const Icon(Icons.lock_clock_outlined, size: 20),
+                        prefixIcon: const Icon(Icons.lock_reset_rounded, size: 22, color: AppColors.tertiary),
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureNew ? Icons.visibility_off : Icons.visibility,
-                            size: 20,
+                            obscureNew ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                            color: AppColors.tertiary,
+                            size: 22,
                           ),
                           onPressed: () => setModalState(() => obscureNew = !obscureNew),
                         ),
@@ -177,11 +180,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       obscureText: obscureConfirm,
                       decoration: InputDecoration(
                         labelText: tr(context, 'Nhập lại mật khẩu mới'),
-                        prefixIcon: const Icon(Icons.check_circle_outline, size: 20),
+                        prefixIcon: const Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureConfirm ? Icons.visibility_off : Icons.visibility,
-                            size: 20,
+                            obscureConfirm ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                            color: AppColors.tertiary,
+                            size: 22,
                           ),
                           onPressed: () => setModalState(() => obscureConfirm = !obscureConfirm),
                         ),
@@ -235,12 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   );
                                   if (!context.mounted) return;
                                   Navigator.pop(ctx);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: LocalizedText('Đổi mật khẩu thành công!'),
-                                      backgroundColor: AppColors.secondary,
-                                    ),
-                                  );
+                                  FeedbackDialog.success.show(context, 'Đổi mật khẩu thành công!');
                                 } on AuthFailure catch (e) {
                                   setModalState(() {
                                     submitting = false;
@@ -452,7 +451,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 children: [
                   _buildMenuTile(
-                    icon: Icons.lock_outline_rounded,
+                    icon: Icons.lock_rounded,
                     title: 'Đổi mật khẩu',
                     onTap: _showChangePasswordDialog,
                   ),
@@ -466,8 +465,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         const Icon(
                           Icons.language_rounded,
-                          size: 21,
-                          color: AppColors.onSurfaceVariant,
+                          size: 22,
+                          color: AppColors.tertiary,
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -518,13 +517,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 children: [
                   _buildMenuTile(
-                    icon: Icons.storefront_outlined,
+                    icon: Icons.storefront_rounded,
                     title: Localizations.localeOf(context).languageCode=='en' ? 'Become a partner' : 'Đăng ký đối tác',
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PartnerApplicationScreen())),
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.help_outline_rounded,
+                    icon: Icons.help_rounded,
                     title: Localizations.localeOf(context).languageCode == 'en'
                         ? 'Help & policies'
                         : 'Trợ giúp và chính sách',
@@ -535,7 +534,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.chat_bubble_outline_rounded,
+                    icon: Icons.chat_bubble_rounded,
                     title: 'Tin nhắn với nhà cung cấp',
                     onTap: () {
                       Navigator.push(
@@ -548,7 +547,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.notifications_none_rounded,
+                    icon: Icons.notifications_rounded,
                     title: 'Thông báo đơn & thời tiết',
                     onTap: () {
                       Navigator.push(
@@ -561,7 +560,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.shield_outlined,
+                    icon: Icons.feedback_rounded,
                     title: 'Khiếu nại của tôi',
                     onTap: () {
                       Navigator.push(
@@ -574,7 +573,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.account_balance_wallet_outlined,
+                    icon: Icons.account_balance_wallet_rounded,
                     title: 'Theo dõi hoàn tiền',
                     onTap: () {
                       Navigator.push(
@@ -587,7 +586,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(
-                    icon: Icons.auto_awesome_outlined,
+                    icon: Icons.smart_toy_rounded,
                     title: 'Trợ lý AI DanaSea',
                     onTap: () {
                       Navigator.push(
@@ -603,20 +602,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _buildMenuTile(
                     icon: Icons.logout_rounded,
                     title: 'Đăng xuất tài khoản',
-                    iconColor: AppColors.primary,
+                    iconColor: AppColors.error,
                     titleColor: AppColors.primary,
-                    trailing: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.logout_rounded,
-                        size: 16,
-                        color: AppColors.primary,
-                      ),
-                    ),
                     onTap: _showLogoutDialog,
                   ),
                 ],
@@ -635,7 +622,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required VoidCallback onTap,
     Color? iconColor,
     Color? titleColor,
-    Widget? trailing,
   }) {
     return InkWell(
       onTap: onTap,
@@ -645,8 +631,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             Icon(
               icon,
-              size: 21,
-              color: iconColor ?? AppColors.onSurfaceVariant,
+              size: 22,
+              color: iconColor ?? AppColors.secondary,
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -658,12 +644,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ).copyWith(fontSize: 14.5),
               ),
             ),
-            trailing ??
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: AppColors.outline,
-                ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 22,
+              color: AppColors.tertiary,
+            ),
           ],
         ),
       ),

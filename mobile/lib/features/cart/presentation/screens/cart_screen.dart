@@ -16,6 +16,7 @@ class CartItemData {
   final ServiceModel service;
   ServiceSlotModel slot;
   int quantity;
+  int? packageCount;
   bool isSelected;
   String? optionId;
   bool allowSplit;
@@ -28,6 +29,7 @@ class CartItemData {
     required this.service,
     required this.slot,
     required this.quantity,
+    this.packageCount,
     this.isSelected = true,
     this.optionId,
     this.allowSplit = false,
@@ -37,7 +39,9 @@ class CartItemData {
   });
 
   int get effectiveUnitPrice => unitPrice ?? service.price;
-  int get subtotal => effectiveUnitPrice * quantity;
+  // quantity is the number of people, billing and inventory use sale units.
+  int get units => slot.perPackage ? packageCount ?? slot.unitsFor(quantity) : quantity;
+  int get subtotal => effectiveUnitPrice * units;
 }
 
 class CartScreen extends StatefulWidget {
@@ -89,14 +93,17 @@ class _CartScreenState extends State<CartScreen> {
           service: item.service,
           isCartEdit: true,
           initialQuantity: item.quantity,
+          initialUnits: item.units,
           initialDate: item.slot.date,
           initialSlotId: item.slot.id,
           initialOptionId: item.optionId,
           editingId: item.id,
-          onUpdateCart: (newSlot, newGuests) {
+          onUpdateCart: (newSlot, newGuests, units) {
             setState(() {
               item.slot = ServiceSlotModel(
                 id: newSlot.id,
+                pricingUnit: newSlot.pricingUnit,
+                maxPaxPerPackage: newSlot.maxPaxPerPackage,
                 optionId: newSlot.optionId ?? item.optionId,
                 serviceId: item.service.id,
                 date: DateTime.tryParse(newSlot.date) ?? item.slot.date,
@@ -106,6 +113,7 @@ class _CartScreenState extends State<CartScreen> {
                 bookedCount: 0,
               );
               item.quantity = newGuests;
+              item.packageCount = units;
               item.optionId = newSlot.optionId ?? item.optionId;
               final promo = ServicePromotionHelper.summarize(item.service,
                 optionId:item.optionId,overrideBasePrice:newSlot.price?.round());
@@ -127,7 +135,7 @@ class _CartScreenState extends State<CartScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: widget.onBack ?? () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -140,7 +148,7 @@ class _CartScreenState extends State<CartScreen> {
               onPressed: () {
                 setState(() => CartManager.instance.clear());
               },
-              icon: const Icon(Icons.delete_sweep, size: 18, color: AppColors.outline),
+              icon: const Icon(Icons.delete_sweep_rounded, size: 22, color: AppColors.error),
               label: LocalizedText(
                 'Xóa tất cả',
                 style: AppTypography.labelSm(color: AppColors.outline),
@@ -174,15 +182,11 @@ class _CartScreenState extends State<CartScreen> {
                         ),
                         child: Row(
                           children: [
-                            Container(
+                            SizedBox(
                               width: 32,
                               height: 32,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primaryFixed,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.timer,
-                                  size: 18, color: AppColors.primary),
+                              child: const Icon(Icons.timer_rounded,
+                                  size: 22, color: AppColors.tertiary),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -212,7 +216,7 @@ class _CartScreenState extends State<CartScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                         child: LocalizedText(
-                                          'Giữ chỗ tạm',
+                                          'Chưa giữ chỗ',
                                           style: AppTypography.labelSm(
                                             color: AppColors.primary,
                                           ).copyWith(fontSize: 10),
@@ -222,7 +226,7 @@ class _CartScreenState extends State<CartScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   LocalizedText(
-                                    'Số lượng slot sáng sớm có hạn, hãy hoàn tất thanh toán để giữ chỗ.',
+                                    'Thêm vào giỏ chưa giữ chỗ. Số chỗ có thể thay đổi khi bạn tiếp tục đặt vé.',
                                     style: AppTypography.bodySm(
                                       color: AppColors.onSurfaceVariant,
                                     ).copyWith(fontSize: 11),
@@ -289,7 +293,7 @@ class _CartScreenState extends State<CartScreen> {
                       AppPillButton(
                         label: 'Thanh toán',
                         variant: AppButtonVariant.primary,
-                        trailingIcon: Icons.arrow_forward,
+                        trailingIcon: Icons.arrow_forward_rounded,
                         onPressed: _selectedCount > 0
                             ? () {
                                 Navigator.push(
@@ -314,6 +318,9 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Widget _buildCartItemCard(CartItemData item) {
+    final date = item.slot.date;
+    final day = '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(AppShapes.spaceSm),
@@ -336,15 +343,11 @@ class _CartScreenState extends State<CartScreen> {
                   setState(() => item.isSelected = val ?? false);
                 },
               ),
-              Container(
+              SizedBox(
                 width: 20,
                 height: 20,
-                decoration: const BoxDecoration(
-                  color: AppColors.secondaryContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.storefront,
-                    size: 12, color: AppColors.onSecondaryContainer),
+                child: const Icon(Icons.storefront_rounded,
+                    size: 22, color: AppColors.secondary),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -357,8 +360,8 @@ class _CartScreenState extends State<CartScreen> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline,
-                    size: 20, color: AppColors.outline),
+                icon: const Icon(Icons.delete_rounded,
+                    size: 22, color: AppColors.error),
                 splashRadius: 18,
                 onPressed: () {
                   setState(() => CartManager.instance.removeItem(item.id));
@@ -402,14 +405,16 @@ class _CartScreenState extends State<CartScreen> {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        const Icon(Icons.calendar_today,
-                            size: 12, color: AppColors.secondary),
+                        const Icon(Icons.calendar_today_rounded,
+                            size: 22, color: AppColors.tertiary),
                         const SizedBox(width: 4),
-                        LocalizedText(
-                          '${item.slot.startTime} - ${item.slot.endTime}',
-                          style: AppTypography.labelSm(
-                            color: AppColors.secondary,
-                            fontWeight: FontWeight.w600,
+                        Expanded(
+                          child: Text(
+                            '$day • ${item.slot.startTime} - ${item.slot.endTime}',
+                            style: AppTypography.labelSm(
+                              color: AppColors.secondary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
@@ -417,12 +422,14 @@ class _CartScreenState extends State<CartScreen> {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        const Icon(Icons.group,
-                            size: 12, color: AppColors.tertiary),
+                        const Icon(Icons.group_rounded,
+                            size: 22, color: AppColors.tertiary),
                         const SizedBox(width: 4),
                         Expanded(
                           child: LocalizedText(
-                            '${item.quantity} khách • ${_formatPrice(item.effectiveUnitPrice)}/khách',
+                            item.slot.perPackage
+                              ? '${item.quantity} khách • ${item.units} gói × ${_formatPrice(item.effectiveUnitPrice)}'
+                              : '${item.quantity} khách • ${_formatPrice(item.effectiveUnitPrice)}/khách',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.bodySm(
@@ -452,8 +459,8 @@ class _CartScreenState extends State<CartScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.edit_calendar,
-                                    size: 12, color: AppColors.secondary),
+                                const Icon(Icons.edit_calendar_rounded,
+                                    size: 22, color: AppColors.secondary),
                                 const SizedBox(width: 4),
                                 LocalizedText(
                                   'Đổi lịch',
@@ -481,7 +488,7 @@ class _CartScreenState extends State<CartScreen> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: const LocalizedText(
-                                  '⚡ Flash Sale',
+                                  'Flash Sale',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 9.5,
@@ -500,7 +507,7 @@ class _CartScreenState extends State<CartScreen> {
                                 (item.originalUnitPrice ?? item.service.basePrice) > item.effectiveUnitPrice)
                               Text(
                                 _formatPrice(
-                                    (item.originalUnitPrice ?? item.service.basePrice) * item.quantity),
+                                    (item.originalUnitPrice ?? item.service.basePrice) * item.units),
                                 style: AppTypography.bodySm(
                                   color: AppColors.outline,
                                 ).copyWith(
@@ -529,15 +536,11 @@ class _CartScreenState extends State<CartScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
+            SizedBox(
               width: 80,
               height: 80,
-              decoration: const BoxDecoration(
-                color: AppColors.surfaceContainerHigh,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.shopping_bag_outlined,
-                  size: 40, color: AppColors.secondary),
+              child: const Icon(Icons.shopping_bag_rounded,
+                  size: 24, color: AppColors.secondary),
             ),
             const SizedBox(height: 16),
             LocalizedText(

@@ -152,6 +152,37 @@ class BookingRepository {
     );
   }
 
+  // The UI counts people across the booking. Private holds require pax per
+  // package. Group equally occupied packages without rounding up the party.
+  static List<Map<String, dynamic>> holdRows({
+    required String slotId,
+    required String optionId,
+    required int units,
+    required int guests,
+    required bool perPackage,
+    bool allowSplit = false,
+    String? flashSaleId,
+  }) {
+    if (units < 1 || units > 100 || guests < units) {
+      throw AuthFailure('Mỗi gói cần ít nhất một người tham gia.');
+    }
+    Map<String, dynamic> row(int quantity, int pax) => {
+      'slotId': slotId,
+      'optionId': optionId,
+      'quantity': quantity,
+      'participantsCount': pax,
+      'allowSplit': !perPackage && allowSplit,
+      if (flashSaleId != null && flashSaleId.isNotEmpty) 'flashSaleId': flashSaleId,
+    };
+    if (!perPackage) return [row(units, guests)];
+    final each = guests ~/ units;
+    final extra = guests % units;
+    return [
+      if (extra > 0) row(extra, each + 1),
+      row(units - extra, each),
+    ];
+  }
+
   Future<BookingHold> holdItems(
     List<Map<String, dynamic>> items, {
     String? idempotencyKey,

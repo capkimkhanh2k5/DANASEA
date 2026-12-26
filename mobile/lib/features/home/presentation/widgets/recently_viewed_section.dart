@@ -117,9 +117,9 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
                 child: Row(
                   children: [
                     const Icon(
-                      Icons.history,
-                      color: AppColors.secondary,
-                      size: 20,
+                      Icons.history_rounded,
+                      color: AppColors.tertiary,
+                      size: 22,
                     ),
                     const SizedBox(width: 6),
                     Flexible(

@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../auth/presentation/account_access.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -169,9 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        FeedbackDialog.error.show(context, e.toString());
       }
     }
   }
@@ -282,7 +281,11 @@ class _HomeScreenState extends State<HomeScreen> {
           // 1. HERO SECTION & FLOATING SEARCH CARD
           HeroSearchWidget(
             onExploreTap: () => _openSearch(),
-            onAiSuggestTap: _openAiAssistant,
+            onAiSuggestTap: () => _openAiAssistant(
+              Localizations.localeOf(context).languageCode == 'en'
+                  ? 'Help me plan a trip. Ask for my dates, group size and budget first.'
+                  : 'Giúp tôi lên lịch trình biển. Hãy hỏi ngày đi, số khách và ngân sách trước.',
+            ),
             onSearchTap: (location, date, guests) {
               final query = (location != null &&
                       location != 'Mỹ Khê, Sơn Trà, Non Nước' &&
@@ -304,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_flashSaleFailed)
             TextButton.icon(
               onPressed: _refreshFlashSales,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh_rounded),
               label: const LocalizedText('Không tải được ưu đãi. Thử lại'),
             ),
           if (_flashSales.isNotEmpty)

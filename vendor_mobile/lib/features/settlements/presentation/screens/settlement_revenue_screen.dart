@@ -91,7 +91,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
             ),
             Row(
               children: const [
-                Icon(Icons.info_outline, color: AppColors.secondary, size: 22),
+                Icon(Icons.info_rounded, color: AppColors.tertiary, size: 22),
                 SizedBox(width: 8),
                 Text(
                   'Chính sách thanh toán & Đối soát',
@@ -105,21 +105,21 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
             ),
             const SizedBox(height: 16),
             _buildPolicyItem(
-              icon: Icons.calendar_month_outlined,
+              icon: Icons.calendar_month_rounded,
               title: 'Chu kỳ đối soát định kỳ',
               desc:
                   'Hệ thống DANASEA tự động chốt đối soát vào ngày 15 và ngày cuối cùng của mỗi tháng.',
             ),
             const SizedBox(height: 12),
             _buildPolicyItem(
-              icon: Icons.flash_on_outlined,
+              icon: Icons.flash_on_rounded,
               title: 'Thời gian chuyển tiền',
               desc:
                   'Tiền thực nhận được chuyển khoản tự động vào số tài khoản ngân hàng thụ hưởng của đối tác trong vòng 24h - 48h làm việc.',
             ),
             const SizedBox(height: 12),
             _buildPolicyItem(
-              icon: Icons.pie_chart_outline_rounded,
+              icon: Icons.pie_chart_rounded,
               title: 'Phí nền tảng DANASEA',
               desc:
                   'Khấu trừ phí hoa hồng sàn theo chính sách hiện hành trên các tour và ca hoạt động hoàn tất thành công. Không thu phí duy trì, không phí ẩn.',
@@ -154,13 +154,9 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        Padding(
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppColors.secondaryContainer.withAlpha(80),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: AppColors.secondary, size: 20),
+          child: Icon(icon, color: AppColors.secondary, size: 22),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -201,7 +197,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
     final paidSettlements =
         settlements.where((s) => s.status == SettlementStatus.paid).toList();
     final pendingSettlements =
-        settlements.where((s) => s.status == SettlementStatus.pending).toList();
+        settlements.where((s) => !s.paid).toList();
 
     // Calculate totals
     final double totalPaid = paidSettlements.fold(0.0, (acc, s) => acc + s.netPayableAmount);
@@ -243,7 +239,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
         elevation: 0,
         scrolledUnderElevation: 1,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () {
             FocusManager.instance.primaryFocus?.unfocus();
             Navigator.maybePop(context);
@@ -251,7 +247,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.help_outline_rounded, color: AppColors.onSurfaceVariant),
+            icon: const Icon(Icons.help_rounded, color: AppColors.tertiary),
             tooltip: 'Chính sách thanh toán',
             onPressed: _openPolicyBottomSheet,
           ),
@@ -292,16 +288,12 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                       children: [
                         Row(
                           children: [
-                            Container(
+                            Padding(
                               padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withAlpha(20),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
                               child: const Icon(
                                 Icons.account_balance_wallet_rounded,
-                                color: AppColors.primary,
-                                size: 18,
+                                color: AppColors.secondary,
+                                size: 22,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -325,9 +317,9 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 padding: const EdgeInsets.all(4),
                                 child: Icon(
                                   _isBalanceVisible
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                  size: 18,
+                                      ? Icons.visibility_rounded
+                                      : Icons.visibility_off_rounded,
+                                  size: 22,
                                   color: AppColors.tertiary,
                                 ),
                               ),
@@ -390,7 +382,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 Row(
                                   children: const [
                                     Icon(Icons.check_circle_rounded,
-                                        size: 14, color: Color(0xFF10B981)),
+                                        size: 22, color: AppColors.secondary),
                                     SizedBox(width: 4),
                                     Text(
                                       'Đã thanh toán',
@@ -427,10 +419,10 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 Row(
                                   children: const [
                                     Icon(Icons.schedule_rounded,
-                                        size: 14, color: Color(0xFFF59E0B)),
+                                        size: 22, color: AppColors.tertiary),
                                     SizedBox(width: 4),
                                     Text(
-                                      'Chờ quyết toán',
+                                      'Chưa thanh toán',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -474,7 +466,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         child: Row(
                           children: [
                             const Icon(Icons.account_balance_rounded,
-                                size: 16, color: AppColors.secondary),
+                                size: 22, color: AppColors.secondary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -516,7 +508,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.arrow_outward_rounded, size: 16),
+                            icon: const Icon(Icons.arrow_outward_rounded, size: 22),
                             label: const Text(
                               'Yêu cầu nhận tiền',
                               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
@@ -543,7 +535,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                            icon: const Icon(Icons.receipt_long_rounded, size: 22),
                             label: const Text(
                               'Chi tiết sao kê',
                               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
@@ -594,7 +586,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                             children: [
                               Icon(
                                 Icons.calendar_month_rounded,
-                                size: 16,
+                                size: 22,
                                 color: _viewModeIndex == 0 ? AppColors.secondary : AppColors.tertiary,
                               ),
                               const SizedBox(width: 6),
@@ -630,7 +622,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                             children: [
                               Icon(
                                 Icons.receipt_long_rounded,
-                                size: 16,
+                                size: 22,
                                 color: _viewModeIndex == 1 ? AppColors.secondary : AppColors.tertiary,
                               ),
                               const SizedBox(width: 6),
@@ -794,7 +786,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                     alignment: Alignment.center,
                     child: Column(
                       children: const [
-                        Icon(Icons.inbox_outlined, size: 48, color: AppColors.tertiaryFixedDim),
+                        Icon(Icons.inbox_rounded, size: 24, color: AppColors.secondary),
                         SizedBox(height: 10),
                         Text(
                           'Không có kỳ đối soát nào trong mục này',
@@ -879,7 +871,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
   }
 
   Widget _buildShopeeSettlementCard(SettlementModel item, VendorModel vendor) {
-    final isPending = item.status == SettlementStatus.pending;
+    final isPending = !item.paid;
     final bankAcc = vendor.bankAccountNumber ?? '';
     final bankLast4 = bankAcc.length > 4 ? bankAcc.substring(bankAcc.length - 4) : bankAcc;
 
@@ -919,15 +911,11 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                   Expanded(
                     child: Row(
                       children: [
-                        Container(
+                        Padding(
                           padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
                           child: const Icon(
                             Icons.receipt_rounded,
-                            size: 16,
+                            size: 22,
                             color: AppColors.secondary,
                           ),
                         ),
@@ -947,7 +935,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                'Kỳ: ${item.periodStart.day}/${item.periodStart.month} - ${item.periodEnd.day}/${item.periodEnd.month}/${item.periodEnd.year} • ${item.orderCount} đơn',
+                                'Kỳ: ${item.periodStart.day}/${item.periodStart.month} - ${item.periodEnd.day}/${item.periodEnd.month}/${item.periodEnd.year}${item.orderCount == null ? '' : ' • ${item.orderCount} đơn'}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppColors.tertiary,
@@ -1073,9 +1061,9 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        item.safetyRebateQualified ? Icons.verified_rounded : Icons.info_outline,
-                        size: 14,
-                        color: item.safetyRebateQualified ? const Color(0xFF059669) : const Color(0xFF64748B),
+                        item.safetyRebateQualified ? Icons.verified_rounded : Icons.info_rounded,
+                        size: 22,
+                        color: item.safetyRebateQualified ? AppColors.secondary : AppColors.tertiary,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -1102,15 +1090,16 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
               Row(
                 children: [
                   Icon(
-                    isPending ? Icons.schedule_rounded : Icons.check_circle_outline_rounded,
-                    size: 14,
-                    color: isPending ? const Color(0xFFD97706) : const Color(0xFF10B981),
+                    isPending ? Icons.schedule_rounded : Icons.check_circle_rounded,
+                    size: 22,
+                    color: isPending ? AppColors.iconWarning : AppColors.secondary,
                   ),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
                       isPending
-                          ? 'Dự kiến đối soát và giải ngân ngày ${item.periodEnd.day}/${item.periodEnd.month + 1}'
+                          ? (item.status == SettlementStatus.finalized
+                              ? 'Đã chốt đối soát, chưa thanh toán' : 'Đang đối soát')
                           : 'Đã thanh toán vào ${vendor.bankName ?? 'Ngân hàng'} (••••$bankLast4)',
                       style: TextStyle(
                         fontSize: 11,
@@ -1121,7 +1110,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Icon(Icons.chevron_right, size: 16, color: Color(0xFF94A3B8)),
+                  const Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.tertiary),
                 ],
               ),
             ],
@@ -1170,7 +1159,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.show_chart_rounded, size: 16, color: AppColors.secondary),
+                  Icon(Icons.show_chart_rounded, size: 22, color: AppColors.secondary),
                   SizedBox(width: 6),
                   Text(
                     'Phân bổ dòng tiền theo trạng thái tour',
@@ -1186,7 +1175,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                       label: 'Khả dụng',
                       amount: availableTotal,
                       color: const Color(0xFF059669),
-                      icon: Icons.check_circle_outline_rounded,
+                      icon: Icons.check_circle_rounded,
                     ),
                   ),
                   Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
@@ -1239,7 +1228,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
             alignment: Alignment.center,
             child: const Column(
               children: [
-                Icon(Icons.inbox_outlined, size: 48, color: AppColors.tertiaryFixedDim),
+                Icon(Icons.inbox_rounded, size: 24, color: AppColors.secondary),
                 SizedBox(height: 10),
                 Text(
                   'Không có đơn hàng nào trong phân loại này',
@@ -1381,7 +1370,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
   }) {
     return Column(
       children: [
-        Icon(icon, size: 16, color: color),
+        Icon(icon, size: 22, color: color),
         const SizedBox(height: 4),
         Text(
           label,

@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:io';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -168,23 +169,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
       if (mounted) _loadDetail();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải chi tiết giao dịch thanh toán.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải chi tiết giao dịch thanh toán.');
       }
     } finally {
       if (mounted) setState(() => _openingPayment = false);
@@ -227,40 +216,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
 
       if (!mounted) return;
       final kb = (bytes.lengthInBytes / 1024).toStringAsFixed(1);
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.secondary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          content: Text(
-            'Đã lưu biên nhận PDF: $fileName ($kb KB)',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã lưu biên nhận PDF: $fileName ($kb KB)');
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Không thể tải file PDF biên nhận. Vui lòng thử lại.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải file PDF biên nhận. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _downloadingPdf = false);
@@ -305,7 +268,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                         onPressed: () => Navigator.pop(sheetContext),
                       ),
                     ],
@@ -409,7 +372,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                           receiptCode: receipt.receiptCode,
                         );
                       },
-                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 22),
                       label: const LocalizedText('Tải xuống & Mở bản PDF'),
                     ),
                   ),
@@ -421,44 +384,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         Clipboard.setData(
                           ClipboardData(text: receipt.receiptCode),
                         );
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            behavior: SnackBarBehavior.floating,
-                            backgroundColor: const Color(0xFF1E293B),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 16,
-                            ),
-                            duration: const Duration(seconds: 2),
-                            content: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: Color(0xFF10B981),
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: LocalizedText(
-                                    'Đã sao chép mã biên nhận ${receipt.receiptCode}!',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
+                        FeedbackDialog.success.show(context, 'Đã sao chép mã biên nhận ${receipt.receiptCode}!');
                       },
-                      icon: const Icon(Icons.copy, size: 16),
+                      icon: const Icon(Icons.copy_rounded, size: 22),
                       label: const LocalizedText('Sao chép mã biên nhận'),
                     ),
                   ),
@@ -470,23 +398,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
       );
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải biên nhận điện tử. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải biên nhận điện tử. Vui lòng thử lại.');
       }
     } finally {
       if (mounted) setState(() => _loadingReceipt = false);
@@ -507,7 +423,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
         backgroundColor: const Color(0xFFF7F9FA),
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Column(
@@ -538,45 +454,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
         centerTitle: true,
         actions: [
           IconButton(
-            icon: const Icon(Icons.share_outlined, color: AppColors.onSurface),
+            icon: const Icon(Icons.share_rounded, color: AppColors.secondary),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: _targetOrderId));
-              ScaffoldMessenger.of(context).hideCurrentSnackBar();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: const Color(0xFF1E293B),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 16,
-                  ),
-                  duration: const Duration(seconds: 2),
-                  content: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        color: Color(0xFF10B981),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: LocalizedText(
-                          'Đã sao chép mã đơn hàng!',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
+              FeedbackDialog.success.show(context, 'Đã sao chép mã đơn hàng!');
             },
           ),
         ],
@@ -592,8 +473,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                     children: [
                       const SizedBox(height: 80),
                       const Icon(
-                        Icons.error_outline,
-                        size: 48,
+                        Icons.error_rounded,
+                        size: 24,
                         color: AppColors.error,
                       ),
                       const SizedBox(height: 12),
@@ -645,16 +526,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFFFEBEE),
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
                                     Icons.cancel_rounded,
-                                    color: Color(0xFFD32F2F),
+                                    color: AppColors.error,
                                     size: 24,
                                   ),
                                 ),
@@ -710,16 +587,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFFFF8E1),
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
-                                    Icons.access_time_rounded,
-                                    color: Color(0xFFE65100),
+                                    Icons.schedule_rounded,
+                                    color: AppColors.tertiary,
                                     size: 24,
                                   ),
                                 ),
@@ -774,16 +647,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFE8F5E9),
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: const Icon(
                                     Icons.check_circle_rounded,
-                                    color: Color(0xFF2E7D32),
+                                    color: AppColors.secondary,
                                     size: 24,
                                   ),
                                 ),
@@ -848,6 +717,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                           ),
                         ),
 
+                        if (_refunds.isEmpty &&
+                            masterOrder.status == MasterOrderStatus.paid &&
+                            masterOrder.subOrders.isNotEmpty &&
+                            masterOrder.subOrders.every((sub) =>
+                                sub.status == SubOrderStatus.confirmed &&
+                                (sub.rawStatus == null || sub.rawStatus == 'CONFIRMED') &&
+                                sub.checkedInAt == null))
+                          _cancelButton(masterOrder),
                         const SizedBox(height: 16),
 
                         // FINANCIAL SUMMARY CARD
@@ -943,7 +820,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                       children: [
                                         const Icon(
                                           Icons.payment_rounded,
-                                          size: 16,
+                                          size: 22,
                                           color: AppColors.secondary,
                                         ),
                                         const SizedBox(width: 8),
@@ -1062,9 +939,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                 Row(
                                   children: [
                                     const Icon(
-                                      Icons.person_outline_rounded,
-                                      size: 17,
-                                      color: AppColors.secondary,
+                                      Icons.person_rounded,
+                                      size: 22,
+                                      color: AppColors.tertiary,
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -1085,9 +962,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                 Row(
                                   children: [
                                     const Icon(
-                                      Icons.mail_outline_rounded,
-                                      size: 17,
-                                      color: AppColors.secondary,
+                                      Icons.mail_rounded,
+                                      size: 22,
+                                      color: AppColors.tertiary,
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -1107,9 +984,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                 Row(
                                   children: [
                                     const Icon(
-                                      Icons.phone_outlined,
-                                      size: 17,
-                                      color: AppColors.secondary,
+                                      Icons.phone_rounded,
+                                      size: 22,
+                                      color: AppColors.tertiary,
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -1143,9 +1020,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                               Row(
                                 children: [
                                   const Icon(
-                                    Icons.info_outline_rounded,
-                                    size: 13,
-                                    color: Color(0xFF9E9E9E),
+                                    Icons.info_rounded,
+                                    size: 22,
+                                    color: AppColors.tertiary,
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
@@ -1185,7 +1062,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                                   ),
                                 )
                               : const Icon(
-                                  Icons.receipt_long,
+                                  Icons.receipt_long_rounded,
                                   color: AppColors.secondary,
                                 ),
                           label: LocalizedText(
@@ -1222,7 +1099,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                               : const Icon(
                                   Icons.picture_as_pdf_rounded,
                                   color: Colors.white,
-                                  size: 19,
+                                  size: 22,
                                 ),
                           label: LocalizedText(
                             _downloadingPdf
@@ -1324,7 +1201,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         },
                         icon: const Icon(
                           Icons.payment_rounded,
-                          size: 18,
+                          size: 22,
                           color: Colors.white,
                         ),
                         label: const Text(
@@ -1345,7 +1222,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     );
   }
 
-  Widget _cancelButton(SubOrderModel sub) => OutlinedButton.icon(
+  Widget _cancelButton(MasterOrderModel order) => OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
           side: const BorderSide(color: Color(0xFFE0E0E0)),
           shape: RoundedRectangleBorder(
@@ -1357,18 +1234,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
           await Navigator.push<void>(
             context,
             MaterialPageRoute(
-              builder: (_) => CancelBookingScreen(subOrder: sub),
+              builder: (_) => CancelBookingScreen(order: order),
             ),
           );
           if (mounted) _loadDetail();
         },
         icon: const Icon(
           Icons.close_rounded,
-          size: 15,
-          color: Color(0xFF757575),
+          size: 22,
+          color: AppColors.tertiary,
         ),
         label: const Text(
-          'Hủy đặt chỗ',
+          'Hủy toàn bộ đơn hàng',
           style: TextStyle(
             color: Color(0xFF616161),
             fontSize: 12.5,
@@ -1415,8 +1292,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.storefront_outlined,
-                        size: 15,
+                        Icons.storefront_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                       const SizedBox(width: 6),
@@ -1461,8 +1338,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                             errorBuilder: (_, _, _) => Container(
                               color: const Color(0xFFE0F2F1),
                               child: const Icon(
-                                Icons.surfing,
-                                size: 28,
+                                Icons.surfing_rounded,
+                                size: 24,
                                 color: AppColors.secondary,
                               ),
                             ),
@@ -1470,8 +1347,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         : Container(
                             color: const Color(0xFFE0F2F1),
                             child: const Icon(
-                              Icons.surfing,
-                              size: 28,
+                              Icons.surfing_rounded,
+                              size: 24,
                               color: AppColors.secondary,
                             ),
                           ),
@@ -1499,15 +1376,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       Row(
                         children: [
                           const Icon(
-                            Icons.access_time_rounded,
-                            size: 13,
-                            color: AppColors.onSurfaceVariant,
+                            Icons.schedule_rounded,
+                            size: 22,
+                            color: AppColors.tertiary,
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: Text(
-                              '${_cleanSlotTime(sub.slotTime)} • ${_formatDate(sub.slotDate)}',
-                              maxLines: 1,
+                            child: LocalizedText(
+                              sub.departureLabel,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 12,
@@ -1522,9 +1399,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         Row(
                           children: [
                             const Icon(
-                              Icons.location_on_outlined,
-                              size: 13,
-                              color: AppColors.onSurfaceVariant,
+                              Icons.location_on_rounded,
+                              size: 22,
+                              color: AppColors.tertiary,
                             ),
                             const SizedBox(width: 4),
                             Expanded(
@@ -1586,11 +1463,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                   Icon(
                     sub.waiverAccepted
                         ? Icons.check_circle_rounded
-                        : Icons.warning_amber_rounded,
-                    size: 14,
+                        : Icons.warning_rounded,
+                    size: 22,
                     color: sub.waiverAccepted
-                        ? const Color(0xFF2E7D32)
-                        : const Color(0xFFE65100),
+                        ? AppColors.secondary
+                        : AppColors.iconWarning,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1633,8 +1510,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                     ),
                     onPressed: () => _openVendorChat(masterOrder, sub),
                     icon: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 15,
+                      Icons.chat_bubble_rounded,
+                      size: 22,
                       color: AppColors.secondary,
                     ),
                     label: const Text(
@@ -1664,9 +1541,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         onPressed: () =>
                             _openSubOrderWaiverSheet(masterOrder, sub),
                         icon: const Icon(
-                          Icons.fact_check_outlined,
-                          size: 15,
-                          color: Color(0xFFE65100),
+                          Icons.fact_check_rounded,
+                          size: 22,
+                          color: AppColors.secondary,
                         ),
                         label: const Text(
                           'Ký cam kết',
@@ -1678,11 +1555,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         ),
                       ),
                     ),
-                  ] else ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _cancelButton(sub),
-                    ),
                   ],
                 ] else if (isConfirmed) ...[
                   if (sub.status == SubOrderStatus.confirmed &&
@@ -1692,8 +1564,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       tooltip: 'Đổi lịch',
                       icon: const Icon(
                         Icons.event_repeat_rounded,
-                        color: AppColors.secondary,
-                        size: 20,
+                        color: AppColors.tertiary,
+                        size: 22,
                       ),
                       onPressed: () => _openRescheduleSheet(sub),
                     ),
@@ -1722,7 +1594,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       },
                       icon: const Icon(
                         Icons.qr_code_2_rounded,
-                        size: 16,
+                        size: 22,
                         color: Colors.white,
                       ),
                       label: const Text(
@@ -1757,8 +1629,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       },
                       icon: const Icon(
                         Icons.star_rounded,
-                        size: 15,
-                        color: Colors.white,
+                        size: 22,
+                        color: AppColors.iconRating,
                       ),
                       label: const Text(
                         'Đánh giá',
@@ -1792,9 +1664,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                         );
                       },
                       icon: const Icon(
-                        Icons.report_problem_outlined,
-                        size: 15,
-                        color: Color(0xFF757575),
+                        Icons.report_problem_rounded,
+                        size: 22,
+                        color: AppColors.iconWarning,
                       ),
                       label: const Text(
                         'Khiếu nại',
@@ -1810,16 +1682,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
               ],
             ),
           ),
-          if (sub.status == SubOrderStatus.confirmed &&
-              (sub.rawStatus == null || sub.rawStatus == 'CONFIRMED') &&
-              sub.checkedInAt == null &&
-              (masterOrder.status == MasterOrderStatus.paid ||
-                  masterOrder.status == MasterOrderStatus.partiallyCompleted) &&
-              !_refunds.any((r) => r.subOrderId == sub.id && r.status != RefundStatus.failed))
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-              child: _cancelButton(sub),
-            ),
         ],
       ),
     );
@@ -1846,23 +1708,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
       );
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể mở hội thoại với đối tác. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể mở hội thoại với đối tác. Vui lòng thử lại.');
       }
     }
   }
@@ -1902,7 +1752,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                       onPressed: () => Navigator.pop(sheetContext, false),
                     ),
                   ],
@@ -1967,8 +1817,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                       ),
                       onPressed: () => Navigator.pop(sheetContext, true),
                       icon: const Icon(
-                        Icons.verified_user,
-                        size: 18,
+                        Icons.verified_user_rounded,
+                        size: 22,
                         color: Colors.white,
                       ),
                       label: const LocalizedText(
@@ -1995,32 +1845,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
         language: langCode,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Đã xác nhận cam kết miễn trừ trách nhiệm!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã xác nhận cam kết miễn trừ trách nhiệm!');
       _loadDetail();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể ghi nhận cam kết miễn trừ. Vui lòng thử lại.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể ghi nhận cam kết miễn trừ. Vui lòng thử lại.');
       }
     }
   }
@@ -2041,14 +1874,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     if (changed == true && mounted) {
       _loadDetail();
     }
-  }
-
-  String _cleanSlotTime(String raw) {
-    if (raw.isEmpty) return raw;
-    return raw.replaceAllMapped(
-      RegExp(r'(\d{1,2}:\d{2}):00'),
-      (match) => match.group(1) ?? '',
-    );
   }
 
   String _formatDate(DateTime dt) {
@@ -2202,13 +2027,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
         children: [
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.waves, color: badgeColor, size: 20),
+                child: Icon(Icons.waves_rounded, color: badgeColor, size: 22),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -2293,7 +2114,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.check_circle_outline, size: 12, color: AppColors.secondary),
+                      const Icon(Icons.check_circle_rounded, size: 22, color: AppColors.secondary),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
@@ -2323,8 +2144,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                     const Padding(
                       padding: EdgeInsets.only(top: 3),
                       child: Icon(
-                        Icons.shield_outlined,
-                        size: 13,
+                        Icons.shield_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                     ),
@@ -2425,14 +2246,7 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
     final selected = _selectedOption;
     if (_submitting || summary == null || selected == null) return;
     if (_uncertainReschedule) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Chưa xác định được kết quả đổi lịch trước đó. Vui lòng bấm làm mới trước khi thử lại.',
-          ),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Chưa xác định được kết quả đổi lịch trước đó. Vui lòng bấm làm mới trước khi thử lại.');
       return;
     }
 
@@ -2452,16 +2266,9 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
         idempotencyKey: key,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            result.message.isNotEmpty
+      FeedbackDialog.success.show(context, result.message.isNotEmpty
                 ? result.message
-                : 'Đã chuyển sang ca ${result.newBookingTime} ngày ${result.newBookingDate}!',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+                : 'Đã chuyển sang ca ${result.newBookingTime} ngày ${result.newBookingDate}!');
       Navigator.pop(context, true);
     } on AuthFailure catch (e) {
       if (!mounted) return;
@@ -2494,14 +2301,7 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
         widget.subOrder.id,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            'Đã ghi nhận hoàn tiền 100% do gián đoạn (${res.status}).',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã ghi nhận hoàn tiền 100% do gián đoạn (${res.status}).');
       Navigator.pop(context, true);
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -2539,11 +2339,11 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.refresh, color: AppColors.secondary),
+                  icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
                   onPressed: (_loading || _submitting) ? null : _loadOptions,
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                   onPressed: _submitting
                       ? null
                       : () => Navigator.pop(context, false),
@@ -2679,12 +2479,12 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
                               children: [
                                 Icon(
                                   isSelected
-                                      ? Icons.radio_button_checked
-                                      : Icons.radio_button_off,
-                                  size: 18,
+                                      ? Icons.radio_button_checked_rounded
+                                      : Icons.radio_button_off_rounded,
+                                  size: 22,
                                   color: opt.canAccommodate
                                       ? AppColors.secondary
-                                      : AppColors.outline,
+                                      : AppColors.tertiary,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -2759,8 +2559,8 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
                       ),
                       onPressed: _submitting ? null : _submitReschedule,
                       icon: const Icon(
-                        Icons.event_available,
-                        size: 18,
+                        Icons.event_available_rounded,
+                        size: 22,
                         color: Colors.white,
                       ),
                       label: LocalizedText(
@@ -2785,8 +2585,8 @@ class _SubOrderRescheduleSheetState extends State<_SubOrderRescheduleSheet> {
                       ),
                       onPressed: _submitting ? null : _submitDisruptionRefund,
                       icon: const Icon(
-                        Icons.currency_exchange,
-                        size: 16,
+                        Icons.currency_exchange_rounded,
+                        size: 22,
                         color: AppColors.error,
                       ),
                       label: LocalizedText(

@@ -372,20 +372,12 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                       InkWell(
                         onTap: widget.onSeeAll,
                         borderRadius: BorderRadius.circular(20),
-                        child: Container(
+                        child: Padding(
                           padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFEBEE),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFFFCDD2),
-                              width: 0.8,
-                            ),
-                          ),
                           child: const Icon(
                             Icons.arrow_forward_ios_rounded,
-                            size: 13,
-                            color: Color(0xFFD32F2F),
+                            size: 22,
+                            color: AppColors.secondary,
                           ),
                         ),
                       ),
@@ -482,8 +474,8 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                       color: const Color(0xFFE2E8F0),
                       child: const Icon(
                         Icons.sailing_rounded,
-                        color: Color(0xFF94A3B8),
-                        size: 32,
+                        color: AppColors.secondary,
+                        size: 24,
                       ),
                     ),
                   ),
@@ -542,9 +534,9 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.local_fire_department,
-                            color: Color(0xFFFF9800),
-                            size: 11,
+                            Icons.local_fire_department_rounded,
+                            color: AppColors.secondary,
+                            size: 22,
                           ),
                           const SizedBox(width: 2),
                           Text(

@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -65,19 +66,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
     try {
       await store.toggle(saved);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            'Đã bỏ ${saved.name} khỏi danh sách yêu thích.',
-          ),
-          duration: const Duration(seconds: 1),
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã bỏ ${saved.name} khỏi danh sách yêu thích.');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        FeedbackDialog.error.show(context, e.toString());
       }
     }
   }
@@ -144,8 +136,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       title: Text(saved.name),
                       subtitle: Text(Localizations.localeOf(context).languageCode=='en' ? 'Service details unavailable.' : 'Chưa tải được thông tin dịch vụ.'),
                       trailing: Row(mainAxisSize:MainAxisSize.min,children:[
-                        IconButton(icon: const Icon(Icons.refresh), onPressed: () => _hydrateService(saved.serviceId)),
-                        IconButton(icon: const Icon(Icons.favorite),color:AppColors.primary,
+                        IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: () => _hydrateService(saved.serviceId)),
+                        IconButton(icon: const Icon(Icons.favorite_rounded, color: AppColors.iconFavorite),
                           tooltip: Localizations.localeOf(context).languageCode=='en'?'Remove from wishlist':'Bỏ yêu thích',
                           onPressed: store.busy(saved.serviceId) ? null : ()=>_removeFromWishlist(saved)),
                       ]));
@@ -183,7 +175,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => Container(
                       color: AppColors.surfaceContainerHigh,
-                      child: const Icon(Icons.waves, color: AppColors.secondary),
+                      child: const Icon(Icons.waves_rounded, color: AppColors.secondary),
                     ),
                   ),                // Vendor pill
                 Positioned(
@@ -201,8 +193,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.verified,
-                          size: 12,
+                          Icons.verified_rounded,
+                          size: 22,
                           color: AppColors.onSecondary,
                         ),
                         const SizedBox(width: 4),
@@ -228,9 +220,9 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     radius: 18,
                     child: IconButton(
                       icon: const Icon(
-                        Icons.favorite,
-                        color: AppColors.primary,
-                        size: 20,
+                        Icons.favorite_rounded,
+                        color: AppColors.iconFavorite,
+                        size: 22,
                       ),
                       splashRadius: 18,
                       onPressed: store.busy(saved.serviceId)
@@ -250,9 +242,9 @@ class _WishlistScreenState extends State<WishlistScreen> {
                 Row(
                   children: [
                     const Icon(
-                      Icons.star,
-                      size: 15,
-                      color: AppColors.starRating,
+                      Icons.star_rounded,
+                      size: 22,
+                      color: AppColors.iconRating,
                     ),
                     const SizedBox(width: 4),
                     LocalizedText(
@@ -289,8 +281,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
                 Row(
                   children: [
                     const Icon(
-                      Icons.location_on,
-                      size: 14,
+                      Icons.location_on_rounded,
+                      size: 22,
                       color: AppColors.tertiary,
                     ),
                     const SizedBox(width: 4),
@@ -366,17 +358,13 @@ class _WishlistScreenState extends State<WishlistScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
+            SizedBox(
               width: 72,
               height: 72,
-              decoration: const BoxDecoration(
-                color: AppColors.surfaceContainerHigh,
-                shape: BoxShape.circle,
-              ),
               child: const Icon(
-                Icons.favorite_border,
-                size: 36,
-                color: AppColors.primary,
+                Icons.favorite_border_rounded,
+                size: 24,
+                color: AppColors.iconFavoriteOutline,
               ),
             ),
             const SizedBox(height: 16),

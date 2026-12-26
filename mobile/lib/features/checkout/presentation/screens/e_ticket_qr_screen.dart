@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -223,7 +224,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -240,23 +241,18 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh, color: AppColors.onSurface),
+                : const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
             onPressed: _loadingQr
                 ? null
                 : () => _loadQrForCurrentTicket(forceRefresh: true),
           ),
           IconButton(
-            icon: const Icon(Icons.share, color: AppColors.onSurface),
+            icon: const Icon(Icons.share_rounded, color: AppColors.secondary),
             onPressed: qrData == null
                 ? null
                 : () {
                     Clipboard.setData(ClipboardData(text: qrData.qrToken));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: LocalizedText('Đã sao chép mã token QR check-in!'),
-                        backgroundColor: AppColors.secondary,
-                      ),
-                    );
+                    FeedbackDialog.success.show(context, 'Đã sao chép mã token QR check-in!');
                   },
           ),
         ],
@@ -361,10 +357,10 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                               children: [
                                 Icon(
                                   qrData != null
-                                      ? Icons.verified
+                                      ? Icons.verified_rounded
                                       : _qrError != null
-                                          ? Icons.event_busy
-                                          : Icons.hourglass_top,
+                                          ? Icons.event_busy_rounded
+                                          : Icons.hourglass_top_rounded,
                                   size: 12,
                                   color: qrData != null
                                       ? AppColors.onSecondaryContainer
@@ -409,8 +405,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.surfing,
-                                size: 14, color: AppColors.secondary),
+                            const Icon(Icons.confirmation_number_rounded,
+                                size: 22, color: AppColors.secondary),
                             const SizedBox(width: 4),
                             Expanded(
                               child: LocalizedText(
@@ -443,15 +439,15 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                           children: [
                             Expanded(
                               child: _buildMetaBox(
-                                Icons.calendar_today,
+                                Icons.calendar_today_rounded,
                                 'Ngày trải nghiệm',
-                                '${displayOrder.slotDate.day}/${displayOrder.slotDate.month}/${displayOrder.slotDate.year}',
+                                displayOrder.slotDateLabel,
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: _buildMetaBox(
-                                Icons.schedule,
+                                Icons.schedule_rounded,
                                 'Khung giờ biển',
                                 _activities.length > 1
                                     ? 'Theo chi tiết bên dưới'
@@ -470,7 +466,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                           children: [
                             Expanded(
                               child: _buildMetaBox(
-                                Icons.tag,
+                                Icons.tag_rounded,
                                 'Mã vé / Mã đơn',
                                 '#$_targetId',
                               ),
@@ -478,7 +474,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: _buildMetaBox(
-                                Icons.group,
+                                Icons.group_rounded,
                                 'Số lượng khách',
                                 '${displayOrder.quantity} người lớn',
                               ),
@@ -501,8 +497,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                               Expanded(
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.person,
-                                        size: 16, color: AppColors.secondary),
+                                    const Icon(Icons.person_rounded,
+                                        size: 22, color: AppColors.tertiary),
                                     const SizedBox(width: 6),
                                     Flexible(
                                       child: LocalizedText(
@@ -616,22 +612,14 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                             ),
                             child: Column(
                               children: [
-                                Container(
+                                SizedBox(
                                   width: 46,
                                   height: 46,
-                                  decoration: BoxDecoration(
-                                    color: _isExpiredNotice(_qrError!)
-                                        ? const Color(0xFFFFF3E0)
-                                        : const Color(0xFFE0F2F1),
-                                    shape: BoxShape.circle,
-                                  ),
                                   child: Icon(
                                     _isExpiredNotice(_qrError!)
                                         ? Icons.event_busy_rounded
-                                        : Icons.info_outline_rounded,
-                                    color: _isExpiredNotice(_qrError!)
-                                        ? const Color(0xFFE65100)
-                                        : AppColors.secondary,
+                                        : Icons.info_rounded,
+                                    color: AppColors.iconWarning,
                                     size: 24,
                                   ),
                                 ),
@@ -673,7 +661,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                     children: [
                                       Icon(
                                         Icons.support_agent_rounded,
-                                        size: 15,
+                                        size: 22,
                                         color: AppColors.secondary,
                                       ),
                                       SizedBox(width: 6),
@@ -856,8 +844,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.playlist_add_check_circle_outlined,
-                                size: 18, color: AppColors.secondary),
+                            const Icon(Icons.format_list_bulleted_rounded,
+                                size: 22, color: AppColors.secondary),
                             const SizedBox(width: 6),
                             LocalizedText(
                               'Các hoạt động trong vé (${_activities.length})',
@@ -914,12 +902,12 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                         fit: BoxFit.cover,
                                         errorBuilder: (context, error, stackTrace) => Container(
                                           color: AppColors.surfaceContainerHigh,
-                                          child: const Icon(Icons.surfing, size: 20, color: AppColors.secondary),
+                                          child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                         ),
                                       )
                                     : Container(
                                         color: AppColors.surfaceContainerHigh,
-                                        child: const Icon(Icons.surfing, size: 20, color: AppColors.secondary),
+                                        child: const Icon(Icons.surfing_rounded, size: 22, color: AppColors.secondary),
                                       ),
                               ),
                             ),
@@ -940,7 +928,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                   const SizedBox(height: 2),
                                   Row(
                                     children: [
-                                      const Icon(Icons.schedule, size: 12, color: AppColors.secondary),
+                                      const Icon(Icons.schedule_rounded, size: 22, color: AppColors.tertiary),
                                       const SizedBox(width: 4),
                                       Text(
                                         sub.slotTime.replaceAllMapped(
@@ -979,10 +967,10 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                                 children: [
                                   Icon(
                                     isCheckedIn
-                                        ? Icons.check_circle
+                                        ? Icons.check_circle_rounded
                                         : isConfirmed
-                                            ? Icons.access_time_filled
-                                            : Icons.info,
+                                            ? Icons.schedule_rounded
+                                            : Icons.info_rounded,
                                     size: 11,
                                     color: isCheckedIn
                                         ? AppColors.secondary
@@ -1033,8 +1021,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.headset_mic_outlined,
-                      size: 20, color: AppColors.secondary),
+                  const Icon(Icons.headset_mic_rounded,
+                      size: 22, color: AppColors.secondary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: LocalizedText(
@@ -1089,13 +1077,9 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
         children: [
           Row(
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.waves, size: 18, color: badgeColor),
+                child: Icon(Icons.waves_rounded, size: 22, color: badgeColor),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1167,8 +1151,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(
-                        Icons.check_circle_outline,
-                        size: 12,
+                        Icons.check_circle_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                       const SizedBox(width: 4),
@@ -1205,8 +1189,8 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
                     const Padding(
                       padding: EdgeInsets.only(top: 3),
                       child: Icon(
-                        Icons.shield_outlined,
-                        size: 13,
+                        Icons.shield_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                     ),
@@ -1241,7 +1225,7 @@ class _ETicketQrScreenState extends State<ETicketQrScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 12, color: AppColors.secondary),
+              Icon(icon, size: 22, color: AppColors.secondary),
               const SizedBox(width: 4),
               Expanded(
                 child: LocalizedText(

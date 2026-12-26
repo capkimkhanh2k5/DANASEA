@@ -1,10 +1,10 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
+import 'package:flutter/material.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
-import '../../../../core/widgets/toast_notification.dart';
 
 class VendorEquipmentScreen extends StatefulWidget {
   const VendorEquipmentScreen({super.key});
@@ -24,6 +24,20 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
   void initState() {
     super.initState();
     _loadEquipment();
+  }
+
+  DropdownMenuItem<String> _equipmentOption(String value, IconData icon, String label) {
+    return DropdownMenuItem(
+      value: value,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 22, color: AppColors.secondary),
+          const SizedBox(width: 6),
+          Text(label),
+        ],
+      ),
+    );
   }
 
   String _formatGroup(String group) {
@@ -77,8 +91,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
               label: 'Tổng thiết bị',
               value: '$total',
               color: AppColors.secondary,
-              icon: Icons.directions_boat_outlined,
-              bg: const Color(0xFFE0F2FE),
+              icon: Icons.directions_boat_rounded,
             ),
           ),
         ],
@@ -91,7 +104,6 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
     required String value,
     required Color color,
     required IconData icon,
-    required Color bg,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -113,13 +125,9 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 14, color: color),
+                child: Icon(icon, size: 22, color: AppColors.secondary),
               ),
               Text(
                 value,
@@ -215,11 +223,11 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                       borderSide: BorderSide.none,
                     ),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'WATER_SPORTS', child: Text('🛶 SUP / Thuyền Kayak')),
-                    DropdownMenuItem(value: 'BOAT_CRUISE', child: Text('🚤 Cano / Tàu cao tốc')),
-                    DropdownMenuItem(value: 'DIVING', child: Text('🤿 Thiết bị lặn / Áo phao')),
-                    DropdownMenuItem(value: 'SURFING', child: Text('🏄 Ván lướt sóng / Dù bay')),
+                  items: [
+                    _equipmentOption('WATER_SPORTS', Icons.kayaking_rounded, 'SUP / Thuyền Kayak'),
+                    _equipmentOption('BOAT_CRUISE', Icons.directions_boat_rounded, 'Cano / Tàu cao tốc'),
+                    _equipmentOption('DIVING', Icons.scuba_diving_rounded, 'Thiết bị lặn / Áo phao'),
+                    _equipmentOption('SURFING', Icons.surfing_rounded, 'Ván lướt sóng / Dù bay'),
                   ],
                   onChanged: (v) {
                     if (v != null) setSheetState(() => group = v);
@@ -250,7 +258,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                             final name = nameCtrl.text.trim();
                             final cap = int.tryParse(capCtrl.text.trim()) ?? 0;
                             if (name.isEmpty || cap <= 0) {
-                              ToastNotification.showError(ctx, 'Vui lòng nhập tên thiết bị và sức chứa > 0');
+                              FeedbackDialog.warning.show(ctx, 'Vui lòng nhập tên thiết bị và sức chứa > 0');
                               return;
                             }
                             setSheetState(() => saving = true);
@@ -264,12 +272,12 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                               Navigator.pop(ctx);
                               await _loadEquipment();
                               if (mounted) {
-                                ToastNotification.showSuccess(context, 'Đã đăng ký thiết bị mới thành công');
+                                FeedbackDialog.success.show(context, 'Đã đăng ký thiết bị mới thành công');
                               }
                             } catch (e) {
                               setSheetState(() => saving = false);
                               if (mounted) {
-                                ToastNotification.showError(ctx, 'Lỗi tạo thiết bị: $e');
+                                FeedbackDialog.error.show(ctx, 'Lỗi tạo thiết bị: $e');
                               }
                             }
                           },
@@ -279,7 +287,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.add, size: 18),
+                        : const Icon(Icons.add_rounded, size: 22),
                     label: const Text('Lưu thiết bị', style: TextStyle(fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.secondary,
@@ -410,7 +418,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                             final endDt = DateTime.tryParse(endCtrl.text.trim());
                             final reason = reasonCtrl.text.trim();
                             if (startDt == null || endDt == null || reason.isEmpty) {
-                              ToastNotification.showError(ctx, 'Vui lòng nhập thời gian hợp lệ và lý do bảo trì');
+                              FeedbackDialog.warning.show(ctx, 'Vui lòng nhập thời gian hợp lệ và lý do bảo trì');
                               return;
                             }
                             setSheetState(() => saving = true);
@@ -427,14 +435,11 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                 _latestMaintenance[equipment.id] = res;
                               });
                               Navigator.pop(ctx);
-                              ToastNotification.showSuccess(
-                                context,
-                                'Đã ghi nhận lịch bảo trì cho ${equipment.name}',
-                              );
+                              FeedbackDialog.success.show(context, 'Đã ghi nhận lịch bảo trì cho ${equipment.name}');
                             } catch (e) {
                               setSheetState(() => saving = false);
                               if (mounted) {
-                                ToastNotification.showError(ctx, 'Lỗi ghi lịch bảo trì: $e');
+                                FeedbackDialog.error.show(ctx, 'Lỗi ghi lịch bảo trì: $e');
                               }
                             }
                           },
@@ -444,7 +449,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.build_circle_outlined, size: 18),
+                        : const Icon(Icons.build_circle_rounded, size: 22),
                     label: const Text('Xác nhận lịch bảo trì', style: TextStyle(fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
@@ -469,7 +474,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const LocalizedText(
@@ -479,7 +484,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
         actions: [
           IconButton(
             tooltip: 'Làm mới',
-            icon: const Icon(Icons.refresh, color: AppColors.secondary),
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
             onPressed: _loadEquipment,
           ),
         ],
@@ -488,7 +493,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
         onPressed: _openCreateEquipmentSheet,
         backgroundColor: AppColors.secondary,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const LocalizedText('Thêm thiết bị', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: SafeArea(
@@ -511,8 +516,8 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.directions_boat_filled_outlined,
-                                      size: 52, color: AppColors.tertiary),
+                                  const Icon(Icons.directions_boat_rounded,
+                                      size: 24, color: AppColors.secondary),
                                   const SizedBox(height: 12),
                                   const LocalizedText(
                                     'Chưa có thiết bị nào được đăng ký (Cano, Kayak, SUP, Áo phao).',
@@ -523,7 +528,7 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                   const SizedBox(height: 14),
                                   ElevatedButton.icon(
                                     onPressed: _openCreateEquipmentSheet,
-                                    icon: const Icon(Icons.add),
+                                    icon: const Icon(Icons.add_rounded),
                                     label: const LocalizedText(
                                         'Đăng ký thiết bị đầu tiên'),
                                     style: ElevatedButton.styleFrom(
@@ -555,16 +560,11 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                   children: [
                                     Row(
                                       children: [
-                                        Container(
+                                        SizedBox(
                                           width: 40,
                                           height: 40,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.secondaryContainer
-                                                .withValues(alpha: 0.5),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(Icons.kayaking,
-                                              color: AppColors.secondary, size: 20),
+                                          child: const Icon(Icons.kayaking_rounded,
+                                              color: AppColors.secondary, size: 22),
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(
@@ -596,8 +596,8 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                         OutlinedButton.icon(
                                           onPressed: () =>
                                               _openMaintenanceSheet(eq),
-                                          icon: const Icon(Icons.build_outlined,
-                                              size: 14),
+                                          icon: const Icon(Icons.build_rounded,
+                                              size: 22),
                                           label: const LocalizedText('Bảo trì',
                                               style: TextStyle(fontSize: 11.5)),
                                           style: OutlinedButton.styleFrom(
@@ -624,9 +624,9 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
                                         ),
                                         child: Row(
                                           children: [
-                                            const Icon(Icons.handyman_outlined,
-                                                size: 16,
-                                                color: AppColors.primary),
+                                            const Icon(Icons.handyman_rounded,
+                                                size: 22,
+                                                color: AppColors.secondary),
                                             const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(

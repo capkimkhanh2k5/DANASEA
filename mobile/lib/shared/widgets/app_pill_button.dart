@@ -132,7 +132,7 @@ class _AppPillButtonState extends State<AppPillButton> {
                 ),
                 const SizedBox(width: 8),
               ] else if (widget.leadingIcon != null) ...[
-                Icon(widget.leadingIcon, size: 18, color: fg),
+                Icon(widget.leadingIcon, size: 22, color: fg),
                 const SizedBox(width: 8),
               ],
               Flexible(
@@ -149,7 +149,7 @@ class _AppPillButtonState extends State<AppPillButton> {
               ),
               if (widget.trailingIcon != null && !widget.isLoading) ...[
                 const SizedBox(width: 8),
-                Icon(widget.trailingIcon, size: 18, color: fg),
+                Icon(widget.trailingIcon, size: 22, color: fg),
               ],
             ],
           ),

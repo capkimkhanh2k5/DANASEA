@@ -1,6 +1,8 @@
 // English UI catalog. Vietnamese source phrases are stable lookup keys.
 // Numbered placeholders retain values from the existing presentation layer.
 const englishTranslations = <String, String>{
+  'Chưa có thông tin': 'No information available',
+  '{0} khách • {1}': '{0} guests • {1}',
   "Hủy lúc": "Cancelled at",
   "Quy chuẩn an toàn biển": "Marine safety standards",
   "Chính sách hoàn hủy": "Cancellation and refund policy",
@@ -1788,7 +1790,6 @@ const englishTranslations = <String, String>{
   "Làm mới cuộc trò chuyện?": "Reset conversation?",
   "Bạn có chắc chắn muốn làm mới và xóa nội dung cuộc trò chuyện hiện tại không?": "Are you sure you want to clear the current conversation and start fresh?",
   "Xóa & làm mới": "Clear & reset",
-  "⚡ Đang ưu đãi": "⚡ On sale",
   "Đang ưu đãi": "On sale",
   "Mã giảm giá từ Nhà cung cấp": "Provider discount codes",
   "Voucher cá nhân": "Personal vouchers",

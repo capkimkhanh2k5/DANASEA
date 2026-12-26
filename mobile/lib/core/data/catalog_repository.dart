@@ -220,6 +220,7 @@ class CatalogRepository {
               availableCapacity: (slot['availableCapacity'] as num?)?.toInt(),
               price: slot['price'] as num?,
               pricingUnit: slot['pricingUnit'] as String?,
+              maxPaxPerPackage: (slot['maxPaxPerPackage'] as num?)?.toInt(),
               bookable: slot['bookable'] == true,
             ),
           )
